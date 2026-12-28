@@ -71,6 +71,62 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
             });
         }
     }
+    // Two samples of one size side by side: the series has a second colour for
+    // some of its bars. One such pair alone may be the end of a stacked bar.
+    let square =
+        |b: &&Bar| small(&b.frame) && b.frame.h() >= 1.2 && b.frame.w() < 2.5 * b.frame.h();
+    let row = |a: &Bar, b: &Bar| {
+        (a.frame.x1 - b.frame.x0).abs() < 0.4
+            && (a.frame.y0 - b.frame.y0).abs() < 0.3
+            && (a.frame.y1 - b.frame.y1).abs() < 0.3
+            && a.ink != b.ink
+            && !a.hollow
+            && !b.hollow
+    };
+    let mut pairs: Vec<(&Bar, &Bar)> = Vec::new();
+    for b in marks.bars.iter().filter(square) {
+        let mut before = marks.bars.iter().filter(|a| row(a, b));
+        let Some(a) = before.next() else { continue };
+        let alone = !marks.bars.iter().any(|o| row(o, a) || row(b, o));
+        if alone && (a.frame.w() - b.frame.w()).abs() < 0.3 {
+            pairs.push((a, b));
+        }
+    }
+    for (a, b) in &pairs {
+        let like = |o: &Frame| {
+            (o.w() - b.frame.w()).abs() < 0.3 && (o.h() - b.frame.h()).abs() < 0.3 && *o != b.frame
+        };
+        if pairs.iter().any(|(_, o)| like(&o.frame)) {
+            out.push(Swatch {
+                frame: a.frame.union(&b.frame),
+                inks: vec![a.ink, b.ink],
+                sample: Sample::Box,
+                hollow: false,
+                dashed: false,
+                width: b.frame.h(),
+            });
+        }
+    }
+    // The side of a cell in a ruled table ends at other rules, or goes on as
+    // another stroke.
+    let ruled = |f: &Frame| {
+        let goes = |o: &Frame| {
+            o.h() > 3.0 * o.w()
+                && (o.cx() - f.cx()).abs() < 0.4
+                && ((o.y0 - f.y1).abs() < 1.0 || (o.y1 - f.y0).abs() < 1.0)
+        };
+        if marks.segs.iter().any(|o| goes(&o.frame)) {
+            return true;
+        }
+        let ends = |o: &Frame| {
+            o.h() <= 3.0
+                && o.w() > 8.0
+                && f.cx() > o.x0 - 1.0
+                && f.cx() < o.x1 + 1.0
+                && ((o.cy() - f.y0).abs() < 1.2 || (o.cy() - f.y1).abs() < 1.2)
+        };
+        marks.segs.iter().any(|o| ends(&o.frame)) || marks.bars.iter().any(|o| ends(&o.frame))
+    };
     for s in &marks.segs {
         if small(&s.frame) && s.flat() && s.frame.w() >= 4.0 {
             out.push(Swatch {
@@ -81,7 +137,7 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
                 dashed: s.dashed,
                 width: s.width,
             });
-        } else if s.frame.h() <= 22.0 && s.frame.h() >= 3.0 && !s.flat() {
+        } else if s.frame.h() <= 22.0 && s.frame.h() >= 3.0 && !s.flat() && !ruled(&s.frame) {
             // A short upright stroke is the sample of a marker of that form.
             out.push(Swatch {
                 frame: s.frame,
@@ -194,6 +250,7 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
             inner: false,
         });
     }
+    out.extend(behind(&samples, phrases, &out));
     // A bar with its value beside it looks like a sample with a name. Samples
     // of one legend have one size, bars do not.
     let keep: Vec<bool> = out
@@ -216,7 +273,36 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
                 .trim()
                 .parse::<u32>()
                 .is_ok_and(|y| (1700..=2110).contains(&y));
-            !number || year && twins >= 1
+            let line = out.iter().any(|o| {
+                o.inks != e.inks
+                    && (o.mark.cy() - e.mark.cy()).abs() < 0.3
+                    && (o.mark.h() - e.mark.h()).abs() < 0.3
+                    && (o.mark.w() - e.mark.w()).abs() < 0.25 * e.mark.w()
+            });
+            // Among names a number is a name as well, such as "9M".
+            let names = out
+                .iter()
+                .filter(|o| {
+                    let (dx, dy) = (o.mark.x0 - e.mark.x0, o.mark.cy() - e.mark.cy());
+                    num::read(&o.text).is_none()
+                        && (o.mark.w() - e.mark.w()).abs() < 0.3
+                        && (o.mark.h() - e.mark.h()).abs() < 0.3
+                        && (dx.abs() < 0.5 && dy.abs() < 60.0 || dy.abs() < 0.5 && dx.abs() < 200.0)
+                })
+                .count();
+            // Samples of one size in one column, each in its own colour.
+            let column = out
+                .iter()
+                .filter(|o| {
+                    o.inks != e.inks
+                        && (o.mark.x0 - e.mark.x0).abs() < 0.3
+                        && (o.mark.w() - e.mark.w()).abs() < 0.3
+                        && (o.mark.h() - e.mark.h()).abs() < 0.3
+                        && e.mark.w() < 2.5 * e.mark.h()
+                        && (o.mark.cy() - e.mark.cy()).abs() < 80.0
+                })
+                .count();
+            !number || year && (twins >= 1 || line) || names >= 2 || column >= 2
         })
         .collect();
     let mut keep = keep.into_iter();
@@ -255,6 +341,69 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
     out.extend(keys);
     blocks(&mut out);
     out
+}
+
+/// Legends with the names in front of the samples: a column of samples of one
+/// width, each with a text that ends just before it.
+fn behind(samples: &[Swatch], phrases: &[Phrase], known: &[Entry]) -> Vec<Entry> {
+    let named = |index: usize| known.iter().any(|e| e.phrases.contains(&index));
+    let mut found: Vec<Entry> = Vec::new();
+    for (index, phrase) in phrases.iter().enumerate() {
+        let wordy = phrase.text.chars().any(char::is_alphabetic);
+        if !phrase.upright() || !wordy || named(index) {
+            continue;
+        }
+        let size = phrase.size.max(5.0);
+        let f = &phrase.frame;
+        let mut parts: Vec<&Swatch> = samples
+            .iter()
+            .filter(|s| {
+                (-0.6..=2.4 * size).contains(&(s.frame.x0 - f.x1))
+                    && (s.frame.cy() - phrase.mid).abs() <= 0.55 * size
+                    && s.frame.w() >= 1.2 * size
+                    && s.frame.h() <= 2.0 * size
+            })
+            .collect();
+        parts.sort_by(|a, b| b.frame.w().total_cmp(&a.frame.w()));
+        let Some(sample) = parts.first() else {
+            continue;
+        };
+        // The sample of another text that follows it.
+        let mark = sample.frame;
+        let taken = known.iter().any(|e| e.mark.grow(0.5).touches(&mark));
+        if taken {
+            continue;
+        }
+        found.push(Entry {
+            inks: sample.inks.clone(),
+            sample: sample.sample,
+            hollow: sample.hollow,
+            dashed: sample.dashed,
+            width: sample.width,
+            mark,
+            frame: mark.union(f),
+            text: phrase.text.clone(),
+            words: phrase.words.clone(),
+            phrases: vec![index],
+            block: 0,
+            inner: false,
+        });
+    }
+    let kin = |a: &Entry, b: &Entry| {
+        let (p, q) = (&phrases[a.phrases[0]], &phrases[b.phrases[0]]);
+        let step = (p.mid - q.mid).abs();
+        (a.mark.x0 - b.mark.x0).abs() < 0.6
+            && (a.mark.w() - b.mark.w()).abs() < 0.6
+            && (p.size - q.size).abs() < 0.3
+            && (0.8 * p.size..3.0 * p.size).contains(&step)
+    };
+    let keep: Vec<bool> = found
+        .iter()
+        .map(|e| found.iter().any(|o| kin(e, o)))
+        .collect();
+    let mut keep = keep.into_iter();
+    found.retain(|_| keep.next().unwrap_or(false));
+    found
 }
 
 /// A row of touching samples that carry their names inside.
@@ -415,12 +564,35 @@ fn blocks(entries: &mut [Entry]) {
         }
         i
     };
+    let level = |a: &Entry, b: &Entry| {
+        let tall = a.frame.h().max(b.frame.h()).max(6.0);
+        (a.mark.cy() - b.mark.cy()).abs() < 0.4 * tall
+    };
+    // Two legends on one height are further apart than the samples of one.
+    let next = |a: &Entry| {
+        let right = entries
+            .iter()
+            .filter(|b| b.mark.x0 > a.mark.x0 + 1.0 && level(a, b));
+        let gaps = right.map(|b| a.frame.gap(&b.frame).0);
+        gaps.min_by(f32::total_cmp).filter(|g| *g < 140.0)
+    };
+    let steps: Vec<Option<f32>> = entries.iter().map(next).collect();
+    let widest = |a: &Entry| {
+        let own = entries.iter().zip(&steps).filter(|(b, _)| level(a, b));
+        let mut gaps: Vec<f32> = own.filter_map(|(_, g)| *g).collect();
+        gaps.sort_by(f32::total_cmp);
+        match gaps.len() {
+            0..3 => 140.0,
+            n => (3.0 * gaps[(n - 1) / 2]).clamp(50.0, 140.0),
+        }
+    };
+    let widest: Vec<f32> = entries.iter().map(widest).collect();
     for i in 0..n {
         for j in i + 1..n {
             let (a, b) = (&entries[i], &entries[j]);
             let (dx, dy) = a.frame.gap(&b.frame);
             let tall = a.frame.h().max(b.frame.h()).max(6.0);
-            let row = (a.mark.cy() - b.mark.cy()).abs() < 0.4 * tall && dx < 140.0;
+            let row = level(a, b) && dx < widest[i];
             let column = (a.mark.x0 - b.mark.x0).abs() < 3.0 && dy < 2.6 * tall;
             if row || column {
                 let (ra, rb) = (root(&of, i), root(&of, j));

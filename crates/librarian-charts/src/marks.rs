@@ -1,5 +1,6 @@
 //! Sorts the painted shapes into the marks charts are made of.
 use crate::scene::{Dot, Frame, Ink, Run, Scene, Shape};
+use std::collections::{HashMap, HashSet};
 
 /// A rectangle: a bar, a swatch, a cell shade or a background.
 #[derive(Debug, Clone)]
@@ -38,6 +39,8 @@ pub struct Trace {
     pub width: f32,
     pub dash: Vec<f32>,
     pub shape: usize,
+    /// Followed in a picture.
+    pub soft: bool,
 }
 
 /// A small closed shape.
@@ -59,6 +62,8 @@ pub struct Blob {
     pub frame: Frame,
     pub ink: Ink,
     pub shape: usize,
+    /// Followed in a picture.
+    pub soft: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -153,6 +158,26 @@ fn area(dots: &[Dot]) -> f32 {
 
 /// Every edge runs along a side of the frame, apart from short corner arcs.
 fn boxy(dots: &[Dot], frame: &Frame) -> bool {
+    // The outline may begin in the middle of a side.
+    let mut corners: Vec<Dot> = dots.to_vec();
+    if let (Some(a), Some(b)) = (dots.first(), dots.last())
+        && (a.x - b.x).abs() < 0.005
+        && (a.y - b.y).abs() < 0.005
+    {
+        corners.pop();
+    }
+    if corners.len() > 4 && corners.iter().all(|d| d.node) {
+        let n = corners.len();
+        let ring = corners.clone();
+        let mut keep = (0..n).map(|i| {
+            let (a, b, c) = (&ring[(i + n - 1) % n], &ring[i], &ring[(i + 1) % n]);
+            let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+            let ahead = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y);
+            cross.abs() > 0.01 || ahead <= 0.0
+        });
+        corners.retain(|_| keep.next().unwrap_or(true));
+    }
+    let dots = &corners[..];
     let near = |v: f32, a: f32, b: f32| {
         let slack = 0.06 + 0.01 * (b - a);
         (v - a).abs() <= slack.min(0.4) || (v - b).abs() <= slack.min(0.4)
@@ -188,24 +213,227 @@ fn straight(dots: &[Dot]) -> bool {
 pub fn collect(scene: &Scene) -> Marks {
     let mut marks = Marks::default();
     let page = Frame::new(0.0, 0.0, scene.width, scene.height);
-    for (index, run) in chained(scene) {
+    let rings = rings(scene, &mut marks);
+    for (index, run) in chained(scene, &rings) {
         let window = scene.shapes[index]
             .clip
             .map_or(page, |clip| clip.meet(&page));
         sort(&mut marks, scene, index, &run, &window);
     }
+    hidden(scene, &mut marks);
+    edged(&mut marks);
+    ticks(&mut marks);
+    pictures(scene, &mut marks);
     beads(&mut marks);
     dotted(&mut marks);
     markers(&mut marks);
     strokes(&mut marks);
+    whole(&mut marks);
+    links(&mut marks);
     marks
+}
+
+/// Whether a bar hides what was painted before it in the same place.
+pub fn hides(scene: &Scene, bar: &Bar) -> bool {
+    !bar.hollow && scene.shapes.get(bar.shape).is_some_and(|s| !s.sheer)
+}
+
+/// Bars that a later one covers cannot be seen, but for a hair at an edge. A
+/// bar without height is a zero and stays.
+fn hidden(scene: &Scene, marks: &mut Marks) {
+    if marks.bars.len() > 4000 {
+        return;
+    }
+    let bars = &marks.bars;
+    let seen: Vec<bool> = bars
+        .iter()
+        .map(|b| {
+            let f = &b.frame;
+            let least = f.w().min(f.h());
+            let hair = (0.1 * least).min(0.3);
+            least < 0.8
+                || !bars
+                    .iter()
+                    .any(|o| o.shape > b.shape && o.frame.grow(hair).contains(f) && hides(scene, o))
+        })
+        .collect();
+    let mut seen = seen.into_iter();
+    marks.bars.retain(|_| seen.next().unwrap_or(true));
+}
+
+/// Tick marks that are painted as small rectangles: many of one size on one line.
+fn ticks(marks: &mut Marks) {
+    let small = |b: &Bar| {
+        let (w, h) = (b.frame.w(), b.frame.h());
+        !b.hollow && w.min(h) <= 2.2 && w.max(h) <= 6.0 && w.max(h) > 1.2 * w.min(h)
+    };
+    let mut groups: HashMap<(Ink, [i32; 3], bool), Vec<usize>> = HashMap::new();
+    for (i, b) in marks.bars.iter().enumerate().filter(|(_, b)| small(b)) {
+        let f = &b.frame;
+        let size = [(4.0 * f.w()).round() as i32, (4.0 * f.h()).round() as i32];
+        let flat = f.w() > f.h();
+        let line = if flat { f.x0 } else { f.y0 };
+        let key = [size[0], size[1], (2.0 * line).round() as i32];
+        groups.entry((b.ink, key, flat)).or_default().push(i);
+    }
+    let mut out: Vec<usize> = groups
+        .into_values()
+        .filter(|g| g.len() >= 4)
+        .flatten()
+        .collect();
+    out.sort_unstable();
+    for i in out.into_iter().rev() {
+        let bar = marks.bars.remove(i);
+        let (w, h) = (bar.frame.w(), bar.frame.h());
+        // Those that are thin enough are among the strokes already.
+        if w.min(h) > 1.3 {
+            marks.segs.push(Seg {
+                frame: bar.frame,
+                ink: bar.ink,
+                width: w.min(h),
+                dashed: false,
+                shape: bar.shape,
+            });
+        }
+    }
+}
+
+/// The outline of a bar that was filled before is no bar of its own.
+fn edged(marks: &mut Marks) {
+    let mut solid: Vec<Frame> = marks
+        .bars
+        .iter()
+        .filter(|b| !b.hollow && !white(b.ink))
+        .map(|b| b.frame)
+        .collect();
+    solid.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    marks.bars.retain(|b| {
+        let slack = b.line / 2.0 + 0.3;
+        let from = solid.partition_point(|f| f.x0 < b.frame.x0 - slack);
+        let mut near = solid[from..]
+            .iter()
+            .take_while(|f| f.x0 <= b.frame.x0 + slack);
+        let same = |f: &Frame| {
+            (f.y0 - b.frame.y0).abs() <= slack
+                && (f.x1 - b.frame.x1).abs() <= slack
+                && (f.y1 - b.frame.y1).abs() <= slack
+        };
+        !b.hollow || !near.any(same)
+    });
+}
+
+/// Bars with a texture are small pictures: several of one width on one line, with
+/// different heights, or the same for rows.
+fn pictures(scene: &Scene, marks: &mut Marks) {
+    if !(3..=400).contains(&scene.images.len()) {
+        return;
+    }
+    for flip in [false, true] {
+        let turn = |f: &Frame| if flip { f.flip() } else { *f };
+        let frames: Vec<Frame> = scene.images.iter().map(turn).collect();
+        let kin = |a: &Frame, b: &Frame| {
+            (a.w() - b.w()).abs() < 0.06 * a.w().max(b.w())
+                && ((a.y1 - b.y1).abs() < 0.8 || (a.y0 - b.y0).abs() < 0.8)
+        };
+        let mut found = Vec::new();
+        for (i, f) in frames.iter().enumerate() {
+            let row: Vec<&Frame> = frames.iter().filter(|o| kin(f, o)).collect();
+            let mut heights: Vec<f32> = row.iter().map(|o| o.h()).collect();
+            heights.sort_by(f32::total_cmp);
+            heights.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+            if row.len() >= 3 && heights.len() >= 3 && f.w() > 2.0 && f.w() < 120.0 {
+                found.push(i);
+            }
+        }
+        if found.len() * 2 < frames.len() {
+            continue;
+        }
+        for i in found {
+            marks.bars.push(Bar {
+                frame: scene.images[i],
+                ink: [128; 3],
+                hollow: false,
+                line: 0.0,
+                shape: scene.shapes.len(),
+            });
+        }
+        return;
+    }
+}
+
+/// Outlines that are painted as a filling between two rectangles. Returns the
+/// runs that are used up.
+fn rings(scene: &Scene, marks: &mut Marks) -> HashSet<(usize, usize)> {
+    let mut used = HashSet::new();
+    for (index, shape) in scene.shapes.iter().enumerate() {
+        let Some(ink) = shape.fill.filter(|_| (2..=400).contains(&shape.runs.len())) else {
+            continue;
+        };
+        let frames: Vec<Option<Frame>> = shape
+            .runs
+            .iter()
+            .map(|run| {
+                let frame = Frame::around(run.dots.iter().map(|d| (d.x, d.y)))?;
+                // The corners may be cut, rounded or crossed.
+                let edge = |d: &Dot| {
+                    let x = (d.x - frame.x0).min(frame.x1 - d.x);
+                    x.min(d.y - frame.y0).min(frame.y1 - d.y) < 0.6
+                };
+                let corner = |d: &Dot| {
+                    (d.x - frame.x0).min(frame.x1 - d.x) < 1.6
+                        && (d.y - frame.y0).min(frame.y1 - d.y) < 1.6
+                };
+                let square = |d: &Dot| edge(d) && corner(d);
+                (run.dots.len() >= 4 && run.dots.iter().all(square)).then_some(frame)
+            })
+            .collect();
+        for (i, outer) in frames.iter().enumerate() {
+            let Some(outer) = outer else { continue };
+            let inner = frames.iter().enumerate().find_map(|(j, f)| {
+                let f = f.filter(|_| j != i && !used.contains(&(index, j)))?;
+                let edges = [
+                    f.x0 - outer.x0,
+                    f.y0 - outer.y0,
+                    outer.x1 - f.x1,
+                    outer.y1 - f.y1,
+                ];
+                let thin = edges.iter().all(|e| (0.05..=2.2).contains(e));
+                let even = edges.iter().all(|e| (e - edges[0]).abs() < 0.3);
+                (thin && even && f.w() > 1.0 && f.h() > 1.0).then_some((j, edges[0]))
+            });
+            let Some((j, line)) = inner.filter(|_| !used.contains(&(index, i))) else {
+                continue;
+            };
+            used.extend([(index, i), (index, j)]);
+            let frame = outer.grow(-line / 2.0);
+            marks.bars.push(Bar {
+                frame: shape.clip.map_or(frame, |c| c.meet(&frame)),
+                ink,
+                hollow: true,
+                line,
+                shape: index,
+            });
+        }
+    }
+    used
 }
 
 /// Small squares that return in one size and colour are markers, not bars.
 fn markers(marks: &mut Marks) {
     let square = |b: &Bar| {
         let (w, h) = (b.frame.w(), b.frame.h());
-        (1.2..=9.0).contains(&w) && (w - h).abs() < 0.06 * w
+        (1.2..=SPOT).contains(&w) && (w - h).abs() < 0.06 * w
+    };
+    // The samples of a legend stand in a row or a column; the large markers of a
+    // line do not.
+    let scattered = |all: &[usize], bars: &[Bar]| {
+        let distinct = |of: fn(&Frame) -> f32| {
+            let mut at: Vec<f32> = all.iter().map(|&i| of(&bars[i].frame)).collect();
+            at.sort_by(f32::total_cmp);
+            at.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            at.len()
+        };
+        distinct(Frame::cx) > 2 && distinct(Frame::cy) > 2
     };
     let same = |a: &Bar, b: &Bar| {
         a.ink == b.ink
@@ -224,7 +452,10 @@ fn markers(marks: &mut Marks) {
         }
     }
     let mut gone = vec![false; marks.bars.len()];
-    for (_, all) in kinds.iter().filter(|(_, all)| all.len() >= 4) {
+    let kinds = kinds.iter().filter(|(kind, all)| {
+        all.len() >= 4 && (kind.frame.w() <= 9.0 || scattered(all, &marks.bars))
+    });
+    for (_, all) in kinds {
         for &i in all {
             let b = &marks.bars[i];
             gone[i] = true;
@@ -250,9 +481,13 @@ fn markers(marks: &mut Marks) {
             && (a.frame.w() - b.frame.w()).abs() < 0.1
             && (a.frame.h() - b.frame.h()).abs() < 0.1
     };
-    let small: Vec<usize> = (0..marks.traces.len())
+    let mut small: Vec<usize> = (0..marks.traces.len())
         .filter(|&i| tiny(&marks.traces[i]))
         .collect();
+    if small.len() >= 4 && small.len() < 3000 {
+        let linked = linked(marks);
+        small.retain(|i| !linked[*i]);
+    }
     let mut gone = vec![false; marks.traces.len()];
     if small.len() >= 4 && small.len() < 3000 {
         for &i in &small {
@@ -289,13 +524,158 @@ fn markers(marks: &mut Marks) {
     });
 }
 
+/// Which open lines are pieces of a longer one: others of the same colour go on
+/// at both of their ends, or they go on from such a piece.
+fn linked(marks: &Marks) -> Vec<bool> {
+    let count = marks.traces.len();
+    let mut ends: Vec<(f32, f32, Ink, usize)> = Vec::new();
+    for (i, t) in marks.traces.iter().enumerate() {
+        ends.extend(t.dots.first().map(|d| (d.x, d.y, t.ink, i)));
+        ends.extend(t.dots.last().map(|d| (d.x, d.y, t.ink, i)));
+    }
+    for (i, s) in marks.segs.iter().enumerate().filter(|(_, s)| s.flat()) {
+        let y = s.frame.cy();
+        ends.extend([s.frame.x0, s.frame.x1].map(|x| (x, y, s.ink, count + i)));
+    }
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = |d: Option<&Dot>, i: usize| {
+        let d = d?;
+        let from = ends.partition_point(|e| e.0 < d.x - 0.1);
+        let near = ends[from..].iter().take_while(|e| e.0 < d.x + 0.1);
+        let mut near = near.filter(|e| {
+            let slack = if e.3 < count { 0.1 } else { 0.4 };
+            e.3 != i && e.2 == marks.traces[i].ink && (e.1 - d.y).abs() < slack
+        });
+        near.next().map(|e| e.3)
+    };
+    let sides: Vec<[Option<usize>; 2]> = (0..count)
+        .map(|i| {
+            let dots = &marks.traces[i].dots;
+            [next(dots.first(), i), next(dots.last(), i)]
+        })
+        .collect();
+    let inner = |i: usize| i >= count || sides[i].iter().all(Option::is_some);
+    (0..count)
+        .map(|i| inner(i) || sides[i].iter().flatten().any(|&j| j < count && inner(j)))
+        .collect()
+}
+
+/// Puts markers together that are painted in several pieces, such as a cross of
+/// four squares. All of them then have the same number of pieces.
+fn whole(marks: &mut Marks) {
+    let size = |s: &Spot| s.frame.w().max(s.frame.h());
+    let mut kinds: Vec<Vec<usize>> = Vec::new();
+    for (i, s) in marks.spots.iter().enumerate() {
+        let same = |k: &Vec<usize>| {
+            let o = &marks.spots[k[0]];
+            o.ink == s.ink && o.form == s.form && (size(o) - size(s)).abs() < 0.12 * size(s)
+        };
+        match kinds.iter().position(same) {
+            Some(at) => kinds[at].push(i),
+            None if kinds.len() < 64 => kinds.push(vec![i]),
+            None => return,
+        }
+    }
+    let mut gone = vec![false; marks.spots.len()];
+    let mut made = Vec::new();
+    for all in kinds.iter().filter(|k| k.len() >= 6 && k.len() < 3000) {
+        // The pieces of one marker follow each other in the file.
+        let mut groups: Vec<(Frame, Vec<usize>)> = Vec::new();
+        for &i in all {
+            let f = &marks.spots[i].frame;
+            let reach = 0.35 * size(&marks.spots[i]) + 0.1;
+            match groups.last_mut() {
+                Some((around, group)) if around.grow(reach).touches(f) => {
+                    *around = around.union(f);
+                    group.push(i);
+                }
+                _ => groups.push((*f, vec![i])),
+            }
+        }
+        let (first, count) = (groups[0].0, groups[0].1.len());
+        let alike = |(f, g): &(Frame, Vec<usize>)| {
+            g.len() == count && (f.w() - first.w()).abs() < 0.3 && (f.h() - first.h()).abs() < 0.3
+        };
+        if !(2..=9).contains(&count) || groups.len() < 3 || !groups.iter().all(alike) {
+            continue;
+        }
+        for (frame, group) in groups {
+            for &i in &group {
+                gone[i] = true;
+            }
+            made.push(Spot {
+                frame,
+                ..marks.spots[group[0]].clone()
+            });
+        }
+    }
+    let mut at = 0;
+    marks.spots.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+    marks.spots.extend(made);
+}
+
+/// Level pieces of lines that were painted piece by piece: they begin or end
+/// where a slanted piece of the same pen does, or another level one.
+pub fn pieces(marks: &Marks) -> Vec<usize> {
+    let mut left: Vec<usize> = (0..marks.segs.len())
+        .filter(|&i| {
+            let s = &marks.segs[i];
+            s.flat() && s.frame.w() > 3.0 && !s.dashed && !white(s.ink)
+        })
+        .collect();
+    if left.is_empty() || marks.traces.len() > 1500 || left.len() > 6000 {
+        return Vec::new();
+    }
+    let slanted = |w: &[Dot]| (w[0].x - w[1].x).abs() > 0.3 && (w[0].y - w[1].y).abs() > 0.3;
+    let mut ends: Vec<(f32, f32, Ink, f32)> = marks
+        .traces
+        .iter()
+        .filter(|t| !t.soft && t.dots.windows(2).any(slanted))
+        .flat_map(|t| {
+            let ends = t.dots.first().into_iter().chain(t.dots.last());
+            ends.map(|d| (d.x, d.y, t.ink, t.width))
+        })
+        .collect();
+    let mut out = Vec::new();
+    // Each round follows the lines by one piece.
+    for _ in 0..200 {
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (more, rest): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&i| {
+            let s = &marks.segs[i];
+            [s.frame.x0, s.frame.x1].iter().any(|x| {
+                let from = ends.partition_point(|e| e.0 < x - 0.4);
+                let near = ends[from..].iter().take_while(|e| e.0 < x + 0.4);
+                near.into_iter().any(|e| {
+                    (e.1 - s.frame.cy()).abs() < 0.4 && e.2 == s.ink && (e.3 - s.width).abs() < 0.1
+                })
+            })
+        });
+        if more.is_empty() {
+            break;
+        }
+        ends = more
+            .iter()
+            .map(|&i| &marks.segs[i])
+            .flat_map(|s| [s.frame.x0, s.frame.x1].map(|x| (x, s.frame.cy(), s.ink, s.width)))
+            .collect();
+        out.extend(more);
+        left = rest;
+    }
+    out
+}
+
 /// Short strokes of one length that are scattered in both directions mark
 /// values. Those of an axis or a grid stand on one line.
 fn strokes(marks: &mut Marks) {
     let long = |s: &Seg| s.frame.w().max(s.frame.h());
     let mut kinds: Vec<Vec<usize>> = Vec::new();
+    let mut lines = pieces(marks);
+    lines.sort_unstable();
     for (i, s) in marks.segs.iter().enumerate() {
-        if s.dashed || !(3.0..=22.0).contains(&long(s)) {
+        if s.dashed || !(3.0..=22.0).contains(&long(s)) || lines.binary_search(&i).is_ok() {
             continue;
         }
         let same = |k: &Vec<usize>| {
@@ -475,13 +855,18 @@ fn dotted(marks: &mut Marks) {
 
 /// The outlines of the page in painting order. A line that was painted piece
 /// by piece comes as one.
-fn chained(scene: &Scene) -> Vec<(usize, Run)> {
+fn chained(scene: &Scene, rings: &HashSet<(usize, usize)>) -> Vec<(usize, Run)> {
     let mut out: Vec<(usize, Run)> = Vec::new();
     // Chains that may go on: the next piece follows soon after, but charts
     // with several lines paint them in turn.
     let mut open: Vec<usize> = Vec::new();
+    // The pieces that were added to each chain.
+    let mut parts: Vec<(usize, Vec<(usize, Run)>)> = Vec::new();
     for (index, shape) in scene.shapes.iter().enumerate() {
-        for run in &shape.runs {
+        for (at, run) in shape.runs.iter().enumerate() {
+            if rings.contains(&(index, at)) {
+                continue;
+            }
             let piece = shape.fill.is_none() && !run.closed && run.dots.len() >= 2;
             if !piece {
                 out.push((index, run.clone()));
@@ -498,16 +883,52 @@ fn chained(scene: &Scene) -> Vec<(usize, Run)> {
             });
             if let Some(slot) = found {
                 out[open[slot]].1.dots.extend_from_slice(&run.dots[1..]);
+                if let Some((_, tail)) = parts.iter_mut().find(|(at, _)| *at == open[slot]) {
+                    tail.push((index, run.clone()));
+                }
                 let at = open.remove(slot);
                 open.push(at);
             } else {
                 open.push(out.len());
+                parts.push((out.len(), Vec::new()));
                 out.push((index, run.clone()));
                 if open.len() > 24 {
                     open.remove(0);
                 }
             }
         }
+    }
+    // An axis and its tick marks also meet end to end: everything level lies on
+    // one height, and the rest is upright.
+    let mut axes: Vec<(usize, Vec<(usize, Run)>)> = Vec::new();
+    for (at, tail) in parts {
+        let dots = &out[at].1.dots;
+        let mut level: Option<f32> = None;
+        let axis = !tail.is_empty()
+            && dots.windows(2).all(|w| {
+                let (dx, dy) = ((w[0].x - w[1].x).abs(), (w[0].y - w[1].y).abs());
+                if dy < 0.1 {
+                    (*level.get_or_insert(w[0].y) - w[0].y).abs() < 0.1
+                } else {
+                    dx < 0.1
+                }
+            });
+        if axis {
+            axes.push((at, tail));
+        }
+    }
+    for (at, tail) in axes.into_iter().rev() {
+        let first = tail[0].1.dots.first().copied();
+        let run = &mut out[at].1;
+        if let Some(end) = first
+            && let Some(cut) = run
+                .dots
+                .iter()
+                .position(|d| (d.x - end.x).abs() < 0.06 && (d.y - end.y).abs() < 0.06)
+        {
+            run.dots.truncate(cut.max(1) + 1);
+        }
+        out.splice(at + 1..at + 1, tail);
     }
     out
 }
@@ -552,6 +973,19 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
                 line: shape.width,
                 shape: index,
             });
+        } else if dots.len() <= 6
+            && full.w().min(full.h()) <= 2.2
+            && full.w().max(full.h()) > 40.0 * full.w().min(full.h()).max(1.5)
+            && !hollow
+        {
+            // An axis or a rule that is not quite straight.
+            marks.segs.push(Seg {
+                frame: seen,
+                ink,
+                width: full.w().min(full.h()),
+                dashed: false,
+                shape: index,
+            });
         } else if full.w().max(full.h()) <= SPOT {
             marks.spots.push(spot(&dots, full, ink, hollow, index));
         } else if let Some((middle, width)) = (!hollow).then(|| ribbon(&dots)).flatten() {
@@ -571,6 +1005,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
                     width,
                     dash: Vec::new(),
                     shape: index,
+                    soft: shape.traced,
                 });
             }
         } else if !hollow {
@@ -579,6 +1014,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
                 frame: seen,
                 ink,
                 shape: index,
+                soft: shape.traced,
             });
         }
         return;
@@ -630,6 +1066,20 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
         marks.spots.push(spot(&dots, full, ink, true, index));
         return;
     }
+    // An axis with its line, or a frame that is open on one side.
+    if !closed && (3..=5).contains(&dots.len()) && sides(&dots, &full) {
+        for pair in dots.windows(2) {
+            let side = Frame::around(pair.iter().map(|d| (d.x, d.y))).unwrap_or(full);
+            marks.segs.push(Seg {
+                frame: side.meet(&window.grow(0.3)),
+                ink,
+                width: shape.width,
+                dashed,
+                shape: index,
+            });
+        }
+        return;
+    }
     // A larger closed outline is a frame around something.
     if dots.len() >= 2 && !closed {
         marks.traces.push(Trace {
@@ -639,8 +1089,163 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
             width: shape.width,
             dash: shape.dash.clone(),
             shape: index,
+            soft: shape.traced,
         });
     }
+}
+
+/// Every part of the path runs along one side of its frame.
+fn sides(dots: &[Dot], frame: &Frame) -> bool {
+    let on = |a: f32, b: f32, low: f32, high: f32| {
+        (a - b).abs() < 0.1 && ((a - low).abs() < 0.1 || (a - high).abs() < 0.1)
+    };
+    frame.w().min(frame.h()) >= 12.0
+        && dots.windows(2).all(|w| {
+            on(w[0].x, w[1].x, frame.x0, frame.x1) || on(w[0].y, w[1].y, frame.y0, frame.y1)
+        })
+}
+
+/// Lines that stop short of their markers: the pieces from one marker to the
+/// next become one line in the colour of the markers.
+fn links(marks: &mut Marks) {
+    struct Piece {
+        a: (f32, f32),
+        b: (f32, f32),
+        width: f32,
+        dash: Vec<f32>,
+        trace: Option<usize>,
+        seg: Option<usize>,
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (i, t) in marks.traces.iter().enumerate() {
+        if let [p, q] = &t.dots[..] {
+            let (p, q) = if p.x <= q.x { (p, q) } else { (q, p) };
+            pieces.push(Piece {
+                a: (p.x, p.y),
+                b: (q.x, q.y),
+                width: t.width,
+                dash: t.dash.clone(),
+                trace: Some(i),
+                seg: None,
+            });
+        }
+    }
+    for (i, s) in marks.segs.iter().enumerate() {
+        if s.flat() && s.frame.w() > 2.0 {
+            pieces.push(Piece {
+                a: (s.frame.x0, s.frame.cy()),
+                b: (s.frame.x1, s.frame.cy()),
+                width: s.width,
+                dash: if s.dashed { vec![1.0] } else { Vec::new() },
+                trace: None,
+                seg: Some(i),
+            });
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, s) in marks.spots.iter().enumerate() {
+        let size = s.frame.w().max(s.frame.h());
+        let same = |g: &Vec<usize>| {
+            let o = &marks.spots[g[0]];
+            let other = o.frame.w().max(o.frame.h());
+            o.ink == s.ink && o.form.abs_diff(s.form) <= 1 && (other - size).abs() < 0.12 * size
+        };
+        match groups.iter().position(same) {
+            Some(at) => groups[at].push(i),
+            None if groups.len() < 40 => groups.push(vec![i]),
+            None => return,
+        }
+    }
+    if pieces.len() < 2 || pieces.len() > 3000 {
+        return;
+    }
+    let mut gone_traces = vec![false; marks.traces.len()];
+    let mut gone_segs = vec![false; marks.segs.len()];
+    let mut made: Vec<Trace> = Vec::new();
+    for mut group in groups {
+        if !(3..=400).contains(&group.len()) {
+            continue;
+        }
+        group.sort_by(|&a, &b| {
+            marks.spots[a]
+                .frame
+                .cx()
+                .total_cmp(&marks.spots[b].frame.cx())
+        });
+        let mut found: Vec<usize> = Vec::new();
+        for pair in group.windows(2) {
+            let (a, b) = (&marks.spots[pair[0]].frame, &marks.spots[pair[1]].frame);
+            let reach = 1.6 * a.w().max(a.h()) + 1.0;
+            let run = b.cx() - a.cx();
+            let off = |p: (f32, f32)| {
+                (p.1 - a.cy() - (p.0 - a.cx()) / run.max(0.1) * (b.cy() - a.cy())).abs()
+            };
+            let hit = pieces.iter().position(|p| {
+                let near = |x: f32, y: f32, f: &Frame| (x - f.cx()).hypot(y - f.cy()) < reach;
+                p.a.0 > a.cx() - 0.3
+                    && p.b.0 < b.cx() + 0.3
+                    && near(p.a.0, p.a.1, a)
+                    && near(p.b.0, p.b.1, b)
+                    && off(p.a) < 0.8
+                    && off(p.b) < 0.8
+            });
+            found.extend(hit);
+        }
+        // Pieces that reach the middle of the markers join by themselves.
+        let short = |i: &&usize| {
+            let p = &pieces[**i];
+            group.iter().all(|&s| {
+                let f = &marks.spots[s].frame;
+                (f.cx() - p.a.0).hypot(f.cy() - p.a.1) > 0.3
+            })
+        };
+        if found.len() * 10 < (group.len() - 1) * 7
+            || found.iter().filter(short).count() * 2 < found.len()
+        {
+            continue;
+        }
+        for &i in &found {
+            if let Some(t) = pieces[i].trace {
+                gone_traces[t] = true;
+            }
+            if let Some(s) = pieces[i].seg {
+                gone_segs[s] = true;
+            }
+        }
+        let first = &pieces[found[0]];
+        let spots: Vec<&Spot> = group.iter().map(|&i| &marks.spots[i]).collect();
+        let dots: Vec<Dot> = spots
+            .iter()
+            .map(|s| Dot {
+                x: s.frame.cx(),
+                y: s.frame.cy(),
+                node: true,
+            })
+            .collect();
+        let Some(frame) = Frame::around(dots.iter().map(|d| (d.x, d.y))) else {
+            continue;
+        };
+        made.push(Trace {
+            dots,
+            frame,
+            ink: spots[0].ink,
+            width: first.width,
+            dash: first.dash.clone(),
+            shape: spots[0].shape,
+            soft: false,
+        });
+    }
+    let mut at = 0;
+    marks.traces.retain(|_| {
+        at += 1;
+        !gone_traces[at - 1]
+    });
+    at = 0;
+    marks.segs.retain(|_| {
+        at += 1;
+        !gone_segs[at - 1]
+    });
+    marks.traces.extend(made);
 }
 
 /// The middle and the width of a line that was painted as the outline of its
@@ -846,6 +1451,7 @@ fn beads(marks: &mut Marks) {
             width: thin,
             dash: vec![1.0],
             shape: run[0].shape,
+            soft: false,
         });
         gone[from..i].fill(true);
     }

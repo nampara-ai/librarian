@@ -427,3 +427,76 @@ Sizes and licences are those of the model pages. Accuracy claims of the vendors 
 | Laya multilingual | 322M parameters | Apache-2.0 | One-pass choice among options | With the schema work |
 | TinyJev 0.6B | 1.2 GB | MIT | The same | With the schema work |
 | MiniCPM-OCR-Jev | 2B parameters, 4.4 GB | Apache-2.0 | Judge between readings of a region | After the ceiling measurement |
+
+## Charts: a zero and a missing value, 2026-12-28
+
+The question and the first case come from the parallel work on raster charts: `origin/gutenberg/raster-charts` at e0b3a01, case_03 of `tools/bench/raster_charts/generate_cases.py`. One department produced zero units in the second quarter, the other has no figure for the third. The chart reader returned nothing for both. The diagnosis sent with it was right: a printed zero was accepted only where at least three other bars carried numbers that agreed.
+
+`tools/bench/chart_zero.py` repeats the case with five programs, five forms of bar chart, value labels on and off, and zero, missing or both. It adds pages where the zero is drawn as a stroke, printed, both or neither, and decoys: pages with a 0 that means something else. The expected state of every value is worked out by the script.
+
+The supposition to test was that a zero is drawn as a bar of no height, so that no number is needed to tell it from a missing value.
+
+* It holds for matplotlib and LibreOffice. Both write a flat rectangle, and the reader already took it as 0.
+* It fails for ECharts, Vega and Plotly. They draw the flat bar, but Chrome leaves an empty rectangle out of the PDF that it prints. Without a printed number the file is the same for a zero and for a missing value. The cell stays empty, and the JSON says `zero_or_missing`.
+
+| Pages | Values | Before | After |
+| --- | --- | --- | --- |
+| Zero as stroke or printed 0 | 20 zeros | 8 read | 20 read |
+| Decoys | 10 missing values | 1 read as zero | none read as zero |
+| Decoys | 5 zeros | 3 read | 4 read |
+| ECharts, with labels | 10 zeros | 8 read | 10 read |
+| matplotlib, LibreOffice | 40 zeros, 40 missing | all right | all right |
+
+The invented zero was a category called "0". The zero that is still lost stands above a table of the same data, whose rows are taken into the names of the categories.
+
+The first version of the rule cost two pages of the development half: two zeros read from a false axis counted as evidence for that axis. A lone printed zero is now ignored where the numbers at the bars contradict the axis.
+
+## Charts: how far measured values are off, 2026-12-28
+
+`tools/bench/chart_labels.py` compares the values of a chart with the reference tables of ParseBench 2, development half, where the reference says that the page prints the numbers. It does so twice: as the page is, and with the printed numbers hidden, so that every value has to be measured.
+
+| Share off by more than 2 % and the rounding of the label | As the page is | Numbers hidden |
+| --- | --- | --- |
+| Printed values | 1.0 % of 2,428 | |
+| Measured values | 10.7 % of 460, in 25 charts | 5.1 % of 1,996, in 97 charts |
+| of these, bars | 5 of 144 | 10 of 1,100 |
+| of these, lines | 41 of 300 | 41 of 457 |
+| of these, pies | 2 of 4 | 4 of 33 |
+| of these, stacked bars | 1 of 12 | 46 of 398 |
+
+The goal for the first column was well under 10 %. It is not met. 41 of the 49 values are points of lines on two pages of one report, the Digital News Report 2022, pages 11 and 24.
+
+Open question: on these two pages every measured point lies on a whole number to 0.001, for example 21, 57, 62 and 64, where the reference has 22, 59, 64 and 66. The report gives whole per cent. From this I infer that the reference values were read by eye where the page prints none. There is no original data here to decide it, so the values count as differences.
+
+The same check shows a fault of the reader. In 9 of the 14 charts with measured lines in this report the points lie on whole numbers. In the other 5 all points of a chart miss them by nearly the same amount, between 0.10 and 0.46. No tick marks or grid lines were recognised in any of the 14. In the 9 charts the numbers printed at both ends of the lines fixed the axis. In the 5 charts there are none or only two such numbers, so the axis rests on the middle of its labels, which is not the exact place of the value.
+
+One check does not depend on a reference: page 23 of the 10-K report of Apple shows a chart and the table of the same data. The largest difference of 18 measured values is 0.7 on an axis that ends at 300.
+
+**Values that nobody printed.** Smoothed and dashed lines have points between the years. The reader named them as half-years and quarters and gave them values. Now steps finer than the printed ones are used only where the points lie on them. 11 pages of the development half change: Digital News Report 2022, pages 11 and 24; World Inequality Report 2026, pages 23, 43, 105, 106, 107, 108 and 110; `pdf_f270146f8ca7`, page 25; Trade and Development Report 2023, page 22. Three pages keep steps between the printed ones, and their points or bars were checked to lie on them.
+
+**A rule that was taken out again.** A printed number far from the length of its bar was to empty the value. The rule came from one synthetic chart, whose number was cut in two in the file. It took correct numbers from two pages of the development half. Joining the two parts of the number solves the case.
+
+**Known faults.** On page 63 of the Digital News Report, bars drawn over each other are read as a stack, so that 66.7 and 16.7 stand where the page prints 50. On the same page the lines for devices carry names from the legend of the chart beside it. Both charts were read that way before these changes too.
+
+**Wrong output that looks right.** Three pages of the development half are known to give a table that is wrong, and nothing in it tells the reader so. The mark `~` says only that a value was measured.
+
+* SIA State of the Industry Report 2024, page 23: the file paints one line twice. The table shows it as two series, one with the title of the chart as its name and one without a name, and their values differ by less than 1.
+* Digital News Report 2022, page 27: in four rows of the chart by country the last two parts of the bar are missing. A fifth column without a name holds a measured value instead, such as ~93.00% for the Czech Republic, where the page prints 6 and 4.
+* Activate Technology & Media Outlook 2026, page 25: a small ring gets the names "CONSU" and "(H91", which are parts of words printed near it.
+
+They were found by comparing the 18 pages whose tables score lower than before. Pages that were wrong before and after were not looked for in this way.
+
+**Lost against the reader before.** E-Government Survey 2024, page 86: the column for Africa is missing from the table. Its name and values stand as loose text above it. Monthly Treasury Statement June 2025, page 6: the names of the months are missing from one of the charts. VPEG6 Information Memorandum, page 20: two line charts were read and are not found any more. Their grid is drawn cell by cell, and each cell is taken for a plotting area of its own. The page gives the labels as text. Of 1,139 pages that are not in ParseBench 17 have an axis that is cut up like this, and 13 of these are tables or tax forms. The cells must therefore not simply be joined.
+
+## Charts in pictures: a correction, 2026-12-28
+
+A first report said that a JPEG picture keeps about 14 % of the points of a chart. That was an error of the measurement of the picture, not a limit of JPEG. A picture counted as free of loss when nine out of ten similar neighbouring pixels were exactly equal. White paper meets that in a JPEG file as well, so the noise around every edge was read as drawing. The test now compares faint differences between neighbouring pixels with strong ones.
+
+64 synthetic charts, 1,090 values, 150 dots per inch, with the words of the file in place of OCR:
+
+| Picture | Values found | Values right among those written |
+| --- | --- | --- |
+| Without loss | 85.1 % | 76.3 % |
+| JPEG, quality 75 | 72.7 % | 67.5 % |
+
+One value in three wrong is too many. The reader of pictures is not part of the program.

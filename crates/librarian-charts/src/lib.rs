@@ -12,6 +12,7 @@ mod curves;
 mod lattice;
 mod legend;
 mod marks;
+mod months;
 mod names;
 mod num;
 mod pie;

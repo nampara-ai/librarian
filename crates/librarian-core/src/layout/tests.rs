@@ -569,6 +569,7 @@ fn a_chart_that_was_read_takes_the_place_of_the_picture() {
         categories: Vec::new(),
         series: Vec::new(),
         confidence: 0.9,
+        proven: true,
         words: vec![4, 5, 6],
         notes: Vec::new(),
     }];

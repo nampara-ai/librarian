@@ -715,11 +715,10 @@ fn chart_table(chart: &librarian_charts::Chart, headed: bool) -> String {
         out.push_str("</tr>\n");
     }
     out.push_str("</table>");
-    out.push_str(match chart.sources() {
-        (_, 0) => "",
-        (0, _) => "\n\nValues measured from the drawing.",
-        _ => "\n\nValues without a printed label measured from the drawing.",
-    });
+    if chart.sources().1 > 0 {
+        // A table cell has "~" before such a value.
+        out.push_str("\n\n~ measured from the drawing");
+    }
     let notes = lines(&mut chart.notes.iter());
     if !notes.is_empty() {
         out.push_str("\n\n");
@@ -995,19 +994,14 @@ pub fn markdown_with_locations(
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }
-                    let page = sequence[..index]
-                        .iter()
-                        .rev()
-                        .take_while(|e| e.page == element.page)
-                        .copied();
-                    let mut page = page.enumerate();
-                    // The element in front was left out above.
-                    let headed = super::charts::headed(
-                        chart,
-                        page.by_ref()
-                            .filter(|(at, e)| *at > 0 || !super::charts::titles(e, Some(element)))
-                            .map(|(_, e)| e),
-                    );
+                    // A printed title in front was left out above, so the table
+                    // has to show it, whatever other lines say.
+                    let before = &sequence[..index];
+                    let left_out = before
+                        .last()
+                        .is_some_and(|e| super::charts::titles(e, Some(element)));
+                    let page = before.iter().rev().take_while(|e| e.page == element.page);
+                    let headed = !left_out && super::charts::headed(chart, page.copied());
                     piece.push_str(&chart_table(chart, headed));
                 } else if !text.trim().is_empty() {
                     if !piece.is_empty() {
@@ -1137,6 +1131,59 @@ mod tests {
     }
 
     use super::*;
+
+    /// A title was left out of the text for the caption of the table, and out of
+    /// the table because an earlier line had the same word in it.
+    #[test]
+    fn a_chart_title_is_written_once_when_another_line_repeats_it() {
+        let element = |id: &str, role: &str, text: &str, chart: serde_json::Value| {
+            let mut element = serde_json::json!({
+                "id": id, "page": 1, "role": role, "text": text, "order": 0,
+                "bbox": {"x": 0.0, "y": 0.0, "w": 9.0, "h": 9.0},
+                "font_size": 8.0, "bold": false,
+                "origin": "native", "evidence": "layout", "confidence": 1.0,
+            });
+            if !chart.is_null() {
+                element["chart"] = chart;
+            }
+            element
+        };
+        let chart = serde_json::json!({
+            "frame": {"x0": 0.0, "y0": 0.0, "x1": 9.0, "y1": 9.0},
+            "title": {"text": "Germany"}, "axes": [], "confidence": 1.0,
+            "categories": [{"label": {"text": "2022"}}],
+            "series": [{"kind": "line", "values": [
+                {"text": "57%", "number": 57.0, "source": "measured"}]}],
+        });
+        let read = |lines: &[(&str, &str)]| {
+            let mut elements: Vec<_> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, (role, text))| {
+                    element(&format!("e{i}"), role, text, serde_json::Value::Null)
+                })
+                .collect();
+            elements.push(element("chart", "picture", "", chart.clone()));
+            let document = Document {
+                schema: String::new(),
+                format: "pdf".into(),
+                pages: Vec::new(),
+                elements: serde_json::from_value(elements.into()).unwrap(),
+                reading_figures: Vec::new(),
+                routing: Vec::new(),
+                stats: Default::default(),
+                hierarchy: None,
+                references: Vec::new(),
+            };
+            markdown(&document, RenderOptions::default())
+        };
+        let caption = "<caption>Germany</caption>";
+        let repeated = read(&[("paragraph", "News in GERMANY"), ("caption", "Germany")]);
+        assert_eq!(repeated.matches(caption).count(), 1, "{repeated}");
+        assert_eq!(repeated.matches("Germany").count(), 1, "{repeated}");
+        assert!(repeated.contains("<td>~57%</td>"), "{repeated}");
+        assert!(!read(&[("heading", "Germany"), ("paragraph", "Text")]).contains(caption));
+    }
 
     #[test]
     fn a_header_row_in_one_type_keeps_only_type_that_sets_cells_apart() {

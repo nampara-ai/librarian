@@ -10,6 +10,7 @@ mod facsimile;
 mod figures;
 mod forms;
 mod frames;
+mod halo;
 mod illustrations;
 mod indic;
 mod ink;
@@ -1613,6 +1614,7 @@ fn walk<'a>(
                 if let Some(rect) = bounds(chain) {
                     drawn.drawings.push(rect);
                 }
+                drawn.sketch.shade(&object, chain, display);
             }
             PdfPageObject::XObjectForm(form) => {
                 if depth < 8
@@ -2205,9 +2207,12 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false, None)
 }
 
-/// The same with the shapes of every page, for work on the chart reader.
-pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_with(pdf, false, None, scene::Hold::All)
+/// The same with the structure that the author declared and with the shapes of
+/// every page, for work on the chart reader.
+pub fn pdf_drawing(pdfium: &Pdfium, path: &Path) -> Result<DocumentInput> {
+    let tagged = Tagged::open(pdfium, std::fs::File::open(path)?);
+    let pdf = pdfium.load_pdf_from_file(path, None)?;
+    mine_with(&pdf, false, tagged.as_ref(), scene::Hold::All)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2490,6 +2495,8 @@ fn mine_with(
         let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
         let mut shifted = None;
+        let mut painted = halo::Halo::default();
+        let mut repeats = Vec::new();
         for character in chars.iter() {
             if character.index() < consumed_until {
                 continue;
@@ -2646,13 +2653,46 @@ fn mine_with(
                 continue;
             }
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
+            // Font scale along the glyph's y axis is a vector. Using only
+            // d collapses text at 90° and gives a negative size at 180°.
+            let size = character.matrix().map_or_else(
+                |_| character.scaled_font_size().value.abs(),
+                |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
+            );
             let hidden = unpainted(&character);
+            let single =
+                !studio && !hidden && !librarian_core::layout::bidi::kind(c).right_to_left();
+            let origin = character.origin().ok().map(|(x, y)| (x.value, y.value));
+            let copy = origin.filter(|_| single).map(|origin| halo::Copy {
+                text: c,
+                index: character.index(),
+                origin,
+                size,
+                bbox,
+            });
+            let ink = |index: usize| {
+                let color = chars.get(index).ok()?.fill_color().ok()?;
+                Some([color.red(), color.green(), color.blue()])
+            };
+            if let Some(at) = copy.as_ref().and_then(|copy| painted.first(copy, ink)) {
+                // The colour seen is that of the later copy.
+                text_chars -= 1;
+                bad_chars -= u32::from(c == char::REPLACEMENT_CHARACTER);
+                repeats.push(character.index());
+                let ink = ink(character.index());
+                match (words.get_mut(at), current.as_mut()) {
+                    (Some(word), _) => word.ink = ink.or(word.ink),
+                    (None, Some(p)) => p.ink = ink.or(p.ink),
+                    _ => {}
+                }
+                continue;
+            }
             if !hidden
                 && display.upright
                 && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
-                && current
-                    .as_ref()
-                    .is_none_or(|p| tabular::counted(&p.text, p.first_index, character.index()))
+                && current.as_ref().is_none_or(|p| {
+                    tabular::counted(&p.text, p.first_index, character.index(), &repeats)
+                })
             {
                 tabular_digits.push(reading);
             }
@@ -2685,12 +2725,6 @@ fn mine_with(
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
-            // Font scale along the glyph's y axis is a vector. Using only
-            // d collapses text at 90° and gives a negative size at 180°.
-            let size = character.matrix().map_or_else(
-                |_| character.scaled_font_size().value.abs(),
-                |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
-            );
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
@@ -2720,10 +2754,13 @@ fn mine_with(
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = if soft || marker { '-' } else { c };
-            let foot = match character.origin() {
-                Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+            let foot = match origin {
+                Some((x, y)) if rotation == 0 => display.point(x, y).1,
                 _ => bbox.bottom(),
             };
+            if let Some(copy) = copy {
+                painted.add(copy, words.len());
+            }
             if !studio {
                 marks.push(leftward::Mark {
                     text: glyph,
@@ -2873,7 +2910,7 @@ fn mine_with(
 
         check_pale_text(&page, width, height, &mut words, &pale);
         let mut tags = Vec::new();
-        tabular::bind(&mut words, &cells, tabular_digits);
+        tabular::bind(&mut words, &cells, tabular_digits, &repeats);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
@@ -2927,6 +2964,9 @@ fn mine_with(
         added
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
+        if !studio {
+            drawn.sketch.colour(&page, width, height);
+        }
         let overlays = studio.then(|| pdf_overlays(&page, display, width));
         if let Some(survey) = &overlays {
             // Annotation rectangles are only candidates. Require the actual
