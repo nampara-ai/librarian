@@ -418,12 +418,16 @@ impl Reader {
             let plain = node
                 .descendants()
                 .any(|n| n.is("decorative") && n.value("val") == Some("1"));
-            if !small && !plain {
+            if !plain {
                 let described = named(node)
                     .and_then(|n| n.value("descr"))
-                    .unwrap_or_default();
-                self.out
-                    .picture(&described.split_whitespace().collect::<Vec<_>>().join(" "));
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !small || !described.is_empty() {
+                    self.out.picture(&described);
+                }
             }
         }
         let Some(body) = node.part("txBody") else {

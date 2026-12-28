@@ -472,6 +472,13 @@ impl Builder {
         self.written += document.stats.chars_out;
     }
 
+    pub fn elements_undescribed_pictures(&self) -> usize {
+        self.elements
+            .iter()
+            .filter(|e| e.role == Role::Picture && e.text.is_empty())
+            .count()
+    }
+
     pub fn joined(self) -> Rich {
         let mut whole = Rich::default();
         let count: u64 = self

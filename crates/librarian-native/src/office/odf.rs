@@ -996,11 +996,15 @@ impl<'a> Reader<'a> {
         if self.furniture.is_some() {
             return Ok(());
         }
-        if node.value("decorative") == Some("true") || small(node) {
+        if node.value("decorative") == Some("true") {
             return Ok(());
         }
         if node.part("image").is_some() || node.part("object-ole").is_some() {
-            self.out.picture(&described(node));
+            let label = described(node);
+            if small(node) && label.trim().is_empty() {
+                return Ok(());
+            }
+            self.out.picture(&label);
         }
         Ok(())
     }

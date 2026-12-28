@@ -97,7 +97,7 @@ Open **Held for review** on an attached edition. Choose **macOS Vision** or **Pa
 
 Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
 
-PDF figure extraction renders composed page crops rather than raw embedded bitmaps, and figure regions attach touching vector callouts and visible non-field annotations without swallowing tables or running prose. `studio compare` segments differing page pixels into spatially separated `removed`, `added` or `changed` regions linked to overlapping blocks and flags paired `picture` blocks whose rendered pixels differ inside the same crop.
+PDF figure extraction renders composed page crops rather than raw embedded bitmaps, and figure regions attach touching vector callouts and visible non-field annotations without swallowing tables or running prose. `studio compare` segments differing page pixels into spatially separated `removed`, `added` or `changed` regions linked to overlapping blocks and flags paired `picture` blocks whose rendered pixels differ inside the same crop. HTML and office parsers retain explicit non-empty descriptions on small status icons while omitting decorative marks and route unlabelled inline HTML diagrams to `vision`.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 

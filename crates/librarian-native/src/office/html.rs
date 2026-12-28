@@ -34,6 +34,7 @@ struct Walk<'o> {
     hidden: u64,
     depth: u32,
     pages: bool,
+    pending_pictures: usize,
 }
 
 fn element<'a>(node: Knot<'a>) -> Option<&'a Element> {
@@ -287,10 +288,12 @@ pub fn write(text: &str, out: &mut Builder) -> u64 {
         hidden: 0,
         depth: 0,
         pages: false,
+        pending_pictures: 0,
     };
     walk.source = visible(tree.tree.root());
     walk.children(tree.tree.root(), &Setting::default());
     walk.close(&Setting::default());
+    walk.flush_pictures();
     let (source, hidden) = (walk.source, walk.hidden);
     if hidden > 0 {
         out.finding(format!("{hidden} characters of hidden text left out"));
@@ -343,13 +346,24 @@ impl Walk<'_> {
         }
     }
 
+    fn flush_pictures(&mut self) {
+        let count = std::mem::take(&mut self.pending_pictures);
+        for _ in 0..count {
+            self.out.picture("");
+        }
+    }
+
     fn close(&mut self, setting: &Setting) {
         let line = std::mem::take(&mut self.line);
         if line.is_blank() {
+            if setting.furniture.is_none() {
+                self.flush_pictures();
+            }
             return;
         }
         if let Some(role) = setting.furniture {
             self.label = None;
+            self.pending_pictures = 0;
             self.out.add(role, line);
             return;
         }
@@ -361,6 +375,7 @@ impl Walk<'_> {
         } else {
             self.out.add(Role::Paragraph, line);
         }
+        self.flush_pictures();
     }
 
     fn node(&mut self, node: Knot<'_>, setting: &Setting) {
@@ -521,20 +536,49 @@ impl Walk<'_> {
     }
 
     fn image(&mut self, e: &Element, setting: &Setting) {
+        if setting.furniture.is_some() {
+            return;
+        }
+        let decorative = e.attr("alt") == Some("")
+            || matches!(e.attr("role"), Some("presentation" | "none"))
+            || e.attr("aria-hidden") == Some("true");
+        if decorative {
+            return;
+        }
         let side = |name: &str| {
             e.attr(name)
                 .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
         };
         let small =
             side("width").is_some_and(|w| w <= 24.0) || side("height").is_some_and(|h| h <= 24.0);
-        let described = e.attr("alt").unwrap_or_default().trim();
-        if small || setting.furniture.is_some() || e.attr("alt") == Some("") {
+        let described = e
+            .attr("alt")
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                e.attr("aria-label")
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+            })
+            .or_else(|| {
+                if e.attr("alt").is_none() {
+                    e.attr("title").map(str::trim).filter(|v| !v.is_empty())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        // Keep explicit descriptions even on small icons (such as status lamps
+        // beside table records), while still suppressing undescribed <=24px UI chrome.
+        if small && described.is_empty() {
             return;
         }
         if self.line.is_blank() && self.label.is_none() {
             self.out.picture(described);
         } else if !described.is_empty() {
             self.line.mark(described, &setting.style);
+        } else {
+            self.pending_pictures += 1;
         }
     }
 
@@ -581,6 +625,15 @@ impl Walk<'_> {
                     cell.descendants()
                         .filter_map(|n| n.value().as_text())
                         .any(|text| !text.trim().is_empty())
+                        || cell.descendants().filter_map(element).any(|e| {
+                            e.name() == "img"
+                                && e.attr("alt") != Some("")
+                                && !matches!(e.attr("role"), Some("presentation" | "none"))
+                                && e.attr("aria-hidden") != Some("true")
+                                && e.attr("alt")
+                                    .or_else(|| e.attr("aria-label"))
+                                    .is_some_and(|v| !v.trim().is_empty())
+                        })
                 })
                 .count()
         };
@@ -660,6 +713,7 @@ impl Walk<'_> {
         }
         self.close(setting);
         self.out.table(grid.compact());
+        self.flush_pictures();
         self.label = label;
     }
 
@@ -674,6 +728,7 @@ impl Walk<'_> {
             hidden: 0,
             depth: self.depth + 1,
             pages: false,
+            pending_pictures: 0,
         };
         let inner = Setting {
             style: element(node)
@@ -691,6 +746,9 @@ impl Walk<'_> {
         }
         walk.close(&inner);
         self.hidden += walk.hidden;
+        let pending = walk.pending_pictures;
+        let undescribed = held.elements_undescribed_pictures();
+        self.pending_pictures += pending + undescribed;
         held.joined()
     }
 }
@@ -698,4 +756,47 @@ impl Walk<'_> {
 fn within(node: Knot<'_>, names: &[&str]) -> bool {
     node.ancestors()
         .any(|n| element(n).is_some_and(|e| names.contains(&e.name())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::Tier;
+
+    #[test]
+    fn preserves_small_status_alt_suppresses_ornaments_and_flags_inline_unlabelled() {
+        let html = r#"<!doctype html><html><body>
+            <p><img src="o.png" width="16" height="16" alt="">Intro.</p>
+            <p><img src="o.png" width="16" height="16" role="presentation" alt="Skip">Next.</p>
+            <table>
+              <tr><th>Pump</th><th>Status</th></tr>
+              <tr><td>A</td><td><img src="r.png" width="16" height="16" alt="Failed"></td></tr>
+              <tr><td>B</td><td><img src="g.png" width="16" height="16" alt="Operational"></td></tr>
+            </table>
+            <p>Inline diagram: <img src="chart.png" width="400" height="240"></p>
+        </body></html>"#;
+        let mut builder = Builder::new();
+        let source = write(html, &mut builder);
+        builder.source = Some(source);
+        let doc = builder.finish("html");
+        assert_eq!(doc.pages[0].tier, Tier::Vision);
+        let table = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Table)
+            .expect("table");
+        let cell_texts: Vec<&str> = table.cells.iter().map(|c| c.text.as_str()).collect();
+        assert!(cell_texts.contains(&"Failed"), "cells: {cell_texts:?}");
+        assert!(cell_texts.contains(&"Operational"), "cells: {cell_texts:?}");
+        assert!(
+            doc.elements.iter().all(|e| !e.text.contains("Skip")),
+            "role=presentation icon must be omitted"
+        );
+        let undescribed = doc
+            .elements
+            .iter()
+            .filter(|e| e.role == Role::Picture && e.text.is_empty())
+            .count();
+        assert_eq!(undescribed, 1, "inline unlabelled diagram must be emitted");
+    }
 }
