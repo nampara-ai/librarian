@@ -15,8 +15,10 @@
     structure:{name:'Structure',phase:'Inferring layout',unit:'page'}
   };
   const checks={check_paint:'Checking for covered text',check_ink:'Checking OCR against print'};
+  const heldReaders=new Map([['vision','macOS Vision'],['paddle','Paddle OCR']]);
   window.studioRuns=function (api) {
     let savedReread=null;
+    let paddleAssets, heldLabel;
     let current=null, rereadMode=null, last=null, started=0, interval=0, stopping=false, showingPage=false;
     const setup=window.studioSetup({call});
     function time(ms) {return (ms/1000).toFixed(ms<1000?2:1)+' s';}
@@ -50,6 +52,7 @@
       const rereading=phase==='reread' && !!rereadMode;
       let label=checking?checks[step]:model?'Verifying local model':images?'Preparing images':
         saving?'Saving and verifying edition':phases[phase]||labels[current];
+      if (phase==='check_held' && heldLabel) label=heldLabel+' · Page '+page;
       if (rereading) {
         label=saving?(total===0?'Saving unchanged copy':'Saving and verifying copy'):
           total===0?'No eligible work':rereadMode.phase || phases.reread;
@@ -77,7 +80,9 @@
     function start(kind,params) {
       current=kind; stopping=false; showingPage=false; started=performance.now();
       rereadMode=kind==='reread' && !params.planOnly ? rereadModes[params.mode] : null;
-      const label=rereadMode ? rereadMode.phase || 'Preparing reread' : labels[kind];
+      heldLabel=kind==='check-held' ? heldReaders.get(params.reader) : null;
+      const label=heldLabel ? heldLabel+' · Checking held words' :
+        rereadMode ? rereadMode.phase || 'Preparing reread' : labels[kind];
       $('step').textContent='';
       $('phase').textContent=label;
       $('jobMeter').removeAttribute('value');
@@ -108,11 +113,29 @@
       try { return await call('job',{...params,kind}); }
       finally { done(); }
     }
-    async function checkHeld(sheet) {
+    async function checkHeld(sheet,reader) {
       if (current) throw new Error('Finish the current job before checking held words.');
-      const result=await execute('check-held',{...api.pins(),plan_id:sheet.plan_id,mark_revision:sheet.mark_revision});
-      if (result?.cancelled) return null;
-      if (!result?.ok) throw new Error(result?.message || 'Unable to check the printed words. Refresh the review.');
+      if (!heldReaders.has(reader)) throw new Error('Choose a local reader for held words.');
+      const params={...api.pins(),reader,plan_id:sheet.plan_id,mark_revision:sheet.mark_revision};
+      // The optional reader needs the signed kit's own files. Vision needs no preflight.
+      if (reader==='paddle' && paddleAssets!==true) {
+        const check=await checkTools();
+        if (stopping || check?.cancelled) return null;
+        if (!check?.ok) throw new Error(check?.message || 'System check could not verify the local tools.');
+        if (paddleAssets===false) {
+          notice('Paddle OCR files are missing or invalid. Use a Studio package that includes them.',true);
+          return null;
+        }
+        if (paddleAssets!==true) throw new Error('System check could not verify the Paddle OCR files.');
+        const now=api.pins();
+        if (now.project!==params.project || now.revision!==params.revision) throw new Error('Refresh the review before checking held words.');
+      }
+      const result=await execute('check-held',params);
+      if (stopping || result?.cancelled) return null;
+      if (!result?.ok || !result.report) {
+        const reason=result?.message || 'Unable to check the printed words. Refresh the review.';
+        throw new Error(heldReaders.get(reader)+' · '+reason);
+      }
       return result.report;
     }
     async function stage() {
@@ -241,6 +264,7 @@
       if (result.kind==='doctor' && typeof r.rip_ready==='boolean') {
         const present=yes=>yes?'Installed':'Unavailable';
         return [['PDFium',r.rip_ready?'Loaded':'Unavailable'],['Apple Vision helper',present(r.vision_present)],
+          ['Paddle OCR files',r.paddle_assets_present===true?'Present':r.paddle_assets_present===false?'Unavailable':'Unknown'],
           ['Structure models',typeof r.structure_installed==='boolean' ? present(r.structure_installed) : 'Unknown'],
           ['GGUF scorer',present(r.ranker_present)],['GGUF generation engine',present(r.server_present)]];
       }
@@ -367,7 +391,9 @@
       // Inventory verifies installed models. A successful inference still
       // depends on the engine being able to load the selected files.
       window.studioSetup.structureInstalled=undefined;
+      paddleAssets=undefined;
       const result=await execute('doctor',{});
+      if (result?.ok && !result.cancelled && !stopping) paddleAssets=result.report?.paddle_assets_present;
       const installed=result?.report?.structure_installed;
       if (!result?.cancelled && typeof installed==='boolean') {
         window.studioSetup.structureInstalled=installed;
@@ -493,7 +519,7 @@
       return setup.ocrGap(info.summary?.pages,info.pendingOcrCount);
     }
     paintModel();
-    return {run,stage,checkHeld,progress,cancel,ocrGap,active:()=>current,
+    return {run,stage,checkHeld,heldReaders,paddleAssets:()=>paddleAssets,progress,cancel,ocrGap,active:()=>current,
       forgetReread(){ savedReread=null; },clear(){
       last=null; $('resultLink').hidden=true;
     }};

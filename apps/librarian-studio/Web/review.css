@@ -16,6 +16,9 @@
 .rv-head { border-bottom: 1px solid var(--line); }
 .rv-foot:not(:empty) { border-top: 1px solid var(--line); }
 .rv-filter { width: 100%; min-width: 0; }
+.rv-readers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.rv-finding { flex-basis: 100%; }
+.rv-finding b { font-weight: 500; color: var(--text); }
 .rv-match { display: grid; gap: 6px; padding: 0 10px 10px; }
 .rv-pane .rv-match button, .rv-pane button.rv-filter {
   height: auto;

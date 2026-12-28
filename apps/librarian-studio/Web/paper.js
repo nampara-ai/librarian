@@ -364,15 +364,24 @@
       const slots=[...(markers.words||[]),...(markers.other_words||[])];
       const r=clipped(bounds(wordBoxes(slots)) || markers.rect,page.width,page.height);
       if (!r) { lens.hidden=true; return; }
+      // A raised_mark finding uses consecutive source slots. Include the
+      // baseline in the strip, keeping the outline on the disputed ink.
+      let line=r;
+      if (markers.raisedMark) {
+        const i=markers.words[0], neighbors=wordBoxes([i-1,i+1]);
+        if (neighbors.length===2) line=clipped(bounds([r,...neighbors]),page.width,page.height) || r;
+      }
       lens.hidden=false;
       const w=windowBox.clientWidth,h=windowBox.clientHeight;
-      const factor=Math.max(.01,Math.min(5.5,36/r.h,(w-24)/r.w,(h-16)/r.h));
+      const factor=Math.max(.01,Math.min(5.5,36/r.h,(w-24)/r.w,(h-16)/line.h));
       const shift=(start,span,total,extent)=> {
         const size=total*factor;
         return size<extent ? (extent-size)/2 : clip(extent/2-(start+span/2)*factor,extent-size,0);
       };
-      const x=shift(r.x,r.w,page.width,w);
-      const y=shift(r.y,r.h,page.height,h);
+      // Center the mark when the full words would run off the strip.
+      const across=line.w*factor<=w-24 ? line : r;
+      const x=shift(across.x,across.w,page.width,w);
+      const y=shift(line.y,line.h,page.height,h);
       if (detail.src!==scan.src) detail.src=scan.src;
       detail.style.cssText='width:'+page.width*factor+'px;height:'+page.height*factor+'px;left:'+x+'px;top:'+y+'px';
       const rect={x:x+r.x*factor,y:y+r.y*factor,w:r.w*factor,h:r.h*factor};
@@ -384,12 +393,25 @@
       markers=null;
       highlight();
     }
+    // A page can open without word coordinates if its full reply was too
+    // large. Showing the page alone cannot attest to the selected words.
+    const markerLimit=1500;
+    function locatedWords(question) {
+      if (!question.words?.length) return false;
+      return [question.words,question.other_words || []].every(group=>
+        group.length<=markerLimit && group.every(i=>Number.isSafeInteger(i) && i>=0 &&
+          clipped(page.words?.[i]?.bbox,page.width,page.height)));
+    }
     async function located(question) {
       const before=seq;
       await firstFrame;
       if (seq!==before || markers!==question || mode!=='source' || !page) return false;
       if (!visible) {
         notice('Refresh to load the original page before reviewing this item.',true);
+        return false;
+      }
+      if (!locatedWords(question)) {
+        notice('The PDF could not highlight every word in this reading. Inspect the original before editing.',true);
         return false;
       }
       return true;
@@ -408,7 +430,7 @@
       if (rect && visible && !crop && !draw && !drag?.next) layer(hints,'cell-focus',rect);
       if (!page || !markers || crop) return;
       const add=(slots,cls)=>{
-        for (const r of wordBoxes(slots).slice(0,1500)) layer(hints,cls,r);
+        for (const r of wordBoxes(slots).slice(0,markerLimit)) layer(hints,cls,r);
       };
       add(markers.words,'marker'); add(markers.other_words,'marker competing');
       if (markers.rect) layer(hints,'marker target',markers.rect);
@@ -768,7 +790,7 @@
     });
     window.addEventListener('blur',()=>{ hold=false; cancelDrag(); updateTool(); });
     function shows(question,model,block) {
-      return visible && mode==='source' && page===model && markers===question && selected===block &&
+      return visible && mode==='source' && page===model && markers===question && selected===block && locatedWords(question) &&
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
     return {load,hide,select,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
