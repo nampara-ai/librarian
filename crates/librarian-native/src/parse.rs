@@ -22,6 +22,7 @@ mod scans;
 mod shapes;
 mod sheets;
 mod spacing;
+mod supplementary;
 pub(crate) mod symbols;
 mod transcript;
 pub(crate) use frames::tiff_frames;
@@ -2094,13 +2095,21 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 });
             }
         };
-        let mut fraction_end = 0;
+        let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
-            if character.index() < fraction_end {
+            if character.index() < consumed_until {
                 continue;
             }
-            let mut c = character.unicode_char().unwrap_or('\0');
+            let raw = character.unicode_value();
+            let mut c = if let Some(c) = char::from_u32(raw) {
+                c
+            } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
+                consumed_until = character.index() + 2;
+                c
+            } else {
+                '\0'
+            };
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
             // printed but undecodable glyph so a local reread can address it.
@@ -2180,7 +2189,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 && let Some((end, digits)) =
                     read_stacked_fraction(p, &chars, &character, bbox, &to_rect)
             {
-                fraction_end = end;
+                consumed_until = end;
                 text_chars += digits;
                 // The slash sits on the normal text baseline. A standalone
                 // fraction otherwise inherits the small, raised numerator.
