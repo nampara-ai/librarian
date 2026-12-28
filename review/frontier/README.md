@@ -285,6 +285,14 @@ ONNX Runtime keeps the threads of a model busy while they wait for work. Since b
 
 A third less processor time, and the results are the same byte for byte. Wall time shows no clear difference, and an idle machine was not measured. The 8-bit layout model alone took 2.65 s of processor time per page before and 0.88 s after.
 
+## The page layout model: its cost and its two files, 2026-12-28
+
+Section 7.18 of `docs/PARSING_FOUNDATION.md` has the figures. In short:
+
+* **PP-DocLayoutV4 is slower than Heron**, by about 30 % of the structure stage. The cheap levers are used up. Threads sleep now. The input is fixed at 800 by 800 pixels in both published files. Treating denormal numbers as zero changes nothing, 0.90 s of processor time either way. An output that the parser never reads costs about 2 %. No single operator stands out. A profile by the clock seemed to show slow ones, but on a busy machine that only shows where the process waited.
+* **The 8-bit file loses a little.** On 428 pages of DocLayNet with regions marked by people: 0.0045 less F1 per page, standard error 0.0028. On the development half: 0.0051 less on `layout`, standard error 0.0029, and 0.0029 less on `layout2`, standard error 0.0025. All three point the same way, so a small loss is likely. It is not a shift that a limit could correct: the scores differ by chance around zero, and text turns into headings as often as headings into text. The file was kept by a rule set before the count was complete: go back if the loss reaches twice its standard error.
+* **The number of workers stays.** Ten scans with OCR and all models, five rounds: two workers were 0.7 to 1.5 times as fast as one, four workers 0.9 to 1.8 times. Four gained only while the machine was calmer. Peak memory 1.4, 2.2 and 3.2 GB.
+
 ## In progress
 
 | Workstream | Idea | Local branch |

@@ -1079,6 +1079,29 @@ Learning gives more right values and also more wrong ones. The gain comes from p
 
 `tools/bench/pointing/` holds the scripts, and its README names the steps.
 
+### 7.18 Page layout model, 2026-12-28
+
+PP-DocLayoutV4 replaces the Heron layout model. It needs more processor time. Ten native pages were parsed by both programs by turns, with one worker and in four rounds:
+
+| Processor time per page | Heron | PP-DocLayoutV4, 8 bits |
+| --- | --- | --- |
+| `parse --structure=all` | 2.30 s | 2.69 s |
+| Of which the structure stage | 1.25 s | 1.64 s |
+
+Wall time showed no clear difference. The computer was busy with other work during these runs.
+
+The model is published in two files, one in floating point and one with convolutions in 8 bits. Both read 428 pages from the training part of DocLayNet, whose regions were marked by people. This compares the two files alone. The parser takes no part in it. A region is found when the model marks one of the same kind there and the two have at least half of their joint area in common.
+
+| | Floating point | 8 bits |
+| --- | --- | --- |
+| Agreement per page (F1) | 0.8410 | 0.8365 |
+| Regions of the page found | 0.8809 | 0.8795 |
+| Regions of the model that are right | 0.8471 | 0.8463 |
+| Processor time per page, model alone | 1.51 s | 1.00 s |
+| Size of the file | 137 MB | 63 MB |
+
+The difference in agreement is 0.0045 with a standard error of 0.0028. The parser uses the 8-bit file. On the development half of the two collections of section 7.12, read with `--ocr --structure=all`, `layout` scored 0.7869 and `layout2` 0.9063. With the regions of the floating-point file the same pages gave 0.7920 and 0.9091.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
