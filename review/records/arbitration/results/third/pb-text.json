@@ -1,0 +1,74 @@
+{
+  "receipts_sha256": {},
+  "run": {
+    "inputs": {
+      "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+      "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+      "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+      "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+      "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+      "election.py": "f48ea7a2aad8eaa36302ac08cc247ff401d0f1991658976f278217cc68040b70",
+      "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+      "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+      "fragments.py": "e614e5a5207cc285a85da5e7bf368cf2912b51971695c65631e44d736f7d67e2",
+      "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+      "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+      "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+      "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+      "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+      "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+      "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+      "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+      "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+      "run.py": "e80dfa6a9e17c4038c9bdaa0ad95e39238d87cf3b1c8a710774193a9da560f74",
+      "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+      "strips.py": "157bafc06cb29a951665f8d16d83d92bbef71c1e5a8434ddbacf09109d938f26"
+    },
+    "layout_set": "6d60158c1b381db2477b257797193cd6f7bbd54e2ba961b62c9d74018a7062d9",
+    "outputs": {
+      "decision": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+      "finance": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+      "native": "c66e6e43ea48557ffc5bc3147cc24dd9a807453d0d5588e5a0f4f8c221028b83"
+    },
+    "seconds": {
+      "arbitration": 3.520326720914454,
+      "finance": 2.057345098000951,
+      "native": 9.105017744004726,
+      "total": 20.96850195400475
+    },
+    "stats": {
+      "changed_documents": 0
+    },
+    "totals": {
+      "decision": {
+        "arithmetic_scope_ambiguous": 2,
+        "documents": 507,
+        "figures": 18,
+        "limits": 0,
+        "pages": 509,
+        "tables": 2,
+        "withheld": 6,
+        "words": 163
+      },
+      "finance": {
+        "arithmetic_scope_ambiguous": 2,
+        "documents": 507,
+        "figures": 18,
+        "limits": 0,
+        "pages": 509,
+        "tables": 2,
+        "withheld": 6,
+        "words": 163
+      },
+      "native": {
+        "documents": 507,
+        "figures": 39,
+        "limits": 0,
+        "pages": 509,
+        "tables": 4,
+        "withheld": 0,
+        "words": 39
+      }
+    }
+  }
+}
