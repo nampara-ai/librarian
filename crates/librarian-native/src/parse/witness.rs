@@ -200,6 +200,10 @@ impl Specimens {
             "Courier-Bold",
             "Helvetica-Oblique",
             "Times-Italic",
+            "Courier-Oblique",
+            "Courier-BoldOblique",
+            "Helvetica-BoldOblique",
+            "Times-BoldItalic",
         ];
         let mut fonts = String::new();
         let mut content = String::new();
@@ -216,7 +220,7 @@ impl Specimens {
         for (i,body) in [
             "<</Type/Catalog/Pages 2 0 R>>".to_string(),
             "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
-            format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 120 180]/Resources<</Font<<{fonts}>>>>/Contents 4 0 R>>"),
+            format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 120 270]/Resources<</Font<<{fonts}>>>>/Contents 4 0 R>>"),
             format!("<</Length {}>>\nstream\n{content}endstream",content.len())
         ].iter().enumerate(){
             writeln!(refs,"{:010} 00000 n ",pdf.len())?;
