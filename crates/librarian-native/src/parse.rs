@@ -3,6 +3,7 @@
 //! model calls.
 mod clip;
 mod decoding;
+mod downward;
 mod face;
 mod facsimile;
 mod forms;
@@ -2214,6 +2215,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+            } else if downward::present(&words) {
+                downward::rebuild(display, &chars, &marks, &mut words, &mut cells);
             }
             spacing::mend(&mut words, &cells, |first| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
