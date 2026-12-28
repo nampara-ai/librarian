@@ -71,6 +71,7 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
         observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -115,6 +116,7 @@ fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
         observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -161,6 +163,7 @@ fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
         observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -721,6 +724,7 @@ fn a_group_can_take_two_separate_bands_on_one_line() {
     let stats = DocStats::measure(std::iter::once(&page));
     let ctx = Ctx {
         observed: None,
+        whole: &[],
         page: &page,
         fonts: &[],
         stats: &stats,
@@ -788,6 +792,7 @@ fn wrapped_column_names_keep_their_words_and_the_existing_body() {
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
             observed: None,
+            whole: &[],
             page: &page,
             fonts: &[],
             stats: &stats,
@@ -820,6 +825,7 @@ fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) 
     let stats = text::DocStats::measure(std::iter::once(input));
     let ctx = text::Ctx {
         observed: None,
+        whole: &[],
         page: input,
         fonts: &[],
         stats: &stats,
