@@ -855,6 +855,28 @@ impl Course {
     }
 }
 
+/// Whether the entries of a line beside its label are amounts. Such a line is
+/// no part of a heading.
+fn counted(ctx: &Ctx, line: &Course) -> bool {
+    let beside = line.parts.iter().filter(|p| p.from > 0);
+    let entries: Vec<String> = beside.map(|p| text_of(ctx, &p.words)).collect();
+    let word = |part: &str| part.chars().nth(1).is_some();
+    let named = |text: &String| text.split(|c: char| !c.is_alphabetic()).any(word);
+    !entries.iter().any(named) && entries.iter().any(|text| amount(text))
+}
+
+/// "$ 4,466", "2,010" and "€12.5", but not "2012", "1.2" or "$000".
+fn amount(text: &str) -> bool {
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let bare = text.trim_matches(|c: char| !c.is_ascii_digit());
+    let whole = bare.split('.').next().unwrap_or_default();
+    let mut groups = whole.split(',');
+    let first = groups.next().is_some_and(|g| g.len() <= 3 && digits(g));
+    let rest: Vec<&str> = groups.collect();
+    let grouped = first && !rest.is_empty() && rest.iter().all(|g| g.len() == 3 && digits(g));
+    grouped || text.contains(['$', '€', '£', '¥']) && text.contains(|c| ('1'..='9').contains(&c))
+}
+
 fn worded(text: &str) -> bool {
     text.chars().any(char::is_alphabetic)
 }
@@ -866,7 +888,9 @@ impl Plan {
             .iter()
             .map(super::super::judge::crown)
             .collect();
-        depth(&crowns)
+        let head = depth(&crowns);
+        let mut lines = self.courses[..head].iter();
+        lines.position(|line| counted(ctx, line)).unwrap_or(head)
     }
 
     fn stacked(self, ctx: &Ctx) -> Vec<Self> {
@@ -1600,6 +1624,16 @@ fn merge_stub(table: &mut TableNode) {
 mod tests {
     use super::*;
     use crate::layout::{PageInput, text::DocStats};
+
+    #[test]
+    fn an_amount_is_told_from_a_year_and_a_unit() {
+        for text in ["$ 4,466", "(2,010)", "€12.5", "14,351,115", "1,008.5%"] {
+            assert!(amount(text), "{text}");
+        }
+        for text in ["2012", "1.2", "$000", "($)", "31,", "—", "1,2"] {
+            assert!(!amount(text), "{text}");
+        }
+    }
 
     #[test]
     fn a_wide_label_above_narrow_values_stays_in_its_column() {
