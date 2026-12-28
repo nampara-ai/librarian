@@ -728,6 +728,76 @@ fn page_elements(
             atoms.push(Node::Table(table));
         }
     }
+    // An inferred field can run across two independent ruled tables
+    // with a note between them. Neither grid owns the other's words.
+    if learned && grids.len() <= 128 && fields.len() <= 64 {
+        for field in &fields {
+            let mut frames = grids.iter().filter(|g| {
+                !g.rows_only
+                    && !g.ambiguous
+                    && g.rows >= 3
+                    && g.cols >= 3
+                    && g.bbox.intersection_area(&field.bbox) > 0.80 * g.bbox.area()
+            });
+            let (Some(mut a), Some(mut b), None) = (frames.next(), frames.next(), frames.next())
+            else {
+                continue;
+            };
+            if a.bbox.y > b.bbox.y {
+                std::mem::swap(&mut a, &mut b);
+            }
+            let (u, v) = (a.bbox, b.bbox);
+            let gap = v.y - u.bottom();
+            if a.cols == b.cols
+                || gap < 6.
+                || gap > u.h.min(v.h) * 0.8
+                || (u.x - v.x).abs() > 3.
+                || (u.right() - v.right()).abs() > 3.
+                || [u, v].iter().any(|r| {
+                    figure_caption(r) == Some(true)
+                        || figures
+                            .iter()
+                            .chain(&table_boxes)
+                            .any(|f| r.intersection_area(f) > 0.)
+                        || grids.iter().any(|g| {
+                            !g.rows_only && g.bbox != *r && g.bbox.intersection_area(r) > 0.
+                        })
+                })
+            {
+                continue;
+            }
+            let between = Rect::from_edges(u.x, u.bottom(), u.right(), v.y);
+            if !page.words.iter().zip(&available).any(|(w, &ok)| {
+                ok && between.contains_center(&w.bbox)
+                    && w.text.chars().filter(|c| c.is_alphabetic()).count() >= 3
+            }) {
+                continue;
+            }
+            let get = |g: &super::lattice::Grid| {
+                let mut t = from_grid(ctx, g, &available)?;
+                split_columns(ctx, &mut t);
+                if finer(page, &t) {
+                    split_rows(ctx, &mut t)
+                }
+                (t.filled() && complete_records(ctx, &t, &available)).then_some(t)
+            };
+            let (Some(top), Some(bottom)) = (get(a), get(b)) else {
+                continue;
+            };
+            let ids = top.words().collect::<HashSet<_>>();
+            if bottom.words().any(|id| ids.contains(&id)) {
+                continue;
+            }
+            for t in [top, bottom] {
+                for id in t.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                table_boxes.push(t.bbox);
+                atoms.push(Node::Table(t));
+            }
+        }
+    }
     let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
         if table_boxes[..proposed]
@@ -805,6 +875,25 @@ fn page_elements(
                     gathered += field.words;
                     covered += inside;
                 }
+            }
+            // Separate rules drawn below amounts in unrelated schedules
+            // do not establish a tall table in just one numeric column.
+            if grid.rows_only
+                && grid.bbox.h > 2.5 * grid.bbox.w
+                && fields
+                    .iter()
+                    .zip(&inside)
+                    .filter(|(f, n)| {
+                        **n >= 2
+                            && f.bbox.w > 2.5 * grid.bbox.w
+                            && f.bbox.h < 0.6 * grid.bbox.h
+                            && f.bbox.overlap_x(&grid.bbox) > 0.65 * grid.bbox.w
+                    })
+                    .take(2)
+                    .count()
+                    == 2
+            {
+                continue;
             }
             if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
                 continue;
