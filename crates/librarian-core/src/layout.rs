@@ -295,6 +295,8 @@ pub enum OverlayKind {
     Other,
 }
 
+pub const BAR: &str = "█████";
+
 pub const MAX_OVERLAY_ITEMS: usize = 2048;
 /// Bound traversal separately. Links occupy PDF annotation slots.
 pub const MAX_ANNOTATION_SLOTS: usize = 16_384;

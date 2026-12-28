@@ -4,7 +4,7 @@ use super::{
     docx,
     draft::{self, Draft, Merge, Revision, Row, Story, escaped},
     escher::{self, Figure},
-    styles::{Look, Shape},
+    styles::{self, Ground, Look, Shade, Shape},
 };
 use anyhow::{Context, Result, bail, ensure};
 use librarian_core::layout::{Document, Placed};
@@ -180,7 +180,40 @@ impl Run {
                 0x083b => look.caps = toggled(operand, base.caps),
                 0x083c => look.hidden = toggled(operand, base.hidden),
                 0x2a3e => look.underline = Some(on && first != 5),
-                0x2a0c => look.highlight = Some(on),
+                0x2a0c => {
+                    look.highlight = Some(on);
+                    look.ground = Some(match first {
+                        1 => Ground::Highlighted,
+                        _ => Ground::Light,
+                    });
+                }
+                0xca71 if operand.len() == 10 => {
+                    let back = &operand[4..8];
+                    let dark = back[..3].iter().all(|p| i32::from(*p) <= styles::DARK);
+                    if look.ground != Some(Ground::Highlighted) {
+                        look.ground = Some(if dark && back[3] != 0xff {
+                            Ground::Shaded
+                        } else {
+                            Ground::Light
+                        });
+                    }
+                }
+                0x2a42 => {
+                    look.ink = Some(match first {
+                        0 => Shade::Automatic,
+                        1 => Shade::Dark,
+                        _ => Shade::Light,
+                    });
+                }
+                0x6870 => {
+                    look.ink = Some(match operand {
+                        [_, _, _, 0xff] => Shade::Automatic,
+                        [parts @ .., _] if parts.iter().all(|p| i32::from(*p) <= styles::DARK) => {
+                            Shade::Dark
+                        }
+                        _ => Shade::Light,
+                    });
+                }
                 0x2a48 => {
                     look.raised = Some(match first {
                         1 => 1,

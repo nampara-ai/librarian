@@ -416,6 +416,8 @@ If more than three fifths of the paragraphs qualify, none is taken. The levels f
 
 **What is left out.** Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these, and the number of changes and comments not shown, is reported in the routing reasons of the page. Embedded documents are read only with the attachments option. Without it their number is reported on the first page.
 
+**Blackened text.** In Word, RTF and OpenDocument text files, words whose colour is stated as black or nearly black on a black highlight or shading cannot be read on the page. They are written as `█████`, and their number is reported. Words with a black highlight and no stated colour are kept, because programs differ in how they show them. In Word and RTF files their number is reported too. Light words on a dark ground are ordinary text.
+
 **Accounting.** The letters and digits of the text parts of the file are counted separately from the reading. The count must equal the number written. A difference is reported as a finding with the tier `review`.
 
 **Damage.** When a part of a file cannot be read or is missing, for example one slide, one sheet, a header or a chart, the rest of the file is read and the part is named in a finding. A file whose main part cannot be read is refused.
