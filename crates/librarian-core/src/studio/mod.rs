@@ -837,3 +837,121 @@ impl SourceMap {
         detached
     }
 }
+
+/// Project the live document hierarchy and governed passage extents directly from
+/// the current visible editable blocks in `map`. Manual heading edits, level
+/// changes, splits, and deletions update the tree immediately.
+pub fn hierarchy(map: &SourceMap) -> crate::layout::Hierarchy {
+    let visible: Vec<Element> = map
+        .blocks
+        .iter()
+        .filter(|b| b.visible())
+        .map(|b| b.element.clone())
+        .collect();
+    crate::layout::hierarchy::from_elements(&visible)
+}
+
+/// Resolve cross-references against the current visible blocks and live hierarchy
+/// in `map`.
+pub fn references(map: &SourceMap) -> Vec<crate::layout::CrossReference> {
+    let visible: Vec<Element> = map
+        .blocks
+        .iter()
+        .filter(|b| b.visible())
+        .map(|b| b.element.clone())
+        .collect();
+    let h = crate::layout::hierarchy::from_elements(&visible);
+    crate::layout::references::resolve(&map.input, &visible, &h)
+}
+
+#[cfg(test)]
+mod hierarchy_tests {
+    use super::*;
+
+    #[test]
+    fn live_studio_hierarchy_and_references_follow_manual_level_edits() {
+        let mut h1 = piece(
+            "b1".into(),
+            1,
+            Role::Heading,
+            Rect {
+                x: 54.,
+                y: 50.,
+                w: 200.,
+                h: 14.,
+            },
+            "1. Scope".into(),
+        );
+        h1.level = Some(2);
+        h1.order = 0;
+        let mut h2 = piece(
+            "b2".into(),
+            1,
+            Role::Heading,
+            Rect {
+                x: 54.,
+                y: 90.,
+                w: 200.,
+                h: 12.,
+            },
+            "1.1 Details".into(),
+        );
+        h2.level = Some(3);
+        h2.order = 1;
+        let mut p1 = piece(
+            "b3".into(),
+            1,
+            Role::Paragraph,
+            Rect {
+                x: 54.,
+                y: 120.,
+                w: 300.,
+                h: 10.,
+            },
+            "See Section 1.1 for limits.".into(),
+        );
+        p1.order = 2;
+
+        let mut map = SourceMap {
+            schema: Format::V1,
+            source: Source {
+                name: "test.pdf".into(),
+                bytes: 1,
+                blake3: "0".into(),
+            },
+            input: DocumentInput {
+                format: "pdf".into(),
+                pages: vec![PageInput {
+                    number: 1,
+                    width: 612.,
+                    height: 792.,
+                    ..Default::default()
+                }],
+                fonts: vec![],
+                outline: vec![],
+            },
+            coverage: vec![],
+            routing: vec![],
+            stats: Stats::default(),
+            blocks: vec![
+                Block::new(h1, Layer::Content),
+                Block::new(h2, Layer::Content),
+                Block::new(p1, Layer::Content),
+            ],
+            findings: vec![],
+        };
+
+        let before = hierarchy(&map);
+        let n2 = before.nodes.iter().find(|n| n.element_id == "b2").unwrap();
+        assert_eq!(n2.parent_id.as_deref(), Some("b1"));
+        let refs = references(&map);
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].targets[0].element_id.as_deref(), Some("b2"));
+
+        // Promote b2 to level 2 manually — live hierarchy immediately detaches it to root.
+        map.blocks[1].element.level = Some(2);
+        let after = hierarchy(&map);
+        let n2_after = after.nodes.iter().find(|n| n.element_id == "b2").unwrap();
+        assert_eq!(n2_after.parent_id, None);
+    }
+}

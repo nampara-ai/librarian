@@ -461,15 +461,23 @@ pub fn sections(lines: &[Line], target: usize) -> Vec<Section> {
     }
     let mut ranges = Vec::new();
     cut(lines, &total, 0, lines.len(), target, &mut ranges);
-    // Merge small neighbours.
+    // Merge small neighbours unless the second range opens a heading at least as
+    // high as the first range's opening heading (crossing into a new parent/article).
     let mut merged: Vec<(usize, usize)> = Vec::new();
     for (a, b) in ranges {
         if let Some(last) = merged.last_mut()
             && (total(last.0, last.1) < target / 2 || total(a, b) < target / 2)
             && total(last.0, b) <= target
         {
-            last.1 = b;
-            continue;
+            let crosses_major = match (&lines[last.0].kind, &lines[a].kind) {
+                (Kind::Heading { level: l1 }, Kind::Heading { level: l2 }) => *l2 <= *l1,
+                (_, Kind::Heading { level: l2 }) => *l2 <= 2,
+                _ => false,
+            };
+            if !crosses_major {
+                last.1 = b;
+                continue;
+            }
         }
         merged.push((a, b));
     }
@@ -479,14 +487,18 @@ pub fn sections(lines: &[Line], target: usize) -> Vec<Section> {
     let mut cursor = 0;
     for (a, b) in merged {
         while cursor < a {
-            if let Kind::Heading { level } = lines[cursor].kind {
+            if !lines[cursor].deleted
+                && let Kind::Heading { level } = lines[cursor].kind
+            {
                 outline.retain(|(l, _)| *l < level);
                 outline.push((level, lines[cursor].text.clone()));
             }
             cursor += 1;
         }
         let mut path: Vec<String> = outline.iter().map(|(_, t)| t.clone()).collect();
-        if let Kind::Heading { level } = lines[a].kind {
+        if !lines[a].deleted
+            && let Kind::Heading { level } = lines[a].kind
+        {
             let keep = outline.iter().filter(|(l, _)| *l < level).count();
             path.truncate(keep);
             path.push(lines[a].text.clone());
@@ -499,6 +511,29 @@ pub fn sections(lines: &[Line], target: usize) -> Vec<Section> {
         });
     }
     result
+}
+
+/// Governing heading path (outermost first) at pad index `at`, skipping deleted lines.
+/// Safe to recompute after manual edits, `heading` ops, or `split`.
+pub fn path_at(lines: &[Line], at: usize) -> Vec<String> {
+    let mut outline: Vec<(u8, String)> = Vec::new();
+    for line in lines.iter().take(at.min(lines.len())) {
+        if line.deleted {
+            continue;
+        }
+        if let Kind::Heading { level } = line.kind {
+            outline.retain(|(l, _)| *l < level);
+            outline.push((level, line.text.clone()));
+        }
+    }
+    if let Some(line) = lines.get(at)
+        && !line.deleted
+        && let Kind::Heading { level } = line.kind
+    {
+        outline.retain(|(l, _)| *l < level);
+        outline.push((level, line.text.clone()));
+    }
+    outline.into_iter().map(|(_, t)| t).collect()
 }
 
 /// One edit command. Unused fields are empty or zero.
@@ -1445,5 +1480,44 @@ mod tests {
         let cut = sections(&lines, 500);
         assert_eq!(cut.len(), 4);
         assert_eq!(cut.iter().map(|s| s.words).sum::<usize>(), 2000);
+    }
+
+    #[test]
+    fn sections_respect_higher_heading_boundaries_and_path_at_tracks_edits() {
+        let blocks = vec![
+            block("# A. Coverage"),
+            block("## 1. Covered Property"),
+            block(&"word ".repeat(300)),
+            block("## 2. Short Extension"),
+            block(&"word ".repeat(30)),
+            block("# B. Exclusions"),
+            block("## 1. Governmental Action"),
+            block(&"word ".repeat(300)),
+        ];
+        let mut lines = pad(&blocks).unwrap();
+        // Even with a small section target, "## 2. Short Extension" must NEVER merge into "# B. Exclusions".
+        let cut = sections(&lines, 400);
+        let b_idx = lines
+            .iter()
+            .position(|l| l.text == "B. Exclusions")
+            .unwrap();
+        assert!(
+            cut.iter()
+                .any(|s| s.start == b_idx && s.path == ["B. Exclusions"]),
+            "higher-level heading B. Exclusions must start its own section with clean path"
+        );
+        let gov_body = lines.len() - 1;
+        assert_eq!(
+            path_at(&lines, gov_body),
+            ["B. Exclusions", "1. Governmental Action"]
+        );
+
+        // Deleting a heading updates path_at immediately.
+        let gov_head = lines
+            .iter()
+            .position(|l| l.text == "1. Governmental Action")
+            .unwrap();
+        lines[gov_head].deleted = true;
+        assert_eq!(path_at(&lines, gov_body), ["B. Exclusions"]);
     }
 }
