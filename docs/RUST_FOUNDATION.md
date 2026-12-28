@@ -909,7 +909,7 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 ### 6.1 Parsing
 
-**Grouped amounts.** A table with horizontal rules can have a centered heading above several named columns. The parser checks adjacent amounts in at least two rows for each gap. It keeps a group when the heading positions allow a single division of the columns. A sparse row can keep empty cells. Check the group names and amounts against the source page.
+**Amounts between horizontal rules.** The parser checks adjacent amounts in at least two rows for each gap. A sparse row can keep empty cells. A table can have a blank corner above the row labels and a centered heading above several columns. The parser checks that each amount stays under one column name and that the headings allow a single grouping. Check the names, periods and amounts against the source page.
 
 The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
 

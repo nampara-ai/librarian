@@ -308,8 +308,6 @@ For scanned tables, combine `--ocr=selective` with `--structure=all` to use loca
 For doubtful lines, `--ocr=careful` checks local vision proposals against the earlier word positions. Omitted words stay in place. Unsupported formula commands can cause a whole line to keep its earlier reading. Review critical values against the original.
 
 
-**Grouped amounts.** A table with horizontal rules can have a centered heading above several named columns. The parser checks adjacent amounts in at least two rows for each gap. It keeps a group when the heading positions allow a single division of the columns. A sparse row can keep empty cells. Check the group names and amounts against the source page.
-
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
@@ -317,6 +315,8 @@ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and sca
 For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
 
 The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
+
+**Amounts between horizontal rules.** The parser checks adjacent amounts in at least two rows for each gap. A sparse row can keep empty cells. A table can have a blank corner above the row labels and a centered heading above several columns. The parser checks that each amount stays under one column name and that the headings allow a single grouping. Check the names, periods and amounts against the source page.
 
 On a native PDF, the layout pass keeps large words on a shared baseline together across ordinary spaces. It checks for short side-by-side panels and looks for matching titles over plotted values. A vertical column of amounts on its own gives insufficient evidence for a chart. Narrow spaces can still leave two panels in row order.
 

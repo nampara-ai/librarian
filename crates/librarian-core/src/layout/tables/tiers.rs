@@ -1,4 +1,4 @@
-//! Two levels of column headings between horizontal rules. A centered
+//! One or two levels of column headings between horizontal rules. A centered
 //! title can sit entirely in the whitespace between its value columns.
 //! Keep the full interval of possible cuts until the titles are placed.
 use super::{Ctx, Grid, Line, Rect, TableCell, TableNode, series, split_line, union_all};
@@ -73,9 +73,17 @@ fn named(ctx: &Ctx, line: &Line) -> bool {
         .any(|&id| ctx.word(id).text.contains(char::is_alphabetic))
 }
 
-fn year(ctx: &Ctx, line: &Line) -> bool {
-    matches!(line.words.as_slice(), [id] if ctx.word(*id).text.parse::<u16>()
-        .is_ok_and(|v| (1900..=2099).contains(&v)))
+fn year(ctx: &Ctx, line: &Line) -> Option<i32> {
+    let [id] = line.words.as_slice() else {
+        return None;
+    };
+    let text = &ctx.word(*id).text;
+    if text.len() != 4 {
+        return None;
+    }
+    text.parse::<i32>()
+        .ok()
+        .filter(|n| (1900..=2099).contains(n))
 }
 
 fn record(ctx: &Ctx, row: &[Line], n: usize) -> Option<Vec<Line>> {
@@ -106,7 +114,14 @@ fn record(ctx: &Ctx, row: &[Line], n: usize) -> Option<Vec<Line>> {
     let mut digit = false;
     for field in &parts[1..] {
         let text = field.text(ctx);
-        if !series::field(&text) {
+        // Keep a printed date or currency amount together as a single
+        // observation. No date parsing or numeric normalization is needed.
+        if !(series::field(&text)
+            || text.contains(char::is_numeric)
+                && text
+                    .chars()
+                    .all(|c| c.is_numeric() || "/.-,+%()$€£¥₹".contains(c)))
+        {
             return None;
         }
         digit |= text.contains(char::is_numeric);
@@ -125,50 +140,51 @@ fn aligned(col: &[Rect], em: f32) -> bool {
         <= 0.5 * em
 }
 
-fn slot(row: usize, col: usize, span: usize, p: Option<&Line>) -> TableCell {
+fn slot(row: usize, col: usize, span: usize, p: Option<&Line>, header: bool) -> TableCell {
     TableCell {
         row: row as u32,
         col: col as u32,
         rowspan: 1,
         colspan: span as u32,
-        header: row < 2,
+        header,
         words: p.map(|l| l.words.clone()).unwrap_or_default(),
         rect: p.map(|l| l.bbox).unwrap_or_default(),
     }
 }
 
 fn body_cells(
-    ctx: &Ctx,
-    rows: &[&[Line]],
-    labels: &[Line],
-    left: f32,
+    rows: &[Vec<Line>],
+    labels: &[Rect],
     em: f32,
+    first: usize,
 ) -> Option<(Vec<TableCell>, Vec<Gap>)> {
     let n = labels.len();
     let mut cells = Vec::with_capacity(n * rows.len());
-    let mut gaps = vec![Gap { lo: left, hi: left }];
+    let mut gaps = vec![Gap {
+        lo: labels[0].x,
+        hi: labels[0].x,
+    }];
     for pair in labels.windows(2) {
         gaps.push(Gap {
-            lo: pair[0].bbox.right(),
-            hi: pair[1].bbox.x,
+            lo: pair[0].right(),
+            hi: pair[1].x,
         });
     }
     let mut pairs = vec![0; n];
-    for (i, lines) in rows.iter().enumerate() {
-        let row = record(ctx, lines, n)?;
+    for (i, row) in rows.iter().enumerate() {
         let mut entries = vec![None; n];
         entries[0] = Some(&row[0]);
         // Assign each amount to its nearest label. Two amounts under
         // the same name cannot populate a distant, empty column.
         for field in &row[1..] {
             let x = field.bbox.cx();
-            let at = 1 + labels[1..].partition_point(|l| l.bbox.cx() < x);
+            let at = 1 + labels[1..].partition_point(|l| l.cx() < x);
             let col = if at == 1 {
                 at
             } else if at == n {
                 n - 1
             } else {
-                let mid = (labels[at - 1].bbox.cx() + labels[at].bbox.cx()) / 2.;
+                let mid = (labels[at - 1].cx() + labels[at].cx()) / 2.;
                 if (x - mid).abs() < 0.25 * em {
                     return None;
                 }
@@ -190,7 +206,7 @@ fn body_cells(
             }
         }
         for (col, entry) in entries.into_iter().enumerate() {
-            cells.push(slot(i + 2, col, 1, entry));
+            cells.push(slot(i + first, col, 1, entry, false));
         }
     }
     for k in 1..n {
@@ -225,29 +241,70 @@ fn body_cells(
     Some((cells, gaps))
 }
 
+// Bare four-digit observations can be amounts. A repeated sequence of
+// distinct consecutive years under different titles can identify periods.
+fn repeated_periods(ctx: &Ctx, names: &[Line], path: &[usize]) -> bool {
+    let Some(years) = names
+        .iter()
+        .map(|l| year(ctx, l))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
+    if path.len() < 3 || years.len() < 2 {
+        return false;
+    }
+    let step = years[1] - years[0];
+    step.abs() == 1
+        && path.windows(2).all(|pair| {
+            let group = &years[pair[0] - 1..pair[1] - 1];
+            group.len() >= 2
+                && group[0] == years[0]
+                && group.windows(2).all(|p| p[1] - p[0] == step)
+        })
+}
+
 // The rules may enclose the two header lines together or separately.
 // A single body band uses one record per line. Separate bands can also
 // carry a continuation of the row label.
 pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableNode> {
-    let (top, leaf, body) = match bands {
-        [first, rest @ ..] if first.len() == 2 => (&first[0], &first[1], rest),
-        [first, second, rest @ ..] if first.len() == 1 && second.len() == 1 => {
-            (&first[0], &second[0], rest)
-        }
-        _ => return None,
-    };
-    if body.is_empty() || grid.ambiguous || top.words.len() > 240 || leaf.words.len() > 240 {
+    if grid.ambiguous {
         return None;
     }
-    let titles = split_line(ctx, top, 0.8);
+    let first = bands.first()?;
+    if let [top, leaf] = first.as_slice() {
+        return assemble(ctx, grid, Some(top), leaf, &bands[1..]);
+    }
+    let [line] = first.as_slice() else {
+        return None;
+    };
+    if let Some([leaf]) = bands.get(1).map(Vec::as_slice)
+        && let Some(table) = assemble(ctx, grid, Some(line), leaf, &bands[2..])
+    {
+        return Some(table);
+    }
+    // A single tier needs a physical boundary for every record.
+    if bands.len() < 4 {
+        return None;
+    }
+    assemble(ctx, grid, None, line, &bands[1..])
+}
+
+fn assemble(
+    ctx: &Ctx,
+    grid: &Grid,
+    top: Option<&Line>,
+    leaf: &Line,
+    body: &[Vec<Line>],
+) -> Option<TableNode> {
+    if body.is_empty() || top.is_some_and(|l| l.words.len() > 240) || leaf.words.len() > 240 {
+        return None;
+    }
     let labels = split_line(ctx, leaf, 0.8);
-    let n = labels.len();
-    if !(3..=60).contains(&n)
-        || titles.is_empty()
-        || titles.len() >= n
-        || !titles.iter().all(|l| named(ctx, l) || year(ctx, l))
-        // A first row of four-digit amounts can resemble years.
-        || !labels.iter().all(|l| named(ctx, l))
+    if !(2..=60).contains(&labels.len())
+        || !labels
+            .iter()
+            .all(|l| named(ctx, l) || year(ctx, l).is_some())
     {
         return None;
     }
@@ -259,25 +316,64 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
     if !(3..=400).contains(&rows.len()) || rows.iter().any(|r| !(1..=3).contains(&r.len())) {
         return None;
     }
-    let (mut cells, gaps) = body_cells(ctx, &rows, &labels, grid.bbox.x, em)?;
-    let stub = titles[0].bbox.right() <= gaps[1].lo;
-    let names = &titles[usize::from(stub)..];
-    if names.is_empty() || names.len() >= n - 1 {
+    // A blank corner is supported only when every record places its
+    // label entirely to the left of the first printed column name.
+    let records = rows
+        .iter()
+        .map(|r| record(ctx, r, labels.len() + 1))
+        .collect::<Option<Vec<_>>>()?;
+    let left = labels[0].bbox.x;
+    let blank = records
+        .iter()
+        .all(|row| row[0].bbox.right() + em <= left && row[1].bbox.cx() > left - em);
+    let mut boxes = Vec::new();
+    if blank {
+        boxes.push(Rect::new(grid.bbox.x, leaf.bbox.y, 0., 0.));
+    }
+    boxes.extend(labels.iter().map(|l| l.bbox));
+    let n = boxes.len();
+    if !(3..=60).contains(&n) || (!blank && !named(ctx, &labels[0])) {
         return None;
     }
-    let path = groups(names, &gaps, grid.bbox.right(), em)?;
-    let mut head = Vec::with_capacity(cells.len() + n + names.len() + 1);
-    head.push(slot(0, 0, 1, stub.then_some(&titles[0])));
-    for (name, pair) in names.iter().zip(path.windows(2)) {
-        head.push(slot(0, pair[0], pair[1] - pair[0], Some(name)));
+    let names = &labels[usize::from(!blank)..];
+    let periods = !names.iter().all(|l| named(ctx, l));
+    let first = 1 + usize::from(top.is_some());
+    let (mut cells, gaps) = body_cells(&records, &boxes, em, first)?;
+    let mut head = Vec::with_capacity(cells.len() + 2 * n);
+    if let Some(top) = top {
+        let titles = split_line(ctx, top, 0.8);
+        if titles.is_empty()
+            || titles.len() >= n
+            || !titles
+                .iter()
+                .all(|l| named(ctx, l) || year(ctx, l).is_some())
+        {
+            return None;
+        }
+        let stub = titles[0].bbox.right() <= gaps[1].lo;
+        let groups_above = &titles[usize::from(stub)..];
+        if groups_above.is_empty() || groups_above.len() >= n - 1 {
+            return None;
+        }
+        let path = groups(groups_above, &gaps, grid.bbox.right(), em)?;
+        if periods && !repeated_periods(ctx, names, &path) {
+            return None;
+        }
+        head.push(slot(0, 0, 1, stub.then_some(&titles[0]), true));
+        for (title, pair) in groups_above.iter().zip(path.windows(2)) {
+            head.push(slot(0, pair[0], pair[1] - pair[0], Some(title), true));
+        }
+    } else if periods {
+        return None;
     }
-    for (i, label) in labels.iter().enumerate() {
-        head.push(slot(1, i, 1, Some(label)));
+    head.push(slot(first - 1, 0, 1, (!blank).then_some(&labels[0]), true));
+    for (i, label) in names.iter().enumerate() {
+        head.push(slot(first - 1, i + 1, 1, Some(label), true));
     }
     head.append(&mut cells);
     Some(TableNode {
         bbox: grid.bbox,
-        rows: rows.len() as u32 + 2,
+        rows: (rows.len() + first) as u32,
         cols: n as u32,
         cells: head,
         ruled: true,
