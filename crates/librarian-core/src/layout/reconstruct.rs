@@ -218,7 +218,6 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         Evidence::Layout
     };
     e.font_size = ctx.stats.body;
-    let mut rows: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for cell in table.cells {
         // Rotated header text reads in the order it was written.
         let rotated = !cell.words.is_empty() && cell.words.iter().all(|id| ctx.word(*id).rotated);
@@ -238,10 +237,6 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         };
         tally.hyphens_removed += composed.hyphens_removed;
         tally.hyphens_kept += composed.hyphens_kept;
-        rows.entry(cell.row)
-            .or_default()
-            .push(composed.text.clone());
-        e.words.extend(cell.words.iter().copied());
         e.cells.push(Cell {
             row: cell.row,
             col: cell.col,
@@ -256,6 +251,14 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     }
     if !table.modelled {
         settle_body_boundary(&mut e);
+        // Classify headers on the original grid. Separating a section label
+        // from its first record can remove support for a multi-row heading.
+        super::tables::paired_rows::separate(ctx, &mut e);
+    }
+    let mut rows: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
+    for cell in &e.cells {
+        rows.entry(cell.row).or_default().push(&cell.text);
+        e.words.extend(cell.words.iter().copied());
     }
     e.text = rows
         .values()

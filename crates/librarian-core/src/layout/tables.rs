@@ -6,6 +6,7 @@ pub(super) mod framed;
 pub(super) mod grouped;
 pub mod open;
 pub(super) mod paint;
+pub(super) mod paired_rows;
 mod panels;
 pub(crate) mod refine;
 mod series;

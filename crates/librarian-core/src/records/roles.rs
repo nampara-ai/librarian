@@ -614,6 +614,48 @@ fn panel_date(row: &Row) -> Option<(&str, i32)> {
     Some((prefix, y))
 }
 
+// A later panel sometimes prints only the first item again. Accept it
+// only when every date repeats a standalone caption and every data row
+// is an exact prefix of the first list. No note, subtotal or trailing
+// series can be absorbed by this exception.
+fn captioned_panels(rows: &[Row], starts: &[usize]) -> bool {
+    let [first, next, ..] = starts else {
+        return false;
+    };
+    let Some((heading, reference)) = rows[first + 1..*next].split_first() else {
+        return false;
+    };
+    if heading.role != Kind::Section || written(heading).count() != 1 || reference.len() < 2 {
+        return false;
+    }
+    let Some(name) = written(heading).next().map(|c| c.text.trim()) else {
+        return false;
+    };
+    if !name.ends_with(':') || name.len() < 3 {
+        return false;
+    }
+    starts.windows(2).all(|w| {
+        let Some((h, part)) = rows[w[0] + 1..w[1]].split_first() else {
+            return false;
+        };
+        h.role == Kind::Section
+            && written(h).count() == 1
+            && written(h)
+                .next()
+                .is_some_and(|c| c.col == 0 && c.text.trim() == name)
+            && !part.is_empty()
+            && part.len() <= reference.len()
+            && part.iter().zip(reference).all(|(r, other)| {
+                r.role == Kind::Data
+                    && r.label_col == Some(0)
+                    && r.cells
+                        .first()
+                        .is_some_and(|c| other.cells.first().is_some_and(|x| x.text == c.text))
+                    && written(r).skip(1).any(|c| number(&c.text))
+            })
+    })
+}
+
 fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
     if depth == 0
         || depth >= rows.len()
@@ -652,6 +694,9 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
         return None;
     }
     starts.push(rows.len());
+    if captioned_panels(rows, &starts) {
+        return Some(starts);
+    }
 
     // A terminal row in common prevents the last year absorbing a
     // trailing series. Subtotals still close their own inner section.
