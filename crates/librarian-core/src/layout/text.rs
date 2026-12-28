@@ -323,6 +323,53 @@ impl Line {
     }
 }
 
+// A hidden search layer can put a small raised character entirely above
+// its printed row. Require both adjacent source slots on the same line,
+// close in the same reading direction and on a common baseline. These
+// anchors determine placement only, never the character's transcription.
+impl PageInput {
+    pub(crate) fn raised_scan_mark(&self, id: u32) -> Option<(u32, u32)> {
+        let word = self.words.get(id as usize)?;
+        if !(word.hidden || word.origin == super::Origin::OcrLayer)
+            || word.text.is_empty()
+            || word.text.chars().take(4).count() > 3
+            || word.text.contains(char::is_alphabetic)
+        {
+            return None;
+        }
+        let (before, after) = (id.checked_sub(1)?, id.checked_add(1)?);
+        let left = self.words.get(before as usize)?;
+        let right = self.words.get(after as usize)?;
+        if [left, word, right].iter().any(|w| {
+            w.line != word.line
+                || w.excluded.is_some()
+                || w.rotated
+                || w.quarter_turns != 0
+                || !(w.hidden || w.origin == super::Origin::OcrLayer)
+        }) || !left.text.contains(char::is_alphabetic)
+            || !right.text.contains(char::is_alphabetic)
+        {
+            return None;
+        }
+        let size = word_size(left).min(word_size(right));
+        let base = word_baseline(left);
+        let rise = (base - word_baseline(word)) / size;
+        let (l, r) = if left.bbox.x < right.bbox.x {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let gap = |a: &Word, b: &Word| (b.bbox.x - a.bbox.right()) / size;
+        ((0.22..=0.8).contains(&rise)
+            && (base - word_baseline(right)).abs() <= 0.16 * size
+            && word_size(word) <= size * 0.85
+            && word.bbox.h <= 0.8 * left.bbox.h.max(right.bbox.h)
+            && (-0.1..=0.8).contains(&gap(l, word))
+            && (-0.1..=0.8).contains(&gap(word, r)))
+        .then_some((before, after))
+    }
+}
+
 /// Group words of one column flow into text lines, top to bottom.
 pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut ids: Vec<u32> = words.to_vec();
@@ -356,6 +403,10 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut index = 0;
     while index < lines.len() {
         let small = &lines[index];
+        let anchors = match small.words.as_slice() {
+            [id] => ctx.page.raised_scan_mark(*id),
+            _ => None,
+        };
         let mut target = None;
         for neighbour in [index.wrapping_sub(1), index + 1] {
             let Some(other) = lines.get(neighbour) else {
@@ -366,7 +417,10 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
                 && small.bbox.x >= other.bbox.x - other.size
                 && small.bbox.right() <= other.bbox.right() + 2.0 * other.size
                 && small.chars * 4 <= other.chars.max(1);
-            if attached {
+            let anchored = anchors.is_some_and(|(before, after)| {
+                other.words.contains(&before) && other.words.contains(&after)
+            });
+            if anchored || (attached && anchors.is_none()) {
                 target = Some(neighbour);
                 break;
             }

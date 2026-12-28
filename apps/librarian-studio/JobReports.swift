@@ -302,6 +302,18 @@ struct HeldRequest {
             case "no_text", "no_distinct_match", "difference":
                 guard scanned.contains(page) else { return nil }
                 accounted.insert(page)
+                if status == "no_distinct_match", entry["reason"] != nil {
+                    guard let reason = entry["reason"] as? String, entry["reading"] == nil else { return nil }
+                    switch reason {
+                    case "matches_current":
+                        guard let slot = Self.slot(entry["original"]), Self.slot(entry["optical"]) != nil else { return nil }
+                        record["original"] = Int(slot)
+                    case "ambiguous", "unlocated":
+                        guard entry["original"] == nil, entry["optical"] == nil else { return nil }
+                    default: return nil
+                    }
+                    record["reason"] = reason
+                }
                 if status == "difference" {
                     guard let original = Self.slot(entry["original"]), Self.slot(entry["optical"]) != nil,
                           let numeric = Self.flag(entry["numeric"]),

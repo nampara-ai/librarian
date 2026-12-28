@@ -751,6 +751,8 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 
 ### PDF Studio
 
+A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.
+
 A long-lived editor retains the identity of the project directory and block map on macOS and Linux. The writer stages journal records under the lock, rechecks dependent records, installs relative to the held directory and checks the installed identity. On other platforms the checks depend on paths and metadata. Use private local storage with cooperating writers. On an uncertain save, check what reached disk before retrying. See [Studio sessions](STUDIO_SESSION.md).
 
 For a service authenticated by bearer token, `Backend::decision_cache_mode` returns `Off`. Neither a service address nor a caller-provided revision identifies the account. OCR caching is independent. The review and proposed edition still contain the results. Protect them as copies of the source.
@@ -845,6 +847,8 @@ The Mac client requests a revision-bound plan before a selected OCR job. It show
 The clean audit retains `coverage` and an optional `cached` flag for each completed comparison. A reader checks the labels against the saved totals before exposing them in `origins`. Manual choices and incomplete replies have no cache label. These fields do not affect selection, scoring or the plan ID.
 
 `studio check-held PROJECT --edition EDITION` compares unmarked, single-word holds to the printed pixels of eligible pages with the same reciprocal geometry and conflict checks as `studio plan --against`. It reads each eligible page once without using model responses or OCR caches for the comparison. It skips sensitive pages and keeps counts for noncomparable questions through explicit per-question states. Only a human can decide. Use `--plan-only` for scope and pin `--plan-id` and `--mark-revision` together to detect stale work.
+
+In `studio check-held` reports, a `no_distinct_match` result can carry a `reason`. The value `matches_current` means the OCR word matched the current text at a reciprocal, conflict-free location. The location uses the zero-based `original` and `optical` word slots. The value `ambiguous` includes conflicting or overlapping readings. The value `unlocated` means no usable position or counterpart. A nearby split fragment can prevent a match. This check uses the measured ink of upright words when available. A missing sighting stays unlocated even if the source already records a conflict. An older result without this field is unresolved. Repeating the same OCR reader does not independently verify the word. The command never accepts a change.
 
 The Mac review panel runs `studio check-held` on request with the current project, attached edition, plan ID and mark revision. The host checks the result before passing a limited view to the panel. A third word can be shown privately. No mark or edit depends on the output.
 
