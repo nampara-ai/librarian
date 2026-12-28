@@ -59,7 +59,11 @@ fn is_mark(c: char) -> bool {
 
 /// A number, a letter with a number, or a Roman numeral.
 pub(crate) fn number(text: &str) -> bool {
-    let body = text.trim_end_matches(['.', ':', ')']);
+    // "(see Figure 8)": the bracket was opened before the label.
+    if text.ends_with(')') && !text.starts_with('(') {
+        return false;
+    }
+    let body = text.trim_matches(['.', ':', '(', ')']);
     let digits = body.chars().any(|c| c.is_ascii_digit());
     let roman = !body.is_empty() && body.chars().all(|c| "IVXLC".contains(c));
     body.chars().count() <= 7

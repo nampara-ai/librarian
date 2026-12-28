@@ -583,8 +583,14 @@ fn linked(page: &PageInput, rule: &Rect) -> bool {
         return false;
     }
     let near = |a: &Word, b: &Word| b.bbox.x - a.bbox.right() < 0.5 * a.bbox.h;
-    first > 0 && near(line[first - 1], line[first])
-        || last + 1 < line.len() && near(line[last], line[last + 1])
+    let border = |x: f32| {
+        page.rules.iter().any(|r| {
+            r.w <= 1.5 && (r.cx() - x).abs() <= SNAP && r.y < rule.cy() && r.bottom() > rule.cy()
+        })
+    };
+    border(rule.x) && !border(rule.right())
+        || first > 0 && near(line[first - 1], line[first])
+            || last + 1 < line.len() && near(line[last], line[last + 1])
         || own
             .iter()
             .any(|w| w.text.contains("://") || w.text.contains("www.") || w.text.contains('@'))
@@ -1290,8 +1296,83 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             out.push(grid);
         }
     }
+    spaced(&mut out);
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out
+}
+
+/// Web pages frame every cell on its own and leave a small space between the
+/// frames. Frames in rows and columns are one grid.
+fn spaced(grids: &mut Vec<Grid>) {
+    const SPACE: f32 = 5.0;
+    let boxes: Vec<usize> = (0..grids.len())
+        .filter(|&i| grids[i].cells.len() == 1 && grids[i].bbox.h >= 6.0)
+        .collect();
+    let mut parent: Vec<usize> = (0..boxes.len()).collect();
+    for i in 0..boxes.len() {
+        for j in i + 1..boxes.len() {
+            let (a, b) = (grids[boxes[i]].bbox, grids[boxes[j]].bbox);
+            if a.grow(SPACE).intersection_area(&b) > 0.0 && a.intersection_area(&b) < 1.0 {
+                let (a, b) = (find(&mut parent, i), find(&mut parent, j));
+                parent[b] = a;
+            }
+        }
+    }
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for i in 0..boxes.len() {
+        let root = find(&mut parent, i);
+        groups.entry(root).or_default().push(boxes[i]);
+    }
+    let mut gone = Vec::new();
+    for group in groups.into_values().filter(|g| g.len() >= 4) {
+        let rects: Vec<Rect> = group.iter().map(|&i| grids[i].bbox).collect();
+        let track = |ends: Vec<f32>| -> Vec<f32> {
+            cluster(ends, SPACE).into_iter().map(|(at, _)| at).collect()
+        };
+        let xs = track(rects.iter().flat_map(|r| [r.x, r.right()]).collect());
+        let ys = track(rects.iter().flat_map(|r| [r.y, r.bottom()]).collect());
+        let at = |edges: &[f32], value: f32| {
+            edges.iter().position(|e| (e - value).abs() <= SPACE)
+        };
+        let cells: Option<Vec<GridCell>> = rects
+            .iter()
+            .map(|r| {
+                let (left, right) = (at(&xs, r.x)?, at(&xs, r.right())?);
+                let (top, bottom) = (at(&ys, r.y)?, at(&ys, r.bottom())?);
+                (right > left && bottom > top).then(|| GridCell {
+                    row: top as u32,
+                    col: left as u32,
+                    rowspan: (bottom - top) as u32,
+                    colspan: (right - left) as u32,
+                    rect: Rect::from_edges(xs[left], ys[top], xs[right], ys[bottom]),
+                })
+            })
+            .collect();
+        let Some(mut cells) = cells else { continue };
+        let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+        let held: u32 = cells.iter().map(|c| c.rowspan * c.colspan).sum();
+        if rows < 2 || cols < 2 || held as usize != rows * cols {
+            continue;
+        }
+        cells.sort_by_key(|c| (c.row, c.col));
+        grids.push(Grid {
+            bbox: union_all(rects),
+            rows: rows as u32,
+            cols: cols as u32,
+            cells,
+            rows_only: false,
+            ambiguous: false,
+            solid: true,
+            row_edges: ys,
+            with_implied_edges: None,
+        });
+        gone.extend(group);
+    }
+    let mut index = 0;
+    grids.retain(|_| {
+        index += 1;
+        !gone.contains(&(index - 1))
+    });
 }
 
 fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<GridCell>, bool) {

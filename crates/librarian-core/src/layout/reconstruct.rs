@@ -926,7 +926,18 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         // Lines drawn over a picture annotate it; they are not a table.
-        if figures
+        // A drawn grid with text in its cells lies on a background.
+        let printed = drawn
+            && 2 * grid
+                .cells
+                .iter()
+                .filter(|cell| {
+                    (0..total).any(|i| available[i] && cell.rect.contains_center(&page.words[i].bbox))
+                })
+                .count()
+                > grid.cells.len();
+        if !printed
+            && figures
             .iter()
             .any(|f| f.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area())
         {
