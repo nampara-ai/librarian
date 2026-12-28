@@ -165,14 +165,48 @@ fn line(mut glyphs: Vec<Glyph>, image: &Raster) -> Option<Line> {
             )
         })
         .collect();
-    Some(Line {
+    let mut line = Line {
         glyphs,
         values,
         pieces,
         rules,
         baseline,
         em,
-    })
+    };
+    if line.pieces.len() <= 512 {
+        attach_units(&mut line);
+    }
+    Some(line)
+}
+
+// Treat a printed sign followed by a currency unit as a single prefix.
+// Preserve the unit in both strings and retain its own character index.
+// Keep the physical separator test on both sides of the unit.
+fn attach_units(line: &mut Line) {
+    for i in (1..line.pieces.len().saturating_sub(1)).rev() {
+        let m = &line.pieces[i - 1];
+        let u = &line.pieces[i];
+        let b = &line.pieces[i + 1];
+        if !matches!(m.kind, Kind::Mark('-' | '+' | '('))
+            || u.kind != Kind::Other
+            || u.end != u.start + 1
+            || !line.glyphs[u.start].currency()
+            || line.values[u.start] != Some(line.glyphs[u.start].raw)
+            || b.kind != Kind::Body
+            || line.rules[i - 1].is_some()
+            || line.rules[i].is_some()
+            || gap(m, u) > b.cap
+            || gap(u, b) > b.cap
+        {
+            continue;
+        }
+        let start = u.start;
+        let bbox = u.bbox.union(&b.bbox);
+        line.pieces[i + 1].start = start;
+        line.pieces[i + 1].bbox = bbox;
+        line.pieces.remove(i);
+        line.rules.remove(i);
+    }
 }
 
 fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> Vec<Line> {
@@ -234,6 +268,104 @@ fn gap(a: &Piece, b: &Piece) -> f32 {
 enum Owner {
     Assigned(usize, &'static str),
     Unresolved,
+}
+
+// Adapt the independent column votes in Brunel's scan/votes.rs. Here
+// native baselines establish the rows. Only distinct occupied positions
+// vote. Missing amounts and isolated placeholders give no support.
+fn rate(line: &Line, i: usize) -> bool {
+    let Some(unit) = line.pieces.get(i + 1) else {
+        return false;
+    };
+    let b = &line.pieces[i];
+    b.kind == Kind::Body
+        && unit.kind == Kind::Other
+        && line.rules[i].is_none()
+        && gap(b, unit) < 0.65 * b.cap
+        && matches!(line.glyphs[unit.start].raw, '%' | '‰')
+}
+
+// An amount and an adjacent percentage may each carry their own minus.
+// Cross-check direction against recurring numeric columns, requiring
+// both signed and unsigned peer rows. Never manufacture a missing sign.
+fn paired_columns(row: &Line, near: &[Line], i: usize) -> bool {
+    let left = &row.pieces[i - 1];
+    let mark = &row.pieces[i];
+    let body = &row.pieces[i + 1];
+    let cap = body.cap;
+    let Some(percent) = row.pieces.get(i + 3) else {
+        return false;
+    };
+    if mark.kind != Kind::Mark('-')
+        || row.pieces[i + 2].kind != Kind::Mark('-')
+        || matches!(
+            row.glyphs[row.pieces[i + 2].start].raw,
+            '\u{2013}' | '\u{2014}'
+        )
+        || row.rules[i + 2].is_some()
+        || gap(&row.pieces[i + 2], percent) > 0.65 * percent.cap
+        || !rate(row, i + 3)
+        || gap(body, &row.pieces[i + 2]) < cap
+        || body.end - body.start < 2
+    {
+        return false;
+    }
+    let mut signed = 0;
+    let mut plain = 0;
+    let mut previous = f32::NEG_INFINITY;
+    for peer in near {
+        let dy = (peer.baseline - row.baseline).abs();
+        if dy < cap || dy > 24. * row.em || peer.pieces.len() < 3 {
+            continue;
+        }
+        let position = |column: &Piece| {
+            let mut matches = peer.pieces.iter().enumerate().filter(|(_, p)| {
+                p.kind == Kind::Body && (p.bbox.right() - column.bbox.right()).abs() <= cap * 0.65
+            });
+            let (n, _) = matches.next()?;
+            matches.next().is_none().then_some(n)
+        };
+        let (Some(a), Some(b), Some(c)) = (position(left), position(body), position(percent))
+        else {
+            continue;
+        };
+        if !(a < b && b < c && rate(peer, c)) {
+            continue;
+        }
+        let minus = |j: usize| {
+            peer.pieces[j].kind == Kind::Mark('-')
+                && !matches!(
+                    peer.glyphs[peer.pieces[j].start].raw,
+                    '\u{2013}' | '\u{2014}'
+                )
+        };
+        // A split baseline must not cast two votes. A numeric column
+        // passing through the mark would give it a competing role.
+        if peer.baseline - previous < cap
+            || peer.pieces.iter().any(|p| {
+                p.kind == Kind::Body && p.bbox.x < mark.bbox.cx() && mark.bbox.cx() < p.bbox.right()
+            })
+        {
+            return false;
+        }
+        previous = peer.baseline;
+        if b == a + 1 && c == b + 1 {
+            plain += 1;
+        } else if b == a + 2
+            && c == b + 2
+            && minus(b - 1)
+            && minus(c - 1)
+            && peer.rules[b - 1].is_none()
+            && peer.rules[c - 1].is_none()
+            && gap(&peer.pieces[c - 1], &peer.pieces[c]) <= 0.65 * peer.pieces[c].cap
+            && (peer.pieces[b - 1].bbox.cx() - mark.bbox.cx()).abs() <= cap * 0.55
+        {
+            signed += 1;
+        } else {
+            return false;
+        }
+    }
+    signed > 0 && plain > 0 && signed + plain >= 3
 }
 
 // Signs are handled exactly once. In particular, a dash between two
@@ -308,6 +440,13 @@ fn owner(row: &Line, near: &[Line], i: usize, c: char, image: &Raster) -> Owner 
         (Some(a), Some(b)) => {
             let ga = gap(m, &row.pieces[a]) / row.pieces[a].cap;
             let gb = gap(m, &row.pieces[b]) / row.pieces[b].cap;
+            // A tight rate sign cannot migrate across a wide gutter.
+            if ga > 1. && gb <= 0.65 && rate(row, b) {
+                return assign(b);
+            }
+            if ga > 0.65 && gb > 0.65 && paired_columns(row, near, i) {
+                return Owner::Assigned(b, "columns");
+            }
             // A previous amount already bearing a leading sign cannot
             // accept another trailing sign. Require an independently
             // supported sign lane on the right before resolving the gap.
@@ -721,18 +860,23 @@ struct Center {
     index: usize,
 }
 
-fn unclaimed(centers: &[Center], bounds: Rect, indices: &[usize]) -> bool {
+fn unclaimed<'a>(
+    centers: &'a [Center],
+    bounds: Rect,
+    indices: &'a [usize],
+) -> impl Iterator<Item = usize> + 'a {
     let start = centers.partition_point(|c| c.y < bounds.y);
     centers[start..]
         .iter()
-        .take_while(|c| c.y < bounds.bottom())
-        .any(|c| c.x >= bounds.x && c.x < bounds.right() && !indices.contains(&c.index))
+        .take_while(move |c| c.y < bounds.bottom())
+        .filter(move |c| c.x >= bounds.x && c.x < bounds.right() && !indices.contains(&c.index))
+        .map(|c| c.index)
 }
 
 // A separately painted minus may have no text object. Inspect the
 // upper and lower strips of a closed field, leaving a pixel guard around
 // antialiased ink and the border. A shaded strip can be uniform.
-fn extra_ink(image: &Raster, field: Rect, run: Rect) -> bool {
+fn extra_ink(image: &Raster, field: Rect, run: Rect, mark: Option<Rect>) -> bool {
     let left = ((field.x * image.sx) as usize).saturating_add(4);
     let right = ((field.right() * image.sx) as usize)
         .min(image.width)
@@ -754,7 +898,18 @@ fn extra_ink(image: &Raster, field: Rect, run: Rect) -> bool {
         let light = strip.iter().copied().max().unwrap_or(0);
         if strip
             .iter()
-            .filter(|&&p| light.saturating_sub(p) > 60)
+            .enumerate()
+            .filter(|&(x, &p)| {
+                light.saturating_sub(p) > 60
+                    && !mark.is_some_and(|m| {
+                        let px = (left + x) as f32 + 0.5;
+                        let py = y as f32 + 0.5;
+                        px >= m.x * image.sx - 1.
+                            && px <= m.right() * image.sx + 1.
+                            && py >= m.y * image.sy - 1.
+                            && py <= m.bottom() * image.sy + 1.
+                    })
+            })
             .nth(2)
             .is_some()
         {
@@ -764,16 +919,77 @@ fn extra_ink(image: &Raster, field: Rect, run: Rect) -> bool {
     false
 }
 
-fn supported(image: &Raster, centers: &[Center], cell: &Evidence, run: Rect) -> bool {
+// A sole prefix can wrap vertically inside an enclosing rectangle.
+// Require source order, compatible scale, visible minus ink and a unique
+// cell. Keep all remaining ink checks active outside that one glyph.
+fn supported(
+    image: &Raster,
+    centers: &[Center],
+    strokes: &[Glyph],
+    amount: &mut Amount,
+    cap: f32,
+) -> bool {
+    let Some(cell) = &mut amount.cell else {
+        return false;
+    };
     let enclosed = [cell.left, cell.right, cell.top, cell.bottom]
         .iter()
         .all(|edge| edge.method == "rule");
     if !enclosed {
-        // An isolated digit can be the last glyph of a wrapped value.
-        // Require a physical box before surfacing one on its own.
         return cell.indices.len() > 1;
     }
-    !unclaimed(centers, cell.bounds, &cell.indices) && !extra_ink(image, cell.bounds, run)
+    let run = amount.bbox;
+    let index = {
+        let mut rest = unclaimed(centers, cell.bounds, &cell.indices);
+        let Some(index) = rest.next() else {
+            return !extra_ink(image, cell.bounds, run, None);
+        };
+        if rest.next().is_some() {
+            return false;
+        }
+        index
+    };
+    let Ok(pos) = strokes.binary_search_by_key(&index, |g| g.index) else {
+        return false;
+    };
+    let g = &strokes[pos];
+    let b = g.bbox;
+    let above = b.bottom() < run.y;
+    let leading = b.right() <= run.x && run.x - b.right() <= 2. * cap;
+    let right_aligned = above && (b.right() - run.right()).abs() <= cap * 0.5;
+    if !cell.sign_indices.is_empty()
+        || amount.proposed.len() < 2
+        || index >= cell.indices[0]
+        || !(leading || right_aligned)
+        || !(above || b.y > run.bottom())
+        || (b.cy() - run.cy()).abs() > 3. * cap
+        || b.x < cell.bounds.x
+        || b.right() > cell.bounds.right()
+        || b.y < cell.bounds.y
+        || b.bottom() > cell.bounds.bottom()
+        || read_glyph(g, image, g.baseline, cap) != Some('-')
+        || extra_ink(image, cell.bounds, run, Some(b))
+    {
+        return false;
+    }
+    cell.indices.insert(0, index);
+    cell.sign_indices.push(index);
+    cell.ownership = "wrapped";
+    amount.bbox = run.union(&b);
+    amount.original.insert(0, g.raw);
+    amount.proposed.insert(0, '-');
+    if standard(g.raw) != '-' {
+        amount.changes.insert(
+            0,
+            Change {
+                index,
+                bbox: b,
+                original: g.raw,
+                proposed: '-',
+            },
+        );
+    }
+    true
 }
 
 pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec<Amount> {
@@ -790,12 +1006,30 @@ pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec
         })
         .collect();
     centers.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
+    let mut strokes: Vec<_> = glyphs
+        .iter()
+        .filter(|g| {
+            g.digit.is_none()
+                && g.bbox.w >= 1.75 * g.bbox.h
+                && !matches!(g.raw, '\u{2013}' | '\u{2014}')
+        })
+        .map(|g| Glyph {
+            index: g.index,
+            raw: g.raw,
+            digit: g.digit,
+            bbox: g.bbox,
+            em: g.em,
+            baseline: g.baseline,
+        })
+        .collect();
+    strokes.sort_unstable_by_key(|g| g.index);
     let lines = rows(glyphs, image);
     if lines.iter().any(|l| l.pieces.len() > 512) {
         status.skipped = Some("row_limit");
         return Vec::new();
     }
-    let mut changed = Vec::new();
+    let mut accepted = Vec::new();
+    let mut claims = std::collections::HashMap::<usize, usize>::new();
     for (n, row) in lines.iter().enumerate() {
         let near = &lines[n.saturating_sub(8)..lines.len().min(n + 9)];
         let owners: Vec<_> = row
@@ -812,24 +1046,40 @@ pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec
                 continue;
             }
             status.candidate_runs += 1;
-            let Some(a) = assemble(row, near, image, status.page, i, &owners) else {
+            let Some(mut a) = assemble(row, near, image, status.page, i, &owners) else {
                 status.withheld_boundaries += 1;
                 continue;
             };
-            if let Some(c) = &a.cell
-                && !supported(image, &centers, c, a.bbox)
-            {
+            if !supported(image, &centers, &strokes, &mut a, piece.cap) {
                 status.withheld_boundaries += 1;
                 continue;
             }
-            status.readable_runs += 1;
-            if a.changes.is_empty() {
-                if let Some(items) = status.unchanged.as_mut() {
-                    items.push(a);
+            if let Some(c) = &a.cell {
+                for &id in &c.indices {
+                    *claims.entry(id).or_default() += 1;
                 }
-            } else {
-                changed.push(a);
             }
+            accepted.push(a);
+        }
+    }
+    // A mark outside the digit baseline might also be claimed on another
+    // line. Reject both offers, regardless of PDF stream order.
+    let mut changed = Vec::new();
+    for a in accepted {
+        if a.cell
+            .as_ref()
+            .is_some_and(|cell| cell.indices.iter().any(|id| claims[id] != 1))
+        {
+            status.withheld_boundaries += 1;
+            continue;
+        }
+        status.readable_runs += 1;
+        if a.changes.is_empty() {
+            if let Some(items) = status.unchanged.as_mut() {
+                items.push(a);
+            }
+        } else {
+            changed.push(a);
         }
     }
     changed
@@ -988,8 +1238,8 @@ mod tests {
                 index: 9,
             },
         ];
-        assert!(unclaimed(&centers, bounds, &[8]));
-        assert!(!unclaimed(&centers, bounds, &[6, 8]));
+        assert_eq!(unclaimed(&centers, bounds, &[8]).collect::<Vec<_>>(), [6]);
+        assert!(unclaimed(&centers, bounds, &[6, 8]).next().is_none());
     }
 
     #[test]
@@ -1006,12 +1256,66 @@ mod tests {
         let run = Rect::new(15., 32., 32., 9.);
         img.pixels[34 * 64 + 15..34 * 64 + 47].fill(0);
         img.pixels[3 * 64 + 3..3 * 64 + 62].fill(0);
-        assert!(!extra_ink(&img, field, run));
+        assert!(!extra_ink(&img, field, run, None));
         for y in [18, 52] {
             let line = y * 64 + 45..y * 64 + 53;
             img.pixels[line.clone()].fill(54);
-            assert!(extra_ink(&img, field, run));
+            assert!(extra_ink(&img, field, run, None));
             img.pixels[line].fill(208);
         }
+    }
+
+    #[test]
+    fn paired_votes_need_distinct_baselines_and_both_sign_states() {
+        fn sample(y: f32, signed: bool, rate_signed: bool) -> Line {
+            let mut items = vec![(Kind::Body, '1', 0., 28.)];
+            if signed {
+                items.push((Kind::Mark('-'), '-', 45., 3.));
+            }
+            items.push((Kind::Body, '2', 75., 32.));
+            if rate_signed {
+                items.push((Kind::Mark('-'), '-', 145., 3.));
+            }
+            items.extend([(Kind::Body, '3', 149., 18.), (Kind::Other, '%', 168., 8.)]);
+            let mut pieces = Vec::new();
+            let mut glyphs = Vec::new();
+            for (kind, ch, x, w) in items {
+                let mut p = piece(kind, glyphs.len(), x, w);
+                let count = if kind == Kind::Body { 2 } else { 1 };
+                for _ in 0..count {
+                    glyphs.push(Glyph {
+                        index: glyphs.len(),
+                        raw: ch,
+                        digit: ch.is_ascii_digit().then_some(ch),
+                        baseline: y,
+                        em: 14.,
+                        bbox: p.bbox,
+                    });
+                }
+                p.end = glyphs.len();
+                pieces.push(p);
+            }
+            Line {
+                glyphs,
+                baseline: y,
+                em: 14.,
+                rules: vec![None; pieces.len() - 1],
+                pieces,
+                values: vec![],
+            }
+        }
+        let row = sample(60., true, true);
+        let mut peers = [
+            sample(10., true, true),
+            sample(26., true, true),
+            sample(42., true, true),
+        ];
+        assert!(!paired_columns(&row, &peers, 1));
+        peers[0] = sample(10., false, false);
+        assert!(paired_columns(&row, &peers, 1));
+        peers[1] = sample(11., true, true);
+        assert!(!paired_columns(&row, &peers, 1));
+        peers[1] = sample(26., true, false);
+        assert!(!paired_columns(&row, &peers, 1));
     }
 }

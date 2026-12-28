@@ -1,0 +1,35 @@
+# Review of printed numbers
+
+Run `librarian audit-digits FILE --amounts --cells --pdfium PATH` with the same options as before. The output format is unchanged. The following details apply to the sign ownership entry in the three command guides.
+
+A sign may precede a currency unit. Repeated numeric columns can support a detached minus when the adjacent percentages independently show the same pattern of signed and unsigned rows. In a fully ruled box the reader also checks for a single printed minus on a separate baseline. Conflicting claims are withheld.
+
+The `ownership` field can now contain `columns` for a detached minus supported by other rows or `wrapped` for a separately printed prefix in a closed field. Currency characters keep their own indices. The character list is in reading order. Inspect the original and its neighboring cells before relying on the amount.
+
+## Reference insert
+
+The following zero-context patch adds that description to the top-level and packaged references on the matching base. The option syntax and output fields in those references remain current.
+
+```diff
+diff --git a/README.md b/README.md
+index 1d68fe3..89f21fa 100644
+--- a/README.md
++++ b/README.md
+@@ -268 +268 @@ With `--amounts`, each finding gives the raw characters in a compact run, a prop
+-Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
++Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. A sign may precede a currency unit. Repeated numeric columns can support a detached minus when the adjacent percentages independently show the same pattern of signed and unsigned rows. In a fully ruled box the reader also checks for a single printed minus on a separate baseline. Conflicting claims are withheld. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index e0fb0cd..fde839f 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -13 +13 @@ With `--amounts`, each finding gives the raw characters in a compact run, a prop
+-Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
++Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. A sign may precede a currency unit. Repeated numeric columns can support a detached minus when the adjacent percentages independently show the same pattern of signed and unsigned rows. In a fully ruled box the reader also checks for a single printed minus on a separate baseline. Conflicting claims are withheld. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index 1c68689..74c456c 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -918 +918 @@ With `--amounts`, each finding gives the raw characters in a compact run, a prop
+-Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
++Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. A sign may precede a currency unit. Repeated numeric columns can support a detached minus when the adjacent percentages independently show the same pattern of signed and unsigned rows. In a fully ruled box the reader also checks for a single printed minus on a separate baseline. Conflicting claims are withheld. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
+```

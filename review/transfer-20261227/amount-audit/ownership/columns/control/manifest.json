@@ -1,0 +1,58 @@
+{
+  "sources": [
+    {
+      "id": "o007",
+      "url": "https://allsaints-pas.org/wp-content/uploads/2025/11/ASC_September_2025_Financials.pdf",
+      "host": "allsaints-pas.org",
+      "sha256": "9f37743c12f07d625340f1caa052e31201053da7aadeddf7fc88b389910aa8ab",
+      "pages": 9,
+      "size": 775080,
+      "label_page": 9
+    },
+    {
+      "id": "o026",
+      "url": "https://www.hcdsb.org/wp-content/uploads/2025/12/2025-26-Budget-Estimates-Final_2025-06-24.pdf",
+      "host": "hcdsb.org",
+      "sha256": "15a67f2a44d2d0eac78cc3cd618e9d40c05d1d15375a7b1047654feb26bbab41",
+      "pages": 24,
+      "size": 834989,
+      "label_page": 12
+    },
+    {
+      "id": "o030",
+      "url": "https://www.chardonschools.org/Downloads/Chardon%20Local%20Schools%20May%202026%20Five%20Year%20Forecast%20Assumptons.pdf",
+      "host": "chardonschools.org",
+      "sha256": "2fddcdf38ce50e74f36e4118ed9b4527e6867f05fc2d673e055e1756f8ef2a97",
+      "pages": 51,
+      "size": 2472111,
+      "label_page": 45
+    },
+    {
+      "id": "o036",
+      "url": "https://mypec.com/wp-content/uploads/2025/05/Financial-Statements-2026-031-Final.pdf",
+      "host": "mypec.com",
+      "sha256": "e65c7ca829a7dbce4360344b080bcbaf3111f15a4937c800ba66e681066fbeb5",
+      "pages": 6,
+      "size": 407774,
+      "label_page": 3
+    },
+    {
+      "id": "o039",
+      "url": "https://axessfamilyservices.org/wp-content/uploads/2025/12/API-Sliding-fee-scale-2025.pdf",
+      "host": "axessfamilyservices.org",
+      "sha256": "1b1c2f7f64b67e0632f6658208866c878be2d4feb6088c9d482ede0b0b6825a3",
+      "pages": 2,
+      "size": 702429,
+      "label_page": 1
+    },
+    {
+      "id": "o077",
+      "url": "https://villamonterey3.org/wp-content/uploads/2024/02/budget-vs-actual-2024-01.pdf",
+      "host": "villamonterey3.org",
+      "sha256": "73a84b4deb1c6f06a0a30ea45a34f825348101d74aa7580f45937cf3dc506470",
+      "pages": 1,
+      "size": 188558,
+      "label_page": 1
+    }
+  ]
+}

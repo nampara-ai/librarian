@@ -1,0 +1,156 @@
+{
+  "inputs": {
+    "manifest.json": "c04f1b2618b121c42de9222f40fde66b059eeb09c8f086eee9d2d6c41bf18407",
+    "truth.json": "3f7a4edbdd3d7ccaaf69b2e4a96ae76ae88df75217294e791f01fa75480d4260",
+    "controls.json": "ef16a1361ae6e1dbe7cf884c8d1de03f3ca6cd96661ba2378bfa6b08f2cbc21c"
+  },
+  "pymupdf": "1.26.6",
+  "pypdfium2": "5.13.0",
+  "pdfium": "153.0.7999.0",
+  "pages": [
+    {
+      "id": "o007",
+      "page": 9,
+      "labels": 55,
+      "controls": 0,
+      "original_sha256": "7e3e28e94f3e13149d51ddab68f7e470a614f997b87713fd6e02758a559a8c6d",
+      "contents_sha256": "13fdac0277ef13c530109ba28ba5bfed8b5193d7e233582fd7e07162b3db9397",
+      "mupdf_rgb144_sha256": "1ae06ff829ef0112e646187b342580bb7493076fc3a4124d61bd039033b01538",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "a8843d2d0809f77f7b0307ec3ff23c8364403bf7d9327232ad03e461c3542c04"
+    },
+    {
+      "id": "o026",
+      "page": 12,
+      "labels": 28,
+      "controls": 0,
+      "original_sha256": "7c7b184dc6ba8024d626ca8f3cd52a3ff96c850f05e10c205379eb0d6670de26",
+      "contents_sha256": "ddb157c39cbb366e608bd9813b74046232491a04925620b8dad37e05db4e8008",
+      "mupdf_rgb144_sha256": "7725903e5a6f403e26a8b7de34a467e5d9904607931ac34c5898c6d7df5e4b94",
+      "size": [
+        1584,
+        1224
+      ],
+      "pdfium_bbox": [
+        -11.990599632263184,
+        17.03619956970215,
+        780.0089721679688,
+        629.0360107421875
+      ],
+      "height_flipped_to_local_delta": [
+        11.990599632263184,
+        17.03619384765625
+      ],
+      "pdfium_rgb144_sha256": "653a97427b69ea7bf7cfc8540a6edde59dff9b41ea90ddbc3e3d56a5bc4ea731"
+    },
+    {
+      "id": "o030",
+      "page": 45,
+      "labels": 11,
+      "controls": 0,
+      "original_sha256": "d8b19c62b4b4b34221b7fd76fb3fb8fed70ec2dd416773abf701f4204751afed",
+      "contents_sha256": "3394b617425aadc3996d5c7fc443998869c6ca0155c92b1201c94fbeb3e76c61",
+      "mupdf_rgb144_sha256": "4f3c3506f5b7d498caa3c6ae4e8b9079843e1a95e29310c8f9443da355e639a8",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "16fbe98b0b609d3b8cae2e08ba5e68b6203ceaeb107e9a7d5574546f226d043e"
+    },
+    {
+      "id": "o036",
+      "page": 3,
+      "labels": 24,
+      "controls": 5,
+      "original_sha256": "64727e5b494d2e8ceac520cc25bf0b40fff4f05997b0903f2fbfbcc3b34e4d0d",
+      "contents_sha256": "5c4dd7c8f62033852fa1d7990018dd41c96c090eaa9f320cbcd4e6b70baf703f",
+      "mupdf_rgb144_sha256": "c7659a95f97253c224bcccbca85141e5ddc767d1af1e82a8481984b90e90e6e9",
+      "size": [
+        1584,
+        1224
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        792.0,
+        612.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "aa10e04ce3359733b1fb53ea8097d6c593a87b21a845a64f43d77305b80d0c75"
+    },
+    {
+      "id": "o039",
+      "page": 1,
+      "labels": 5,
+      "controls": 16,
+      "original_sha256": "2c2dc8d6a3efdc5d8df0ddfc19abc58c64b70c3a6649da54299f0b28cd4d5408",
+      "contents_sha256": "e0191cfe2cd6a69b943cc33f5204beb4f5ac30628983474d2323fe65887b4018",
+      "mupdf_rgb144_sha256": "767b78f29d5c9d49016d03eeecfc1f28666cbad1f8d9db5b9ed4b481a1a14638",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "09b0d8d1f074249666f324f7821df4ff5b8eb61ae4bfe6e48724422b2d481615"
+    },
+    {
+      "id": "o077",
+      "page": 1,
+      "labels": 39,
+      "controls": 0,
+      "original_sha256": "aca711f72bfb608a4b0138b1da76fba06f03d70cc0914eec7969d983a967da6b",
+      "contents_sha256": "d284ccd7b2a05fb868ed3392b08b6455966467a3dc351c0048cb65d1dce97ebd",
+      "mupdf_rgb144_sha256": "648de044376f90d0ce6193cc527dc327d463872c417836e3e69946491cf9b820",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "57b0d26113226d94c10b07776cf9a1398bbe2dd703c2214fd2cdc9b786227fb2"
+    }
+  ]
+}
