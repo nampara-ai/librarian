@@ -1150,6 +1150,7 @@ mod sparse_band_tests {
         }
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
+            observed: None,
             page: &page,
             fonts: &[],
             stats: &stats,

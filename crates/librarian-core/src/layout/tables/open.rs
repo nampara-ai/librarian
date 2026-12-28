@@ -1530,6 +1530,7 @@ mod tests {
         let page = PageInput::default();
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
+            observed: None,
             page: &page,
             fonts: &[],
             stats: &stats,

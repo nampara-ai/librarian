@@ -498,6 +498,10 @@ For search or speech, use `librarian parse input.pdf --link-labels -o out --crea
 
 The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
 
+**OCR lines and spaces.** An upright OCR line can contain words with different ink heights and no measured baseline. For reading order, the parser can fit a common baseline to nearby words on the same observed line. It checks their alignment and spacing and stops at vertical rules. Existing measured baselines and the original word boxes stay intact. The parser uses the original observations when deciding whether to join parts of a word. A turn of the page alone cannot trigger the fit.
+
+Ordinary gaps can line up over several lines of type. On a page with fitted lines, the parser can keep a run of words together and reject an apparent whitespace table when multiple independent lines cross one proposed column break at ordinary word spacing. This check leaves ruled, modelled and numeric tables alone. A nearby OCR field label such as “Invoice” or “Case” can keep a bare number out of the printed page index. Inspect the original where a field meets a footer. The parse cache treats this as a new reading.
+
 On a native PDF, the layout pass keeps large words on a shared baseline together across ordinary spaces. It checks for short side-by-side panels and looks for matching titles over plotted values. A vertical column of amounts on its own gives insufficient evidence for a chart. Narrow spaces can still leave two panels in row order.
 
 On scanned pages, a repeated symbol and aligned titles or a larger opener above a related text block can support a heading. A prominent line left out of the outline can keep its emphasis in styled Markdown. Plain output omits that emphasis. Review headings, dates and amounts against the page before relying on them.

@@ -6,6 +6,124 @@ use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line}
 use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
 use super::{Rect, RegionKind};
 
+/// A whitespace grid can bisect a paragraph when several ordinary spaces
+/// happen to align. Require independent optical lines and compare their
+/// proposed column breaks with word spacing in this same candidate.
+fn cuts_optical_prose(ctx: &Ctx, table: &TableNode) -> bool {
+    if ctx.observed.is_none()
+        || table.ruled
+        || table.modelled
+        || !table.words().all(|i| {
+            let w = ctx.word(i);
+            w.origin == super::Origin::Ocr
+                && !w.hidden
+                && !w.rotated
+                && w.quarter_turns == 0
+                && !w.leftward
+        })
+    {
+        return false;
+    }
+    let mut map: Vec<_> = table
+        .cells
+        .iter()
+        .flat_map(|c| c.words.iter().map(|&id| (id, c.row, c.col)))
+        .collect();
+    map.sort_unstable();
+    let mut within = Vec::new();
+    let mut crossings = Vec::new();
+    for edge in map.windows(2) {
+        let (i, r, c) = edge[0];
+        let (j, row, col) = edge[1];
+        if row != r || !ctx.fitted_pair(i, j) {
+            continue;
+        }
+        let (a, b) = (ctx.word(i), ctx.word(j));
+        if a.line != b.line || a.bbox.cx() >= b.bbox.cx() {
+            continue;
+        }
+        let h = (a.bbox.h + b.bbox.h) * 0.5;
+        if h < 1.0 || a.bbox.overlap_y(&b.bbox) < 0.35 * h {
+            continue;
+        }
+        let gap = (b.bbox.x - a.bbox.right()) / h;
+        if gap < 0.0 || !gap.is_finite() {
+            continue;
+        }
+        if c == col {
+            within.push(gap);
+        } else if c.checked_add(1) == Some(col)
+            && !ctx.page.rules.iter().any(|r| {
+                r.h > r.w
+                    && r.cx() > a.bbox.cx()
+                    && r.cx() < b.bbox.cx()
+                    && r.bottom() > a.bbox.y.max(b.bbox.y)
+                    && r.y < a.bbox.bottom().min(b.bbox.bottom())
+            })
+        {
+            crossings.push((c, r, a.line, gap));
+        }
+    }
+    if within.len() < 4 || crossings.len() < 2 {
+        return false;
+    }
+    let limit = (1.35 * median(&mut within)).min(1.5);
+    crossings.retain(|x| x.3 <= limit);
+    crossings.sort_unstable_by_key(|x| x.0);
+    // Independent cuts through the same proposed boundary. Two lines
+    // wrapped within one row, or different gutters, do not corroborate it.
+    crossings.chunk_by(|a, b| a.0 == b.0).any(|group| {
+        let Some(first) = group.first() else {
+            return false;
+        };
+        group.iter().any(|c| c.1 != first.1) && group.iter().any(|c| c.2 != first.2)
+    }) && !table.numeric(ctx)
+}
+
+// Repeated ordinary spaces in typescript can line up like a gutter.
+// An aligned optical line supplies independent spacing evidence. Block
+// cuts only inside one fitted observation with no numeric fields.
+fn continuous_spaces(ctx: &Ctx, entries: &[Entry], members: &[usize], ink: &mut [(f32, f32)]) {
+    if ctx.observed.is_none() || members.len() < 5 {
+        return;
+    }
+    let mut gaps = Vec::with_capacity(members.len() - 1);
+    let mut height = Vec::with_capacity(members.len());
+    let mut prev = None;
+    for &id in members {
+        let Item::Word(index) = entries[id].item else {
+            return;
+        };
+        let w = ctx.word(index);
+        if w.origin != super::Origin::Ocr
+            || w.baseline <= 0.0
+            || !w.text.chars().any(char::is_alphabetic)
+        {
+            return;
+        }
+        if let Some(previous) = prev {
+            let a = ctx.word(previous);
+            let gap = w.bbox.x - a.bbox.right();
+            if !ctx.fitted_pair(previous, index)
+                || a.line != w.line
+                || gap < 0.0
+                || (a.baseline - w.baseline).abs() > 0.01
+            {
+                return;
+            }
+            gaps.push(gap);
+        }
+        height.push(w.bbox.h);
+        prev = Some(index);
+    }
+    let limit = (1.5 * median(&mut gaps)).min(1.6 * median(&mut height));
+    for i in 1..ink.len() {
+        if ink[i].0 - ink[i - 1].1 <= limit {
+            ink[i - 1].1 = ink[i].0;
+        }
+    }
+}
+
 pub(crate) enum Node {
     /// Words of one column of running text.
     Flow(Vec<u32>),
@@ -176,6 +294,7 @@ impl Segmenter<'_, '_> {
                     ink[i - 1].1 = ink[i - 1].1.max(ink[i].0);
                 }
             }
+            continuous_spaces(self.ctx, entries, &row.members, &mut ink);
             // An atom blocks every line it stands beside.
             let middle = (row.top + row.bottom) / 2.0;
             for &atom in &atoms {
@@ -969,6 +1088,9 @@ impl Segmenter<'_, '_> {
                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
                     && self.expects(&table)
                 {
+                    if !ruled && !tabular && rule_ys.is_empty() && cuts_optical_prose(ctx, &table) {
+                        return Kind::Reject;
+                    }
                     return Kind::Table(table);
                 }
             }

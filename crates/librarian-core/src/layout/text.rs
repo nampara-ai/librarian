@@ -21,8 +21,16 @@ pub(crate) struct DocStats {
     ocr_english: bool,
 }
 
+pub(crate) struct OpticalSource<'a> {
+    pub words: &'a [Word],
+    /// At index i, the fitter admitted both i and i+1 into the same run.
+    pub joined: &'a [bool],
+}
+
 pub(crate) struct Ctx<'a> {
     pub page: &'a PageInput,
+    /// Source slots before optical alignment, only on fitted pages.
+    pub observed: Option<OpticalSource<'a>>,
     pub fonts: &'a [Font],
     pub stats: &'a DocStats,
 }
@@ -30,6 +38,19 @@ pub(crate) struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn word(&self, id: u32) -> &Word {
         &self.page.words[id as usize]
+    }
+    fn source_word(&self, id: u32) -> &Word {
+        self.observed
+            .as_ref()
+            .map_or_else(|| self.word(id), |source| &source.words[id as usize])
+    }
+    /// Equal baselines on opposite sides of a divider are independent.
+    pub fn fitted_pair(&self, left: u32, right: u32) -> bool {
+        left.checked_add(1) == Some(right)
+            && self
+                .observed
+                .as_ref()
+                .is_some_and(|source| source.joined[left as usize])
     }
     pub fn font(&self, id: u32) -> Option<&Font> {
         let word = self.word(id);
@@ -943,7 +964,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             && style.link.is_none()
                             && style.script == Script::Level
                             && run.as_ref().is_some_and(|(active, _)| *active == style)
-                            && split_ocr_word(left, word))
+                            && split_ocr_word(ctx.source_word(before), ctx.source_word(id)))
                     {
                         ""
                     } else {
@@ -1077,6 +1098,7 @@ fn false_ocr_blanks_preserve_provenance_and_style_boundaries() {
         let mut stats = DocStats::measure(std::iter::once(&page));
         stats.ocr_english = true;
         let ctx = Ctx {
+            observed: None,
             page: &page,
             fonts: &[],
             stats: &stats,
