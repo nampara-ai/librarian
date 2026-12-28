@@ -411,19 +411,32 @@ fn open_ends(
 /// The edges of cells that are shaded instead of ruled. A cell counts when it
 /// is one tile of a pattern: at least three tiles that touch side by side, one
 /// above the other, or as stripes with blank rows between them, or a band that
-/// ends at a drawn line of its own width. Most tiles must hold text.
+/// ends at a drawn line of its own width. Most tiles must hold text. Bands
+/// across the whole sheet, marked text and shaded prose are not cells.
 fn painted_edges(page: &PageInput) -> Vec<Rect> {
     const APART: f32 = 4.0;
     if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
         return Vec::new();
     }
-    let sheet = page.width * page.height;
+    let within = |r: &Rect| -> Vec<&Rect> {
+        let words = page.words.iter().map(|w| &w.bbox);
+        words.filter(|b| r.contains_center(b)).collect()
+    };
+    let marked = |r: &Rect| {
+        let ink = within(r);
+        let tall = ink.iter().map(|b| b.h).fold(0.0, f32::max);
+        let wide = ink.iter().map(|b| b.right()).fold(r.x, f32::max)
+            - ink.iter().map(|b| b.x).fold(r.right(), f32::min);
+        r.h <= 1.5 * tall && wide >= r.w - tall
+    };
     let mut tiles: Vec<(Rect, u32)> = page
         .fills
         .iter()
         .copied()
         .zip(page.tones.iter().copied())
-        .filter(|(r, _)| r.finite() && r.w >= 6.0 && r.h >= 6.0 && r.area() < 0.5 * sheet)
+        .filter(|(r, _)| {
+            r.finite() && r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r)
+        })
         .collect();
     // Shading is often painted once for the cell and again for every line of
     // text in it. Pieces of one colour are one surface.
@@ -446,14 +459,18 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
     let mut tiles: Vec<(Rect, u32)> = Vec::new();
     for (rect, tone) in whole {
         match tiles.iter_mut().rev().find(|(r, t)| {
-            *t == tone && same_width(r, &rect, 1.0) && (rect.y - r.bottom()).abs() <= 1.0
+            *t == tone && same_width(r, &rect, 1.5) && (rect.y - r.bottom()).abs() <= 1.0
         }) {
             Some((r, _)) => *r = r.union(&rect),
             None => tiles.push((rect, tone)),
         }
     }
+    let white = |tone: u32| (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa);
+    let plain: Vec<bool> = tiles.iter().map(|(_, tone)| white(*tone)).collect();
     let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
     let painted = tiles.len();
+    // The height of the blank rows between stripes, for each tile above one.
+    let mut blanks: Vec<(usize, usize, Rect)> = Vec::new();
     let mut pairs = Vec::new();
     for i in 0..painted {
         for j in i + 1..painted {
@@ -464,18 +481,31 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
             let stacked = (-1.5..=APART).contains(&gap) && a.overlap_x(&b) >= 0.6 * a.w.min(b.w);
             if beside || stacked {
                 pairs.push((i, j));
-            } else if gap > APART && gap <= 1.6 * a.h.max(b.h) && same_width(&a, &b, 2.0) {
-                // Every second row is left white.
+            } else if gap > APART
+                && gap <= 1.6 * a.h.max(b.h)
+                && same_width(&a, &b, 2.0)
+                && !plain[i]
+                && !plain[j]
+            {
                 let blank = Rect::from_edges(a.x, a.bottom(), a.right(), b.y);
-                if !tiles[..painted]
-                    .iter()
-                    .any(|t| t.intersection_area(&blank) > 0.1 * blank.area())
-                {
-                    pairs.push((i, tiles.len()));
-                    pairs.push((tiles.len(), j));
-                    tiles.push(blank);
+                if !tiles.iter().any(|t| t.intersection_area(&blank) > 0.1 * blank.area()) {
+                    blanks.push((i, j, blank));
                 }
             }
+        }
+    }
+    // Every second row is left white: a stripe has a blank row on both sides,
+    // or its neighbour does. One gap alone separates two tables.
+    let repeated = |i: usize, j: usize| {
+        blanks
+            .iter()
+            .any(|(a, b, _)| *b == i || *a == j)
+    };
+    for (i, j, blank) in &blanks {
+        if repeated(*i, *j) && !within(blank).is_empty() {
+            pairs.push((*i, tiles.len()));
+            pairs.push((tiles.len(), *j));
+            tiles.push(*blank);
         }
     }
     let mut parent: Vec<usize> = (0..tiles.len()).collect();
@@ -488,12 +518,27 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
         let root = find(&mut parent, index);
         groups.entry(root).or_default().push(index);
     }
-    let holds = |r: &Rect| page.words.iter().any(|w| r.contains_center(&w.bbox));
+    let holds = |r: &Rect| !within(r).is_empty();
+    // A stripe across all columns is a row when its text stands in pieces.
+    let parted = |r: &Rect| {
+        let mut ink = within(r);
+        ink.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut reach = f32::MAX;
+        ink.iter().any(|b| {
+            let apart = b.x - reach > 1.5 * b.h;
+            reach = if reach == f32::MAX { b.right() } else { reach.max(b.right()) };
+            apart
+        })
+    };
     let mut out = Vec::new();
     for group in groups.values() {
         let own: Vec<usize> = group.iter().copied().filter(|&i| i < painted).collect();
+        let striped = group.iter().all(|&i| same_width(&tiles[i], &tiles[group[0]], 2.0));
         let pattern = group.len() >= 3
-            && 2 * own.iter().filter(|&&i| holds(&tiles[i])).count() >= own.len();
+            && !own.iter().all(|&i| plain[i])
+            && 2 * own.iter().filter(|&&i| holds(&tiles[i])).count() >= own.len()
+            && (!striped
+                || 2 * group.iter().filter(|&&i| parted(&tiles[i])).count() >= group.len());
         for &index in group {
             let tile = tiles[index];
             let framed = || {
