@@ -1326,7 +1326,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     if !numbering.is_empty() {
         let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));
         let mut e = element(number, Role::Footer, bounds);
-        e.text = plain(ctx, &numbering);
+        let numbers: Vec<&str> = numbering.iter().map(|id| &*ctx.word(*id).text).collect();
+        e.text = numbers.join("\n");
         e.words = numbering;
         elements.push(e);
         flows.push(u32::MAX);

@@ -1019,7 +1019,7 @@ pub fn markdown_with_locations(
         };
         let piece = match element.role {
             Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
-            Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
+            Role::Paragraph | Role::Caption | Role::Footer => piece.replace('\n', "  \n"),
             _ => piece,
         };
         if joining {
