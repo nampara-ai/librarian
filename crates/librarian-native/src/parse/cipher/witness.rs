@@ -62,6 +62,17 @@ fn formed(c: char, form: Form) -> Option<bool> {
     })
 }
 
+/// Whether an outline shows the letters of a ligature: it stands on the line, is as
+/// high as a letter and has one stroke for each of them.
+fn joined(text: &str, sketch: &sketch::Sketch, cage: Cage) -> Option<bool> {
+    let slim = |c| matches!(c, 'f' | 'i' | 'j' | 'l' | 't');
+    let letters = text.chars().filter(|c| slim(*c)).count();
+    (letters > 1 && letters == text.chars().count()).then(|| {
+        let [_, low, _, high] = cage;
+        (-0.35..0.1).contains(&low) && high > 0.5 && sketch.strokes(cage) == letters
+    })
+}
+
 /// Whether one drawing can stand for both characters.
 fn interchangeable(one: char, other: char) -> bool {
     akin(one, other.encode_utf8(&mut [0; 4]))
@@ -165,6 +176,8 @@ impl Typeface {
         if let Some(c) = single(text) {
             hear(formed(c, sketch.form(glyph.cage)));
             hear(borne(others, glyph.cage, &cells, c));
+        } else {
+            hear(joined(text, &sketch, glyph.cage));
         }
         let mut outlines = vec![cells];
         // The font has its own drawing of the claimed character. It must be sound
@@ -279,7 +292,8 @@ impl Typeface {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, exchanged, formed};
+    use super::{Form, exchanged, formed, joined, sketch::Sketch};
+    use ttf_parser::OutlineBuilder;
 
     #[test]
     fn a_letter_without_its_dot_is_no_letter() {
@@ -291,6 +305,22 @@ mod tests {
         assert_eq!(formed('ä', form(2, 1)), Some(false));
         assert_eq!(formed('¼', form(2, 0)), Some(false));
         assert_eq!(formed('g', form(1, 2)), None);
+    }
+
+    #[test]
+    fn a_ligature_has_a_stroke_for_each_letter() {
+        let mut two = Sketch::new(1.0);
+        for left in [0.1, 0.4] {
+            two.move_to(left, 0.0);
+            two.line_to(left + 0.1, 0.0);
+            two.line_to(left + 0.1, 0.7);
+            two.line_to(left, 0.7);
+            two.close();
+        }
+        let cage = [0.1, 0.0, 0.5, 0.7];
+        assert_eq!(joined("ff", &two, cage), Some(true));
+        assert_eq!(joined("ffi", &two, cage), Some(false));
+        assert_eq!(joined("st", &two, cage), None);
     }
 
     #[test]

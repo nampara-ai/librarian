@@ -53,6 +53,22 @@ impl Sketch {
         fill(edges, side, side)
     }
 
+    /// How many strokes stand side by side in the lower half, above the feet.
+    pub fn strokes(&self, cage: Cage) -> usize {
+        const FINE: usize = 64;
+        let cells = self.filled(cage, FINE);
+        let rows = cells
+            .chunks_exact(FINE)
+            .skip(FINE * 11 / 20)
+            .take(FINE * 3 / 10);
+        let runs = rows.map(|row| row.chunk_by(|a, b| (*a > 0.4) == (*b > 0.4)));
+        let mut counts: Vec<usize> = runs
+            .map(|runs| runs.filter(|run| run[0] > 0.4).count())
+            .collect();
+        counts.sort_unstable();
+        counts[counts.len() / 2]
+    }
+
     /// The number of separate parts of the glyph and of the holes it encloses.
     pub fn form(&self, cage: Cage) -> Form {
         const FINE: usize = 64;
