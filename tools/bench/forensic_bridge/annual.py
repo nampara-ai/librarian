@@ -202,24 +202,32 @@ def proposal(page, native, ls, which):
 def currency_fill(prior, current):
     """Recover previously held currency cells under exactly the same heading.
 
-    Require matching page, context, source headings, row, currency and an
-    identical existing amount on the same line. Keep all other review holds.
+    Require the same physical year words, page, row, currency and an
+    identical existing amount on the same line. Preserve the complete
+    prior context and append evidence of competing context for review.
     """
-    fields = (
-        "page",
-        "header_page",
-        "header_word_ids",
-        "columns",
-        "title",
-        "unit",
-        "context_word_ids",
-    )
-    if any(prior.get(k) != current.get(k) for k in fields):
+    if prior["page"] != current["page"] or prior["header_page"] != current["header_page"]:
         return None
+
+    def year_ids(t):
+        return [
+            levels[-1] if levels and p.YEAR.fullmatch(path[-1]) else None
+            for path, levels in zip(t["columns"], t["header_word_ids"], strict=True)
+        ]
+
+    old_years = year_ids(prior)
+    if not all(old_years) or old_years != year_ids(current):
+        return None
+    if prior["unit"] and current["unit"] and prior["unit"] != current["unit"]:
+        return None
+    context_disagreement = any(
+        prior[k] != current[k] for k in ("title", "unit", "context_word_ids", "header_word_ids")
+    )
     if "reconstruction" in prior or "unassigned_operand" not in prior["review"]:
         return None
     held = {tuple(ii) for ii in prior["held_word_ids"]}
     by_label = {tuple(r["label_word_ids"]): r for r in current["rows"]}
+    by_end = {r["label_word_ids"][-1]: r for r in current["rows"]}
     added = set()
     rows = []
 
@@ -234,9 +242,19 @@ def currency_fill(prior, current):
 
     for old in prior["rows"]:
         new = by_label.get(tuple(old["label_word_ids"]))
+        # The existing reader may join a printed section caption to the
+        # stub. Keep that label and prefix byte-for-byte. Require the
+        # entire on-baseline label as an ordered suffix before borrowing.
+        if not new and old["label_word_ids"]:
+            item = by_end.get(old["label_word_ids"][-1])
+            if (
+                item
+                and old["label_word_ids"][-len(item["label_word_ids"]) :] == item["label_word_ids"]
+            ):
+                new = item
         before = populated(old)
         after = populated(new) if new else set()
-        if not before or not before < after or old["label"] != new["label"]:
+        if not before or not before < after:
             rows.append(old)
             continue
         currency = {
@@ -249,7 +267,15 @@ def currency_fill(prior, current):
             rows.append(old)
             continue
         added.update(ii for _, _, _, ii in after - before)
-        rows.append(dict(new, restored_currency=True))
+        rows.append(
+            dict(
+                old,
+                values=new["values"],
+                formats=new["formats"],
+                word_ids=new["word_ids"],
+                restored_currency=True,
+            )
+        )
     if not added:
         return None
     return dict(
@@ -260,6 +286,7 @@ def currency_fill(prior, current):
             dict.fromkeys(
                 prior["review"]
                 + ["currency_recovered", "inferred_edges"]
+                + (["context_review"] if context_disagreement else [])
                 + (["trailing_sign"] if current["suffix_sign_ids"] else [])
             )
         ),
@@ -271,6 +298,8 @@ def currency_fill(prior, current):
             bars=[],
         ),
         restored_word_ids=sorted(map(list, added)),
+        candidate_context_word_ids=current["context_word_ids"],
+        candidate_header_word_ids=current["header_word_ids"],
     )
 
 
@@ -280,8 +309,8 @@ def recover(page, tables, ls, which, prior):
         candidate = proposal(page, native, ls, which)
         if not candidate:
             continue
-        yield candidate
         for previous in prior:
             supplement = currency_fill(previous, candidate)
             if supplement:
                 yield supplement
+        yield candidate

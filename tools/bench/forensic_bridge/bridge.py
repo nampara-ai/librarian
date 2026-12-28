@@ -12,8 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forensics"))
 import annual  # noqa: E402
+import defense  # noqa: E402
 import geometry  # noqa: E402
 import hierarchy  # noqa: E402
+import periods  # noqa: E402
 import physical  # noqa: E402
 import reader  # noqa: E402
 import rulings  # noqa: E402
@@ -36,8 +38,9 @@ def owned(t):
 
 def refinement(earlier, proposal):
     # The exact signed source and stub must survive. Allow a genuine
-    # grouped hierarchy to separate a formerly flattened singleton or
-    # trim a stray prefix when every lower-level word survives in order.
+    # grouped hierarchy to separate a formerly flattened singleton while
+    # accounting for every previous word. A prefix may only return
+    # to its printed context when the expanded context covers it.
     if proposal.get("reconstruction", {}).get("method") not in ("spans", "centered"):
         return False
     if not all(len(path) == 2 for path in proposal["columns"]):
@@ -56,7 +59,10 @@ def refinement(earlier, proposal):
     prior = keys(earlier)
     proposed = keys(proposal)
     return prior.keys() <= proposed.keys() and all(
-        proposed[k] and old[-len(proposed[k]) :] == proposed[k] for k, old in prior.items()
+        proposed[k]
+        and old[-len(proposed[k]) :] == proposed[k]
+        and set(old[: -len(proposed[k])]) <= set(proposal.get("context_word_ids", []))
+        for k, old in prior.items()
     )
 
 
@@ -87,6 +93,38 @@ def fuse(page, old, proposals, stats):
                         continue
                     proposal["review"].append("revised_heading")
                     stats["revised_heading"] += 1
+                # A narrower label or a second scale can change the financial
+                # meaning even when every digit agrees. Retain earlier scope
+                # when a grouped heading was split across the same words.
+                if any(
+                    earlier.get(key) != proposal.get(key)
+                    for key in ("unit", "title", "context_word_ids")
+                ):
+                    if (
+                        earlier["unit"] != proposal["unit"]
+                        or "revised_heading" not in proposal["review"]
+                        or not earlier["context_word_ids"]
+                        or proposal["context_word_ids"][: len(earlier["context_word_ids"])]
+                        != earlier["context_word_ids"]
+                    ):
+                        stats["context_held"] += 1
+                        continue
+                    proposal["additional_context_word_ids"] = proposal["context_word_ids"][
+                        len(earlier["context_word_ids"]) :
+                    ]
+                    proposal["context_word_ids"] = earlier["context_word_ids"]
+                    proposal["title"] = earlier["title"]
+                # Never silently clear an older warning or drop a held source.
+                proposal["review"] = list(
+                    dict.fromkeys(earlier.get("review", []) + proposal.get("review", []))
+                )
+                resolved = {tuple(x) for x in proposal.get("restored_word_ids", [])}
+                remaining = [
+                    ii for ii in earlier.get("held_word_ids", []) if tuple(ii) not in resolved
+                ]
+                proposal["held_word_ids"] = proposal.get("held_word_ids", []) + [
+                    ii for ii in remaining if ii not in proposal.get("held_word_ids", [])
+                ]
             elif not owned(earlier) <= now:
                 stats["partial_held"] += 1
                 continue
@@ -105,19 +143,23 @@ def combined(doc, native, stats):
     def recover(page):
         batch, err = physical.extract(page)
         tables = bypage[page["number"]]
-        if err or not tables:
-            return batch, err
-        if len(tables) > 128 or len(tables) * (len(page["words"]) + len(page["rules"])) > 2_000_000:
-            stats["geometry_limit"] += 1
+        if err or (not tables and not batch):
             return batch, err
         ls, which = geometry.row_index(page)
+        if len(tables) > 128 or len(tables) * (len(page["words"]) + len(page["rules"])) > 2_000_000:
+            stats["geometry_limit"] += 1
+            return defense.guard(batch, ls, stats), err
         rails = rulings.rail_index(page)
         candidates = (
             t for table in tables for t in geometry.proposals(page, table, ls, which, rails)
         )
         extended = fuse(page, batch, annual.recover(page, tables, ls, which, batch), stats)
         first = fuse(page, extended, hierarchy.recover(page, tables, ls, rails), stats)
-        return fuse(page, first, candidates, stats), err
+        result = fuse(page, first, candidates, stats)
+        for t in result:
+            periods.validate(t, ls, which, stats)
+            periods.validate(t, ls, which, stats, periods.quarter, 4)
+        return defense.guard(result, ls, stats), err
 
     return reader.project(doc, complete_paths=True, extract=recover)
 
@@ -134,7 +176,17 @@ def main():
         (args.out / arm).mkdir()
     tools = [
         Path(m.__file__)
-        for m in (reader, physical, rulings, reader.arithmetic, geometry, hierarchy, annual)
+        for m in (
+            reader,
+            physical,
+            rulings,
+            reader.arithmetic,
+            geometry,
+            hierarchy,
+            annual,
+            defense,
+            periods,
+        )
     ] + [Path(__file__)]
 
     def identities():
