@@ -1655,8 +1655,44 @@ fn walk<'a>(
 }
 
 fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
+    const MAX_ITEMS: usize = 5000;
+    const MAX_DEPTH: u8 = 16;
+
+    let target = |destination: &PdfDestination<'_>| -> Option<(u32, Option<f32>)> {
+        let page = destination.page_index().ok()? as u32;
+        let y = match destination.view_settings() {
+            Ok(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, Some(y), _))
+            | Ok(PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))) => {
+                heights.get(page as usize).map(|height| height - y.value)
+            }
+            _ => None,
+        };
+        Some((page, y))
+    };
+
+    // PdfBookmark::parent() in pdfium-render stores only a single hop (None for
+    // the grandparent), which flattened every bookmark of depth >= 3 to level 2.
+    // Walk first_child / next_sibling explicitly to preserve the full tree depth.
     let mut items = Vec::new();
-    for bookmark in pdf.bookmarks().iter().take(5000) {
+    let mut visited = 0usize;
+    let mut stack: Vec<(PdfBookmark<'_>, u8)> = Vec::new();
+    if let Some(root) = pdf.bookmarks().root() {
+        stack.push((root, 1));
+    }
+    while let Some((bookmark, depth)) = stack.pop() {
+        if visited >= MAX_ITEMS * 2 || items.len() >= MAX_ITEMS {
+            break;
+        }
+        visited += 1;
+        // Push next sibling before first child so pre-order document order is preserved.
+        if let Some(sibling) = bookmark.next_sibling() {
+            stack.push((sibling, depth));
+        }
+        if depth < MAX_DEPTH
+            && let Some(child) = bookmark.first_child()
+        {
+            stack.push((child, depth + 1));
+        }
         let Some(title) = bookmark.title() else {
             continue;
         };
@@ -1664,17 +1700,6 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         if title.is_empty() {
             continue;
         }
-        let target = |destination: &PdfDestination<'_>| -> Option<(u32, Option<f32>)> {
-            let page = destination.page_index().ok()? as u32;
-            let y = match destination.view_settings() {
-                Ok(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, Some(y), _))
-                | Ok(PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))) => {
-                    heights.get(page as usize).map(|height| height - y.value)
-                }
-                _ => None,
-            };
-            Some((page, y))
-        };
         let resolved = bookmark
             .destination()
             .as_ref()
@@ -1688,17 +1713,8 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         let Some((page, y)) = resolved else {
             continue;
         };
-        let mut level = 1u8;
-        let mut parent = bookmark.parent();
-        while let Some(up) = parent {
-            level = level.saturating_add(1);
-            if level > 8 {
-                break;
-            }
-            parent = up.parent();
-        }
         items.push(OutlineItem {
-            level,
+            level: depth,
             title,
             page: page + 1,
             y,
