@@ -27,6 +27,7 @@ mod supplementary;
 pub(crate) mod symbols;
 mod tabular;
 mod transcript;
+pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
