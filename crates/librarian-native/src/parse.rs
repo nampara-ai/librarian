@@ -2606,9 +2606,11 @@ fn mine_with(
             }
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
-                // glyph describes it.
+                // letter or digit describes it, or the first behind a small number.
                 Some(p) => {
                     p.last = own.unwrap_or(p.last);
+                    let first = !p.text.contains(char::is_alphanumeric)
+                        || p.runs.iter().all(|run| run.1 <= 0.82 * size);
                     p.small_digit_end = (glyph.is_ascii_digit() && size <= 0.8 * p.size)
                         .then(|| character.index() + 1);
                     if p.runs.last().is_none_or(|(_, height, level)| {
@@ -2617,8 +2619,7 @@ fn mine_with(
                     }) {
                         p.runs.push((p.text.len() as u32, size, foot));
                     }
-                    if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
-                    {
+                    if !studio && glyph.is_alphanumeric() && first {
                         p.font = font_of(&character, &mut fonts);
                     }
                     p.text.push(glyph);
