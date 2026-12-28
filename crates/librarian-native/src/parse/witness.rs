@@ -260,6 +260,27 @@ impl Specimens {
         Ok(Self(shapes))
     }
 
+    // Grid normalization can stretch a thin stroke into a different digit.
+    // Require the rendered ink and the original tight bounds to agree
+    // before withholding a native conflict. Give each reference a generous
+    // width range (up to a 3:2 stretch at the same height).
+    fn width_conflict(&self, original: char, proposed: usize, ink: f32, rect: Rect) -> bool {
+        let Some(native) = original.to_digit(10).map(|n| n as usize) else {
+            return false;
+        };
+        if native == proposed || rect.h <= 0. || rect.w <= 0. {
+            return false;
+        }
+        let fits = |digit, ratio: f32| {
+            self.0.iter().any(|(n, shape)| {
+                *n == digit && ratio.max(shape.aspect) <= 1.5 * ratio.min(shape.aspect)
+            })
+        };
+        [ink, rect.w / rect.h]
+            .into_iter()
+            .all(|ratio| fits(native, ratio) && !fits(proposed, ratio))
+    }
+
     fn read(&self, sample: &Shape) -> Option<usize> {
         let mut errors = [f32::INFINITY; 10];
         for (n, shape) in &self.0 {
@@ -280,6 +301,7 @@ struct Observation {
     index: usize,
     original: char,
     proposed: usize,
+    width_conflict: bool,
     font: String,
 }
 
@@ -303,13 +325,21 @@ fn neighbors(a: &Observation, b: &Observation) -> bool {
 // In a shifted subset a printed d has raw scalar base + d. Require one
 // unambiguous run per font, four distinct values and repeated observations
 // for at least two of them. No code name, document or specific base is known.
-type Votes = BTreeMap<(String, char), [usize; 10]>;
+// Withheld observations stay in the denominator. Dropping them
+// entirely could promote a different proposal for the same font.
+#[derive(Default)]
+struct Tally {
+    total: usize,
+    support: [usize; 10],
+}
+
+type Votes = BTreeMap<(String, char), Tally>;
 
 fn shifted_bases(votes: &Votes) -> BTreeMap<&str, i32> {
     let mut runs = BTreeMap::<(&str, i32), (usize, usize)>::new();
     for ((font, original), tally) in votes {
-        let total = tally.iter().sum::<usize>();
-        for (digit, &support) in tally.iter().enumerate() {
+        let total = tally.total;
+        for (digit, &support) in tally.support.iter().enumerate() {
             if support * 5 >= total * 4 {
                 let base = *original as i32 - digit as i32;
                 let counts = runs.entry((font, base)).or_default();
@@ -346,7 +376,11 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
     }
     let unique = |r: &Observation| places[&(r.rect.x.to_bits(), r.rect.y.to_bits())] == 1;
     for item in readings.iter().filter(|r| unique(r)) {
-        votes.entry((item.font.clone(), item.original)).or_default()[item.proposed] += 1;
+        let tally = votes.entry((item.font.clone(), item.original)).or_default();
+        tally.total += 1;
+        if !item.width_conflict {
+            tally.support[item.proposed] += 1;
+        }
     }
     let bases = shifted.then(|| shifted_bases(&votes));
     // Repeated letter shapes in private-use prose can closely resemble 0
@@ -378,8 +412,11 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
     }
     let mut result = Vec::new();
     for r in readings.into_iter().filter(unique) {
-        let tally = votes[&(r.font.clone(), r.original)];
-        let support = tally[r.proposed];
+        if r.width_conflict {
+            continue;
+        }
+        let tally = &votes[&(r.font.clone(), r.original)];
+        let support = tally.support[r.proposed];
         let proposed = (b'0' + r.proposed as u8) as char;
         let supported = if let Some(bases) = &bases {
             bases.get(r.font.as_str()) == Some(&(r.original as i32 - r.proposed as i32))
@@ -390,7 +427,7 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
         } else {
             support >= 2
         };
-        if r.original != proposed && supported && support * 5 >= tally.iter().sum::<usize>() * 4 {
+        if r.original != proposed && supported && support * 5 >= tally.total * 4 {
             result.push(Finding {
                 page,
                 index: r.index,
@@ -482,6 +519,11 @@ fn inspect(
             index: c.index(),
             original,
             proposed,
+            // The cell reader uses native disagreements as a veto. Keep
+            // all of its evidence, even on a narrow or tilted glyph.
+            width_conflict: !cells
+                && mode == DigitMode::Native
+                && samples.width_conflict(original, proposed, shape.aspect, rect),
             font,
         });
     }
@@ -535,6 +577,7 @@ mod tests {
             index: i,
             original: '6',
             proposed,
+            width_conflict: false,
             font: String::from("Example"),
         }
     }
