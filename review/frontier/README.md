@@ -215,6 +215,49 @@ Test: 974 documents of sites that were left out, 40 kinds in 13 languages, the t
 
 `docs/PARSING_FOUNDATION.md` says that companies of the benchmark collections were left out of the training of a model. The list used for it is not in the repository, so the claim cannot be confirmed. Treat it as unproven until the list is stored.
 
+## Which reading to trust without the answers, 2026-12-28
+
+Two programs read the records of one page and disagree. No answer key exists. Can the readings alone show which one is better, more often than always taking the reader that is better on average?
+
+**Hypothesis**, written before any sign was computed. A right reading gives every amount an address of its own: section, row label and heading path. Lost sections and headings make addresses collide, and lost amounts lower the count. So the reading with more amounts whose address occurs once is the better one. Ties go to the reading with more amounts that are the sum of those above them, then to the one with more amounts read, then to the reader that is better on average.
+
+**Method.** Annotated pages of annual reports (FinTabNet.c). Development: 339 pages of 180 companies. Test: 322 pages of 182 other companies, 11,193 amounts. The better reading has more amounts with the right value, label, heading and section. The readers are those of main and of `codex/ledger-records-20261227` (3ab3688), and main's reader with the additions of 8f96e8f.
+
+| Pair, test pages | Pages that differ | Always the better reader | The sign | Pages gained, lost | Chance |
+| --- | --- | --- | --- | --- | --- |
+| Main's reader on our layout, ledger line on its own | 72 | 50 | 69 | 20, 1 | 0.00002 |
+| Both readers on our layout | 66 | 47 | 64 | 18, 1 | 0.00008 |
+| Ledger line on its own layout, main's reader with the additions on ours | 52 | 43 | 46 | 5, 2 | 0.45 |
+
+In the first pair the sign raises the amounts that are fully right from 6,257 to 6,419, by 1.5 points (95 % interval over companies 0.6 to 2.4). The best possible choice of pages gives 6,443. In the third pair the gain is 0.8 points (0.0 to 1.9) and could be chance. The test pages were scored twice: the first scorer compared leader dots as words of the label. The signs did not change in between.
+
+**What it cannot see.** One known error was put into a reading of each development page.
+
+| Error | Pages | Addresses prefer the undamaged, the damaged reading | Sums prefer the undamaged, the damaged reading |
+| --- | --- | --- | --- |
+| One digit wrong | 250 | 0 %, 0 % | 46 %, 0 % |
+| Sign lost or added | 254 | 0 %, 0 % | 39 %, 1 % |
+| Two amounts of a row swapped | 242 | 0 %, 0 % | 50 %, 0 % |
+| Amount in the next column | 124 | 5 %, 10 % | 50 %, 0 % |
+| Amounts of a row missing | 254 | 92 %, 3 % | 50 %, 0 % |
+| Two headings swapped | 242 | 0 %, 1 % | 0 %, 0 % |
+| A row of years taken for amounts | 254 | 0 %, 100 % | 0 %, 0 % |
+
+* The sign rewards completeness. Counting the amounts read does as well (70, 65 and 46 pages). It works here because these readers fail by leaving things out.
+* It says which reading is better and not that the better one is right.
+* Leaving out amounts printed as a year removes the last fault of the table and costs two pages of the first pair and one of the second.
+* Fewer review codes is no sign: over the four pairs tried it was right on 59 to 85 % of the pages where it spoke and lost more pages than it gained. This was measured with the first scorer.
+
+**What it costs.** A second reader for each page, for one point, which mostly goes once the better reader has improved.
+
+**What follows.**
+
+* No second reader. The program keeps one reading of the records.
+* Sums are a warning on amounts and never change one. The `checks` of the report already do this for blocks that end in a total.
+* The counts of addresses and of amounts read compare two builds on reports that nobody annotated: `tools/bench/record_choice.py compare`. The `damage` and `score` commands repeat the two tables on other files. False tables full of numbers raise both counts, so this does not replace a benchmark with prose pages. Tables whose amounts the records leave out count as nothing.
+
+The branch `codex/ledger-records-20261227` has a finer approach to the same question (6894428, `review/records/arbitration`). It decides region by region with evidence from the page. We have not checked it.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
