@@ -1,0 +1,1107 @@
+{
+  "counts": {
+    "above": {
+      "withheld": 12
+    },
+    "all": {
+      "exact": 23,
+      "withheld": 61,
+      "wrong": 24
+    },
+    "below": {
+      "withheld": 12
+    },
+    "currency": {
+      "withheld": 12
+    },
+    "negative": {
+      "exact": 12
+    },
+    "plain": {
+      "exact": 11,
+      "withheld": 1
+    },
+    "stroke": {
+      "withheld": 12
+    },
+    "stroke_far": {
+      "withheld": 12
+    },
+    "wrap": {
+      "wrong": 12
+    },
+    "wrap_negative": {
+      "wrong": 12
+    }
+  },
+  "errors": [
+    {
+      "expected": "60,130.25",
+      "id": "panel-01",
+      "index": 6,
+      "observed": [
+        "25"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "79,656.78",
+      "id": "panel-01",
+      "index": 7,
+      "observed": [
+        "78"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-84,866.92",
+      "id": "panel-01",
+      "index": 15,
+      "observed": [
+        "866.92"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "-68,118.37",
+      "id": "panel-01",
+      "index": 17,
+      "observed": [
+        "37"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "81,098.49",
+      "id": "panel-02",
+      "index": 5,
+      "observed": [
+        "49"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-53,173.42",
+      "id": "panel-02",
+      "index": 13,
+      "observed": [
+        "42"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "17,573.77",
+      "id": "panel-02",
+      "index": 14,
+      "observed": [
+        "77"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-87,737.11",
+      "id": "panel-02",
+      "index": 15,
+      "observed": [
+        "737.11"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "12,418.75",
+      "id": "panel-03",
+      "index": 3,
+      "observed": [
+        "75"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-73,693.33",
+      "id": "panel-03",
+      "index": 12,
+      "observed": [
+        "33"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "40,190.22",
+      "id": "panel-03",
+      "index": 13,
+      "observed": [
+        "190.22"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-58,318.57",
+      "id": "panel-03",
+      "index": 14,
+      "observed": [
+        "57"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "-29,902.70",
+      "id": "panel-04",
+      "index": 4,
+      "observed": [
+        "902.70"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "-46,055.08",
+      "id": "panel-04",
+      "index": 5,
+      "observed": [
+        "055.08"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "49,416.67",
+      "id": "panel-04",
+      "index": 10,
+      "observed": [
+        "416.67"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "32,086.74",
+      "id": "panel-04",
+      "index": 17,
+      "observed": [
+        "74"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-32,871.33",
+      "id": "panel-05",
+      "index": 1,
+      "observed": [
+        "33"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "32,767.94",
+      "id": "panel-05",
+      "index": 9,
+      "observed": [
+        "767.94"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-90,542.84",
+      "id": "panel-05",
+      "index": 11,
+      "observed": [
+        "84"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "97,750.68",
+      "id": "panel-05",
+      "index": 13,
+      "observed": [
+        "750.68"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "37,137.25",
+      "id": "panel-06",
+      "index": 1,
+      "observed": [
+        "137.25"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "66,862.24",
+      "id": "panel-06",
+      "index": 2,
+      "observed": [
+        "862.24"
+      ],
+      "style": "wrap"
+    },
+    {
+      "expected": "-21,737.65",
+      "id": "panel-06",
+      "index": 14,
+      "observed": [
+        "65"
+      ],
+      "style": "wrap_negative"
+    },
+    {
+      "expected": "-68,815.60",
+      "id": "panel-06",
+      "index": 16,
+      "observed": [
+        "815.60"
+      ],
+      "style": "wrap_negative"
+    }
+  ],
+  "positions": [
+    [
+      "panel-01",
+      0,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      1,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      2,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      3,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      4,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      5,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      6,
+      "wrap",
+      "wrong",
+      [
+        "25"
+      ]
+    ],
+    [
+      "panel-01",
+      7,
+      "wrap",
+      "wrong",
+      [
+        "78"
+      ]
+    ],
+    [
+      "panel-01",
+      8,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      9,
+      "negative",
+      "exact",
+      [
+        "-59,010.91"
+      ]
+    ],
+    [
+      "panel-01",
+      10,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      11,
+      "plain",
+      "exact",
+      [
+        "50,628.58"
+      ]
+    ],
+    [
+      "panel-01",
+      12,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      13,
+      "plain",
+      "exact",
+      [
+        "17,273.29"
+      ]
+    ],
+    [
+      "panel-01",
+      14,
+      "negative",
+      "exact",
+      [
+        "-71,748.74"
+      ]
+    ],
+    [
+      "panel-01",
+      15,
+      "wrap_negative",
+      "wrong",
+      [
+        "866.92"
+      ]
+    ],
+    [
+      "panel-01",
+      16,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-01",
+      17,
+      "wrap_negative",
+      "wrong",
+      [
+        "37"
+      ]
+    ],
+    [
+      "panel-02",
+      0,
+      "plain",
+      "exact",
+      [
+        "72,230.01"
+      ]
+    ],
+    [
+      "panel-02",
+      1,
+      "negative",
+      "exact",
+      [
+        "-18,465.46"
+      ]
+    ],
+    [
+      "panel-02",
+      2,
+      "negative",
+      "exact",
+      [
+        "-35,950.14"
+      ]
+    ],
+    [
+      "panel-02",
+      3,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      4,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      5,
+      "wrap",
+      "wrong",
+      [
+        "49"
+      ]
+    ],
+    [
+      "panel-02",
+      6,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      7,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      8,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      9,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      10,
+      "plain",
+      "exact",
+      [
+        "62,213.54"
+      ]
+    ],
+    [
+      "panel-02",
+      11,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      12,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      13,
+      "wrap_negative",
+      "wrong",
+      [
+        "42"
+      ]
+    ],
+    [
+      "panel-02",
+      14,
+      "wrap",
+      "wrong",
+      [
+        "77"
+      ]
+    ],
+    [
+      "panel-02",
+      15,
+      "wrap_negative",
+      "wrong",
+      [
+        "737.11"
+      ]
+    ],
+    [
+      "panel-02",
+      16,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-02",
+      17,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      0,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      1,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      2,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      3,
+      "wrap",
+      "wrong",
+      [
+        "75"
+      ]
+    ],
+    [
+      "panel-03",
+      4,
+      "negative",
+      "exact",
+      [
+        "-21,601.79"
+      ]
+    ],
+    [
+      "panel-03",
+      5,
+      "plain",
+      "exact",
+      [
+        "16,885.31"
+      ]
+    ],
+    [
+      "panel-03",
+      6,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      7,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      8,
+      "negative",
+      "exact",
+      [
+        "-49,800.68"
+      ]
+    ],
+    [
+      "panel-03",
+      9,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      10,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      11,
+      "plain",
+      "exact",
+      [
+        "32,347.72"
+      ]
+    ],
+    [
+      "panel-03",
+      12,
+      "wrap_negative",
+      "wrong",
+      [
+        "33"
+      ]
+    ],
+    [
+      "panel-03",
+      13,
+      "wrap",
+      "wrong",
+      [
+        "190.22"
+      ]
+    ],
+    [
+      "panel-03",
+      14,
+      "wrap_negative",
+      "wrong",
+      [
+        "57"
+      ]
+    ],
+    [
+      "panel-03",
+      15,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      16,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-03",
+      17,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      0,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      1,
+      "plain",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      2,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      3,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      4,
+      "wrap_negative",
+      "wrong",
+      [
+        "902.70"
+      ]
+    ],
+    [
+      "panel-04",
+      5,
+      "wrap_negative",
+      "wrong",
+      [
+        "055.08"
+      ]
+    ],
+    [
+      "panel-04",
+      6,
+      "negative",
+      "exact",
+      [
+        "-59,552.89"
+      ]
+    ],
+    [
+      "panel-04",
+      7,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      8,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      9,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      10,
+      "wrap",
+      "wrong",
+      [
+        "416.67"
+      ]
+    ],
+    [
+      "panel-04",
+      11,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      12,
+      "plain",
+      "exact",
+      [
+        "43,753.56"
+      ]
+    ],
+    [
+      "panel-04",
+      13,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      14,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      15,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-04",
+      16,
+      "negative",
+      "exact",
+      [
+        "-72,887.32"
+      ]
+    ],
+    [
+      "panel-04",
+      17,
+      "wrap",
+      "wrong",
+      [
+        "74"
+      ]
+    ],
+    [
+      "panel-05",
+      0,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      1,
+      "wrap_negative",
+      "wrong",
+      [
+        "33"
+      ]
+    ],
+    [
+      "panel-05",
+      2,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      3,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      4,
+      "negative",
+      "exact",
+      [
+        "-74,013.82"
+      ]
+    ],
+    [
+      "panel-05",
+      5,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      6,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      7,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      8,
+      "negative",
+      "exact",
+      [
+        "-28,646.02"
+      ]
+    ],
+    [
+      "panel-05",
+      9,
+      "wrap",
+      "wrong",
+      [
+        "767.94"
+      ]
+    ],
+    [
+      "panel-05",
+      10,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      11,
+      "wrap_negative",
+      "wrong",
+      [
+        "84"
+      ]
+    ],
+    [
+      "panel-05",
+      12,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      13,
+      "wrap",
+      "wrong",
+      [
+        "750.68"
+      ]
+    ],
+    [
+      "panel-05",
+      14,
+      "plain",
+      "exact",
+      [
+        "52,617.90"
+      ]
+    ],
+    [
+      "panel-05",
+      15,
+      "plain",
+      "exact",
+      [
+        "46,926.66"
+      ]
+    ],
+    [
+      "panel-05",
+      16,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-05",
+      17,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      0,
+      "negative",
+      "exact",
+      [
+        "-14,817.27"
+      ]
+    ],
+    [
+      "panel-06",
+      1,
+      "wrap",
+      "wrong",
+      [
+        "137.25"
+      ]
+    ],
+    [
+      "panel-06",
+      2,
+      "wrap",
+      "wrong",
+      [
+        "862.24"
+      ]
+    ],
+    [
+      "panel-06",
+      3,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      4,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      5,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      6,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      7,
+      "currency",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      8,
+      "plain",
+      "exact",
+      [
+        "17,079.52"
+      ]
+    ],
+    [
+      "panel-06",
+      9,
+      "stroke_far",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      10,
+      "stroke",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      11,
+      "negative",
+      "exact",
+      [
+        "-47,652.86"
+      ]
+    ],
+    [
+      "panel-06",
+      12,
+      "plain",
+      "exact",
+      [
+        "34,043.30"
+      ]
+    ],
+    [
+      "panel-06",
+      13,
+      "above",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      14,
+      "wrap_negative",
+      "wrong",
+      [
+        "65"
+      ]
+    ],
+    [
+      "panel-06",
+      15,
+      "below",
+      "withheld",
+      []
+    ],
+    [
+      "panel-06",
+      16,
+      "wrap_negative",
+      "wrong",
+      [
+        "815.60"
+      ]
+    ],
+    [
+      "panel-06",
+      17,
+      "below",
+      "withheld",
+      []
+    ]
+  ]
+}

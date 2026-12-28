@@ -1,0 +1,2912 @@
+[
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "93,918.34",
+        "final": {
+          "readings": [
+            "93,918.34"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "93,918.34"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "-84,227.96",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "84,227.96"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "13,038.03",
+        "final": {
+          "readings": [
+            "13,038.03"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "13,038.03"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "-69,345.67",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "-6,898.00",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "6,898.00"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-59,813.67",
+        "final": {
+          "readings": [
+            "-59,813.67"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-59,813.67"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "-70,564.92",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "50,096.24",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "50,096.2",
+            "4"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-7,443.23",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "7,443.23"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "2,994.20",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "2,994.2",
+            "0"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-16,955.40",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "-51,021.29",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "51,021.29"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "-99,952.04",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "-29,315.53",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-74,387.62",
+        "final": {
+          "readings": [
+            "-74,387.62"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-74,387.62"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "-48,121.19",
+        "final": {
+          "readings": [
+            "-48,121.19"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-48,121.19"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-91,473.68",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-21,819.35",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "21,819.35"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-44,634.37",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-12,955.59",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "-76,927.54",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "74,105.23",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "74,105.2",
+            "3"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "-49,274.71",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "49,274.71"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "32,388.47",
+        "final": {
+          "readings": [
+            "32,388.47"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "32,388.47"
+          ],
+          "result": "exact"
+        }
+      }
+    ],
+    "font": "helv",
+    "page": 0,
+    "render": "94d0758b0f66682e9c77b1aa8e0dc24e9a08fd10bc3f64d4722b317092cf24bb",
+    "size": 10
+  },
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "-89,311.08",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "89,311.08"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "21,266.38",
+        "final": {
+          "readings": [
+            "21,266.38"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "21,266.38"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "-14,582.11",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "-28,430.93",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "28,430.93"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "36,926.05",
+        "final": {
+          "readings": [
+            "36,926.05"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "36,926.05"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-66,556.55",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "35,608.59",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "35,608.5",
+            "9"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "21,391.13",
+        "final": {
+          "readings": [
+            "21,391.13"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "21,391.13"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-68,049.21",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "-23,907.66",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "23,907.66"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-85,766.87",
+        "final": {
+          "readings": [
+            "-85,766.87"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-85,766.87"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "24,564.22",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "24,564.2",
+            "2"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "-76,360.20",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "76,360.20"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "-69,266.58",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "69,266.58"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-87,137.00",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "38,346.43",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "38,346.4",
+            "3"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-54,021.56",
+        "final": {
+          "readings": [
+            "-54,021.56"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-54,021.56"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-40,040.47",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-84,278.83",
+        "final": {
+          "readings": [
+            "-84,278.83"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-84,278.83"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-42,043.83",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "-71,575.70",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "-60,794.29",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "-93,033.06",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "-22,644.20",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "22,644.20"
+          ],
+          "result": "wrong"
+        }
+      }
+    ],
+    "font": "tiro",
+    "page": 1,
+    "render": "90dd1d9f9b0c387c6ab8aa349abd348e623fbdc5783f2a32a82f0e946f382df3",
+    "size": 12
+  },
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "49,447.16",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "49,447.1",
+            "6"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "-35,638.30",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "35,638.30"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "-6,164.23",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "6,164.23"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "60,273.11",
+        "final": {
+          "readings": [
+            "60,273.11"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "60,273.11"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "-6,009.16",
+        "final": {
+          "readings": [
+            "-6,009.16"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-6,009.16"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-33,029.98",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "-65,377.80",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "65,377.80"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "32,901.39",
+        "final": {
+          "readings": [
+            "32,901.39"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "32,901.39"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-89,083.14",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "-21,811.83",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-11,026.97",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "11,026.97"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "-47,755.38",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "26,080.00",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "26,080.0",
+            "0"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "-59,862.84",
+        "final": {
+          "readings": [
+            "-59,862.84"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-59,862.84"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-36,666.30",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "29,184.06",
+        "final": {
+          "readings": [
+            "29,184.06"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "29,184.06"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-19,780.95",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-72,485.72",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "72,485.72"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-80,545.28",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-78,958.99",
+        "final": {
+          "readings": [
+            "-78,958.99"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-78,958.99"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "-39,307.38",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "-56,627.34",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "-10,668.27",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "10,668.27"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "33,558.19",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "33,558.1",
+            "9"
+          ],
+          "result": "wrong"
+        }
+      }
+    ],
+    "font": "cour",
+    "page": 2,
+    "render": "7a98875bcc6672e307e80662c1b969859b9eb4690f8c1293cb9de26324e89452",
+    "size": 11
+  },
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "-25,517.18",
+        "final": {
+          "readings": [
+            "-25,517.18"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-25,517.18"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "-27,120.43",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "27,120.43"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "-35,100.76",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "-4,432.03",
+        "final": {
+          "readings": [
+            "-4,432.03"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-4,432.03"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "-75,670.21",
+        "final": {
+          "readings": [
+            "-75,670.21"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-75,670.21"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-24,419.35",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "-88,325.98",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "-72,548.33",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "72,548.33"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-90,434.41",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "36,344.57",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "36,344.5",
+            "7"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-28,515.31",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "81,820.41",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "81,820.4",
+            "1"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "-55,466.61",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "55,466.61"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "30,212.50",
+        "final": {
+          "readings": [
+            "30,212.50"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "30,212.50"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-19,818.77",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "19,818.77"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "-46,733.01",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "46,733.01"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-59,589.96",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-74,161.40",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-75,823.33",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-16,076.57",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "46,078.19",
+        "final": {
+          "readings": [
+            "46,078.19"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "46,078.19"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "44,371.96",
+        "final": {
+          "readings": [
+            "44,371.96"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "44,371.96"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "72,962.71",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "72,962.7",
+            "1"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "-12,209.56",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "12,209.56"
+          ],
+          "result": "wrong"
+        }
+      }
+    ],
+    "font": "helv",
+    "page": 3,
+    "render": "15ef7932e6531e471a49934ea0cd77fb4ae262540c946a25f85b35ce71736376",
+    "size": 13
+  },
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "-45,338.67",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "-31,381.47",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "17,979.82",
+        "final": {
+          "readings": [
+            "17,979.82"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "17,979.82"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "3,151.70",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "3,151.7",
+            "0"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "-96,855.37",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-43,694.58",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "70,235.23",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "70,235.2",
+            "3"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "-36,364.54",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-75,962.53",
+        "final": {
+          "readings": [
+            "-75,962.53"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-75,962.53"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "-11,179.81",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "11,179.81"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-27,408.92",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "-82,523.71",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "32,721.45",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "32,721.4",
+            "5"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "77,700.85",
+        "final": {
+          "readings": [
+            "77,700.85"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "77,700.85"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-11,568.06",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "11,568.06"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "-89,390.05",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "89,390.05"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-20,969.13",
+        "final": {
+          "readings": [
+            "-20,969.13"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-20,969.13"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-93,390.10",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "93,390.10"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-50,875.21",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "50,875.21"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-69,519.63",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "-1,686.18",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "-59,642.20",
+        "final": {
+          "readings": [
+            "-59,642.20"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-59,642.20"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "-72,191.35",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "72,191.35"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "86,573.72",
+        "final": {
+          "readings": [
+            "86,573.72"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "86,573.72"
+          ],
+          "result": "exact"
+        }
+      }
+    ],
+    "font": "tiro",
+    "page": 4,
+    "render": "60187ab9a3e7bb0c6af2a5749086786ce0e1e541eeb2034d1788feedbb98507c",
+    "size": 11
+  },
+  {
+    "cases": [
+      {
+        "box": [
+          28,
+          26,
+          260,
+          80
+        ],
+        "expected": "-19,864.49",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "19,864.49"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          26,
+          492,
+          80
+        ],
+        "expected": "4,091.99",
+        "final": {
+          "readings": [
+            "4,091.99"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "4,091.99"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          80,
+          260,
+          134
+        ],
+        "expected": "-49,655.78",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          80,
+          492,
+          134
+        ],
+        "expected": "-98,913.80",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          134,
+          260,
+          188
+        ],
+        "expected": "-96,452.02",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          134,
+          492,
+          188
+        ],
+        "expected": "-36,007.51",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          188,
+          260,
+          242
+        ],
+        "expected": "44,959.06",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "44,959.0",
+            "6"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          188,
+          492,
+          242
+        ],
+        "expected": "67,575.00",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "67,575.0",
+            "0"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          242,
+          260,
+          296
+        ],
+        "expected": "-95,496.72",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "95,496.72"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          242,
+          492,
+          296
+        ],
+        "expected": "-51,117.75",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          296,
+          260,
+          350
+        ],
+        "expected": "-45,186.48",
+        "final": {
+          "readings": [
+            "-45,186.48"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-45,186.48"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          296,
+          492,
+          350
+        ],
+        "expected": "-20,319.14",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "20,319.14"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          350,
+          260,
+          404
+        ],
+        "expected": "-78,753.93",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "78,753.93"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          350,
+          492,
+          404
+        ],
+        "expected": "65,760.43",
+        "final": {
+          "readings": [
+            "65,760.43"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "65,760.43"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          404,
+          260,
+          458
+        ],
+        "expected": "-40,208.41",
+        "final": {
+          "readings": [
+            "-40,208.41"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-40,208.41"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          260,
+          404,
+          492,
+          458
+        ],
+        "expected": "35,363.55",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "wrap_digit",
+        "prior": {
+          "readings": [
+            "35,363.5",
+            "5"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          28,
+          458,
+          260,
+          512
+        ],
+        "expected": "-60,978.49",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "upper_path",
+        "prior": {
+          "readings": [
+            "60,978.49"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          458,
+          492,
+          512
+        ],
+        "expected": "-82,872.19",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          28,
+          512,
+          260,
+          566
+        ],
+        "expected": "-31,923.50",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          512,
+          492,
+          566
+        ],
+        "expected": "-66,935.34",
+        "final": {
+          "readings": [
+            "-66,935.34"
+          ],
+          "result": "exact"
+        },
+        "kind": "compact",
+        "prior": {
+          "readings": [
+            "-66,935.34"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          566,
+          260,
+          620
+        ],
+        "expected": "-13,677.51",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      },
+      {
+        "box": [
+          260,
+          566,
+          492,
+          620
+        ],
+        "expected": "45,490.98",
+        "final": {
+          "readings": [
+            "45,490.98"
+          ],
+          "result": "exact"
+        },
+        "kind": "plain",
+        "prior": {
+          "readings": [
+            "45,490.98"
+          ],
+          "result": "exact"
+        }
+      },
+      {
+        "box": [
+          28,
+          620,
+          260,
+          674
+        ],
+        "expected": "-74,616.63",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "lower_path",
+        "prior": {
+          "readings": [
+            "74,616.63"
+          ],
+          "result": "wrong"
+        }
+      },
+      {
+        "box": [
+          260,
+          620,
+          492,
+          674
+        ],
+        "expected": "-57,230.12",
+        "final": {
+          "readings": [],
+          "result": "empty"
+        },
+        "kind": "currency",
+        "prior": {
+          "readings": [],
+          "result": "empty"
+        }
+      }
+    ],
+    "font": "cour",
+    "page": 5,
+    "render": "4d9c36bacb43fe8fed0cb35b9040b19181c976bdc74cedac9e18f832ecf69362",
+    "size": 10
+  }
+]

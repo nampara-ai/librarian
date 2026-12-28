@@ -1,5 +1,7 @@
 # Accounting signs and separators
 
+See [physical cells and sign ownership](ownership/README.md) for the later opt-in cell audit, its independent trials and corrected sign labels. The numbers below describe the earlier amount reader.
+
 **Use for review. Keep automatic financial corrections disabled.** The last independent public test returned 38 exact proposed spellings on 58 altered amounts. It withheld 20, including all eleven amounts with widely separated minus signs. A stress test transferred a minus from the next cell. Every number here measures a visible spelling in a specified rectangle. Posting a signed value to a row, period and ledger requires independent evidence for that assignment.
 
 ```sh
