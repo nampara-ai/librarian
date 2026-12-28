@@ -9,7 +9,8 @@ pub(super) fn field(s: &str) -> bool {
     matches!(s, "..." | "…" | "-" | "−" | "–" | "—")
         || (s.chars().any(char::is_numeric)
             && s.chars().all(|c| {
-                c.is_numeric() || matches!(c, '.' | ',' | '-' | '−' | '+' | '%' | '(' | ')' | '$')
+                c.is_numeric()
+                    || matches!(c, ' ' | '.' | ',' | '-' | '−' | '+' | '%' | '(' | ')' | '$')
             }))
 }
 

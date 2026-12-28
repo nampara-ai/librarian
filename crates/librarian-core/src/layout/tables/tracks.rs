@@ -59,10 +59,9 @@ fn measures(ctx: &Ctx, bands: &[Band], edges: &[f32], em: f32) -> Option<(usize,
                     || (j > 0
                         && (slot.len() != 1
                             || !word.text.chars().any(char::is_numeric)
-                            || !word
-                                .text
-                                .chars()
-                                .all(|c| c.is_numeric() || matches!(c, ',' | '.' | '-' | '–'))))
+                            || !word.text.chars().all(|c| {
+                                c.is_numeric() || matches!(c, ' ' | ',' | '.' | '-' | '–')
+                            })))
                 {
                     return None;
                 }

@@ -1600,6 +1600,62 @@ fn full_text_matrix_retains_its_drawn_boundaries() {
 }
 
 #[test]
+fn a_sign_at_the_edge_of_a_drawn_cell_stays_with_its_amount() {
+    // The accounting format puts the minus 60 points before the number.
+    let read = |mark: &str, drawn: bool| {
+        let mut words = vec![word("2025", 310., 100., 10.), word("2024", 460., 100., 10.)];
+        for (row, (first, second)) in [
+            (true, true),
+            (false, true),
+            (true, false),
+            (true, true),
+            (false, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 116. + 16. * row as f32;
+            line(
+                &mut words,
+                &["Item", ["A", "B", "C", "D", "E"][row]],
+                60.,
+                y,
+                10.,
+            );
+            for (sign, x) in [(first, 250.), (second, 400.)] {
+                if sign {
+                    words.push(word(mark, x, y, 10.));
+                }
+                let close = sign && mark == "(";
+                let amount = if close { "1,204)" } else { "1,204" };
+                words.push(word(amount, x + 60., y, 10.));
+            }
+        }
+        let mut input = page(1, words);
+        if drawn {
+            for x in [55., 240., 390., 540.] {
+                input.rules.push(Rect::new(x, 88., 0., 96.));
+            }
+            for row in 0..7 {
+                let y = 88. + 16. * row as f32;
+                input.rules.push(Rect::new(55., y, 485., 0.));
+            }
+        }
+        let mut elements = document(vec![input]).elements.into_iter();
+        let table = elements.find(|e| e.role == Role::Table).expect("a table");
+        let cells = table.cells.into_iter();
+        let whole = cells.map(|c| c.text.replace(' ', ""));
+        whole.filter(|t| t == "-1,204" || t == "(1,204)").count()
+    };
+    assert_eq!(read("-", true), 6);
+    // Without lines the dash may be a nil and stays in a cell of its own.
+    assert_eq!(read("-", false), 0);
+    // A bracket that closes behind an amount belongs to it in any case.
+    assert_eq!(read("(", true), 6);
+    assert_eq!(read("(", false), 6);
+}
+
+#[test]
 fn an_underlined_amount_heading_anchors_a_small_schedule() {
     let mut input = page(
         1,
@@ -1816,4 +1872,72 @@ fn numbers_of_a_list_belong_to_the_column_of_its_text() {
         .iter()
         .position(|text| text.contains("board met") && !text.contains("twice"));
     assert!(left < right, "{text:?}");
+}
+
+#[test]
+fn amounts_with_spaces_in_a_typewriter_face_stay_whole() {
+    // One blank is as wide as a letter: 0.6 of the type size, and more between the boxes.
+    let typed = |words: &mut Vec<Word>, text: &str, x: f32, baseline: f32| {
+        let mut at = x;
+        for part in text.split(' ') {
+            let mut word = word(part, at, baseline, 10.);
+            word.bbox.w = 6. * part.len() as f32 - 1.;
+            at += 6. * (part.len() + 1) as f32;
+            words.push(word);
+        }
+    };
+    let rows = [
+        ["Hex bolts M12 x 50 galvanised", "7", "107.74", "754.18"],
+        ["Truck tyre 315/80 R22 drive", "2", "1 586.16", "3 172.32"],
+        ["Oil filter for the old pump", "4", "239.01", "956.04"],
+        ["Pallet strapping kit of ten", "7", "195.79", "1 370.53"],
+    ];
+    let mut words = vec![];
+    for (row, texts) in rows.iter().enumerate() {
+        for (text, right) in texts.iter().zip([234., 300., 390., 480.]) {
+            typed(
+                &mut words,
+                text,
+                right - 6. * text.len() as f32,
+                100. + 14. * row as f32,
+            );
+        }
+    }
+    let totals = [
+        ("Subtotal", "NAD 6 253.07"),
+        ("VAT 15% on goods", "NAD 937.96"),
+        ("TOTAL", "NAD 7 191.03"),
+    ];
+    for (row, (label, sum)) in totals.iter().enumerate() {
+        let baseline = 200. + 14. * row as f32 + if row == 2 { 8. } else { 0. };
+        typed(&mut words, label, 260., baseline);
+        typed(&mut words, sum, 480. - 6. * sum.len() as f32, baseline);
+    }
+    let count = words.len() as u32;
+    let mut input = page(1, words);
+    input.rules = [188., 218., 226.]
+        .map(|y| Rect::new(260., y, 220., 0.))
+        .into();
+    let read = document(vec![input]);
+    assert_eq!(read.stats.unassigned_words + read.stats.duplicated_words, 0);
+    let cells: Vec<&str> = read
+        .elements
+        .iter()
+        .flat_map(|e| &e.cells)
+        .map(|c| c.text.as_str())
+        .collect();
+    for text in rows
+        .iter()
+        .flatten()
+        .chain(totals.iter().flat_map(|(a, b)| [a, b]))
+    {
+        assert!(cells.contains(text), "{text} in {cells:?}");
+    }
+    let mut named: Vec<u32> = read
+        .elements
+        .iter()
+        .flat_map(|e| e.words.iter().copied())
+        .collect();
+    named.sort_unstable();
+    assert_eq!(named, (0..count).collect::<Vec<_>>());
 }

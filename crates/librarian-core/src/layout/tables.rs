@@ -410,6 +410,45 @@ fn expand_data_bands(ctx: &Ctx, table: &mut TableNode) {
     table.cells.sort_by_key(|cell| (cell.row, cell.col));
 }
 
+/// A drawn row whose cells all hold the same number of lines on common
+/// baselines, the last one an amount on each, prints several rows.
+fn priced_lines(
+    ctx: &Ctx,
+    cells: &[TableCell],
+    columns: &[Vec<Line>],
+    first_row: u32,
+) -> Option<(u32, Vec<TableCell>)> {
+    let last = columns.last()?;
+    let whole = last.len() >= 2
+        && last.iter().all(|line| refine::sum(ctx, &line.words))
+        && columns[0]
+            .iter()
+            .all(|line| refine::lettered(ctx, &line.words))
+        && columns.iter().all(|lines| {
+            lines.len() == last.len()
+                && lines.iter().zip(last).all(|(a, b)| {
+                    (a.baseline - b.baseline).abs() <= 0.25 * a.size.max(b.size).max(1.0)
+                })
+        });
+    if !whole {
+        return None;
+    }
+    let mut divided = Vec::new();
+    for (cell, lines) in cells.iter().zip(columns) {
+        for (at, line) in lines.iter().enumerate() {
+            let top = if at == 0 { cell.rect.y } else { line.bbox.y };
+            let bottom = lines.get(at + 1).map_or(cell.rect.bottom(), |l| l.bbox.y);
+            divided.push(TableCell {
+                row: first_row + at as u32,
+                words: line.words.clone(),
+                rect: Rect::from_edges(cell.rect.x, top, cell.rect.right(), bottom),
+                ..cell.clone()
+            });
+        }
+    }
+    Some((last.len() as u32, divided))
+}
+
 fn split_data_band(
     ctx: &Ctx,
     cells: &[TableCell],
@@ -417,6 +456,9 @@ fn split_data_band(
     confidence: &mut f32,
 ) -> Option<(u32, Vec<TableCell>)> {
     let columns: Vec<_> = cells.iter().map(|c| lines_from(ctx, &c.words)).collect();
+    if let Some(rows) = priced_lines(ctx, cells, &columns, first_row) {
+        return Some(rows);
+    }
     let numeric = |line: &Line| {
         let chars = line.words.iter().flat_map(|&id| ctx.word(id).text.chars());
         chars.clone().any(|c| c.is_numeric()) && !chars.clone().any(char::is_alphabetic)
@@ -906,6 +948,15 @@ pub(crate) fn from_strips(ctx: &Ctx, strips: &[Vec<Line>], rules: &[f32]) -> Opt
         .filter(|r| rule_between(baselines[r - 1].0, baselines[*r].0))
         .count();
     let per_row_rules = ruled_breaks >= 2 && ruled_breaks * 2 >= count - 1;
+    // Between two rules, a line with a label and an amount of its own is a row.
+    let priced: Vec<bool> = grid
+        .iter()
+        .map(|row| {
+            row.iter().all(|cell| !cell.is_empty())
+                && refine::lettered(ctx, &row[0])
+                && row.last().is_some_and(|cell| refine::sum(ctx, cell))
+        })
+        .collect();
     // Merge wrapped lines into the row they continue.
     let mut rows: Vec<Vec<Vec<u32>>> = Vec::new();
     let mut head_filled = 0;
@@ -914,7 +965,7 @@ pub(crate) fn from_strips(ctx: &Ctx, strips: &[Vec<Line>], rules: &[f32]) -> Opt
             let pitch = pitches[index - 1];
             let ruled = rule_between(baselines[index - 1].0, baselines[index].0);
             if per_row_rules {
-                !ruled
+                !(ruled || priced[index] && priced[index - 1])
             } else {
                 let sparse = filled(&row) <= (cols / 2).max(1) && filled(&row) < cols;
                 !ruled

@@ -2458,12 +2458,21 @@ pub fn observe(
         })
         .collect();
     for (page, typed) in reading.iter().zip(typed) {
+        let joined = super::thousands::joined(page, &stats);
         let ctx = Ctx {
-            page,
+            page: joined.as_ref().map_or(page.as_ref(), |j| &j.page),
             fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
         };
-        let result = page_elements(&ctx, &mut tally);
+        let mut result = page_elements(&ctx, &mut tally);
+        if let Some(joined) = &joined {
+            for element in &mut result.elements {
+                joined.restore(element);
+            }
+            for (word, ..) in &mut result.typed {
+                *word = joined.first(*word);
+            }
+        }
         for (word, role, cut) in result.typed {
             typeset.insert((page.number, word), role);
             if cut {

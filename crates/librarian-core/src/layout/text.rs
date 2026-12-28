@@ -20,6 +20,8 @@ pub(crate) struct DocStats {
     pub hyphenating: bool,
     pub english: bool,
     ocr_english: bool,
+    /// The width of the word space of each font, in type sizes.
+    spaces: HashMap<u32, f32>,
 }
 
 pub(crate) struct Ctx<'a> {
@@ -167,6 +169,11 @@ pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
 }
 
 impl DocStats {
+    /// The word space of a font. In a typewriter face it is twice as wide as in others.
+    pub fn space(&self, font: u32) -> f32 {
+        self.spaces.get(&font).copied().unwrap_or(0.3)
+    }
+
     pub fn measure<'a>(pages: impl Iterator<Item = &'a PageInput>) -> Self {
         // Character-weighted mode of half-point sizes.
         let mut ocr = false;
@@ -174,10 +181,12 @@ impl DocStats {
         let mut vocab = HashSet::new();
         let mut ratios = Vec::new();
         let (mut line_count, mut hyphen_ends) = (0usize, 0usize);
+        let mut gaps: HashMap<u32, Vec<f32>> = HashMap::new();
         for page in pages {
             let mut previous: Option<(u32, f32, f32, Rect)> = None; // line, baseline, size, bbox
             let mut current: Option<(u32, f32, f32, Rect)> = None;
             let mut last_text: &str = "";
+            let mut last: Option<&Word> = None;
             let hidden_layer = page.has_hidden_ocr_layer();
             for word in page
                 .words
@@ -185,6 +194,18 @@ impl DocStats {
                 .filter(|w| !w.rotated && page.readable(w, hidden_layer))
             {
                 ocr |= word.origin == super::Origin::Ocr;
+                let written =
+                    |w: &Word| w.text.contains(|c: char| c.is_alphabetic() && !unspaced(c));
+                if let Some(last) = last.replace(word)
+                    && (last.line, last.font) == (word.line, word.font)
+                    && written(last)
+                    && written(word)
+                {
+                    let gap = (word.bbox.x - last.bbox.right()) / word_size(word);
+                    if (0.1..1.0).contains(&gap) {
+                        gaps.entry(word.font).or_default().push(gap);
+                    }
+                }
                 *histogram
                     .entry((word_size(word) * 2.0).round() as i32)
                     .or_default() += word.text.chars().count();
@@ -250,6 +271,11 @@ impl DocStats {
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
             hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
+            spaces: gaps
+                .into_iter()
+                .filter(|(_, gaps)| gaps.len() >= 3)
+                .map(|(font, mut gaps)| (font, median(&mut gaps)))
+                .collect(),
         }
     }
 }

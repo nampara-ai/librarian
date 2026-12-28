@@ -1,8 +1,8 @@
 use super::super::Rect;
 use super::super::finder::{Field, Sheet};
 use super::super::geom::{merge_intervals, quantile, union_all};
-use super::super::text::{Ctx, Line, word_baseline};
-use super::refine::{Piece, figure, pieces};
+use super::super::text::{Ctx, Line, leader, word_baseline};
+use super::refine::{Piece, figure, lettered, pieces, sum};
 use super::{TableCell, TableNode, drop_empty_tracks};
 use std::collections::{BTreeMap, HashMap};
 
@@ -301,36 +301,44 @@ fn ditches(ctx: &Ctx, rows: &[&Row], valleys: &[Valley], size: f32) -> Vec<Ditch
         .collect()
 }
 
-fn listing(ctx: &Ctx, strips: &[Vec<Line>]) -> bool {
+/// Whether the strips are the entries of a contents list: titles, then page
+/// numbers that do not fall. Dotted leaders can join a title to its number.
+pub(crate) fn listing(ctx: &Ctx, strips: &[Vec<Line>]) -> bool {
     let Some((last, rest)) = strips.split_last() else {
         return false;
     };
+    let folio = |text: &str| -> Option<usize> {
+        let text = text.trim();
+        let letters = !text.is_empty() && text.chars().all(|c| "ivxlc".contains(c));
+        text.parse().ok().or(letters.then_some(0))
+    };
+    let texts: Vec<String> = last.iter().map(|line| line.text(ctx)).collect();
+    let led: Vec<&str> = texts
+        .iter()
+        .filter(|text| leader(text))
+        .filter_map(|text| text.rsplit(['.', '…', '·']).next())
+        .collect();
+    let rising = |known: &[usize]| {
+        known.len() >= 3
+            && known.windows(2).filter(|w| w[0] > w[1]).count() * 10 <= known.len()
+            && known.last() > known.first()
+    };
+    if led.len() * 2 >= texts.len() {
+        let known: Vec<usize> = led.iter().filter_map(|text| folio(text)).collect();
+        return known.len() * 10 >= led.len() * 9 && rising(&known);
+    }
     let Some(first) = rest
         .iter()
         .max_by_key(|strip| strip.iter().map(|l| l.text(ctx).len()).sum::<usize>())
     else {
         return false;
     };
-    let folios: Vec<Option<usize>> = last
-        .iter()
-        .map(|line| {
-            let text = line.text(ctx);
-            let text = text.trim();
-            text.parse()
-                .ok()
-                .or_else(|| text.chars().all(|c| "ivxlc".contains(c)).then_some(0))
-        })
-        .collect();
-    let known: Vec<usize> = folios.iter().copied().flatten().collect();
+    let known: Vec<usize> = texts.iter().filter_map(|text| folio(text)).collect();
     let worded = first
         .iter()
         .filter(|line| line.text(ctx).chars().filter(|c| c.is_alphabetic()).count() >= 3)
         .count();
-    known.len() >= 3
-        && known.len() * 10 >= folios.len() * 9
-        && worded * 10 >= first.len() * 7
-        && known.windows(2).filter(|w| w[0] > w[1]).count() * 10 <= known.len()
-        && known.last() > known.first()
+    known.len() * 10 >= texts.len() * 9 && worded * 10 >= first.len() * 7 && rising(&known)
 }
 
 fn reach(
@@ -1342,6 +1350,18 @@ fn stacked_heading(ctx: &Ctx, plan: &Plan) -> Option<usize> {
     .then_some(at + 1)
 }
 
+/// A label in the first column and one amount in the last: a row of its own
+/// below another such line, and never the rest of a wrapped entry.
+fn priced(ctx: &Ctx, course: &Course, cols: usize) -> bool {
+    let [label, .., amount] = course.parts.as_slice() else {
+        return false;
+    };
+    label.from == 0
+        && amount.to + 1 == cols
+        && lettered(ctx, &label.words)
+        && sum(ctx, &amount.words)
+}
+
 fn assemble(ctx: &Ctx, plan: Plan, likely: f32) -> Option<TableNode> {
     assemble_bands(ctx, plan, likely, None)
 }
@@ -1408,6 +1428,7 @@ fn assemble_bands(
             && at != head
             && ((stacked.is_some() && at < head) || seams[at - 1] > 0.5)
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
+            && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
             && !grid.is_some_and(|g| {
                 g.row_edges
                     .iter()
