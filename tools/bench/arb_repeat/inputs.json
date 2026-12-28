@@ -1,0 +1,318 @@
+{
+  "lock": "baff0d8c0c45046e3b1a10b5829f293a7ffaa23037ef326b9064c5b9cd9fa1b6",
+  "sources": {
+    "x000": {
+      "cuts": [
+        346.7,
+        462.7,
+        528.4
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 44,
+      "sha256": "081fbe847afdee5ce4f522e4b89f2bf482c6a8992adfc509aec0c9106c31101f",
+      "url": "https://s22.q4cdn.com/959853165/files/doc_financials/2025/ar/99482238-46b2-4d0d-b292-40e6781bdf03.pdf",
+      "y": [
+        132,
+        566
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x001": {
+      "cuts": [
+        393.5,
+        458.5,
+        517.0
+      ],
+      "file": "f01.pdf",
+      "joins": {
+        "42": 2,
+        "44": 2
+      },
+      "page": 82,
+      "sha256": "df0e55945627d84c75764fba4a909edf1f7de7b0e6c0857aab9a79782c3e2f47",
+      "url": "https://s23.q4cdn.com/407969754/files/doc_events/2026/May/04/2025-Annual-Report.pdf",
+      "y": [
+        132,
+        691
+      ],
+      "years": [
+        "2023",
+        "2024",
+        "2025"
+      ]
+    },
+    "x002": {
+      "cuts": [
+        301.9,
+        387.9,
+        470.2
+      ],
+      "file": "f02.pdf",
+      "joins": {},
+      "page": 78,
+      "sha256": "4567eb113db33ae6061dd047743093365b7aa875f9b2908c25bc044c389da5fe",
+      "url": "https://s206.q4cdn.com/979796730/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+      "y": [
+        92,
+        592
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x003": {
+      "cuts": [
+        337.7,
+        400.1,
+        466.9
+      ],
+      "file": "f03.pdf",
+      "joins": {
+        "36": 2
+      },
+      "page": 45,
+      "sha256": "25449d39bb369341789c0060e408805eac93c63e2a3a345dd3fae9b8307e72bc",
+      "url": "https://s201.q4cdn.com/287523651/files/doc_financials/2025/ar/COST-Annual-Report-2025.pdf",
+      "y": [
+        127,
+        607
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x004": {
+      "cuts": [
+        362,
+        427,
+        491
+      ],
+      "file": "f06.pdf",
+      "joins": {
+        "38": 2,
+        "45": 3
+      },
+      "page": 68,
+      "sha256": "d5456223e964292c5bc17efcaea26e7e291835f1d623774992fc200e490ce87d",
+      "url": "https://s205.q4cdn.com/164393362/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+      "y": [
+        131,
+        690
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x005": {
+      "cuts": [
+        350.4,
+        433.7,
+        490.5
+      ],
+      "file": "f07.pdf",
+      "joins": {},
+      "page": 50,
+      "sha256": "2ed93297491b0a7549fee5beb66d217c89878e680cef5ab4cfe00a00f4e11eb2",
+      "url": "https://s21.q4cdn.com/281124193/files/doc_financials/2024/ar/Annual-Report-2025.pdf",
+      "y": [
+        125,
+        450
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "x006": {
+      "cuts": [
+        339,
+        421,
+        499
+      ],
+      "file": "f09.pdf",
+      "joins": {
+        "42": 2,
+        "58": 2
+      },
+      "page": 83,
+      "sha256": "db648009afc091281bd12811bbb07e54d6dee92d6355168f8ab498382e113d85",
+      "url": "https://s24.q4cdn.com/856567660/files/doc_downloads/2026/Q4-25-10-K-Final.pdf",
+      "y": [
+        107,
+        643
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x007": {
+      "cuts": [
+        315.4,
+        421.4,
+        491.9
+      ],
+      "file": "f10.pdf",
+      "joins": {},
+      "page": 138,
+      "sha256": "547e1baf79616918f6c33430c9c010066d5f4e163f5cb5bfb89455615cb78b7e",
+      "url": "https://s1.q4cdn.com/823038994/files/doc_downloads/2026/04/MOS-2025-12-31-10K-Updated.pdf",
+      "y": [
+        99,
+        726
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x008": {
+      "cuts": [
+        379.5,
+        427.6,
+        475.6
+      ],
+      "file": "f11.pdf",
+      "joins": {},
+      "page": 70,
+      "sha256": "573bab0610826c98b3f6949efd0f28b7768ff3b023130f2bc89b469239550731",
+      "url": "https://s21.q4cdn.com/336331232/files/doc_financials/2025/ar/United-Rentals-Inc-2025-Annual-Report.pdf",
+      "y": [
+        131,
+        630
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x009": {
+      "cuts": [
+        414.6,
+        457.9,
+        501.9
+      ],
+      "file": "f12.pdf",
+      "joins": {
+        "29": 2
+      },
+      "page": 90,
+      "sha256": "f7957a808db4ed0ee2596052f16ed6d10fa8b00880f3d2ab2b69ae1e25f46c1e",
+      "url": "https://s2.q4cdn.com/390454341/files/doc_financials/2024/ar/QUEST-DIAGNOSTICS-INC_10K_2026-1005164-1.pdf",
+      "y": [
+        126,
+        586
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x010": {
+      "cuts": [
+        347.5,
+        445.4,
+        501.9
+      ],
+      "file": "f13.pdf",
+      "joins": {
+        "45": 2,
+        "47": 2,
+        "49": 2
+      },
+      "page": 57,
+      "sha256": "fd566cf927cf5f40d629c2eaa204a6ec7e55e68586b72c16315486d745db1889",
+      "url": "https://s202.q4cdn.com/605347829/files/doc_financials/2025/q4/interactive/progressive-ir-25/pdfs/Progressive-2025-AR.pdf",
+      "y": [
+        106,
+        677
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x011": {
+      "cuts": [
+        323.7,
+        442.2,
+        519.5
+      ],
+      "file": "f14.pdf",
+      "joins": {
+        "31": 2
+      },
+      "page": 44,
+      "sha256": "55de850457d3e163a8566b622a3bee8f1168cffde89782c2ce3458fa5ea6bcf0",
+      "url": "https://s25.q4cdn.com/599700560/files/doc_financials/2025/ar/d8e6ff66-8cee-47f4-92e5-1e75651d578c.pdf",
+      "y": [
+        152,
+        598
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x012": {
+      "cuts": [
+        353.6,
+        444.5,
+        493.7
+      ],
+      "file": "f15.pdf",
+      "joins": {},
+      "page": 67,
+      "sha256": "7c0d4943e77395e46ef4e747dfff3936da97bea24ac94bd1fbf2ddd8e8caa3b0",
+      "url": "https://s21.q4cdn.com/548121662/files/doc_downloads/2026/2025-Annual-Report.pdf",
+      "y": [
+        141,
+        658
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "x013": {
+      "cuts": [
+        359.6,
+        432.3,
+        502.8
+      ],
+      "file": "f16.pdf",
+      "joins": {},
+      "page": 51,
+      "sha256": "6efeaeede74bba3df1b7182fb95b99ce0f91361350797df455e33d31efaf8c42",
+      "url": "https://s204.q4cdn.com/636391999/files/doc_financials/2025/ar/FY2025-HRL-Annual-Report-FINAL.pdf",
+      "y": [
+        109,
+        656
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}

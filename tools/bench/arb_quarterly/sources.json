@@ -1,0 +1,184 @@
+{
+  "answers": "efabecd7c49c6801c5a32eace8720c949d78c90fec3105ac6754b4dd22cef270",
+  "sources": {
+    "1q24": {
+      "base": "https://www.bea.gov/sites/default/files/2024-06/gdp1q24-3rd",
+      "pages": [
+        {
+          "first": 1,
+          "last": 32,
+          "page": 21,
+          "table": 12
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 23,
+          "table": 14
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 24,
+          "table": 15
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 25,
+          "table": 16
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 26,
+          "table": 17
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 27,
+          "table": 18
+        }
+      ],
+      "pdf": "e2bfc6922dfc00522306313fdfc1452c4ba2a2e9e0087718e45a400931e607b3",
+      "workbook": "791e93980483d84bfb3e65841be328ecba37b611c271e7afe00a9c7f55e36cc0"
+    },
+    "2q24": {
+      "base": "https://www.bea.gov/sites/default/files/2024-09/gdp2q24-3rd",
+      "pages": [
+        {
+          "first": 1,
+          "last": 32,
+          "page": 27,
+          "table": 16
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 28,
+          "table": 17
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 29,
+          "table": 18
+        }
+      ],
+      "pdf": "14483f3e8d76ad1c0b0767b4afdf0feb48c41e161764535167fbfec4abcf8715",
+      "workbook": "c4fd2521862e54f987cbce53764002986190f256a20c7ec18e13300cf8835c0c"
+    },
+    "2q25": {
+      "base": "https://www.bea.gov/sites/default/files/2025-09/gdp2q25-3rd",
+      "pages": [
+        {
+          "first": 1,
+          "last": 32,
+          "page": 20,
+          "table": 12
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 22,
+          "table": 14
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 23,
+          "table": 15
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 24,
+          "table": 16
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 25,
+          "table": 17
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 26,
+          "table": 18
+        }
+      ],
+      "pdf": "ffe784a168b799623274760b4d541d7a370ef2b324270a13ee9e313cb7fb9ffc",
+      "workbook": "62ba98049cdd5ecc763b7f5ebb7183f17cb88f4e8a3697a05d73703078af26d6"
+    },
+    "3q24": {
+      "base": "https://www.bea.gov/sites/default/files/2024-12/gdp3q24-3rd",
+      "pages": [
+        {
+          "first": 1,
+          "last": 32,
+          "page": 25,
+          "table": 16
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 26,
+          "table": 17
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 27,
+          "table": 18
+        }
+      ],
+      "pdf": "57366fdaba15295c486e8bfa5dd04a60b64a85f803c5f001c0a7b06b38ee182f",
+      "workbook": "d840bb7efd410e7445d316ba95067340ce999376a06623730c41d14cb56df715"
+    },
+    "4q23": {
+      "base": "https://www.bea.gov/sites/default/files/2024-03/gdp4q23-3rd",
+      "pages": [
+        {
+          "first": 1,
+          "last": 32,
+          "page": 22,
+          "table": 12
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 24,
+          "table": 14
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 25,
+          "table": 15
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 26,
+          "table": 16
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 27,
+          "table": 17
+        },
+        {
+          "first": 1,
+          "last": 32,
+          "page": 28,
+          "table": 18
+        }
+      ],
+      "pdf": "c656323aaa83f87c4524c7e58ab48ee8723855f99f307ab44be4bbca4f52799b",
+      "workbook": "a6e55d36f18cc06e2890978d35ddf61da61217e2999cf9fdd814651c6a2f58fb"
+    }
+  }
+}
