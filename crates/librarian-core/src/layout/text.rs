@@ -520,10 +520,7 @@ pub(crate) fn caption_like(text: &str) -> bool {
         .chars()
         .take_while(|c| c.is_alphanumeric() || ".-–".contains(*c))
         .collect();
-    if number.is_empty()
-        || number.chars().count() > 7
-        || !labels::number(&number)
-    {
+    if number.is_empty() || number.chars().count() > 7 || !labels::number(&number) {
         return false;
     }
     let after = &rest[number.len()..];
@@ -532,16 +529,12 @@ pub(crate) fn caption_like(text: &str) -> bool {
     }
     match after.chars().next() {
         Some(':' | '|' | '—') => true,
-        Some(c) if c.is_whitespace() => after
-            .trim_start()
-            .chars()
-            .next()
-            .is_some_and(|c| {
-                c.is_uppercase()
-                    || c.is_ascii_digit()
-                    || c.is_alphabetic() && !c.is_lowercase()
-                    || "\"“«„(:—–-".contains(c)
-            }),
+        Some(c) if c.is_whitespace() => after.trim_start().chars().next().is_some_and(|c| {
+            c.is_uppercase()
+                || c.is_ascii_digit()
+                || c.is_alphabetic() && !c.is_lowercase()
+                || "\"“«„(:—–-".contains(c)
+        }),
         _ => false,
     }
 }

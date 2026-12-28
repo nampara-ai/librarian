@@ -166,8 +166,10 @@ pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
             && members.len() as u32 == table.cols
             && members.iter().all(|index| {
                 let words = &table.cells[*index].words;
-                let mut held: Vec<usize> =
-                    words.iter().map(|id| nearest(&lines, level(ctx, *id))).collect();
+                let mut held: Vec<usize> = words
+                    .iter()
+                    .map(|id| nearest(&lines, level(ctx, *id)))
+                    .collect();
                 held.sort_unstable();
                 held.dedup();
                 held.len() == lines.len()
@@ -646,7 +648,10 @@ pub(super) fn unstack(ctx: &Ctx, table: &mut TableNode) {
         // wraps is one entry of several rows.
         let texts: Vec<String> = lines.iter().map(|l| content(ctx, &l.words)).collect();
         let entries = texts.iter().all(|t| {
-            value(t) && !numbering(t) && !t.starts_with('(') && t.contains(|c: char| c.is_ascii_digit())
+            value(t)
+                && !numbering(t)
+                && !t.starts_with('(')
+                && t.contains(|c: char| c.is_ascii_digit())
         }) || texts.iter().all(|t| *t == texts[0]);
         if lines.len() < 2 || 2 * lines.len() <= cell.rowspan as usize || !each || !entries {
             continue;
@@ -695,7 +700,9 @@ pub(super) fn join_signs(ctx: &Ctx, table: &mut TableNode) {
         };
         let plain = |a: u32, b: u32| {
             table.cells.iter().all(|c| {
-                c.rowspan == 1 && c.colspan == 1 || c.col + c.colspan <= a || c.col > b
+                c.rowspan == 1 && c.colspan == 1
+                    || c.col + c.colspan <= a
+                    || c.col > b
                     || c.col <= a && c.col + c.colspan > b
             })
         };

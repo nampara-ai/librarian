@@ -88,7 +88,8 @@ impl Visible {
 
     /// Can most of the borders between these cells be seen, in both directions?
     fn hold(&self, cells: &[GridCell]) -> bool {
-        let share = |lines: &[(f32, f32, f32)], sides: &dyn Fn(&GridCell) -> Option<(f32, f32, f32)>| {
+        let share = |lines: &[(f32, f32, f32)],
+                     sides: &dyn Fn(&GridCell) -> Option<(f32, f32, f32)>| {
             let (mut all, mut seen) = (0.0, 0.0);
             for (at, from, to) in cells.iter().filter_map(sides) {
                 all += to - from;
@@ -96,8 +97,11 @@ impl Visible {
             }
             seen >= 0.6 * all
         };
-        share(&self.down, &|c| (c.col > 0).then_some((c.rect.x, c.rect.y, c.rect.bottom())))
-            && share(&self.across, &|c| (c.row > 0).then_some((c.rect.y, c.rect.x, c.rect.right())))
+        share(&self.down, &|c| {
+            (c.col > 0).then_some((c.rect.x, c.rect.y, c.rect.bottom()))
+        }) && share(&self.across, &|c| {
+            (c.row > 0).then_some((c.rect.y, c.rect.x, c.rect.right()))
+        })
     }
 }
 
@@ -488,10 +492,14 @@ fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
         let below = (b.y - a.bottom()).abs() <= TOUCH;
         page.rules.iter().any(|r| {
             if below {
-                r.h <= 0.0 && (r.y - b.y).abs() <= 2.0 * TOUCH && r.overlap_x(b) > 0.5 * b.w.min(a.w)
+                r.h <= 0.0
+                    && (r.y - b.y).abs() <= 2.0 * TOUCH
+                    && r.overlap_x(b) > 0.5 * b.w.min(a.w)
             } else {
                 let seam = if a.x < b.x { b.x } else { a.x };
-                r.w <= 0.0 && (r.x - seam).abs() <= 2.0 * TOUCH && r.overlap_y(b) > 0.5 * b.h.min(a.h)
+                r.w <= 0.0
+                    && (r.x - seam).abs() <= 2.0 * TOUCH
+                    && r.overlap_y(b) > 0.5 * b.h.min(a.h)
             }
         })
     };
@@ -592,7 +600,7 @@ fn linked(page: &PageInput, rule: &Rect) -> bool {
     };
     border(rule.x) && !border(rule.right())
         || first > 0 && near(line[first - 1], line[first])
-            || last + 1 < line.len() && near(line[last], line[last + 1])
+        || last + 1 < line.len() && near(line[last], line[last + 1])
         || own
             .iter()
             .any(|w| w.text.contains("://") || w.text.contains("www.") || w.text.contains('@'))
@@ -628,7 +636,9 @@ fn stacked(page: &PageInput, hs: &[Stroke], vs: &[Stroke]) -> bool {
             }
             let line = lines.last_mut().unwrap();
             line.1.insert(col);
-            if word.text.starts_with(|c: char| c.is_ascii_digit() || "$€£(-–".contains(c))
+            if word
+                .text
+                .starts_with(|c: char| c.is_ascii_digit() || "$€£(-–".contains(c))
                 && word.text.contains(|c: char| c.is_ascii_digit())
             {
                 line.2.insert(col);
@@ -636,7 +646,10 @@ fn stacked(page: &PageInput, hs: &[Stroke], vs: &[Stroke]) -> bool {
         }
         busy += usize::from(!lines.is_empty());
         let full = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
-        let whole: Vec<_> = lines.iter().filter(|l| full >= 2 && l.1.len() == full).collect();
+        let whole: Vec<_> = lines
+            .iter()
+            .filter(|l| full >= 2 && l.1.len() == full)
+            .collect();
         let numbered = (1..=xs.len()).any(|col| {
             let held = whole.iter().filter(|l| l.2.contains(&col)).count();
             held >= 2 && held == whole.len()
@@ -703,7 +716,11 @@ fn padded(rects: &mut Vec<Rect>) {
     for cell in &mut cells {
         let beside = |right: bool| {
             strips.iter().find(|s| {
-                let gap = if right { s.x - cell.right() } else { cell.x - s.right() };
+                let gap = if right {
+                    s.x - cell.right()
+                } else {
+                    cell.x - s.right()
+                };
                 level(s, cell) && gap.abs() <= TOUCH
             })
         };
@@ -764,19 +781,15 @@ fn bars(page: &PageInput) -> Vec<Rect> {
     boxes()
         .filter(|(r, tone)| {
             let (short, long) = (r.w.min(r.h), r.w.max(r.h));
-            r.finite()
-                && (0.0..=4.5).contains(&short)
-                && long >= 12.0
-                && long >= 5.0 * short
-                && {
-                    let mut beside = boxes()
-                        .filter(|(b, _)| b.w.min(b.h) > 4.5)
-                        .filter(|(b, _)| b.grow(1.0).intersection_area(r) > 0.0)
-                        .map(|(_, tone)| tone)
-                        .peekable();
-                    // White shows only on shading.
-                    (!white(*tone) || beside.peek().is_some()) && !beside.any(|t| t == *tone)
-                }
+            r.finite() && (0.0..=4.5).contains(&short) && long >= 12.0 && long >= 5.0 * short && {
+                let mut beside = boxes()
+                    .filter(|(b, _)| b.w.min(b.h) > 4.5)
+                    .filter(|(b, _)| b.grow(1.0).intersection_area(r) > 0.0)
+                    .map(|(_, tone)| tone)
+                    .peekable();
+                // White shows only on shading.
+                (!white(*tone) || beside.peek().is_some()) && !beside.any(|t| t == *tone)
+            }
         })
         .map(|(r, _)| {
             if r.w >= r.h {
@@ -795,8 +808,9 @@ fn joined(
     within: &dyn Fn(&Rect) -> Vec<Rect>,
 ) -> (Vec<Rect>, Vec<Vec<usize>>) {
     const APART: f32 = 4.0;
-    let same_width =
-        |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
+    let same_width = |a: &Rect, b: &Rect, by: f32| {
+        (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by
+    };
     let mut tiles: Vec<Rect> = tiles.iter().map(|(r, _)| *r).collect();
     let painted = tiles.len();
     // The height of the blank rows between stripes, for each tile above one.
@@ -811,12 +825,12 @@ fn joined(
             let stacked = (-1.5..=APART).contains(&gap) && a.overlap_x(&b) >= 0.6 * a.w.min(b.w);
             if beside || stacked {
                 pairs.push((i, j));
-            } else if gap > APART
-                && gap <= 1.6 * a.h.min(b.h)
-                && same_width(&a, &b, 2.0)
-            {
+            } else if gap > APART && gap <= 1.6 * a.h.min(b.h) && same_width(&a, &b, 2.0) {
                 let blank = Rect::from_edges(a.x, a.bottom(), a.right(), b.y);
-                if !tiles.iter().any(|t| t.intersection_area(&blank) > 0.1 * blank.area()) {
+                if !tiles
+                    .iter()
+                    .any(|t| t.intersection_area(&blank) > 0.1 * blank.area())
+                {
                     blanks.push((i, j, blank));
                 }
             }
@@ -824,11 +838,7 @@ fn joined(
     }
     // Every second row is left white: a stripe has a blank row on both sides,
     // or its neighbour does. One gap alone separates two tables.
-    let repeated = |i: usize, j: usize| {
-        blanks
-            .iter()
-            .any(|(a, b, _)| *b == i || *a == j)
-    };
+    let repeated = |i: usize, j: usize| blanks.iter().any(|(a, b, _)| *b == i || *a == j);
     for (i, j, blank) in &blanks {
         if repeated(*i, *j) && !within(blank).is_empty() {
             pairs.push((*i, tiles.len()));
@@ -875,8 +885,9 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
             - ink.iter().map(|b| b.x).fold(r.right(), f32::min);
         r.h <= 1.5 * tall && wide >= r.w - tall
     };
-    let same_width =
-        |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
+    let same_width = |a: &Rect, b: &Rect, by: f32| {
+        (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by
+    };
     let mut tiles: Vec<(Rect, u32)> = surfaces(page)
         .into_iter()
         .filter(|(r, _)| r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r))
@@ -917,14 +928,20 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         let mut reach = f32::MAX;
         ink.iter().any(|b| {
             let apart = b.x - reach > 1.5 * b.h;
-            reach = if reach == f32::MAX { b.right() } else { reach.max(b.right()) };
+            reach = if reach == f32::MAX {
+                b.right()
+            } else {
+                reach.max(b.right())
+            };
             apart
         })
     };
     let mut out = Vec::new();
     for group in &groups {
         let own: Vec<usize> = group.iter().copied().filter(|&i| i < painted).collect();
-        let striped = group.iter().all(|&i| same_width(&tiles[i], &tiles[group[0]], 2.0));
+        let striped = group
+            .iter()
+            .all(|&i| same_width(&tiles[i], &tiles[group[0]], 2.0));
         let pattern = group.len() >= 3
             && 2 * own.iter().filter(|&&i| holds(&tiles[i])).count() >= own.len()
             && (!striped
@@ -950,9 +967,15 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
                 let (x, y) = (tile.cx(), tile.cy());
                 out.extend([
                     (Rect::new(tile.x, tile.y, tile.w, 0.0), !seam(x, tile.y)),
-                    (Rect::new(tile.x, tile.bottom(), tile.w, 0.0), !seam(x, tile.bottom())),
+                    (
+                        Rect::new(tile.x, tile.bottom(), tile.w, 0.0),
+                        !seam(x, tile.bottom()),
+                    ),
                     (Rect::new(tile.x, tile.y, 0.0, tile.h), !seam(tile.x, y)),
-                    (Rect::new(tile.right(), tile.y, 0.0, tile.h), !seam(tile.right(), y)),
+                    (
+                        Rect::new(tile.right(), tile.y, 0.0, tile.h),
+                        !seam(tile.right(), y),
+                    ),
                 ]);
             }
         }
@@ -1130,8 +1153,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         let mut bottom = hs.iter().map(|s| s.at).fold(f32::MIN, f32::max);
         // Lines above the names, below them and below the last row, broken at
         // the columns: the rows between two lines are not drawn.
-        let stacked =
-            !vs.is_empty() && vs.iter().all(|v| !v.drawn) && stacked(page, &hs, &vs);
+        let stacked = !vs.is_empty() && vs.iter().all(|v| !v.drawn) && stacked(page, &hs, &vs);
         // A place at which only borders break is no column when text runs
         // through it.
         if vs.iter().any(|v| !v.drawn) {
@@ -1387,9 +1409,7 @@ fn spaced(grids: &mut Vec<Grid>) {
         };
         let xs = track(rects.iter().flat_map(|r| [r.x, r.right()]).collect());
         let ys = track(rects.iter().flat_map(|r| [r.y, r.bottom()]).collect());
-        let at = |edges: &[f32], value: f32| {
-            edges.iter().position(|e| (e - value).abs() <= SPACE)
-        };
+        let at = |edges: &[f32], value: f32| edges.iter().position(|e| (e - value).abs() <= SPACE);
         let cells: Option<Vec<GridCell>> = rects
             .iter()
             .map(|r| {

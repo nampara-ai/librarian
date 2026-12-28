@@ -830,10 +830,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             // For one band between rules with a numbered table caption, let
             // framed() verify the header gaps and repeated row alignment.
             let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
-            if !drawn
-                && !captioned_band
-                && mean < if grid.rows_only { UNRULED } else { RULED }
-            {
+            if !drawn && !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
                 // Multiline text in a drawn matrix can score as prose. Require
                 // two physical axes and enough occupied rows before trusting it.
                 if grid.rows_only
@@ -932,14 +929,15 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .cells
                 .iter()
                 .filter(|cell| {
-                    (0..total).any(|i| available[i] && cell.rect.contains_center(&page.words[i].bbox))
+                    (0..total)
+                        .any(|i| available[i] && cell.rect.contains_center(&page.words[i].bbox))
                 })
                 .count()
                 > grid.cells.len();
         if !printed
             && figures
-            .iter()
-            .any(|f| f.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area())
+                .iter()
+                .any(|f| f.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area())
         {
             continue;
         }

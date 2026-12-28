@@ -118,7 +118,12 @@ pub(in crate::layout) fn crowned(
         .filter(|id| !own.contains(id))
         .filter(|&id| band.contains_center(&ctx.word(id).bbox) && !ctx.word(id).rotated)
         .collect();
-    words.sort_by(|&a, &b| ctx.word(b).bbox.bottom().total_cmp(&ctx.word(a).bbox.bottom()));
+    words.sort_by(|&a, &b| {
+        ctx.word(b)
+            .bbox
+            .bottom()
+            .total_cmp(&ctx.word(a).bbox.bottom())
+    });
     // Upwards from the line, until a gap or a line of other text.
     let mut names: Vec<u32> = Vec::new();
     let mut top = table.bbox.y;
@@ -136,8 +141,13 @@ pub(in crate::layout) fn crowned(
     for &id in &names {
         let bbox = ctx.word(id).bbox;
         let col = columns[1..columns.len() - 1].partition_point(|&edge| edge <= bbox.cx());
-        let inside = bbox.x >= columns[col] - 0.3 * size && bbox.right() <= columns[col + 1] + 0.3 * size;
-        if !free(id) || !(inside || col == 0 && bbox.right() <= columns[1] || col + 1 == slots.len() && bbox.x >= columns[col]) {
+        let inside =
+            bbox.x >= columns[col] - 0.3 * size && bbox.right() <= columns[col + 1] + 0.3 * size;
+        if !free(id)
+            || !(inside
+                || col == 0 && bbox.right() <= columns[1]
+                || col + 1 == slots.len() && bbox.x >= columns[col])
+        {
             return false;
         }
         slots[col].push(id);
@@ -157,7 +167,10 @@ pub(in crate::layout) fn crowned(
         .filter(|s| !s.is_empty())
         .map(|s| union_all(s.iter().map(|&id| ctx.word(id).bbox)))
         .collect();
-    if ink.windows(2).any(|pair| pair[1].x - pair[0].right() < 0.8 * size) {
+    if ink
+        .windows(2)
+        .any(|pair| pair[1].x - pair[0].right() < 0.8 * size)
+    {
         return false;
     }
     let (from, to) = (table.bbox.x, table.bbox.right());
@@ -247,7 +260,11 @@ fn beside(
             (ink.right(), table.bbox.x)
         };
         let between = Rect::from_edges(gap.0, ink.y, gap.1.max(gap.0), ink.bottom());
-        let pictured = ctx.page.images.iter().any(|r| r.intersection_area(&between) > 0.0);
+        let pictured = ctx
+            .page
+            .images
+            .iter()
+            .any(|r| r.intersection_area(&between) > 0.0);
         if pictured || right && between.w > 0.5 * table.bbox.w {
             continue;
         }
@@ -260,7 +277,10 @@ fn beside(
         if 10 * strays > words.len() {
             continue;
         }
-        let mut rows: Vec<usize> = words.iter().map(|&id| row(ctx.word(id).bbox.cy())).collect();
+        let mut rows: Vec<usize> = words
+            .iter()
+            .map(|&id| row(ctx.word(id).bbox.cy()))
+            .collect();
         rows.sort_unstable();
         rows.dedup();
         if rows.len() >= 2 && 2 * rows.len() >= busy {
@@ -453,9 +473,8 @@ fn stacked(
             };
             reach = if above { top } else { bottom };
             let mut next = 0;
-            let blank = |from: u32, to: u32| {
-                (from..to).map(move |col| (col, col + 1, Vec::new(), false))
-            };
+            let blank =
+                |from: u32, to: u32| (from..to).map(move |col| (col, col + 1, Vec::new(), false));
             let mut entries = Vec::new();
             for (cell, (from, to)) in row.cells.iter().zip(places) {
                 entries.extend(blank(next, from));
@@ -486,7 +505,12 @@ fn stacked(
                     colspan: to - from,
                     header: above && header,
                     words,
-                    rect: Rect::from_edges(columns[from as usize], top, columns[to as usize], bottom),
+                    rect: Rect::from_edges(
+                        columns[from as usize],
+                        top,
+                        columns[to as usize],
+                        bottom,
+                    ),
                 });
             }
         }
