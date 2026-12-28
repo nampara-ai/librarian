@@ -235,6 +235,10 @@ a  Parse PDFs now
    Add --check-bands for a PDF parsed with --words to review sparse
    ledgers. Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
+   To compare printed schedules in a PDF parsed with --words, run
+   librarian records FILE.layout.json --check-schedules
+   --expect-layout HASH --source ORIGINAL.pdf on one command line.
+   Check the proposed headings and amounts on the original page.
 
 HOME
 
