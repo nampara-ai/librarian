@@ -1,0 +1,30 @@
+{
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "0c59c52d79e22b4d9c042647b76f645f01ebeb6fb765911a93a2e51aded53029",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "projections": [
+    "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47",
+    "18cd6c39da94f7adb79fc911b1b33e532443287a0204f381b6b955cdd3744f66",
+    "bb27645d4e5cf8544a564ee470199a0b519803e07aa07670bf3fe3484d768028"
+  ],
+  "script": "18eb70ce86b50103cc1f5b5cd7ad54177f6fad9f2a36b61544467dc5271ce6a3",
+  "stats": {
+    "abstained": 3,
+    "changed_closings": 72,
+    "closing_admitted": 0,
+    "originals": 15,
+    "proved": 12,
+    "swapped_lanes": 60,
+    "swaps_admitted": 0,
+    "unrelated_admitted": 2,
+    "unrelated_pairs": 210
+  }
+}
