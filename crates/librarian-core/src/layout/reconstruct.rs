@@ -1038,6 +1038,30 @@ fn page_elements(
             }
         }
     }
+    // A full-panel prediction can conflate two independent schedules.
+    // Try the painted rows after spelled cells and ruled tables have priority.
+    for (panel, schedules) in super::tables::schedules::panels(ctx, &available) {
+        if figure_caption(&panel) == Some(true)
+            || figures
+                .iter()
+                .chain(&table_boxes)
+                .any(|b| b.intersection_area(&panel) > 0.0)
+            || schedules
+                .iter()
+                .flat_map(|t| t.words())
+                .any(|id| !available[id as usize])
+        {
+            continue;
+        }
+        for table in schedules {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            atoms.push(Node::Table(table));
+        }
+        table_boxes.push(panel);
+    }
     for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
         let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
         if table_boxes
