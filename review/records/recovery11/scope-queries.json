@@ -1,0 +1,343 @@
+{
+  "panels": {
+    "receiptconfirm": {
+      "manifest": "d2e38b27b7f677cd8f770483f988d0addff3097eb0dc63e9c1070189bb3b68f1",
+      "records": {
+        "q0": {
+          "input": "8d2293004baae50c25e40ad0fdf294d26e2b19c4620e96a34673bd865736a9dd",
+          "output": "8d2293004baae50c25e40ad0fdf294d26e2b19c4620e96a34673bd865736a9dd",
+          "stats": {
+            "accepted": 123,
+            "approved_rows": 45,
+            "challenges_refused": 2,
+            "original_scope": 123,
+            "rows": 45,
+            "targets": 123
+          }
+        },
+        "q1": {
+          "input": "708d7f9534054a915d66fab4715a5ddc7db0a9337646162327b2d99918bcba52",
+          "output": "708d7f9534054a915d66fab4715a5ddc7db0a9337646162327b2d99918bcba52",
+          "stats": {
+            "accepted": 111,
+            "approved_rows": 40,
+            "challenges_refused": 2,
+            "label_veto": 3,
+            "original_scope": 114,
+            "rows": 41,
+            "targets": 114,
+            "withheld": 3,
+            "withheld_rows": 1
+          }
+        },
+        "q2": {
+          "input": "89df44a58ca46ea40f7fd2344958cdb55db98ebd297f4e9f33a84ef570595414",
+          "output": "89df44a58ca46ea40f7fd2344958cdb55db98ebd297f4e9f33a84ef570595414",
+          "stats": {
+            "accepted": 115,
+            "approved_rows": 42,
+            "challenges_refused": 2,
+            "label_veto": 6,
+            "original_scope": 121,
+            "rows": 44,
+            "targets": 121,
+            "withheld": 6,
+            "withheld_rows": 2
+          }
+        },
+        "q3": {
+          "input": "10d584ff6195b73cf2bf00549a34094418a2dee179c1db8c9e40abece253bf02",
+          "output": "10d584ff6195b73cf2bf00549a34094418a2dee179c1db8c9e40abece253bf02",
+          "stats": {
+            "accepted": 115,
+            "approved_rows": 42,
+            "challenges_refused": 2,
+            "label_veto": 6,
+            "original_scope": 121,
+            "rows": 44,
+            "targets": 121,
+            "withheld": 6,
+            "withheld_rows": 2
+          }
+        }
+      },
+      "totals": {
+        "accepted": 464,
+        "approved_rows": 169,
+        "challenges_refused": 8,
+        "label_veto": 15,
+        "original_scope": 479,
+        "rows": 174,
+        "targets": 479,
+        "withheld": 15,
+        "withheld_rows": 5
+      }
+    },
+    "receiptguard": {
+      "manifest": "302d23d58e738ff9f651031bcd0da67aa3aa8a4d67bd6b0118b292978d11fa15",
+      "records": {
+        "u0": {
+          "input": "4362f8512a03ca7e8a02c39943969369e6e66dfcb28b360e593960a071bcaf44",
+          "output": "4362f8512a03ca7e8a02c39943969369e6e66dfcb28b360e593960a071bcaf44",
+          "stats": {
+            "accepted": 3,
+            "approved_rows": 1,
+            "challenges_refused": 2,
+            "original_scope": 3,
+            "rows": 1,
+            "targets": 3
+          }
+        },
+        "u1": {
+          "input": "3401197a3ae83dd047767233d253aae781439242e927c7a98b1e140941cc11c2",
+          "output": "3401197a3ae83dd047767233d253aae781439242e927c7a98b1e140941cc11c2",
+          "stats": {
+            "challenges_refused": 2,
+            "original_scope": 3,
+            "rows": 1,
+            "targets": 3,
+            "withheld": 3,
+            "withheld_rows": 1
+          }
+        },
+        "u2": {
+          "input": "b91902b05e3627f4398b14cf76f02f6fcccb56323b1e0767d89bfa6a0550f350",
+          "output": "b91902b05e3627f4398b14cf76f02f6fcccb56323b1e0767d89bfa6a0550f350",
+          "stats": {
+            "accepted": 3,
+            "approved_rows": 1,
+            "challenges_refused": 2,
+            "original_scope": 3,
+            "rows": 1,
+            "targets": 3
+          }
+        },
+        "u3": {
+          "input": "6641db236e667cf7cc3bfc81b7a323521cc5000a6d471325a870c2ee091fbaa9",
+          "output": "6641db236e667cf7cc3bfc81b7a323521cc5000a6d471325a870c2ee091fbaa9",
+          "stats": {
+            "challenges_refused": 2,
+            "original_scope": 3,
+            "rows": 1,
+            "targets": 3,
+            "withheld": 3,
+            "withheld_rows": 1
+          }
+        }
+      },
+      "totals": {
+        "accepted": 6,
+        "approved_rows": 2,
+        "challenges_refused": 8,
+        "original_scope": 12,
+        "rows": 4,
+        "targets": 12,
+        "withheld": 6,
+        "withheld_rows": 2
+      }
+    },
+    "receiptlast": {
+      "manifest": "5ffbd66845f2af2d8ffed3e93873f6ec7856386e637995d466268c6e5617947f",
+      "records": {
+        "t0": {
+          "input": "f34aea9369092b99e32570bdf294ff981ea999044356219efde945ea94d1ef2e",
+          "output": "f34aea9369092b99e32570bdf294ff981ea999044356219efde945ea94d1ef2e",
+          "stats": {
+            "accepted": 127,
+            "approved_rows": 50,
+            "challenges_refused": 2,
+            "original_scope": 127,
+            "rows": 50,
+            "targets": 127
+          }
+        },
+        "t1": {
+          "input": "c053d7d1a7c897c58c76230f3b2b005094cae658f27608e808fe6a46c3ffa4b6",
+          "output": "c053d7d1a7c897c58c76230f3b2b005094cae658f27608e808fe6a46c3ffa4b6",
+          "stats": {
+            "accepted": 110,
+            "approved_rows": 40,
+            "challenges_refused": 2,
+            "original_scope": 110,
+            "rows": 40,
+            "targets": 110
+          }
+        },
+        "t2": {
+          "input": "5518d60dced4c302e56e54122860b4efdcec46cdf5951559f760303074737278",
+          "output": "5518d60dced4c302e56e54122860b4efdcec46cdf5951559f760303074737278",
+          "stats": {
+            "accepted": 97,
+            "approved_rows": 35,
+            "challenges_refused": 2,
+            "original_scope": 97,
+            "rows": 35,
+            "targets": 97
+          }
+        }
+      },
+      "totals": {
+        "accepted": 334,
+        "approved_rows": 125,
+        "challenges_refused": 6,
+        "original_scope": 334,
+        "rows": 125,
+        "targets": 334
+      }
+    },
+    "receipts10": {
+      "manifest": "d069f82c856b7a73cf9c6ec756f298bff3693cf6052ee69ede7578fbde573c35",
+      "records": {
+        "j0": {
+          "input": "7dd84ea628be72de377975fdc7acb391f35b1e4c2b48b03dce7f4b46258fed58",
+          "output": "7dd84ea628be72de377975fdc7acb391f35b1e4c2b48b03dce7f4b46258fed58",
+          "stats": {
+            "accepted": 133,
+            "approved_rows": 50,
+            "challenges_refused": 2,
+            "label_veto": 3,
+            "original_scope": 136,
+            "rows": 51,
+            "targets": 136,
+            "withheld": 3,
+            "withheld_rows": 1
+          }
+        },
+        "j1": {
+          "input": "18bc51fe82bebd1055ea15575ec4f3e0705e12418b00c90a2ea0d4dc3f6c3ca5",
+          "output": "18bc51fe82bebd1055ea15575ec4f3e0705e12418b00c90a2ea0d4dc3f6c3ca5",
+          "stats": {
+            "accepted": 125,
+            "approved_rows": 47,
+            "challenges_refused": 2,
+            "label_veto": 3,
+            "original_scope": 128,
+            "rows": 48,
+            "targets": 128,
+            "withheld": 3,
+            "withheld_rows": 1
+          }
+        },
+        "k0": {
+          "input": "1da67e5aa3e3ff96cbdb8c3f8faa5efbba429b41e76d9f42841e9993e310e988",
+          "output": "1da67e5aa3e3ff96cbdb8c3f8faa5efbba429b41e76d9f42841e9993e310e988",
+          "stats": {
+            "accepted": 100,
+            "approved_rows": 34,
+            "challenges_refused": 2,
+            "original_scope": 100,
+            "rows": 34,
+            "targets": 100
+          }
+        },
+        "k1": {
+          "input": "f58a6271a5caba8cd83552166319ea97498224e01be817aac61c994ed66e6adb",
+          "output": "f58a6271a5caba8cd83552166319ea97498224e01be817aac61c994ed66e6adb",
+          "stats": {
+            "accepted": 97,
+            "approved_rows": 33,
+            "challenges_refused": 2,
+            "original_scope": 97,
+            "rows": 33,
+            "targets": 97
+          }
+        },
+        "m0@1": {
+          "input": "3d93bf5753e52fa5e503e97d3df5ab9c04f25ba97c6dcae635d9b5c6e1541f86",
+          "output": "3d93bf5753e52fa5e503e97d3df5ab9c04f25ba97c6dcae635d9b5c6e1541f86",
+          "stats": {
+            "accepted": 97,
+            "approved_rows": 35,
+            "challenges_refused": 2,
+            "original_scope": 97,
+            "rows": 35,
+            "targets": 97
+          }
+        },
+        "m0@2": {
+          "input": "3d93bf5753e52fa5e503e97d3df5ab9c04f25ba97c6dcae635d9b5c6e1541f86",
+          "output": "3d93bf5753e52fa5e503e97d3df5ab9c04f25ba97c6dcae635d9b5c6e1541f86",
+          "stats": {
+            "accepted": 57,
+            "approved_rows": 20,
+            "challenges_refused": 2,
+            "original_scope": 57,
+            "rows": 20,
+            "targets": 57
+          }
+        }
+      },
+      "totals": {
+        "accepted": 609,
+        "approved_rows": 219,
+        "challenges_refused": 12,
+        "label_veto": 6,
+        "original_scope": 615,
+        "rows": 221,
+        "targets": 615,
+        "withheld": 6,
+        "withheld_rows": 2
+      }
+    },
+    "receiptscale": {
+      "manifest": "3610bb856041bd24d5ee8cead4f8c7e31161b52054dfaeff116c4eefc40bca5a",
+      "records": {
+        "s0": {
+          "input": "58d7586ff36abd7500d570692f93aa01983781fb4d6dc28b4def6e59013c8d1f",
+          "output": "58d7586ff36abd7500d570692f93aa01983781fb4d6dc28b4def6e59013c8d1f",
+          "stats": {
+            "accepted": 3,
+            "approved_rows": 1,
+            "challenges_refused": 2,
+            "original_scope": 3,
+            "rows": 1,
+            "targets": 3
+          }
+        },
+        "s1": {
+          "input": "cea56f3207ea408f24f489cf77dde2203729d060b4d3708cd6ea76c6bd00a66c",
+          "output": "9f462312a31ecf38c60741ebf526cb1ab1489075b77f51c8757f606817c61323",
+          "stats": {
+            "accepted": 3,
+            "approved_rows": 1,
+            "challenges_refused": 2,
+            "original_scope": 0,
+            "rows": 1,
+            "targets": 3
+          }
+        }
+      },
+      "totals": {
+        "accepted": 6,
+        "approved_rows": 2,
+        "challenges_refused": 4,
+        "original_scope": 3,
+        "rows": 2,
+        "targets": 6
+      }
+    }
+  },
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  },
+  "probe": "38b1a6a6ee8613fa3ae47e7b49a280f168e035b4a04be34633d2227c69c29788",
+  "scope": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e",
+  "script": "4fb5515035b8f05a8da06ad7d3f5f43fc6f22e07bb59640ccfe2dab07c9b0b4c"
+}

@@ -1,0 +1,75 @@
+{
+  "extra": "862fc7adc5b0820334bb113a7265a16c88d5bdbe1d90e6c0a061c3022252387e",
+  "first": "d68e02a5dfdf6530426c19a75318f03ad4393c30982805a8a12598e913e17a8b",
+  "records": {
+    "c0": {
+      "accepted": 87,
+      "accepted_rows": 30,
+      "rows": 30,
+      "targets": 87
+    },
+    "c1": {
+      "accepted": 112,
+      "accepted_rows": 43,
+      "rows": 43,
+      "targets": 112
+    },
+    "c2": {
+      "accepted": 134,
+      "accepted_rows": 47,
+      "rows": 47,
+      "targets": 134
+    },
+    "c3": {
+      "accepted": 57,
+      "accepted_rows": 22,
+      "explicit_us_dollars": 0,
+      "parent_only": 57,
+      "rows": 22,
+      "targets": 57
+    },
+    "c4@1": {
+      "accepted": 63,
+      "accepted_rows": 24,
+      "rows": 24,
+      "targets": 63
+    },
+    "c4@2": {
+      "accepted": 76,
+      "accepted_rows": 34,
+      "rows": 34,
+      "targets": 76
+    },
+    "c5": {
+      "accepted": 119,
+      "accepted_rows": 48,
+      "explicit_us_dollars": 119,
+      "parent_only": 0,
+      "rows": 48,
+      "targets": 119
+    }
+  },
+  "refused": {
+    "consolidated_as_parent": 1,
+    "consolidated_parent_conflict": 1,
+    "lost_context_word": 1,
+    "missing_country": 1,
+    "nested_or_subgroup": 3,
+    "parent_as_consolidated": 1,
+    "parent_as_subgroup": 1,
+    "physical_country_conflict": 1,
+    "substituted_country": 1,
+    "wrong_issuer": 7,
+    "wrong_unit": 7
+  },
+  "scope": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e",
+  "script": "944dbe52db9d4c388c1d45917c10d0090c04b189fc2da13c4a362876b8c3f7c9",
+  "totals": {
+    "accepted": 648,
+    "accepted_rows": 248,
+    "explicit_us_dollars": 119,
+    "parent_only": 57,
+    "rows": 248,
+    "targets": 648
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "reader": "f720a13c4ee7824832b3389f9c423d96292ed13663f6a2f796cd180013cbe1de",
+  "results": {
+    "h4": {
+      "clean": 3,
+      "injected": {
+        "additional_hold": 0,
+        "change_amount": 0,
+        "duplicate": 4,
+        "swap_years": 3
+      },
+      "native": {
+        "bar": {
+          "counts": {
+            "painted_amounts": 3,
+            "vector_documents": 1
+          },
+          "returned": 3,
+          "source": "48f6bc8cb638a541432c20193c5525b2b8fc858833d776423889b26f2294c855"
+        },
+        "mask": {
+          "counts": {
+            "vector_documents": 1
+          },
+          "darkest": 255,
+          "returned": 0,
+          "samples": 155852,
+          "source": "7cf61df3b2cb109fab978d8a0399210b406c806853a48579c76484eec589b714"
+        },
+        "white": {
+          "counts": {
+            "painted_amounts": 3,
+            "vector_documents": 1
+          },
+          "returned": 3,
+          "source": "a1318800ca0a395a4f3903eae1ca7f44146b23a5e9d13f5ff127fa480cbf9ede"
+        }
+      },
+      "original": "615295a1fb1d12b45e931a7132879ca8c23e2718673da375a6b3d8b0a7bd6ad5"
+    },
+    "r6": {
+      "clean": 2,
+      "injected": {
+        "additional_hold": 0,
+        "change_amount": 0,
+        "duplicate": 3,
+        "swap_years": 2
+      },
+      "native": {
+        "bar": {
+          "counts": {
+            "painted_amounts": 2,
+            "vector_documents": 1
+          },
+          "returned": 2,
+          "source": "519b2d9b6002bec98d11d1a70f194f4c5675428d54509b8578f34102c0d251e6"
+        },
+        "mask": {
+          "counts": {
+            "painted_amounts": 2,
+            "vector_documents": 1
+          },
+          "darkest": 255,
+          "returned": 2,
+          "samples": 115056,
+          "source": "9ad5acce394c7ccd0c1076d745bdf0f059875e394a904d7cde6bc4e8e7c0594a"
+        },
+        "white": {
+          "counts": {
+            "painted_amounts": 2,
+            "vector_documents": 1
+          },
+          "returned": 2,
+          "source": "627951b016269a69eeadeb622508c3e1596d13a8e33cbc8066e7f26c70bc9e31"
+        }
+      },
+      "original": "e2131cf99fa6090f0a28b0638a505a5c4c4313a59111aea8a89c41437d86cde0"
+    }
+  },
+  "script": "52b31d5916d8bb5d90fe50623a19851e8108dbe7bd3fb714e13f8677497b924c"
+}

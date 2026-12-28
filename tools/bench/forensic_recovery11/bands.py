@@ -148,6 +148,88 @@ def verify(row, paper, rects, second, peers):
     return hits[0] if len(hits) == 1 else None
 
 
+def exposed(page, pg, proof, log):
+    """Require the row's own cell fills, followed by visible type and no overpainting."""
+    import fitz
+
+    y, z = proof["bounds"]
+    boxes = proof["boxes"]
+    first = boxes[0][0]
+    last = boxes[-1][1]
+    matched = set()
+    printed = False
+    for op, (a, b, c, d) in log:
+        if a >= last or c <= first or b >= z - 0.05 or d <= y + 0.05:
+            continue
+        if op == "fill-text":
+            if len(matched) != len(boxes):
+                return False
+            printed = True
+        elif op == "fill-path" and not printed and abs(y - b) < 0.05 and abs(z - d) < 0.05:
+            mask = [i for i, (lo, hi) in enumerate(boxes) if min(hi, c) - max(lo, a) > 0.05]
+            if not mask:
+                continue
+            if len(mask) != 1 or mask[0] in matched:
+                return False
+            x1, x2 = boxes[mask[0]]
+            if abs(x1 - a) > 0.05 or abs(x2 - c) > 0.05:
+                return False
+            matched.add(mask[0])
+        else:
+            return False
+    if not printed:
+        return False
+    if any(a.rect.intersects(fitz.Rect(first, y, last, z)) for a in page.annots() or []):
+        return False
+    # A second pass over the actual appearance catches invisible text,
+    # blank cells, white-on-white glyphs and clipping. Limit to the row.
+    clip = fitz.Rect(first, y, last, z)
+    if clip.width * clip.height > 1_000_000:
+        return False
+    pix = page.get_pixmap(matrix=fitz.Matrix(3, 3), colorspace=fitz.csGRAY, clip=clip)
+    gray = pix.samples
+    for ids in proof["words"]:
+        for i in ids:
+            w = pg["words"][i]["bbox"]
+            x0 = max(0, int(w["x"] * 3) - pix.x)
+            x1 = min(pix.width, int((w["x"] + w["w"]) * 3) - pix.x)
+            # A thin dash may fill one raster row. Include its immediate background.
+            padding = 2 if w["h"] * 3 < 3 else 0
+            y0 = max(0, int(w["y"] * 3) - pix.y - padding)
+            y1 = min(pix.height, int((w["y"] + w["h"]) * 3) - pix.y + padding)
+            if x1 <= x0 or y1 <= y0:
+                return False
+            pixels = b"".join(
+                gray[j * pix.stride + x0 : j * pix.stride + x1] for j in range(y0, y1)
+            )
+            if max(pixels) - min(pixels) < 32:
+                return False
+    return True
+
+
+def header_ok(pages, meta, row):
+    page = pages[meta["header_page"]]
+    groups = meta["header_word_ids"]
+    paths = meta["columns"]
+    if not len(groups) == len(paths) or not all(
+        [ledger.reader.bound(page, ids) for ids in group] == path
+        for group, path in zip(groups, paths, strict=True)
+    ):
+        return False
+    years, bad = ledger.dates(meta, page)
+    if bad or not years or meta["page"] != row["page"]:
+        return False
+    cells = row["cells"]
+    cols = [c["column"] for c in cells]
+    return (
+        cols == sorted(set(cols))
+        and len({c["address"] for c in cells}) == len(cells)
+        and all(
+            0 <= j < len(years) and years[j] == c["year"] for j, c in zip(cols, cells, strict=True)
+        )
+    )
+
+
 def audit(doc, index, path, stats):
     pending = [(i, r) for i, r in enumerate(index["rows"]) if eligible(r)]
     if not pending or path is None or index["limits"]:
@@ -178,9 +260,12 @@ def audit(doc, index, path, stats):
                 continue
             paper = pipeline.cash.custody.Paper(pg)
             rects = rectangles(page)
+            log = page.get_bboxlog()
             second = page.get_text("words")
             for i, row in items:
                 meta = index["tables"][row["table"]]
+                if not header_ok(pages, meta, row):
+                    continue
                 width = len(meta["columns"])
                 first = paper.which[row["label_words"][0]]
                 if (
@@ -200,7 +285,7 @@ def audit(doc, index, path, stats):
                     for w in c["words"]
                 }
                 proof = verify(row, paper, rects, second, peers)
-                if proof:
+                if proof and exposed(page, pg, proof, log):
                     recovered = deepcopy(row)
                     for c in recovered["cells"]:
                         c["review"] = []

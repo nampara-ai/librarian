@@ -1,0 +1,83 @@
+{
+  "baseline": "fe9991228737c331743fba45604fdce84ab284b7a6f3e12a3ad350aae1e855f6",
+  "manifest": "0551894d8460996ae4bb0e7afc28ff55f6fd99262dbdf2543acb5e73ae0e0329",
+  "probe": "38b1a6a6ee8613fa3ae47e7b49a280f168e035b4a04be34633d2227c69c29788",
+  "records": {
+    "c0": {
+      "index": "8c681d5e027b95186e40f0a3b819eea86c8cfa3962e48c5a6020343bf4dcdb76",
+      "stats": {
+        "accepted": 87,
+        "accepted_rows": 30,
+        "rows": 30,
+        "targets": 87
+      }
+    },
+    "c1": {
+      "index": "857bd9956c2807f6e165b44617f5a31f4204ddfa7b9b948698d1d1d27a5e23bc",
+      "stats": {
+        "accepted": 112,
+        "accepted_rows": 43,
+        "rows": 43,
+        "targets": 112
+      }
+    },
+    "c2": {
+      "index": "41a40dfd2b840d8f8fb9f4aed7e61e1e52cf2080922b8d7382fbd5c4fdde3d0f",
+      "stats": {
+        "accepted": 134,
+        "accepted_rows": 47,
+        "rows": 47,
+        "targets": 134
+      }
+    },
+    "c3": {
+      "index": "28fd9ecaa388c7a96f430cb27dbaf7bd70042d90f9c175e95acee1dba9df294f",
+      "stats": {
+        "heading_proof_amounts": 57,
+        "heading_proof_rows": 22,
+        "rows": 22,
+        "targets": 57,
+        "withheld": 57
+      }
+    },
+    "c4@1": {
+      "index": "300abb95ad2a0093ecf36eea0d5eb9b043051954411e14c1c7b5414fbeb6a8a0",
+      "stats": {
+        "accepted": 63,
+        "accepted_rows": 24,
+        "rows": 24,
+        "targets": 63
+      }
+    },
+    "c4@2": {
+      "index": "300abb95ad2a0093ecf36eea0d5eb9b043051954411e14c1c7b5414fbeb6a8a0",
+      "stats": {
+        "accepted": 76,
+        "accepted_rows": 34,
+        "rows": 34,
+        "targets": 76
+      }
+    },
+    "c5": {
+      "index": "8bb29f34b2f086860ecff659e97d4e304e6daf9d9aa8e71c7b1e8b238314edef",
+      "stats": {
+        "heading_proof_amounts": 119,
+        "heading_proof_rows": 48,
+        "rows": 48,
+        "targets": 119,
+        "withheld": 119
+      }
+    }
+  },
+  "scope": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e",
+  "script": "b5717376df574d2b39ba79dcd5dee3f7736a8f9b8dc1c03fa4698b2da75ada09",
+  "totals": {
+    "accepted": 472,
+    "accepted_rows": 178,
+    "heading_proof_amounts": 176,
+    "heading_proof_rows": 70,
+    "rows": 248,
+    "targets": 648,
+    "withheld": 176
+  }
+}
