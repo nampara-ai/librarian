@@ -70,8 +70,13 @@ enum Command {
         /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
+        /// Compare native PDF columns with printed heading rules. Requires --words at parse time.
+        /// Supply the receipt digest with --expect-layout and the original PDF with --source.
+        /// Keep these tentative readings separate and compare signs and headings with the source.
+        #[arg(long, requires_all = ["layout", "expect_layout", "source"])]
+        check_schedules: bool,
         /// Print the JSON Schema of the records report.
-        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands"])]
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands", "check_schedules"])]
         schema: bool,
     },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
@@ -530,6 +535,7 @@ async fn run(cli: Cli) -> Result<u8> {
             expect_layout,
             source,
             check_bands,
+            check_schedules,
             schema,
         }) => {
             use librarian_core::records;
@@ -551,26 +557,31 @@ async fn run(cli: Cli) -> Result<u8> {
                     bytes.len() as u64 == len,
                     "Layout size changed while reading"
                 );
-                let read = if *check_bands {
-                    records::check_bands
+                let original = source
+                    .as_ref()
+                    .map(|path| records_input(path).context("Cannot open original source"))
+                    .transpose()?;
+                let report = if *check_schedules {
+                    let (file, len) = original.context("Schedule checks require --source")?;
+                    let digest = expect_layout
+                        .as_deref()
+                        .context("Schedule checks require --expect-layout")?;
+                    records::check_schedules(&bytes, digest, file, len, *check_bands)
+                        .map_err(anyhow::Error::msg)?
                 } else {
-                    records::project
+                    let read = if *check_bands {
+                        records::check_bands
+                    } else {
+                        records::project
+                    };
+                    let mut report =
+                        read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
+                    if let Some((file, len)) = original {
+                        records::verify_source(&mut report, file, len)
+                            .map_err(anyhow::Error::msg)?;
+                    }
+                    report
                 };
-                let mut report =
-                    read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
-                if let Some(path) = source {
-                    let (file, len) = records_input(path).context("Cannot open original source")?;
-                    let mut hash = blake3::Hasher::new();
-                    let size = io::copy(&mut file.take(len.saturating_add(1)), &mut hash)?;
-                    anyhow::ensure!(size == len, "Source size changed while reading");
-                    anyhow::ensure!(
-                        hash.finalize()
-                            .to_hex()
-                            .eq_ignore_ascii_case(&report.source_blake3),
-                        "Source digest differs from the declaration in the parse layout"
-                    );
-                    report.source_verified = true;
-                }
                 report.serialize(&mut serde_json::Serializer::with_formatter(
                     &mut out,
                     parse_cmd::Coordinates,
