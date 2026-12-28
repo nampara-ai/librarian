@@ -1,0 +1,69 @@
+[
+  {
+    "url": "https://s27.q4cdn.com/812551136/files/doc_financials/2025/q4/4Q25_DKS_Form-10-K.pdf",
+    "file": "f00.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s23.q4cdn.com/252949160/files/doc_financials/2025/q4/FITB-12-31-2025-10-K-Annual-Report.pdf",
+    "file": "f01.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s2.q4cdn.com/773500753/files/doc_financials/2025/ar/Cognex-2025-Form-10-K.pdf",
+    "file": "f02.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s201.q4cdn.com/833622905/files/doc_financials/2025/q4/ADT-10-K-12-31-2025.pdf",
+    "file": "f03.pdf",
+    "outcome": "included",
+    "id": "j000"
+  },
+  {
+    "url": "https://s202.q4cdn.com/944500558/files/doc_downloads/2026/2025-GRBK-10-K-with-exhibits.pdf",
+    "file": "f04.pdf",
+    "outcome": "included",
+    "id": "j001"
+  },
+  {
+    "url": "https://s22.q4cdn.com/941741262/files/doc_financials/2025/annual/ETSY-12-31-2024-10K.pdf",
+    "file": "f05.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s205.q4cdn.com/384284279/files/doc_financials/2025/q4/e293d33b-a128-4061-aed0-f873429778c4.pdf",
+    "file": "f06.pdf",
+    "outcome": "included",
+    "id": "j002"
+  },
+  {
+    "url": "https://s28.q4cdn.com/987131352/files/doc_financials/2025/ar/12030358_26-12757-2_D1-1_Warby-Parker_ARS.pdf",
+    "file": "f07.pdf",
+    "outcome": "included",
+    "id": "j003"
+  },
+  {
+    "url": "https://s2.q4cdn.com/591992113/files/doc_downloads/Virtu_10K.pdf",
+    "file": "f08.pdf",
+    "outcome": "included",
+    "id": "j004"
+  },
+  {
+    "url": "https://s206.q4cdn.com/462472367/files/doc_financials/2025/ar/2025-Annual-Report-of-Form-10K.pdf",
+    "file": "f09.pdf",
+    "outcome": "included",
+    "id": "j005"
+  },
+  {
+    "url": "https://s21.q4cdn.com/420141687/files/doc_financials/2025/ar/Annual-Report-79713_001_Web_BMK1.pdf",
+    "file": "f10.pdf",
+    "outcome": "included",
+    "id": "j006"
+  },
+  {
+    "url": "https://s205.q4cdn.com/636124780/files/doc_financials/2026/ar/RKT-2025-Annual-Report.pdf",
+    "file": "f11.pdf",
+    "outcome": "size limit"
+  }
+]

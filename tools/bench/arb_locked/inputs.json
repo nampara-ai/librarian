@@ -1,0 +1,159 @@
+{
+  "lock": "26dd380683c9b56b4ccea85a2b9f5545151edcecfaa41398af2ef299e0ce7512",
+  "sources": {
+    "j000": {
+      "cuts": [
+        325.1,
+        455.3,
+        507.1
+      ],
+      "file": "f03.pdf",
+      "joins": {},
+      "page": 90,
+      "sha256": "835905a86266047cce3f3891f1f8738900577c701a0e923d4cab48daea06c264",
+      "url": "https://s201.q4cdn.com/833622905/files/doc_financials/2025/q4/ADT-10-K-12-31-2025.pdf",
+      "y": [
+        108,
+        676
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j001": {
+      "cuts": [
+        355.7,
+        443.1,
+        501.9
+      ],
+      "file": "f04.pdf",
+      "joins": {},
+      "page": 45,
+      "sha256": "55171306c763f15597c79c5a0315da5e36fe76ffe1d9cad0410464f07468da72",
+      "url": "https://s202.q4cdn.com/944500558/files/doc_downloads/2026/2025-GRBK-10-K-with-exhibits.pdf",
+      "y": [
+        113,
+        714
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j002": {
+      "cuts": [
+        308.2,
+        411.9,
+        488.8
+      ],
+      "file": "f06.pdf",
+      "joins": {},
+      "page": 88,
+      "sha256": "82ec403e8c87d6f992eef287a650d010ab3fb80c2cb6310d177c8b00728b5fa4",
+      "url": "https://s205.q4cdn.com/384284279/files/doc_financials/2025/q4/e293d33b-a128-4061-aed0-f873429778c4.pdf",
+      "y": [
+        106,
+        519
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j003": {
+      "cuts": [
+        372.9,
+        441.5,
+        504.5
+      ],
+      "file": "f07.pdf",
+      "joins": {},
+      "page": 80,
+      "sha256": "101154740fc4fd7ec3543c9853b518cd1f0c2520a194971c5d5d0c53bd7e20c0",
+      "url": "https://s28.q4cdn.com/987131352/files/doc_financials/2025/ar/12030358_26-12757-2_D1-1_Warby-Parker_ARS.pdf",
+      "y": [
+        128,
+        648
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j004": {
+      "cuts": [
+        317.2,
+        456.3,
+        522.5
+      ],
+      "file": "f08.pdf",
+      "joins": {},
+      "page": 84,
+      "sha256": "4814855e9030daea9cde27fd89e088f91c9d3c098c53d97b487071baf7a0e98a",
+      "url": "https://s2.q4cdn.com/591992113/files/doc_downloads/Virtu_10K.pdf",
+      "y": [
+        110,
+        759
+      ],
+      "years": [
+        "2019",
+        "2018",
+        "2017"
+      ]
+    },
+    "j005": {
+      "cuts": [
+        332.9,
+        401.9,
+        470.9
+      ],
+      "file": "f09.pdf",
+      "joins": {
+        "16": 2,
+        "18": 2,
+        "35": 2,
+        "41": 2,
+        "43": 2,
+        "45": 2
+      },
+      "page": 104,
+      "sha256": "42cb7a34f876533e2da153c20771d9e8ccf6f4c5858adb3321d38df1e54ac39e",
+      "url": "https://s206.q4cdn.com/462472367/files/doc_financials/2025/ar/2025-Annual-Report-of-Form-10K.pdf",
+      "y": [
+        136,
+        735
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j006": {
+      "cuts": [
+        302.2,
+        407.5,
+        465.9
+      ],
+      "file": "f10.pdf",
+      "joins": {},
+      "page": 56,
+      "sha256": "84a50221a34210d7adcbca8d6c0d411a281c5b7ddcc4385ac6c401c37d82dcfe",
+      "url": "https://s21.q4cdn.com/420141687/files/doc_financials/2025/ar/Annual-Report-79713_001_Web_BMK1.pdf",
+      "y": [
+        146,
+        663
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
