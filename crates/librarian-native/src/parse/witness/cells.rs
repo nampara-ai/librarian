@@ -1,0 +1,729 @@
+//! Infer local financial fields before admitting any sign. No row labels,
+//! known cell rectangles, arithmetic, font families or locale assumptions.
+use super::*;
+
+#[derive(Serialize)]
+pub(super) struct Evidence {
+    bounds: Rect,
+    left: Edge,
+    right: Edge,
+    top: Edge,
+    bottom: Edge,
+    pub(super) indices: Vec<usize>,
+    sign_indices: Vec<usize>,
+    ownership: &'static str,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct Edge {
+    #[serde(rename = "coordinate")]
+    x: f32,
+    method: &'static str,
+    support: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Body,
+    Mark(char),
+    Other,
+}
+
+struct Piece {
+    kind: Kind,
+    start: usize,
+    end: usize,
+    bbox: Rect,
+    cap: f32,
+}
+
+struct Line {
+    glyphs: Vec<Glyph>,
+    values: Vec<Option<char>>,
+    pieces: Vec<Piece>,
+    // A physical rule in the gap following a piece takes precedence.
+    rules: Vec<Option<(f32, f32)>>,
+    baseline: f32,
+    em: f32,
+}
+
+fn sign(c: char) -> bool {
+    matches!(c, '-' | '+' | '(' | ')')
+}
+
+// Look for a continuous vertical stroke, including in whitespace beyond
+// the usual height of a digit. Its neighbors must be lighter on both sides.
+fn rule(image: &Raster, left: f32, right: f32, base: f32, cap: f32) -> Option<(f32, f32)> {
+    let start = ((left * image.sx).ceil() as usize).max(4);
+    let end = ((right * image.sx) as usize).min(image.width.saturating_sub(4));
+    let y0 = ((base - 1.18 * cap) * image.sy) as usize;
+    let y1 = (((base + 0.27 * cap) * image.sy) as usize).min(image.height);
+    if start >= end || y1 < y0.saturating_add(10) {
+        return None;
+    }
+    let vertical = |&x: &usize| {
+        let mut valid = 0;
+        for y in y0..y1 {
+            let row = &image.pixels[y * image.stride..];
+            if row[x].saturating_add(45) < row[x - 4].min(row[x + 4]) {
+                valid += 1;
+            }
+        }
+        valid * 10 >= 9 * (y1 - y0)
+    };
+    let first = (start..end).find(vertical)?;
+    let last = (first..end).rfind(vertical)?;
+    let unit = |x: usize| (x as f32 + 0.5) / image.sx;
+    Some((unit(first), unit(last)))
+}
+
+fn line(mut glyphs: Vec<Glyph>, image: &Raster) -> Option<Line> {
+    glyphs.sort_by(|a, b| a.bbox.cx().total_cmp(&b.bbox.cx()));
+    let anchors: Vec<_> = glyphs
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.digit.is_some() && g.bbox.h >= 0.42 * g.em && g.bbox.h * image.sy >= 10.)
+        .map(|(i, _)| i)
+        .collect();
+    let reference = &glyphs[*anchors.first()?];
+    let (baseline, em) = (reference.baseline, reference.em);
+    // Local digit height follows changes of face and size along a row.
+    let mut nearest = 0;
+    let mut caps = Vec::new();
+    let mut values = Vec::new();
+    for g in &glyphs {
+        let distance = |a: usize| (glyphs[anchors[a]].bbox.cx() - g.bbox.cx()).abs();
+        while nearest + 1 < anchors.len() && distance(nearest + 1) < distance(nearest) {
+            nearest += 1;
+        }
+        let d = &glyphs[anchors[nearest]];
+        caps.push(d.bbox.h);
+        values.push(read_glyph(g, image, d.baseline, d.bbox.h));
+    }
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < glyphs.len() {
+        let mut end = start + 1;
+        let numeric =
+            |i: usize| values[i].is_some_and(|c| c.is_ascii_digit() || matches!(c, ',' | '.'));
+        let kind = if numeric(start) {
+            while end < glyphs.len()
+                && numeric(end)
+                && glyphs[end - 1].adjacent(&glyphs[end])
+                && rule(
+                    image,
+                    glyphs[end - 1].bbox.right(),
+                    glyphs[end].bbox.x,
+                    baseline,
+                    caps[start],
+                )
+                .is_none()
+            {
+                end += 1;
+            }
+            if values[start..end]
+                .iter()
+                .any(|c| c.is_some_and(|v| v.is_ascii_digit()))
+            {
+                Kind::Body
+            } else {
+                Kind::Other
+            }
+        } else if let Some(c) = values[start].filter(|c| sign(*c)) {
+            Kind::Mark(c)
+        } else {
+            while end < glyphs.len()
+                && values[end].is_none()
+                && values[start].is_none()
+                && glyphs[end - 1].adjacent(&glyphs[end])
+            {
+                end += 1;
+            }
+            Kind::Other
+        };
+        let bbox = glyphs[start..end]
+            .iter()
+            .fold(glyphs[start].bbox, |b, g| b.union(&g.bbox));
+        pieces.push(Piece {
+            kind,
+            start,
+            end,
+            bbox,
+            cap: caps[start],
+        });
+        start = end;
+    }
+    let rules = pieces
+        .windows(2)
+        .map(|pair| {
+            rule(
+                image,
+                pair[0].bbox.right(),
+                pair[1].bbox.x,
+                baseline,
+                pair[0].cap,
+            )
+        })
+        .collect();
+    Some(Line {
+        glyphs,
+        values,
+        pieces,
+        rules,
+        baseline,
+        em,
+    })
+}
+
+fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> Vec<Line> {
+    glyphs.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    let mut lines = Vec::new();
+    let mut group = Vec::<Glyph>::new();
+    for g in glyphs {
+        if group
+            .first()
+            .is_some_and(|a| g.baseline - a.baseline > 0.13 * a.em.min(g.em))
+        {
+            if let Some(l) = line(std::mem::take(&mut group), image) {
+                lines.push(l);
+            }
+            group.clear();
+        }
+        group.push(g);
+    }
+    if let Some(l) = line(group, image) {
+        lines.push(l);
+    }
+    lines
+}
+
+// Count only distinct nearby rows with an independently visible sign and
+// a stable digit endpoint. This supports left-aligned accounting signs.
+fn aligned_support(near: &[Line], row: &Line, mark: &Piece, body: &Piece) -> usize {
+    let leading = mark.start < body.start;
+    let tol = 0.55 * body.cap;
+    near.iter()
+        .filter(|other| {
+            if std::ptr::eq(*other, row) || (other.baseline - row.baseline).abs() > 24. * row.em {
+                return false;
+            }
+            other.pieces.windows(2).enumerate().any(|(i, pair)| {
+                let (m, b) = if leading {
+                    (&pair[0], &pair[1])
+                } else {
+                    (&pair[1], &pair[0])
+                };
+                m.kind == mark.kind
+                    && b.kind == Kind::Body
+                    && other.rules[i].is_none()
+                    && (m.bbox.cx() - mark.bbox.cx()).abs() < tol
+                    && (b.bbox.right() - body.bbox.right()).abs() < tol
+            })
+        })
+        .count()
+}
+
+fn gap(a: &Piece, b: &Piece) -> f32 {
+    if a.start < b.start {
+        b.bbox.x - a.bbox.right()
+    } else {
+        a.bbox.x - b.bbox.right()
+    }
+}
+
+enum Owner {
+    Assigned(usize, &'static str),
+    Unresolved,
+}
+
+// Signs are handled exactly once. In particular, a dash between two
+// plausible owners cannot be awarded by the shortest gap alone.
+fn owner(row: &Line, near: &[Line], i: usize, c: char) -> Owner {
+    let m = &row.pieces[i];
+    let eligible = |j: usize| {
+        let body = &row.pieces[j];
+        body.kind == Kind::Body && row.rules[j.min(i)].is_none() && gap(m, body) < 12. * body.cap
+    };
+    let left = i.checked_sub(1).filter(|&j| c != '(' && eligible(j));
+    let right = (i + 1 < row.pieces.len() && c != ')' && eligible(i + 1)).then_some(i + 1);
+    let paired = |j: usize| {
+        let other = if i < j { j + 1 } else { j.wrapping_sub(1) };
+        row.pieces.get(other).is_some_and(|e| {
+            e.kind == Kind::Mark(if i < j { ')' } else { '(' })
+                && row.rules[other.min(j)].is_none()
+                && gap(e, &row.pieces[j]) < 12. * row.pieces[j].cap
+        })
+    };
+    let lane = |j: usize| {
+        // A recurring column of standalone +/- operators, or a dash in
+        // a column where other rows have digits, gives conflicting evidence.
+        let b = &row.pieces[j];
+        c == '-'
+            && i < j
+            && aligned_support(near, row, m, b) > 0
+            && !near.iter().any(|l| {
+                (l.baseline - row.baseline).abs() <= 24. * row.em
+                    && l.pieces.iter().any(|p| {
+                        let x = m.bbox.cx();
+                        match p.kind {
+                            Kind::Mark('+') => (p.bbox.cx() - x).abs() < b.cap,
+                            Kind::Body => p.bbox.x < x && x < p.bbox.right(),
+                            _ => false,
+                        }
+                    })
+            })
+    };
+    let assign = |j: usize| {
+        let b = &row.pieces[j];
+        let space = gap(m, b);
+        if matches!(c, '(' | ')') {
+            return if paired(j) {
+                Owner::Assigned(j, "paired")
+            } else {
+                Owner::Unresolved
+            };
+        }
+        if space <= 0.65 * b.cap {
+            return Owner::Assigned(j, "compact");
+        }
+        if lane(j) {
+            return Owner::Assigned(j, "aligned");
+        }
+        // Enclosing rails can also disambiguate an isolated printed sign.
+        let low = i.min(j);
+        let high = i.max(j);
+        if low > 0
+            && row.rules[low - 1].is_some()
+            && row.rules.get(high).is_some_and(Option::is_some)
+        {
+            return Owner::Assigned(j, "ruled");
+        }
+        Owner::Unresolved
+    };
+    match (left, right) {
+        (Some(a), Some(b)) => {
+            let ga = gap(m, &row.pieces[a]) / row.pieces[a].cap;
+            let gb = gap(m, &row.pieces[b]) / row.pieces[b].cap;
+            if ga > 0.65 && lane(b) && aligned_support(near, row, m, &row.pieces[a]) == 0 {
+                assign(b)
+            } else if ga <= 0.65 && gb > 3. && aligned_support(near, row, m, &row.pieces[b]) == 0 {
+                assign(a)
+            } else if gb <= 0.65 && ga > 3. && aligned_support(near, row, m, &row.pieces[a]) == 0 {
+                assign(b)
+            } else {
+                Owner::Unresolved
+            }
+        }
+        (Some(j), None) | (None, Some(j)) => assign(j),
+        _ => Owner::Unresolved,
+    }
+}
+
+// Project the open interval between two adjacent printed runs onto
+// neighboring baselines. Use a shared blank interval when it exists.
+fn edge(
+    row: &Line,
+    near: &[Line],
+    pos: usize,
+    image: &Raster,
+    cap: f32,
+    leading: bool,
+) -> Option<Edge> {
+    let limit = image.width as f32 / image.sx;
+    let low = if pos == 0 {
+        0.
+    } else {
+        row.pieces[pos - 1].bbox.right()
+    };
+    let high = row.pieces.get(pos).map_or(limit, |p| p.bbox.x);
+    if high < low {
+        return None;
+    }
+    let outer = pos == 0 || pos == row.pieces.len();
+    let divider = if outer {
+        let a = if pos == 0 {
+            (high - 12. * cap).max(low)
+        } else {
+            low
+        };
+        let b = if pos == 0 {
+            high
+        } else {
+            (low + 12. * cap).min(high)
+        };
+        rule(image, a, b, row.baseline, cap)
+    } else {
+        row.rules[pos - 1]
+    };
+    if let Some((a, b)) = divider {
+        let x = if leading { b } else { a };
+        return Some(Edge {
+            x,
+            method: "rule",
+            support: 1,
+        });
+    }
+    if outer {
+        let x = if pos == 0 {
+            (high - 2. * cap).max(low)
+        } else {
+            (low + 2. * cap).min(high)
+        };
+        return Some(Edge {
+            x,
+            method: "margin",
+            support: 0,
+        });
+    }
+    let center = (low + high) * 0.5;
+    let mut a = low;
+    let mut b = high;
+    let mut support = 0;
+    for other in near {
+        if std::ptr::eq(other, row) || (other.baseline - row.baseline).abs() > 18. * row.em {
+            continue;
+        }
+        let p = other.pieces.partition_point(|s| s.bbox.cx() < center);
+        if p == 0 || p == other.pieces.len() {
+            continue;
+        }
+        let u = other.pieces[p - 1].bbox.right();
+        let v = other.pieces[p].bbox.x;
+        if u < center && center < v && (u - low).abs().min((v - high).abs()) <= cap {
+            a = a.max(u);
+            b = b.min(v);
+            support += 1;
+        }
+    }
+    Some(if support >= 2 {
+        Edge {
+            x: (a + b) * 0.5,
+            method: "gutter",
+            support,
+        }
+    } else {
+        Edge {
+            x: center,
+            method: "gap",
+            support,
+        }
+    })
+}
+
+// Search outward from the ink for horizontal rulings. On open forms use
+// half of the local interline space, bounded to avoid spanning blank rows.
+fn horizontal(
+    image: &Raster,
+    near: &[Line],
+    row: &Line,
+    bbox: Rect,
+    cap: f32,
+    above: bool,
+) -> Edge {
+    let limit = image.height as f32 / image.sy;
+    let mut margin = 0.6 * cap;
+    let mut support = 0;
+    let anchor = if above { bbox.y } else { bbox.bottom() };
+    for line in near {
+        if std::ptr::eq(row, line) || (line.baseline - row.baseline).abs() > 4. * cap {
+            continue;
+        }
+        for p in &line.pieces {
+            if p.bbox.right() <= bbox.x || p.bbox.x >= bbox.right() {
+                continue;
+            }
+            let gap = if above {
+                anchor - p.bbox.bottom()
+            } else {
+                p.bbox.y - anchor
+            };
+            if gap > 0. && gap * 0.5 < margin {
+                margin = gap * 0.5;
+                support = 1;
+            }
+        }
+    }
+    let x0 = (bbox.x * image.sx).ceil() as usize;
+    let x1 = ((bbox.right() * image.sx) as usize).min(image.width);
+    let center = (anchor * image.sy) as i32;
+    if x1 >= x0.saturating_add(8) {
+        for step in 1..=(cap * image.sy).ceil() as i32 {
+            let y = if above { center - step } else { center + step };
+            if y < 3 || y + 3 >= image.height as i32 {
+                break;
+            }
+            let y = y as usize;
+            let valid = (x0..x1)
+                .filter(|&x| {
+                    let sample = |r: usize| image.pixels[r * image.stride + x];
+                    sample(y).saturating_add(45) < sample(y - 3).min(sample(y + 3))
+                })
+                .count();
+            if valid * 10 >= 9 * (x1 - x0) {
+                return Edge {
+                    x: (y as f32 + 0.5) / image.sy,
+                    method: "rule",
+                    support: 1,
+                };
+            }
+        }
+    }
+    let x = if above {
+        (anchor - margin).max(0.)
+    } else {
+        (anchor + margin).min(limit)
+    };
+    Edge {
+        x,
+        method: if support == 0 { "margin" } else { "row" },
+        support,
+    }
+}
+
+fn assemble(
+    row: &Line,
+    near: &[Line],
+    image: &Raster,
+    page: u32,
+    pos: usize,
+    owners: &[Option<Owner>],
+) -> Option<Amount> {
+    let body = &row.pieces[pos];
+    let mut first = pos;
+    let mut last = pos;
+    let mut ownership = "unsigned";
+    for j in [pos.checked_sub(1), Some(pos + 1)].into_iter().flatten() {
+        let Some(p) = row.pieces.get(j) else { continue };
+        if row.rules[pos.min(j)].is_some() {
+            continue;
+        }
+        match owners[j].as_ref() {
+            Some(Owner::Assigned(i, reason)) if *i == pos => {
+                ownership = reason;
+                first = first.min(j);
+                last = last.max(j);
+            }
+            Some(Owner::Unresolved) if gap(p, body) < 12. * body.cap => return None,
+            None if p.kind == Kind::Other => {
+                let g = if j < pos {
+                    &row.glyphs[p.end - 1]
+                } else {
+                    &row.glyphs[p.start]
+                };
+                if !g.currency()
+                    && (gap(p, body) < 0.5 * body.cap
+                        || (p.end == p.start + 1
+                            && (detached(g, image, row.baseline, body.cap, j < pos)
+                                || (gap(p, body) < 4. * body.cap
+                                    && g.bbox.h < 0.9 * body.cap
+                                    && g.bbox.cy() < row.baseline))))
+                {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    // Every separator must be inside the digit run. Brackets must enclose
+    // one complete amount. Never join two digit runs merely to fit a column.
+    if row.rules[first..last].iter().any(Option::is_some) {
+        return None;
+    }
+    let start = row.pieces[first].start;
+    let end = row.pieces[last].end;
+    if end - start > 48 {
+        return None;
+    }
+    let left = edge(row, near, first, image, body.cap, true)?;
+    let right = edge(row, near, last + 1, image, body.cap, false)?;
+    let glyphs = &row.glyphs[start..end];
+    let bbox = glyphs.iter().fold(glyphs[0].bbox, |b, g| b.union(&g.bbox));
+    if left.x > bbox.x || right.x < bbox.right() {
+        return None;
+    }
+    let printed = |a, b| occupied(image, a, b, row.baseline, body.cap);
+    // An erased character may leave no text object at all. Examine the
+    // entire adjacent gap up to a real rule or the next printed token.
+    let start_x = if left.method == "rule" {
+        left.x
+    } else {
+        let x = if first == 0 {
+            0.
+        } else {
+            row.pieces[first - 1].bbox.right()
+        };
+        x.max(bbox.x - 12. * body.cap)
+    };
+    let end_x = if right.method == "rule" {
+        right.x
+    } else {
+        row.pieces
+            .get(last + 1)
+            .map_or(image.width as f32 / image.sx, |p| p.bbox.x)
+            .min(bbox.right() + 12. * body.cap)
+    };
+    if printed(start_x, bbox.x)
+        || printed(bbox.right(), end_x)
+        || glyphs
+            .windows(2)
+            .any(|g| printed(g[0].bbox.right(), g[1].bbox.x))
+    {
+        return None;
+    }
+    let mut original = String::new();
+    let mut proposed = String::new();
+    let mut changes = Vec::new();
+    let mut indices = Vec::new();
+    let mut sign_indices = Vec::new();
+    for (g, &v) in glyphs.iter().zip(&row.values[start..end]) {
+        let c = v?;
+        indices.push(g.index);
+        if sign(c) {
+            sign_indices.push(g.index);
+        }
+        original.push(g.raw);
+        proposed.push(c);
+        if c != standard(g.raw) {
+            changes.push(Change {
+                index: g.index,
+                bbox: g.bbox,
+                original: g.raw,
+                proposed: c,
+            });
+        }
+    }
+    if !spelling(&proposed) {
+        return None;
+    }
+    let top = horizontal(image, near, row, bbox, body.cap, true);
+    let bottom = horizontal(image, near, row, bbox, body.cap, false);
+    let bounds = Rect::from_edges(left.x, top.x, right.x, bottom.x);
+    Some(Amount {
+        page,
+        bbox,
+        original,
+        proposed,
+        changes,
+        cell: Some(Evidence {
+            bounds,
+            left,
+            right,
+            top,
+            bottom,
+            indices,
+            sign_indices,
+            ownership,
+        }),
+    })
+}
+
+pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec<Amount> {
+    if glyphs.len() > 20_000 {
+        status.skipped = Some("cell_limit");
+        return Vec::new();
+    }
+    let lines = rows(glyphs, image);
+    if lines.iter().any(|l| l.pieces.len() > 512) {
+        status.skipped = Some("row_limit");
+        return Vec::new();
+    }
+    let mut changed = Vec::new();
+    for (n, row) in lines.iter().enumerate() {
+        let near = &lines[n.saturating_sub(8)..lines.len().min(n + 9)];
+        let owners: Vec<_> = row
+            .pieces
+            .iter()
+            .enumerate()
+            .map(|(i, p)| match p.kind {
+                Kind::Mark(c) => Some(owner(row, near, i, c)),
+                _ => None,
+            })
+            .collect();
+        for (i, piece) in row.pieces.iter().enumerate() {
+            if piece.kind != Kind::Body {
+                continue;
+            }
+            status.candidate_runs += 1;
+            let Some(a) = assemble(row, near, image, status.page, i, &owners) else {
+                status.withheld_boundaries += 1;
+                continue;
+            };
+            status.readable_runs += 1;
+            if a.changes.is_empty() {
+                if let Some(items) = status.unchanged.as_mut() {
+                    items.push(a);
+                }
+            } else {
+                changed.push(a);
+            }
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(kind: Kind, start: usize, x: f32, w: f32) -> Piece {
+        Piece {
+            kind,
+            start,
+            end: start + 1,
+            bbox: Rect::new(x, 10., w, 10.),
+            cap: 10.,
+        }
+    }
+
+    #[test]
+    fn a_divider_overrules_proximity_and_an_open_gap_can_be_ambiguous() {
+        let mut row = Line {
+            glyphs: vec![],
+            values: vec![],
+            baseline: 20.,
+            em: 14.,
+            pieces: vec![
+                piece(Kind::Body, 0, 5., 22.),
+                piece(Kind::Mark('-'), 1, 28., 4.),
+                piece(Kind::Body, 2, 37., 28.),
+            ],
+            rules: vec![None, None],
+        };
+        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Unresolved));
+        row.rules[0] = Some((27.5, 27.5));
+        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Assigned(2, _)));
+        row.rules[1] = Some((35., 35.));
+        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Unresolved));
+    }
+
+    #[test]
+    fn a_blank_column_retains_both_vertical_edges_and_a_rule_above_the_row() {
+        let mut img = Raster {
+            width: 80,
+            height: 40,
+            stride: 80,
+            pixels: vec![255; 80 * 40],
+            sx: 1.,
+            sy: 1.,
+        };
+        for y in 0..40 {
+            for x in [14, 32] {
+                img.pixels[y * 80 + x] = 20;
+            }
+        }
+        img.pixels[5 * 80..6 * 80].fill(20);
+        assert_eq!(rule(&img, 10., 36., 20., 10.), Some((14.5, 32.5)));
+        assert!(rule(&img, 37., 75., 20., 10.).is_none());
+        let row = Line {
+            glyphs: vec![],
+            values: vec![],
+            pieces: vec![],
+            rules: vec![],
+            baseline: 20.,
+            em: 14.,
+        };
+        let edge = horizontal(&img, &[], &row, Rect::new(42., 10., 26., 10.), 10., true);
+        assert_eq!(edge.method, "rule");
+        assert_eq!(edge.x, 5.5);
+    }
+}

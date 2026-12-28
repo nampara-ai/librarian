@@ -1,6 +1,8 @@
 //! Review the printed spelling of a number. Separators and signs must have
 //! their own visible ink. Never infer a locale, scale, debit or missing mate.
 use super::*;
+#[path = "cells.rs"]
+mod cells;
 
 #[derive(Serialize)]
 pub struct AmountAudit {
@@ -16,6 +18,8 @@ struct Page {
     readable_runs: usize,
     withheld_boundaries: usize,
     flagged: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unchanged: Option<Vec<Amount>>,
     skipped: Option<&'static str>,
 }
 
@@ -26,6 +30,8 @@ struct Amount {
     original: String,
     proposed: String,
     changes: Vec<Change>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cell: Option<cells::Evidence>,
 }
 
 #[derive(Serialize)]
@@ -288,6 +294,23 @@ fn detached(g: &Glyph, image: &Raster, base: f32, cap: f32, leading: bool) -> bo
         || (r.w >= 1.5 * r.h && r.cy() < base && r.cy() > base - cap)
 }
 
+fn read_glyph(g: &Glyph, image: &Raster, base: f32, cap: f32) -> Option<char> {
+    let b = g.bbox;
+    let ink = Ink::read(image, b)?;
+    Some(if let Some(mark) = ink.mark(b, base, cap) {
+        mark
+    } else if g.currency() && b.h > 0.75 * cap {
+        g.raw
+    } else if (0.68..=1.23).contains(&(b.h / cap))
+        && (b.bottom() - base).abs() < 0.16 * cap
+        && (0.105..=1.14).contains(&(b.w / cap))
+    {
+        g.digit?
+    } else {
+        return None;
+    })
+}
+
 fn check(
     run: &[Glyph],
     before: Option<&Glyph>,
@@ -325,19 +348,7 @@ fn check(
     let mut bbox = run[0].bbox;
     for g in run {
         let b = g.bbox;
-        let ink = Ink::read(image, b)?;
-        let value = if let Some(mark) = ink.mark(b, base, cap) {
-            mark
-        } else if g.currency() && b.h > 0.75 * cap {
-            g.raw
-        } else if (0.68..=1.23).contains(&(b.h / cap))
-            && (b.bottom() - base).abs() < 0.16 * cap
-            && (0.105..=1.14).contains(&(b.w / cap))
-        {
-            g.digit?
-        } else {
-            return None;
-        };
+        let value = read_glyph(g, image, base, cap)?;
         bbox = bbox.union(&b);
         original.push(g.raw);
         proposed.push(value);
@@ -390,6 +401,7 @@ fn check(
         original,
         proposed,
         changes,
+        cell: None,
     })
 }
 
@@ -475,6 +487,9 @@ fn inspect_page(
         return Ok(Vec::new());
     }
     let image = Raster::render(page, width, height)?;
+    if status.unchanged.is_some() {
+        return Ok(cells::read(glyphs, &image, status));
+    }
     let mut flags = Vec::new();
     let mut start = 0usize;
     for run in glyphs.chunk_by(Glyph::adjacent) {
@@ -493,6 +508,26 @@ pub fn audit(
     path: &Path,
     page: Option<u32>,
     mode: DigitMode,
+) -> Result<AmountAudit> {
+    run(pdfium, path, page, mode, false)
+}
+
+/// Review signed spellings with ownership evidence, including unchanged readings.
+pub fn audit_cells(
+    pdfium: &Pdfium,
+    path: &Path,
+    page: Option<u32>,
+    mode: DigitMode,
+) -> Result<AmountAudit> {
+    run(pdfium, path, page, mode, true)
+}
+
+fn run(
+    pdfium: &Pdfium,
+    path: &Path,
+    page: Option<u32>,
+    mode: DigitMode,
+    with_cells: bool,
 ) -> Result<AmountAudit> {
     let pdf = pdfium
         .load_pdf_from_file(path, None)
@@ -513,16 +548,21 @@ pub fn audit(
     for n in page.unwrap_or(1)..=page.unwrap_or(count) {
         let mut status = Page {
             page: n,
+            unchanged: with_cells.then(Vec::new),
             ..Default::default()
         };
         let p = pdf.pages().get((n - 1) as i32)?;
         let hits = inspect_page(&p, mode, specimens.as_ref(), &mut status)
             .with_context(|| format!("Cannot check amount marks on page {n}"))?;
         status.flagged = hits.len();
-        edits += hits.iter().map(|h| h.changes.len()).sum::<usize>();
+        edits += hits
+            .iter()
+            .chain(status.unchanged.iter().flatten())
+            .map(|h| h.cell.as_ref().map_or(h.changes.len(), |e| e.indices.len()))
+            .sum::<usize>();
         ensure!(
             edits <= MAX_FINDINGS,
-            "Too many proposed changes. Select one page at a time."
+            "Too many audit characters. Select one page at a time."
         );
         out.pages.push(status);
         out.findings.extend(hits);

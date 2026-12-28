@@ -310,6 +310,10 @@ enum Command {
         /// Emits candidate runs with per-glyph evidence. Does not determine locale.
         #[arg(long)]
         amounts: bool,
+        /// Estimate financial cell boundaries and assign signs. Includes raw
+        /// unchanged readings. Check the source before using any suggestion.
+        #[arg(long, requires = "amounts")]
+        cells: bool,
         /// Include private-use glyphs next to visually recognized digits.
         #[arg(long)]
         private_use: bool,
@@ -596,6 +600,7 @@ async fn run(cli: Cli) -> Result<u8> {
         Command::AuditDigits {
             source,
             amounts,
+            cells,
             private_use,
             shifted,
             page,
@@ -612,8 +617,13 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             let mut out = io::stdout().lock();
             if amounts {
-                let report =
-                    librarian_native::parse::witness::amounts::audit(&engine, &source, page, mode)?;
+                use librarian_native::parse::witness::amounts;
+                let read = if cells {
+                    amounts::audit_cells
+                } else {
+                    amounts::audit
+                };
+                let report = read(&engine, &source, page, mode)?;
                 serde_json::to_writer(&mut out, &report)?;
             } else {
                 serde_json::to_writer(&mut out, &audit(&engine, &source, page, mode)?)?;

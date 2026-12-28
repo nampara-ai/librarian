@@ -232,9 +232,11 @@ a  Parse PDFs now
    Parsing the same folder again continues where it stopped.
 
    Review printed numbers from a shell
-   librarian audit-digits FILE [--amounts] [--shifted | --private-use]
+   librarian audit-digits FILE [--amounts [--cells]]
+   [--shifted | --private-use]
    [--page N] [--pdfium PATH] prints local review suggestions as JSON.
-   --amounts includes signs and separators. Check the original page.
+   --amounts includes signs and separators. Add --cells for cell
+   boundaries and unchanged amounts. Check the original page.
 
 HOME
 
