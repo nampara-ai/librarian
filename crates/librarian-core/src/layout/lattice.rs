@@ -543,6 +543,7 @@ fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
                 None => own.push(*rect),
             }
         }
+        padded(&mut own);
         if tiled(&own) || rects.len() > 200 || spread(&rects) < 0.95 * whole.area() {
             out.extend(own.into_iter().map(|r| (r, tone)));
         } else {
@@ -550,6 +551,61 @@ fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
         }
     }
     out
+}
+
+/// Does text run through this place in more lines than it leaves open there?
+fn runs(page: &PageInput, edge: &Stroke) -> bool {
+    let beside: Vec<&Rect> = page
+        .words
+        .iter()
+        .filter(|w| w.excluded.is_none() && !w.rotated)
+        .map(|w| &w.bbox)
+        .filter(|b| b.cy() > edge.from && b.cy() < edge.to)
+        .filter(|b| b.right() > edge.at - 6.0 * b.h && b.x < edge.at + 6.0 * b.h)
+        .collect();
+    let (mut through, mut open) = (0, 0);
+    for left in beside.iter().filter(|b| b.cx() < edge.at) {
+        let next = beside
+            .iter()
+            .filter(|b| b.cx() >= edge.at && b.overlap_y(left) > 0.5 * b.h.min(left.h))
+            .map(|b| b.x)
+            .fold(f32::MAX, f32::min);
+        let last = !beside.iter().any(|b| {
+            b.cx() > left.cx() && b.cx() < edge.at && b.overlap_y(left) > 0.5 * b.h.min(left.h)
+        });
+        if last && next < f32::MAX {
+            if next - left.right() < 0.4 * left.h {
+                through += 1;
+            } else {
+                open += 1;
+            }
+        }
+    }
+    through > open
+}
+
+/// The strips of padding on both sides of a cell belong to the cell.
+fn padded(rects: &mut Vec<Rect>) {
+    const STRIP: f32 = 9.0;
+    let (strips, mut cells): (Vec<Rect>, Vec<Rect>) =
+        rects.iter().partition(|r| r.w <= STRIP && r.h > r.w);
+    if strips.len() < 2 * cells.len() || cells.is_empty() {
+        return;
+    }
+    let level = |a: &Rect, b: &Rect| (a.y - b.y).abs() <= 1.5 && (a.h - b.h).abs() <= 1.5;
+    for cell in &mut cells {
+        let beside = |right: bool| {
+            strips.iter().find(|s| {
+                let gap = if right { s.x - cell.right() } else { cell.x - s.right() };
+                level(s, cell) && gap.abs() <= TOUCH
+            })
+        };
+        let (Some(left), Some(right)) = (beside(false), beside(true)) else {
+            return;
+        };
+        *cell = cell.union(left).union(right);
+    }
+    *rects = cells;
 }
 
 /// Boxes of one colour that stand side by side with the same edges in every
@@ -950,11 +1006,19 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         if hs.len() < 2 {
             continue;
         }
-        let mut hs = hs;
+        let (mut hs, mut vs) = (hs, vs);
         let left = hs.iter().map(|s| s.from).fold(f32::MAX, f32::min);
         let right = hs.iter().map(|s| s.to).fold(f32::MIN, f32::max);
         let mut top = hs.iter().map(|s| s.at).fold(f32::MAX, f32::min);
         let mut bottom = hs.iter().map(|s| s.at).fold(f32::MIN, f32::max);
+        // A place at which only borders break is no column when text runs
+        // through it.
+        if vs.iter().any(|v| !v.drawn) {
+            let drawn: Vec<f32> = vs.iter().filter(|v| v.drawn).map(|v| v.at).collect();
+            vs.retain(|v| {
+                v.drawn || drawn.iter().any(|x| (x - v.at).abs() <= SNAP) || !runs(page, v)
+            });
+        }
         // Components with vertical dividers retain the stroke insertion order.
         // Reserve both outer edges under the existing row limit.
         // A single physical divider can carry several implied strokes

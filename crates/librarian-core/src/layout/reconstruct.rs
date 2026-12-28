@@ -820,6 +820,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
             continue;
         }
+        let drawn = grid.solid && grid.rows >= 2 && grid.cols >= 2;
         if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
@@ -829,7 +830,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             // For one band between rules with a numbered table caption, let
             // framed() verify the header gaps and repeated row alignment.
             let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
-            if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
+            if !drawn
+                && !captioned_band
+                && mean < if grid.rows_only { UNRULED } else { RULED }
+            {
                 // Multiline text in a drawn matrix can score as prose. Require
                 // two physical axes and enough occupied rows before trusting it.
                 if grid.rows_only
@@ -860,7 +864,6 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
-            let drawn = grid.solid && grid.rows >= 2 && grid.cols >= 2;
             if !drawn && gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
