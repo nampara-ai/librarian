@@ -625,43 +625,16 @@ fn bars(page: &PageInput) -> Vec<Rect> {
         .collect()
 }
 
-/// White on white paper cannot be seen.
-fn white(tone: u32) -> bool {
-    (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa)
-}
-
-/// The edges of cells that are shaded instead of ruled. A cell counts when it
-/// is one tile of a pattern: at least three tiles that touch side by side, one
-/// above the other, or as stripes with blank rows between them, or a band that
-/// ends at a drawn line of its own width. Most tiles must hold text. Bands
-/// across the whole sheet, marked text and shaded prose are not cells.
-fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
+/// Boxes that touch or stand close to each other in a row or a column form one
+/// group. The blank rows between stripes are added after the boxes.
+fn joined(
+    tiles: &[(Rect, u32)],
+    within: &dyn Fn(&Rect) -> Vec<Rect>,
+) -> (Vec<Rect>, Vec<Vec<usize>>) {
     const APART: f32 = 4.0;
-    if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
-        return Vec::new();
-    }
-    let within = |r: &Rect| -> Vec<&Rect> {
-        let words = page.words.iter().map(|w| &w.bbox);
-        words.filter(|b| r.contains_center(b)).collect()
-    };
-    let marked = |r: &Rect| {
-        let ink = within(r);
-        let tall = ink.iter().map(|b| b.h).fold(0.0, f32::max);
-        let wide = ink.iter().map(|b| b.right()).fold(r.x, f32::max)
-            - ink.iter().map(|b| b.x).fold(r.right(), f32::min);
-        r.h <= 1.5 * tall && wide >= r.w - tall
-    };
     let same_width =
         |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
-    let mut tiles: Vec<(Rect, u32)> = surfaces(page)
-        .into_iter()
-        .filter(|(r, tone)| {
-            !white(*tone) && r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r)
-        })
-        .collect();
-    tiles.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
-    let tones: Vec<u32> = tiles.iter().map(|(_, tone)| *tone).collect();
-    let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
+    let mut tiles: Vec<Rect> = tiles.iter().map(|(r, _)| *r).collect();
     let painted = tiles.len();
     // The height of the blank rows between stripes, for each tile above one.
     let mut blanks: Vec<(usize, usize, Rect)> = Vec::new();
@@ -710,6 +683,64 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         let root = find(&mut parent, index);
         groups.entry(root).or_default().push(index);
     }
+    let groups = groups.into_values().collect();
+    (tiles, groups)
+}
+
+/// White on white paper cannot be seen.
+fn white(tone: u32) -> bool {
+    (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa)
+}
+
+/// The edges of cells that are shaded instead of ruled. A cell counts when it
+/// is one tile of a pattern: at least three tiles that touch side by side, one
+/// above the other, or as stripes with blank rows between them, or a band that
+/// ends at a drawn line of its own width. Most tiles must hold text. Bands
+/// across the whole sheet, marked text and shaded prose are not cells.
+fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
+    if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
+        return Vec::new();
+    }
+    let within = |r: &Rect| -> Vec<Rect> {
+        let words = page.words.iter().map(|w| w.bbox);
+        words.filter(|b| r.contains_center(b)).collect()
+    };
+    let marked = |r: &Rect| {
+        let ink = within(r);
+        let tall = ink.iter().map(|b| b.h).fold(0.0, f32::max);
+        let wide = ink.iter().map(|b| b.right()).fold(r.x, f32::max)
+            - ink.iter().map(|b| b.x).fold(r.right(), f32::min);
+        r.h <= 1.5 * tall && wide >= r.w - tall
+    };
+    let same_width =
+        |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
+    let mut tiles: Vec<(Rect, u32)> = surfaces(page)
+        .into_iter()
+        .filter(|(r, _)| r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r))
+        .collect();
+    tiles.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
+    // White boxes among shaded ones are cells of the pattern. White boxes
+    // around a few shaded ones cannot be seen on white paper.
+    let (_, groups) = joined(&tiles, &within);
+    let mut unseen: Vec<usize> = groups
+        .iter()
+        .filter(|group| {
+            let tones = group.iter().filter_map(|&i| tiles.get(i));
+            6 * tones.filter(|(_, tone)| !white(*tone)).count() < group.len()
+        })
+        .flatten()
+        .copied()
+        .filter(|&i| tiles.get(i).is_some_and(|(_, tone)| white(*tone)))
+        .collect();
+    unseen.sort_unstable();
+    let mut index = 0;
+    tiles.retain(|_| {
+        index += 1;
+        unseen.binary_search(&(index - 1)).is_err()
+    });
+    let tones: Vec<u32> = tiles.iter().map(|(_, tone)| *tone).collect();
+    let painted = tiles.len();
+    let (tiles, groups) = joined(&tiles, &within);
     let holds = |r: &Rect| !within(r).is_empty();
     // A stripe across all columns is a row when its text stands in pieces.
     let parted = |r: &Rect| {
@@ -723,7 +754,7 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         })
     };
     let mut out = Vec::new();
-    for group in groups.values() {
+    for group in &groups {
         let own: Vec<usize> = group.iter().copied().filter(|&i| i < painted).collect();
         let striped = group.iter().all(|&i| same_width(&tiles[i], &tiles[group[0]], 2.0));
         let pattern = group.len() >= 3

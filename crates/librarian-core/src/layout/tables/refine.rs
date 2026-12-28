@@ -627,12 +627,12 @@ pub(super) fn unstack(ctx: &Ctx, table: &mut TableNode) {
         let own = cell.row..cell.row + cell.rowspan;
         let each = homes.windows(2).all(|pair| pair[0] < pair[1])
             && homes.iter().all(|row| own.contains(row));
-        // Values and codes; a label that wraps is one entry of several rows.
-        let entries = lines.iter().all(|line| {
-            let text = content(ctx, &line.words);
-            line.words.len() == 1 && !text.chars().any(char::is_lowercase)
-                || value(&text) && !numbering(&text)
-        });
+        // Amounts and dates, or the same entry in every row. A label that
+        // wraps is one entry of several rows.
+        let texts: Vec<String> = lines.iter().map(|l| content(ctx, &l.words)).collect();
+        let entries = texts.iter().all(|t| {
+            value(t) && !numbering(t) && !t.starts_with('(') && t.contains(|c: char| c.is_ascii_digit())
+        }) || texts.iter().all(|t| *t == texts[0]);
         if lines.len() < 2 || 2 * lines.len() <= cell.rowspan as usize || !each || !entries {
             continue;
         }

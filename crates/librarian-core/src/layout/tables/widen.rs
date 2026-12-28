@@ -59,9 +59,13 @@ pub(in crate::layout) fn partial(
     let busy = rows(&mut table.words());
     readings.iter().any(|reading| {
         let shared = reading.words().filter(|id| own.contains(id)).count();
+        // Row labels on the left, or further amounts on the right.
+        let figure = |id: u32| ctx.word(id).text.contains(|c: char| c.is_ascii_digit());
+        let left = |id: u32| ctx.word(id).bbox.cx() < table.bbox.x;
         let mut outside = reading
             .words()
-            .filter(|&id| !own.contains(&id) && free(id) && !ctx.word(id).rotated);
+            .filter(|&id| !own.contains(&id) && free(id) && !ctx.word(id).rotated)
+            .filter(|&id| left(id) || figure(id));
         2 * shared > own.len() && 2 * rows(&mut outside) >= busy.max(3)
     })
 }
