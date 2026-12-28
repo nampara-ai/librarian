@@ -117,6 +117,9 @@ pub struct Parsed {
     pub ocr_pages: u32,
     #[serde(default)]
     pub structure_pages: u32,
+    /// Pages laid out from their words alone after a failed accounting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub simplified_pages: Vec<u32>,
     pub words: u32,
     pub elements: u32,
     pub roles: BTreeMap<String, u32>,
@@ -164,6 +167,7 @@ impl Parsed {
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
             "structure_pages": self.structure_pages,
+            "simplified_pages": self.simplified_pages,
             "words": self.words,
             "elements": self.elements,
             "roles": self.roles,
@@ -703,6 +707,16 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             println!("Pages: {}", routing_words(&file.routing));
             if file.ocr_pages > 0 {
                 println!("Pages read by local OCR: {}", file.ocr_pages);
+            }
+            if !file.simplified_pages.is_empty() {
+                println!(
+                    "Pages laid out from their words alone, to be checked: {}",
+                    file.simplified_pages
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
                 println!("Wrote {}", path.display());

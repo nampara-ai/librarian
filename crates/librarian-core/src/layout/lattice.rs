@@ -88,8 +88,8 @@ impl Visible {
 
     /// Can most of the borders between these cells be seen, in both directions?
     fn hold(&self, cells: &[GridCell]) -> bool {
-        let share = |lines: &[(f32, f32, f32)],
-                     sides: &dyn Fn(&GridCell) -> Option<(f32, f32, f32)>| {
+        type Side = (f32, f32, f32);
+        let share = |lines: &[Side], sides: &dyn Fn(&GridCell) -> Option<Side>| {
             let (mut all, mut seen) = (0.0, 0.0);
             for (at, from, to) in cells.iter().filter_map(sides) {
                 all += to - from;
@@ -1397,9 +1397,9 @@ fn spaced(grids: &mut Vec<Grid>) {
         }
     }
     let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
-    for i in 0..boxes.len() {
+    for (i, own) in boxes.iter().enumerate() {
         let root = find(&mut parent, i);
-        groups.entry(root).or_default().push(boxes[i]);
+        groups.entry(root).or_default().push(*own);
     }
     let mut gone = Vec::new();
     for group in groups.into_values().filter(|g| g.len() >= 4) {

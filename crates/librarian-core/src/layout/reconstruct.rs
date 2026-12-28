@@ -2161,8 +2161,88 @@ fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
 }
 
 pub fn reconstruct(input: &DocumentInput) -> Document {
-    observe(input, |_, _| {})
+    let document = observe(input, |_, _| {});
+    if document.stats.accounted() {
+        document
+    } else {
+        simplified(input, document)
+    }
 }
+
+/// Pages that lost or doubled a word are laid out once more from their words
+/// alone, without lines, shading, tags, charts and model regions. The rest of
+/// the file keeps its layout. A document that still does not add up is
+/// returned as it was, and the caller refuses it.
+pub(super) fn simplified(input: &DocumentInput, first: Document) -> Document {
+    let index: HashMap<u32, usize> = (input.pages.iter().enumerate())
+        .map(|(i, p)| (p.number, i))
+        .collect();
+    let mut seen: Vec<Vec<u8>> = (input.pages.iter())
+        .map(|p| vec![0; p.words.len()])
+        .collect();
+    let mut written = vec![0u64; input.pages.len()];
+    for e in &first.elements {
+        let Some(&page) = index.get(&e.page) else {
+            continue;
+        };
+        let mut note = |text: &str, words: &[u32]| {
+            written[page] += non_space_chars(text);
+            for &word in words {
+                if let Some(count) = seen[page].get_mut(word as usize) {
+                    *count = count.saturating_add(1);
+                }
+            }
+        };
+        if e.cells.is_empty() {
+            note(&e.text, &e.words);
+        } else {
+            e.cells.iter().for_each(|c| note(&c.text, &c.words));
+        }
+    }
+    let doubled = |i: &usize| seen[*i].iter().any(|count| *count != 1);
+    let mut faulty: Vec<usize> = (0..input.pages.len()).filter(doubled).collect();
+    if faulty.is_empty() {
+        faulty = (0..input.pages.len())
+            .filter(|&i| {
+                let words = input.pages[i].words.iter();
+                words.map(|w| non_space_chars(&w.text)).sum::<u64>() != written[i]
+            })
+            .collect();
+    }
+    let mut plain = input.clone();
+    for &i in &faulty {
+        let page = &mut plain.pages[i];
+        page.rules.clear();
+        page.fills.clear();
+        page.tones.clear();
+        page.frames.clear();
+        page.charts.clear();
+        page.tags.clear();
+        page.regions = None;
+        page.words.iter_mut().for_each(|w| w.tag = None);
+    }
+    let mut document = observe(&plain, |_, _| {});
+    if faulty.is_empty() || !document.stats.accounted() {
+        return first;
+    }
+    document.stats.simplified_pages = faulty.iter().map(|&i| input.pages[i].number).collect();
+    for route in &mut document.routing {
+        if document.stats.simplified_pages.contains(&route.page) {
+            if route.tier == Tier::Deterministic {
+                route.tier = Tier::Review;
+            }
+            route.reasons.push(SIMPLIFIED.to_owned());
+        }
+    }
+    let mut tiers = BTreeMap::new();
+    for route in &document.routing {
+        *tiers.entry(route.tier.name().to_owned()).or_insert(0u32) += 1;
+    }
+    document.stats.tiers = tiers;
+    document
+}
+
+const SIMPLIFIED: &str = "the word accounting failed with the lines and shading of this page; it was laid out from its words alone";
 
 pub fn observe(
     input: &DocumentInput,
@@ -2562,6 +2642,7 @@ pub fn observe(
             line_pitch: stats.pitch,
             unassigned_words: seen.iter().flatten().filter(|c| **c == 0).count() as u32,
             duplicated_words: seen.iter().flatten().filter(|c| **c > 1).count() as u32,
+            simplified_pages: Vec::new(),
             chars_in,
             chars_out,
             hyphens_removed: tally.hyphens_removed,
