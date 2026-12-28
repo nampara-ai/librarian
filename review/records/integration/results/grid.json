@@ -1,0 +1,202 @@
+{
+  "runs": {
+    "candidate": {
+      "all": {
+        "conflicts": 232,
+        "correct_spans": 151,
+        "exact": 51,
+        "extra_spans": 5,
+        "linked": 2702,
+        "pages": 64,
+        "placed": 2702,
+        "spans": 168,
+        "values": 2934
+      },
+      "broken": {
+        "correct_spans": 28,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "flat": {
+        "correct_spans": 0,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 0,
+        "values": 400
+      },
+      "group": {
+        "correct_spans": 28,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "plain": {
+        "correct_spans": 0,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 0,
+        "values": 400
+      },
+      "ragged": {
+        "correct_spans": 28,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "shifted": {
+        "correct_spans": 28,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "short": {
+        "conflicts": 232,
+        "correct_spans": 11,
+        "exact": 3,
+        "extra_spans": 5,
+        "linked": 168,
+        "pages": 8,
+        "placed": 168,
+        "spans": 28,
+        "values": 400
+      },
+      "sparse": {
+        "correct_spans": 28,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 134,
+        "pages": 8,
+        "placed": 134,
+        "spans": 28,
+        "values": 134
+      }
+    },
+    "rootplus": {
+      "all": {
+        "conflicts": 632,
+        "correct_spans": 43,
+        "exact": 16,
+        "extra_spans": 5,
+        "linked": 1153,
+        "other_figures": 50,
+        "pages": 64,
+        "partial": 1149,
+        "placed": 2702,
+        "spans": 168,
+        "values": 2934
+      },
+      "broken": {
+        "correct_spans": 8,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 160,
+        "pages": 8,
+        "partial": 240,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "flat": {
+        "conflicts": 400,
+        "correct_spans": 0,
+        "exact": 8,
+        "extra_spans": 0,
+        "other_figures": 50,
+        "pages": 8,
+        "placed": 400,
+        "spans": 0,
+        "values": 400
+      },
+      "group": {
+        "correct_spans": 8,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 160,
+        "pages": 8,
+        "partial": 240,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "plain": {
+        "correct_spans": 0,
+        "exact": 8,
+        "extra_spans": 0,
+        "linked": 400,
+        "pages": 8,
+        "placed": 400,
+        "spans": 0,
+        "values": 400
+      },
+      "ragged": {
+        "correct_spans": 8,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 160,
+        "pages": 8,
+        "partial": 240,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "shifted": {
+        "correct_spans": 8,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 160,
+        "pages": 8,
+        "partial": 240,
+        "placed": 400,
+        "spans": 28,
+        "values": 400
+      },
+      "short": {
+        "conflicts": 232,
+        "correct_spans": 3,
+        "exact": 0,
+        "extra_spans": 5,
+        "linked": 64,
+        "pages": 8,
+        "partial": 104,
+        "placed": 168,
+        "spans": 28,
+        "values": 400
+      },
+      "sparse": {
+        "correct_spans": 8,
+        "exact": 0,
+        "extra_spans": 0,
+        "linked": 49,
+        "pages": 8,
+        "partial": 85,
+        "placed": 134,
+        "spans": 28,
+        "values": 134
+      }
+    }
+  },
+  "truth_sha256": "19a02bab4f9c6df15bca6ed9b79cffce0ce94a431b50f61b7da61521728a4d48"
+}

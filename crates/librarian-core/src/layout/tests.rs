@@ -1041,3 +1041,42 @@ fn display_emphasis_preserves_source_weight_and_plain_output() {
     doc.elements[0].origin = Origin::Native;
     assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
 }
+
+#[test]
+fn a_missing_partial_rule_preserves_values_in_each_record() {
+    let mut input = page(1, vec![]);
+    for y in [100., 120., 160.] {
+        input.rules.push(Rect::new(100., y, 240., 0.));
+    }
+    input.rules.push(Rect::new(100., 140., 160., 0.));
+    for x in [100., 180., 260., 340.] {
+        for y in [100., 120., 140.] {
+            input.rules.push(Rect::new(x, y, 0., 20.));
+        }
+    }
+    for (texts, y) in [
+        (["Item", "Fee", "Total"], 114.),
+        (["East", "12.50", "25.00"], 134.),
+        (["West", "62.50", "75.00"], 154.),
+    ] {
+        for (col, text) in texts.iter().enumerate() {
+            input
+                .words
+                .push(word(text, 105. + col as f32 * 80., y, 10.));
+        }
+    }
+    layout_context(&input, |ctx, available| {
+        let grids = lattice::grids(&input, &[]);
+        let table = tables::from_grid(ctx, &grids[0], available).unwrap();
+        let totals: Vec<_> = table
+            .cells
+            .iter()
+            .filter(|c| c.col == 2)
+            .map(|c| (c.row, c.rowspan, c.words.as_slice()))
+            .collect();
+        assert_eq!(
+            totals,
+            [(0, 1, &[2][..]), (1, 1, &[5][..]), (2, 1, &[8][..])]
+        );
+    });
+}

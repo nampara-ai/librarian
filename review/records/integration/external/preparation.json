@@ -1,0 +1,50 @@
+{
+  "groups": {
+    "alder": {
+      "tables": 427,
+      "amounts": 8889,
+      "excluded": {
+        "duplicate_period": 2876,
+        "insufficient_periods_or_values": 181,
+        "tag_count_or_row": 1321,
+        "unit_or_scale": 4280,
+        "period": 5441,
+        "unsupported_tables": 159,
+        "amount": 1561
+      },
+      "input_key": "fe1b4e7d101aac1b1188dcf5759d330029ae3b37ac522c345bcfddba06b35a4a",
+      "available": 16,
+      "issuers": 15,
+      "workbook": 6195
+    },
+    "cedar": {
+      "tables": 83,
+      "amounts": 1540,
+      "excluded": {
+        "duplicate_period": 149,
+        "insufficient_periods_or_values": 38,
+        "unsupported_tables": 34,
+        "tag_count_or_row": 296,
+        "unit_or_scale": 535,
+        "amount": 153,
+        "period": 219
+      },
+      "input_key": "cea6ff8901487da66ac6f6d1742fddf4e57e0145beb1174cba4d7684f4a127ba",
+      "available": 4,
+      "issuers": 4,
+      "workbook": 1259
+    }
+  },
+  "publishers": {
+    "activedisclosure": 1,
+    "workiva": 18,
+    "unidentified": 1
+  },
+  "workbooks": {
+    "books": 20,
+    "eligible": 20,
+    "occurrences": 26191,
+    "repeated": 17015,
+    "input_key": "8c2fc9e400ea73e93441b5b7869c0576e4605f120f1a5bb90314c4c7fecf0815"
+  }
+}

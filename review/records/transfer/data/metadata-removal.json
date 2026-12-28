@@ -1,0 +1,122 @@
+{
+  "fir": {
+    "group": "fir",
+    "input": "848462b75258b6f2577003cad7c2fea4ce41c495f83b72244b67d5235c73036d",
+    "stripped": "c935a0bf953df3ab906514e44216c473e7c5da82ea7aa59e771dc01ead9ccf15",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "f99afdf18d67107d458d0fccad66662e283b272ce9dbce0c160d025747f1ee98"
+    },
+    "counts": {
+      "regions": 248,
+      "foreign_elements": 7472,
+      "styled_foreign": 0,
+      "cells": 40466,
+      "reader_equal": 248,
+      "reader_fields_equal": 248,
+      "peer_equal": 248,
+      "peer_fields_equal": 248
+    }
+  },
+  "larch": {
+    "group": "larch",
+    "input": "4f23280c1e10d318b726d95392037c9dfe408b6d73628a1bb1f2400b0638a9b2",
+    "stripped": "9b23900aef8671c73d0f126f63bc9348c7528223f4d0f79d1f7ae38f3bc7fba0",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "23ff5a2f7b692d52d0645607245d219b635911f08e5a7b492df2622552f8bc0d"
+    },
+    "counts": {
+      "regions": 130,
+      "foreign_elements": 3879,
+      "styled_foreign": 0,
+      "cells": 18349,
+      "reader_equal": 130,
+      "reader_fields_equal": 130,
+      "peer_equal": 130,
+      "peer_fields_equal": 130
+    }
+  },
+  "spruce": {
+    "group": "spruce",
+    "input": "259b92c9abba7c39f076091eec2d44100fedc149123e1d73f5904a8f458a2d85",
+    "stripped": "83e8069a6e642ea102c36ccc1be146944859b2abbdd79fe898eaa573aa512ded",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "2158cc8f11b4610732e437384bac7702900671752b4ed35e4754be862e614ff6"
+    },
+    "counts": {
+      "regions": 97,
+      "foreign_elements": 3089,
+      "styled_foreign": 0,
+      "cells": 17932,
+      "reader_equal": 97,
+      "reader_fields_equal": 97,
+      "peer_equal": 97,
+      "peer_fields_equal": 97
+    }
+  },
+  "thousand": {
+    "group": "thousand",
+    "input": "6f3de31127754edc663649668cbb1cd388be76657b1415413b161b060334a50d",
+    "stripped": "4e4f94577daa494d342d79359562e529b76fc98281e591d0af5c01e6bda3eb1e",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "2158cc8f11b4610732e437384bac7702900671752b4ed35e4754be862e614ff6"
+    },
+    "counts": {
+      "regions": 331,
+      "foreign_elements": 8857,
+      "styled_foreign": 0,
+      "cells": 52350,
+      "reader_equal": 331,
+      "reader_fields_equal": 331,
+      "peer_equal": 331,
+      "peer_fields_equal": 331
+    }
+  },
+  "retro": {
+    "group": "retro",
+    "input": "e1197604f3f2bde7818aee46a1d5dce54d74ccb07ecf45643627f9a1023123cc",
+    "stripped": "98c5f7a9afe215ea4bc5d9b31997e1550e1d69a51c416cb83497a2da6fe0f321",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "a0ef7b4c80f4882049caff25081c7a45978042605da69186bb499b581c5a5c23"
+    },
+    "counts": {
+      "regions": 554,
+      "foreign_elements": 19181,
+      "styled_foreign": 0,
+      "cells": 92816,
+      "reader_equal": 554,
+      "reader_fields_equal": 554,
+      "peer_equal": 554,
+      "peer_fields_equal": 554
+    }
+  },
+  "archive": {
+    "group": "archive",
+    "input": "012d5f26c3262ca5fec7d07b0cf05a1447e6730a919e01ab1dc862f30765f18a",
+    "stripped": "a53937d9153e70a58e369c22f9a6385646227d1b944fc7abffab065660879804",
+    "peer": "8e5d29663fef26ef8d7f3cb032656dd9105bdc09",
+    "binaries": {
+      "app": "35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa",
+      "reader": "c3fdcdbdd09ead4956eecb90fc7e994814d9590acb20de67905414b21034c16d"
+    },
+    "counts": {
+      "regions": 460,
+      "foreign_elements": 13565,
+      "styled_foreign": 0,
+      "cells": 67129,
+      "reader_equal": 460,
+      "reader_fields_equal": 460,
+      "peer_equal": 460,
+      "peer_fields_equal": 460
+    }
+  }
+}

@@ -1,0 +1,304 @@
+{
+  "facts": 94,
+  "paired": {
+    "linked": {
+      "both": 88,
+      "first_only": 0,
+      "neither": 6,
+      "second_only": 0
+    },
+    "pair": {
+      "both": 88,
+      "first_only": 0,
+      "neither": 6,
+      "second_only": 0
+    },
+    "placed": {
+      "both": 88,
+      "first_only": 0,
+      "neither": 6,
+      "second_only": 0
+    },
+    "row": {
+      "both": 88,
+      "first_only": 0,
+      "neither": 6,
+      "second_only": 0
+    }
+  },
+  "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+  "posthoc_wrap": {
+    "candidate": {
+      "single_first_cell": 3,
+      "single_full_cell": 3,
+      "single_total": 3,
+      "wrap_first_cell": 3,
+      "wrap_full_cell": 0,
+      "wrap_rest_next_cells": 2,
+      "wrap_total": 3
+    },
+    "rootplus": {
+      "single_first_cell": 3,
+      "single_full_cell": 3,
+      "single_total": 3,
+      "wrap_first_cell": 3,
+      "wrap_full_cell": 0,
+      "wrap_rest_next_cells": 2,
+      "wrap_total": 3
+    }
+  },
+  "runs": {
+    "candidate": {
+      "binary_sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+      "by_source": {
+        "act": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 12,
+          "linked": 6,
+          "linked_conflict": 0,
+          "pair": 6,
+          "placed": 6,
+          "row": 6
+        },
+        "ohio": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 13,
+          "linked": 13,
+          "linked_conflict": 0,
+          "pair": 13,
+          "placed": 13,
+          "row": 13
+        },
+        "treasury": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 48,
+          "linked": 48,
+          "linked_conflict": 0,
+          "pair": 48,
+          "placed": 48,
+          "row": 48
+        },
+        "us": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 21,
+          "linked": 21,
+          "linked_conflict": 0,
+          "pair": 21,
+          "placed": 21,
+          "row": 21
+        }
+      },
+      "receipts": {
+        "act": {
+          "attempts": 1,
+          "layout_blake3": "577d7c2975c025d1c7aa74e2c2ee8ad6fa8f1bbbb7e13d26322fdc847010c10a",
+          "note": null,
+          "records_sha256": "3075a02a6afbf2fecd7c66b59121f54681378facfb8e6b1d0576823488d687bf",
+          "source_blake3": "17acdb042968a761da71c9ca12fcb178d8669c8aa53e81fb2719f928ecce6de7",
+          "tables": 4
+        },
+        "ohio": {
+          "attempts": 1,
+          "layout_blake3": "abb26d4b5dcca2f05943d26a52ca2eda617bd7c722af5b8ea227fc948f472948",
+          "note": null,
+          "records_sha256": "5d2c1eb63ed701ae6c6b33d0de26f15aac986976eab6d7afd9be298ebe6109db",
+          "source_blake3": "69d23ff03693bc6397151089550cdf2ffc1131862d93ca318f1e71037fad8f7d",
+          "tables": 1
+        },
+        "treasury": {
+          "attempts": 1,
+          "layout_blake3": "9aaf5980203c57b780279a01f1cd659e025d31087784ded68031ab351aa0af18",
+          "note": null,
+          "records_sha256": "1481728714802999a692f7951823b40229a1b18c98a045b91dbee1c063a0ac87",
+          "source_blake3": "e7a76d02540e3d8a38c06ee22bfbc2d4caba095648d13b06df83b8511cbad686",
+          "tables": 1
+        },
+        "us": {
+          "attempts": 1,
+          "layout_blake3": "5cd989ff9c4241cbe36c27c8337719af5f2eadd68ff9b756d4d313d36afa5553",
+          "note": null,
+          "records_sha256": "bb75dc02bf4b96894ce07eb2c49e5c70fde1a2972b73d0284ffe3c069055a21b",
+          "source_blake3": "2ff8a9d1a4f88da39f82cc51e0606477d106cc1c9438a64b818914b184d9c1af",
+          "tables": 1
+        }
+      },
+      "total": {
+        "conflict": 0,
+        "duplicate": 0,
+        "facts": 94,
+        "linked": 88,
+        "linked_conflict": 0,
+        "pair": 88,
+        "placed": 88,
+        "row": 88
+      }
+    },
+    "rootplus": {
+      "binary_sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+      "by_source": {
+        "act": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 12,
+          "linked": 6,
+          "linked_conflict": 0,
+          "pair": 6,
+          "placed": 6,
+          "row": 6
+        },
+        "ohio": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 13,
+          "linked": 13,
+          "linked_conflict": 0,
+          "pair": 13,
+          "placed": 13,
+          "row": 13
+        },
+        "treasury": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 48,
+          "linked": 48,
+          "linked_conflict": 0,
+          "pair": 48,
+          "placed": 48,
+          "row": 48
+        },
+        "us": {
+          "conflict": 0,
+          "duplicate": 0,
+          "facts": 21,
+          "linked": 21,
+          "linked_conflict": 0,
+          "pair": 21,
+          "placed": 21,
+          "row": 21
+        }
+      },
+      "receipts": {
+        "act": {
+          "attempts": 1,
+          "layout_blake3": "3f6356f1bc091382d84f21dec2d06ffdf2f6289081724ce8881744027dacff98",
+          "note": null,
+          "records_sha256": "a199eb1267c7634223d5cfc25f34978c4e5a38d31d227e525ced9c258f1b2a82",
+          "source_blake3": "17acdb042968a761da71c9ca12fcb178d8669c8aa53e81fb2719f928ecce6de7",
+          "tables": 4
+        },
+        "ohio": {
+          "attempts": 1,
+          "layout_blake3": "f8e70a8a610059ed28e5f2deffcf04609749b1d7ea25019ab5cabb3f8c882a3a",
+          "note": null,
+          "records_sha256": "b2d4b680aff89325d2a2a319fdeddf3977446dd7785daf0d789a13c4a1190245",
+          "source_blake3": "69d23ff03693bc6397151089550cdf2ffc1131862d93ca318f1e71037fad8f7d",
+          "tables": 1
+        },
+        "treasury": {
+          "attempts": 1,
+          "layout_blake3": "8008c520c3031aba8b38d847824305aa891e853e378d1a3adabb086c76b37c30",
+          "note": null,
+          "records_sha256": "4a9fbdeaf72746caf05b40e299606ea84842833081826e0d1a3d5f9bcfd983cf",
+          "source_blake3": "e7a76d02540e3d8a38c06ee22bfbc2d4caba095648d13b06df83b8511cbad686",
+          "tables": 1
+        },
+        "us": {
+          "attempts": 1,
+          "layout_blake3": "bad58a22d7e30094e10f75183c2a01ee1022b4f5abb37f25d80fa3800b047d4d",
+          "note": null,
+          "records_sha256": "cea2f661fe42d484b2ee7e17b0cdbbff29d25fc94829cd8f0149eca74a37cc97",
+          "source_blake3": "2ff8a9d1a4f88da39f82cc51e0606477d106cc1c9438a64b818914b184d9c1af",
+          "tables": 1
+        }
+      },
+      "total": {
+        "conflict": 0,
+        "duplicate": 0,
+        "facts": 94,
+        "linked": 88,
+        "linked_conflict": 0,
+        "pair": 88,
+        "placed": 88,
+        "row": 88
+      }
+    }
+  },
+  "scorer_sha256": "89577039455b497ab34f7a88a2a21dbb333883167032a7928f71570902ca166e",
+  "sources": {
+    "act": {
+      "columns": [
+        "Corporation",
+        "Natural Person"
+      ],
+      "page": 1,
+      "page_sha256": "345b0c4557d25de4039df7895a091cd8d6a77f26b36af1175498ec7a9bbbdef8",
+      "pages": 1,
+      "render_rgb72_sha256": "1f9cd7c438679996e2edbc883d8b3c58e991c16ec8ccb4ca4b8f7762d1a4c2cb",
+      "rows": 6,
+      "scope": "Six dual-price institution-of-proceedings rows before the tiered hearing-day schedule.",
+      "source_sha256": "345b0c4557d25de4039df7895a091cd8d6a77f26b36af1175498ec7a9bbbdef8",
+      "title": "ACT Magistrates Court, Civil jurisdiction fees effective 1 July 2025",
+      "units": "AUD",
+      "url": "https://www.courts.act.gov.au/__data/assets/pdf_file/0003/2874450/Fees-Civil-2025-2026-MC-.pdf",
+      "vector_paths": 30,
+      "word_boxes": 823
+    },
+    "ohio": {
+      "columns": [
+        "Fee"
+      ],
+      "page": 5,
+      "page_sha256": "d2775b8c1ec4386e9f88738ce1b1d7d70feaa2f3468b7725b2e7afee3c6250b3",
+      "pages": 23,
+      "render_rgb72_sha256": "7bc0a051c7ea0e3aff2388dbde10ccebb00cc83a08599c0ef4f586439336e38f",
+      "rows": 13,
+      "scope": "All 13 fixed single fees. Two ranges and one unpriced row excluded.",
+      "source_sha256": "aa4437bd87c609d32f5c9cfa7cfa1447ac32b8c7e596bd2a55c7bbc226bb7ef9",
+      "title": "Ohio Legislative Service Commission, Department of Public Safety, Agency Fees, DPS-5 (2025-08-20)",
+      "units": "USD",
+      "url": "https://www.lsc.ohio.gov/assets/organizations/legislative-service-commission/files/2025-state-agency-fees-dps.pdf",
+      "vector_paths": 144,
+      "word_boxes": 234
+    },
+    "treasury": {
+      "columns": [
+        "2025",
+        "2024"
+      ],
+      "page": 72,
+      "page_sha256": "24c6abfcd95a610d35dae19595640e1a27e618bf0f23f051aab6fa5fc435dd55",
+      "pages": 245,
+      "render_rgb72_sha256": "7598daeb01f2b61a3ce04721d7d83e97a47ab7c94a8a6dabea770281a1e5c1ca",
+      "rows": 24,
+      "scope": "All two-period monetary rows including totals and negative net positions. 2024 is Restated.",
+      "source_sha256": "948c0aeac032d5bd6f6d1b1aef4aa80722a11924f506bfdc9b76a1423405bba6",
+      "title": "US Government, FY 2025 financial report, balance sheets, printed 65",
+      "units": "USD billions",
+      "url": "https://fiscal.treasury.gov/system/files/2026-03/FY-2025-Financial-Report-3-19-2025%28Final%29.pdf",
+      "vector_paths": 32,
+      "word_boxes": 229
+    },
+    "us": {
+      "columns": [
+        "2025"
+      ],
+      "page": 58,
+      "page_sha256": "e0f44208fd6666002481f3d15893bdc5aa3b1ad612cb77e90a8594de349fe622",
+      "pages": 222,
+      "render_rgb72_sha256": "268ed849202d05647f341069fae8236542d3f51150f5ea1dc1e3f87adafe2b61",
+      "rows": 21,
+      "scope": "All single-period monetary asset rows including totals.",
+      "source_sha256": "ec6bebbb2bf64acef15b08c9c27d37f9c08481ae4a969d2686753f96c1a14ab2",
+      "title": "US Department of the Treasury FY 2025 agency financial report, consolidated balance sheet, printed 56",
+      "units": "USD millions",
+      "url": "https://home.treasury.gov/system/files/266/Treasury-FY-2025-AFR.pdf",
+      "vector_paths": 24,
+      "word_boxes": 208
+    }
+  },
+  "truth_sha256": "c27e1daede6c9ffc97285c99468b49e69c34dfba7f0b36407557dc7661d5e90a"
+}
