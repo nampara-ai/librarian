@@ -5,7 +5,7 @@ use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
 use super::labels::Label;
-use super::lattice::{grids, lined};
+use super::lattice::grids;
 use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
 use super::tables::{TableNode, from_grid};
@@ -473,7 +473,7 @@ pub fn survey(
             available[id as usize] = false;
         }
         let captions = captions(ctx.page, &available);
-        let grids = lined(ctx.page, &captions);
+        let grids = grids(ctx.page, &captions);
         let sheet = Sheet::cut(&ctx, &available);
         let first = sheet.first(ctx.page, &grids, &captions);
         let survey = Survey {
@@ -724,7 +724,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
         .as_ref()
-        .map(|sheet| sheet.judged(page, &lined(page, &captions), &captions))
+        .map(|sheet| sheet.judged(page, &grids, &captions))
         .unwrap_or_default();
     let mut expected = vec![1.0f32; total];
     if let Some(sheet) = &sheet {

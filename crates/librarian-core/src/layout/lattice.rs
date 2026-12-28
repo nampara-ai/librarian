@@ -801,21 +801,7 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let mut rules = page.rules.clone();
     rules.extend(bars(page));
-    found(page, captions, rules, painted_edges(page))
-}
-
-/// The grids of plain lines alone, on which the finder of open tables was
-/// trained.
-pub(crate) fn lined(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
-    found(page, captions, page.rules.clone(), Vec::new())
-}
-
-fn found(
-    page: &PageInput,
-    captions: &[(Rect, bool)],
-    mut rules: Vec<Rect>,
-    painted: Vec<(Rect, bool)>,
-) -> Vec<Grid> {
+    let painted = painted_edges(page);
     let visible = {
         let mut lines = rules.clone();
         lines.extend(painted.iter().filter(|(_, seen)| *seen).map(|(r, _)| *r));
