@@ -1,0 +1,153 @@
+{
+  "sources": {
+    "w1a44c0ca5": {
+      "baselines": [
+        137,
+        204
+      ],
+      "cuts": [
+        360,
+        434,
+        490
+      ],
+      "entity": "Timberland Bancorp, Inc.",
+      "entity_page": 1,
+      "file": "k.pdf",
+      "note": "Note 18 - Condensed Financial Information - Parent Company Only",
+      "page": 125,
+      "scope": "parent",
+      "sha256": "47a6e76b220da236a31f4ac1e7227ff681579eba4dfeb9664bbb3b014b4d0e54",
+      "statement": "Condensed Statements of Cash Flows - Years Ended September 30, 2025, 2024 and 2023",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/384350659/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w29e24bade": {
+      "baselines": [
+        149,
+        448
+      ],
+      "cuts": [
+        383,
+        454
+      ],
+      "entity": "1ST COLONIAL BANCORP, INC. AND SUBSIDIARY",
+      "entity_page": 2,
+      "file": "l.pdf",
+      "note": "",
+      "page": 9,
+      "scope": "consolidated",
+      "sha256": "d465b330c03ecb3a80888b6efd1ba604e84b3c7d694c528b8f6cf175a0e5bb37",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s202.q4cdn.com/643870859/files/doc_financials/2024/ar/2024-1st-Colonial-Annual-Report_Print-CLEAN.pdf",
+      "years": [
+        "2024",
+        "2023"
+      ]
+    },
+    "w4ce9fa45e": {
+      "baselines": [
+        142,
+        275
+      ],
+      "cuts": [
+        275,
+        334
+      ],
+      "entity": "1ST COLONIAL BANCORP, INC.",
+      "entity_page": 1,
+      "file": "l.pdf",
+      "note": "Note 19. Parent Company Financial Information",
+      "page": 44,
+      "scope": "parent",
+      "sha256": "d465b330c03ecb3a80888b6efd1ba604e84b3c7d694c528b8f6cf175a0e5bb37",
+      "statement": "A summary of the Statements of Cash Flows for the years ended December 31, 2024 and 2023 is as follows:",
+      "unit": "thousands",
+      "url": "https://s202.q4cdn.com/643870859/files/doc_financials/2024/ar/2024-1st-Colonial-Annual-Report_Print-CLEAN.pdf",
+      "years": [
+        "2024",
+        "2023"
+      ]
+    },
+    "w8dc2fd381": {
+      "baselines": [
+        142,
+        414
+      ],
+      "cuts": [
+        360,
+        434,
+        490
+      ],
+      "entity": "Timberland Bancorp, Inc. and Subsidiary",
+      "entity_page": 2,
+      "file": "k.pdf",
+      "note": "",
+      "page": 82,
+      "scope": "consolidated",
+      "sha256": "47a6e76b220da236a31f4ac1e7227ff681579eba4dfeb9664bbb3b014b4d0e54",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/384350659/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w9e2c72807": {
+      "baselines": [
+        123,
+        232
+      ],
+      "cuts": [
+        404,
+        498
+      ],
+      "entity": "FIRST NATIONAL CORPORATION",
+      "entity_page": 1,
+      "file": "m.pdf",
+      "note": "(Parent Company Only)",
+      "page": 99,
+      "scope": "parent",
+      "sha256": "a5e4894d5a5b7d613ce2b5977fe40900cfd6835cd2e3553164ffdc5b9fba5346",
+      "statement": "Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/778281998/files/doc_financials/2025/ar/2025-Annual-Report-3-26-26_to-print.pdf",
+      "years": [
+        "2025",
+        "2024"
+      ]
+    },
+    "wd5db0d5c6": {
+      "baselines": [
+        123,
+        436
+      ],
+      "cuts": [
+        404,
+        498
+      ],
+      "entity": "FIRST NATIONAL CORPORATION",
+      "entity_page": 2,
+      "file": "m.pdf",
+      "note": "",
+      "page": 53,
+      "scope": "consolidated",
+      "sha256": "a5e4894d5a5b7d613ce2b5977fe40900cfd6835cd2e3553164ffdc5b9fba5346",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/778281998/files/doc_financials/2025/ar/2025-Annual-Report-3-26-26_to-print.pdf",
+      "years": [
+        "2025",
+        "2024"
+      ]
+    }
+  },
+  "truth": "280a4e580220d815d2b953911199c13c235b9719b250313cb209a4ad04129d46"
+}

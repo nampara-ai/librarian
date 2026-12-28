@@ -1,0 +1,35 @@
+{
+  "dp": {
+    "empty_pages": 0,
+    "files": 200,
+    "matching_files": 0,
+    "matching_pixels": 0,
+    "matching_tokens": 0,
+    "pages": 200
+  },
+  "history": {
+    "empty_pages": 0,
+    "files": 297,
+    "matching_files": 0,
+    "matching_original_hashes": 0,
+    "matching_pixels": 0,
+    "matching_publisher_ids": 0,
+    "matching_source_urls": 0,
+    "matching_tokens": 0,
+    "pages": 345,
+    "prior_manifests": 29
+  },
+  "parsebench": {
+    "empty_pages": 94,
+    "files": 1010,
+    "matching_files": 0,
+    "matching_pixels": 0,
+    "matching_tokens": 0,
+    "pages": 1012
+  },
+  "source": {
+    "empty_pages": 0,
+    "files": 6,
+    "pages": 12
+  }
+}
