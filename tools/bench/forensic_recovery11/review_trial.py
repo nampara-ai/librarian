@@ -1,7 +1,7 @@
 """Bind every paired result and compare the combined API with the separate trials."""
 
+import argparse
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -13,8 +13,8 @@ sha = ledger.reader.sha
 need = review.owner11.need
 
 
-def run(tag, work, native):
-    data = Path(__file__).resolve().parents[3] / "review/records/recovery11"
+def run(tag, work, native, data):
+
     source = data / (tag + "-expanded.json")
     initial = q.read(source)
     replay = data / (tag + "-revisit.json")
@@ -89,9 +89,17 @@ def run(tag, work, native):
 
 if __name__ == "__main__":
     outputs = {}
-    for arg in sys.argv[1:]:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--receipts",
+        type=Path,
+        default=Path(__file__).resolve().parents[3] / "review/records/recovery11",
+    )
+    parser.add_argument("panel", nargs="+")
+    options = parser.parse_args()
+    for arg in options.panel:
         name, work, native = arg.split("=")
-        outputs[name] = run(name, Path(work), Path(native))
+        outputs[name] = run(name, Path(work), Path(native), options.receipts)
     print(
         json.dumps(
             dict(panels=outputs, script=sha(Path(__file__)), policy=sha(Path(review.__file__))),
