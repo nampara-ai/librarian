@@ -247,7 +247,7 @@ ERRORS = {
 
 
 def damage(args):
-    pages, rng = readings(args.left), random.Random(args.seed)
+    pages, rng = readings(args.left), random.Random(args.seed)  # noqa: S311
     print(
         "How often a sign prefers the undamaged reading / the damaged one, in percent of the pages"
     )
