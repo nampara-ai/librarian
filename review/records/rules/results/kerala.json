@@ -1,0 +1,78 @@
+{
+  "pdf_sha256": "ebb46e64db3ed38eca03cafa5dc662694740a6d4bc9b9a16c4464db43f11e897",
+  "runs": {
+    "candidate": {
+      "actual_cells": 121,
+      "complete_district_rows": [
+        13,
+        13
+      ],
+      "exact_cells": [
+        121,
+        121
+      ],
+      "exact_entire_table": true,
+      "exact_shape": true,
+      "extra_or_mismatched": 0,
+      "grouped_parents": [
+        2,
+        2
+      ],
+      "layout_sha256": "121c89e2150531175e46d14b6183a6f9cdb1a2475091cb838c783cb32f6e1213",
+      "leaf_labels": [
+        6,
+        6
+      ],
+      "numeric_body_and_totals": [
+        84,
+        84
+      ],
+      "rowspan_stubs": [
+        2,
+        2
+      ],
+      "shape": [
+        16,
+        8
+      ],
+      "tables_on_page": 1
+    },
+    "rootplus": {
+      "actual_cells": 120,
+      "complete_district_rows": [
+        0,
+        13
+      ],
+      "exact_cells": [
+        4,
+        121
+      ],
+      "exact_entire_table": false,
+      "exact_shape": false,
+      "extra_or_mismatched": 116,
+      "grouped_parents": [
+        0,
+        2
+      ],
+      "layout_sha256": "0070ebc670685fc9a07a67437b87228204342396b660f5414e70c73a50ca71e6",
+      "leaf_labels": [
+        0,
+        6
+      ],
+      "numeric_body_and_totals": [
+        4,
+        84
+      ],
+      "rowspan_stubs": [
+        0,
+        2
+      ],
+      "shape": [
+        17,
+        8
+      ],
+      "tables_on_page": 1
+    }
+  },
+  "truth_sha256": "02ff58da5514e06f5755dd8507fd2ace7c6c2651ec584a52ce6b82eefa4b1857"
+}

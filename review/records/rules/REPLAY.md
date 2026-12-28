@@ -10,7 +10,7 @@ Use private scratch directories outside the checkout. Keep source files, rendere
 
 * AFTER is the [guarded parser](https://github.com/nampara-ai/librarian/commit/d1bbdc9e8d392a05b7deed305ebca50c1103db3b).
 
-Build separate clean checkouts with Rust 1.96.0. Set PREVIOUS, BEFORE, FIRST and AFTER to the absolute paths to the resulting executables. Use the same local PDFium library for all runs. Set PDFIUM and SO to that library, BENCH to the absolute tools/bench directory in the final checkout. Start with an empty library and the Fast configuration, with no OCR or model assets. The two primary arms are also named rootplus and candidate in the receipts.
+Build separate clean checkouts with Rust 1.96.0. Set PREVIOUS, BEFORE, FIRST and AFTER to the absolute paths to the resulting executables. Use the same local PDFium library for all runs. Set PDFIUM and SO to that library, BENCH to the absolute tools/bench directory in the final checkout. Start with an empty library and the Fast configuration, with no OCR or model assets. The two primary arms are also named rootplus and candidate in the receipts. The [additional 54-page protocol](../../../tools/bench/record_segmented/PROTOCOL.md) names BEFORE, FIRST and AFTER as rootplus, candidate and guard respectively.
 
 ```bash
 umask 077
@@ -28,10 +28,12 @@ Follow the [Federal Reserve instructions](../../../tools/bench/record_reserve/fr
 
 ## Development controls and regression suites
 
+Both new ParseBench arms use the combined baseline as their incremental comparison reference. Verify the initial and guarded Markdown fingerprints against each other across both parts.
+
 Use the [previous replay procedure](../integration/REPLAY.md) for the generated grids, four public sources, panel controls and paired benchmarks. In a new directory containing the pinned source kerala.pdf, run the [printed table replay](../integration/kerala/replay.sh) with BEFORE, AFTER and PDFIUM as positional arguments. Its original assessment compares row and column numbers, both spans, string and header status simultaneously. A one-row displacement can therefore invalidate most of a table. Inspect separate subcounts for the source of a change.
 
 Use the pinned scorer checkout 5e01991435a0a44d0c903a0efd57cceac7e8bd2b for both DP-Bench and ParseBench through the comparison harness. Run four alternating DP pairs with four jobs on logical CPUs 0 through 3, then parse the DP inputs once with words and run record_audit.py on that same layout set for both readers. Record audit counts concern internal integrity. Ground truth quality comes from the other tests.
 
-The faster ParseBench replay uses the exact Markdown from the prior integration as a verified reference for BEFORE, then BEFORE for AFTER. Every input is parsed on each new arm. The scorer checks the source, metric, software and Markdown fingerprints. For each changed page it evaluates both readings and adjusts the full reference total. For a clean-room reproduction without retained Markdown, the original replay instructions include a full score from scratch. Keep normalization off. Review development and reserved results separately even when the mean improves.
+The faster ParseBench replay uses the exact Markdown from the prior integration as a verified reference for BEFORE, then BEFORE for FIRST and AFTER. Every input is parsed on each new arm. The scorer checks the source, metric, software and Markdown fingerprints. For each changed page it evaluates both readings and adjusts the full reference total. For a clean-room reproduction without retained Markdown, the original replay instructions include a full score from scratch. Keep normalization off. Review development and reserved results separately even when the mean improves.
 
 Use the same 1,530-file stress corpus with the original 60-second timeout and four jobs. The repeated panel and portability checks use the earlier locked inputs. The WebAssembly comparison passes the same layout JSON to both records readers. Browser rendering, OCR quality, and model choice lie outside this experiment.

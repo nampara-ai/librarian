@@ -1,0 +1,796 @@
+{
+  "runs": {
+    "table": {
+      "candidate": {
+        "accounting": {
+          "chars_in": 1036684,
+          "chars_out": 1036616,
+          "duplicated_words": 0,
+          "failed_documents": 0,
+          "hyphens_removed": 68,
+          "unassigned_words": 0,
+          "words": 209834
+        },
+        "accounting_sha256": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
+        "batch_size": 40,
+        "batches": [
+          "633b0ebf4574a9921183267f5f991e977651ef47ddf1552eb79f5ce0fb498d2d",
+          "9a1901c9b9a50ac41ff65bce0df361bba3d3a5c47176a2bdfc59a700e7d91560",
+          "024e1c55e1f493bbac864b9b1b4364d1da8612379e0e7b1cc1a253cb6ee208d9",
+          "9e5d294a8cb87dd2fdd4c6257452eceef0a353339cdc79381d7e1bb16458c893",
+          "1a17a813764d91c01f69d834e23303a4a39d5505d06b551299667610cc44f546",
+          "ccb55b826d66945ca875eeaa265a84336abacb6656189e7bb716bd3f783965c2",
+          "4db5b2349deaf17a0f451b3883719a2dde0c6fa42406fd41d6f8ff5724e429a8",
+          "0773d073c5c4e36ac2bd433de2c69f76a4909e031e1398226a199cd0a43caa09",
+          "3ed9ac6adab6ebe46d418970db132b8a61904a60f4d93201d2e6946a49245bf6",
+          "05c30713cd0e6e479e49c4c0e117d25c74dc631cd0f441bbdd7cb268e8fb6948",
+          "e7e295c85612d343177c971fac8e883ead5cdd601ce14b624978dddecc5497aa",
+          "4562270fd642a4098028e6032a49e62b8f7ca8d71ddd8332bb1505196f9015ba",
+          "48c6cae1b0af183f2298ca85224aaf19fb636155aa7fb5c92cc19bedf5456945"
+        ],
+        "binary_sha256": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+        "elapsed_s": 21.42636366798979,
+        "flags": [
+          "--create-output",
+          "--words",
+          "--furniture",
+          "--json",
+          "--jobs",
+          "4",
+          "--link-labels"
+        ],
+        "host_logical_cpus": 9,
+        "input_sha256": "f293098a03815801bb5672cc4a90d6b7bdfc249359d93e34f5b7cf2ca14bde20",
+        "inputs": 503,
+        "jobs": 4,
+        "logical_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "machine": "x86_64",
+        "markdown_sha256": "952e6590946bca09d53cab708c23c30743130696d871d3e3bb9716816e0af49e",
+        "mode": "fast",
+        "ocr_pages": 0,
+        "pages": 503,
+        "part": "table",
+        "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+        "platform": "Linux",
+        "retried_files": 0,
+        "reused_batches": 0,
+        "runner_sha256": "a79d5f635c31c8b32cb464680b71418d18eb20d1fc256e06c278e8ecf3403beb",
+        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
+        "staging": "independent copies",
+        "structure_pages": 0,
+        "tesseract": "hidden",
+        "verified_assets": {
+          "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+        },
+        "words": 209834
+      },
+      "rootplus": {
+        "accounting": {
+          "chars_in": 1036684,
+          "chars_out": 1036616,
+          "duplicated_words": 0,
+          "failed_documents": 0,
+          "hyphens_removed": 68,
+          "unassigned_words": 0,
+          "words": 209834
+        },
+        "accounting_sha256": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
+        "batch_size": 40,
+        "batches": [
+          "8e36d06c5fb29ed157940124e122a9c2a59fdcd91977eec6dae54b17a0a5e16f",
+          "7a471cd3b66fb7d5e577fe1e03f5283aed6fd97365b3ea0c2cc7459f745eb411",
+          "6dac19e44b30c98ae84734cc40be8dffba7532b1dbb42d90bb3129d34964f936",
+          "dde155f3e60915cb1069fcc988bbbb5cc231d346caa43950e3d95f0316f0cdd4",
+          "51cb4178e383283b4aa7b6c0768fc7409435f20469d7ddbc19e5b27a3348c702",
+          "c5b44cda4c40c3e0d2d1a6553047adf7de381c51648eb7e82158597d118784b3",
+          "409dab2822315210a591bfaad70a84236fcd2b6c733ca89f7496a832f68823a5",
+          "3befdc7952906005d2cd559288711336a7792080068c66f1e23ce8a60177f347",
+          "acefc2afd11ecb47a9380911f49e9417552a2e3dac9c2ad11eb171c598b9a50a",
+          "88f01b5b76c21eb7cb7da2f1d58ef94f19cda1bf0cc00525e0d33b44be95d024",
+          "5779a06bf2f90b97be1950590be1054ccc5bfc0dc56b95f7d9d7764f608fb3ed",
+          "bb554c596d305f9645ec3419bf742036f6eaab0d8c75636417bdb6214d82e88a",
+          "e4d4949b53da0816256763e7a44e669da3e4c97e14a8634ed973a8505485ce58"
+        ],
+        "binary_sha256": "03f842923f24488c88fe11797d07c7c7a59f3f115d56d78c71dae7e70847e99f",
+        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+        "elapsed_s": 55.841174510998826,
+        "flags": [
+          "--create-output",
+          "--words",
+          "--furniture",
+          "--json",
+          "--jobs",
+          "4",
+          "--link-labels"
+        ],
+        "host_logical_cpus": 9,
+        "input_sha256": "f293098a03815801bb5672cc4a90d6b7bdfc249359d93e34f5b7cf2ca14bde20",
+        "inputs": 503,
+        "jobs": 4,
+        "logical_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "machine": "x86_64",
+        "markdown_sha256": "8a5b2cd6054f9aa681ec3676c7bfffbfb2623f8c8b95520187159542f898890a",
+        "mode": "fast",
+        "ocr_pages": 0,
+        "pages": 503,
+        "part": "table",
+        "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+        "platform": "Linux",
+        "retried_files": 0,
+        "reused_batches": 0,
+        "runner_sha256": "a79d5f635c31c8b32cb464680b71418d18eb20d1fc256e06c278e8ecf3403beb",
+        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
+        "staging": "independent copies",
+        "structure_pages": 0,
+        "tesseract": "hidden",
+        "verified_assets": {
+          "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+        },
+        "words": 209834
+      }
+    },
+    "text": {
+      "candidate": {
+        "accounting": {
+          "chars_in": 1093018,
+          "chars_out": 1092309,
+          "duplicated_words": 0,
+          "failed_documents": 0,
+          "hyphens_removed": 709,
+          "unassigned_words": 0,
+          "words": 196663
+        },
+        "accounting_sha256": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
+        "batch_size": 40,
+        "batches": [
+          "0d5c5ac52f02a2977cc62ddf2319e70ad2cd8df944fb2b3161cc7a27ce37974b",
+          "9a8227251efdbe448a6edd49c1853400c8ffa08e2315cd53c0e8ad2771d90695",
+          "eeaf2a27c32fbacb5d9e9878d5e7f4c0e336708a5fe4fd22a34c252a932321ca",
+          "10d01071720634da9303f8572da9b77d9e12770dfda0173b946ea3eb306ad266",
+          "23f05ed33a8995864fe45200e0f4b0676cdb08a9b07f50c97bd13d22e89aa015",
+          "993724782eaa1429710c27ba00ae673f834bc311cfb5524ba9cd4e3d46954c45",
+          "9727e0b405744ca36c123d9aea16e337b728c4c01d02a15e07218fae3a1cd9d4",
+          "adf6227b3fa9cb7ea6d4fbac08e3156855d580b55979202f25ac9261decb364b",
+          "39cdb51a3e21b142d73640626cb27752d442d022ff4862cb0701184d7fe50e01",
+          "10beb0af45234c5dfa453fd3f0cff30ec33165080d65253f650b2c4cfbb82972",
+          "2595a72ad02b8ef5f9e9b0a12a95bf05dd928e425598301bde2f0fe88a7ae5b8",
+          "8e29d814016062b46484798a1a5fc9987afa495a1c714dc5ff5e67720c4db3db",
+          "422c1ded2fa7d9dfd476514dd2031ad7884afe72703cc926d52b96720a7d0b46"
+        ],
+        "binary_sha256": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+        "elapsed_s": 16.939683277003496,
+        "flags": [
+          "--create-output",
+          "--words",
+          "--furniture",
+          "--json",
+          "--jobs",
+          "4",
+          "--link-labels"
+        ],
+        "host_logical_cpus": 9,
+        "input_sha256": "4e0712ae60b2148f089f114faff2a127d2a6cf17f930fcdba232476cae9bf4c4",
+        "inputs": 507,
+        "jobs": 4,
+        "logical_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "machine": "x86_64",
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "mode": "fast",
+        "ocr_pages": 0,
+        "pages": 509,
+        "part": "text",
+        "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+        "platform": "Linux",
+        "retried_files": 0,
+        "reused_batches": 0,
+        "runner_sha256": "a79d5f635c31c8b32cb464680b71418d18eb20d1fc256e06c278e8ecf3403beb",
+        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
+        "staging": "independent copies",
+        "structure_pages": 0,
+        "tesseract": "hidden",
+        "verified_assets": {
+          "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+        },
+        "words": 196663
+      },
+      "rootplus": {
+        "accounting": {
+          "chars_in": 1093018,
+          "chars_out": 1092309,
+          "duplicated_words": 0,
+          "failed_documents": 0,
+          "hyphens_removed": 709,
+          "unassigned_words": 0,
+          "words": 196663
+        },
+        "accounting_sha256": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
+        "batch_size": 40,
+        "batches": [
+          "95429a3398de3815bbeafa2b49a5236963659c654e307c40b531d5ffbc1820f6",
+          "905d182fddc873a7d9f636fd411f08317428cdc49d0a8236902ac0b8cdcde369",
+          "5ec70d6b78e722cd3539c2983c0e7bca16ee9cb074d0f7b2751731b4172715c7",
+          "b4987a152ab8eee851c04a2c1506b09a4bf9671f4884439ad973e8df089e18c3",
+          "faea050d07d888c8305abf1f1f7dce53791191b64a67fb87fe4c34fc3574ece3",
+          "31a9f619c1a136a63d1b0679ab4f572dbb362fcff968f0343157a7266d09c9d9",
+          "a616e2bfbffe8c81ee1e2851ed3a9e0ebb9faeccfbb2b9f52d1a20eb5672f277",
+          "acbdd6a6b8409db4fdc22f9a34c1faad74fa03581128f8ff74e86f22f4739b32",
+          "344807318504c154c34f6ca0b0404b13c7d03d16ab419602e54e74145ed537d1",
+          "f782ed42519f93e465ebbdbc93258034d7036a371ee2362a1221efd5334d7897",
+          "87a6579af5793d6ddbd637ba840ea5345bafc07a7a306ff58b3f14d24ce4589d",
+          "94ecfed62d776c8b872c761d5bd632df8df6ee9fbf18587c25d24f574032eba5",
+          "ad62e354d4a7bab9a4fa8f104a8776779e6fc5fb199fffb310e8decbe9ba33e0"
+        ],
+        "binary_sha256": "03f842923f24488c88fe11797d07c7c7a59f3f115d56d78c71dae7e70847e99f",
+        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+        "elapsed_s": 113.4065941000008,
+        "flags": [
+          "--create-output",
+          "--words",
+          "--furniture",
+          "--json",
+          "--jobs",
+          "4",
+          "--link-labels"
+        ],
+        "host_logical_cpus": 9,
+        "input_sha256": "4e0712ae60b2148f089f114faff2a127d2a6cf17f930fcdba232476cae9bf4c4",
+        "inputs": 507,
+        "jobs": 4,
+        "logical_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "machine": "x86_64",
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "mode": "fast",
+        "ocr_pages": 0,
+        "pages": 509,
+        "part": "text",
+        "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+        "platform": "Linux",
+        "retried_files": 0,
+        "reused_batches": 0,
+        "runner_sha256": "a79d5f635c31c8b32cb464680b71418d18eb20d1fc256e06c278e8ecf3403beb",
+        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
+        "staging": "independent copies",
+        "structure_pages": 0,
+        "tesseract": "hidden",
+        "verified_assets": {
+          "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+        },
+        "words": 196663
+      }
+    }
+  },
+  "scores": {
+    "table": {
+      "candidate": {
+        "dev": {
+          "delta_from_archive": 0.010223104880259237,
+          "evaluated": 1,
+          "improved": 1,
+          "inputs": 211,
+          "n": 211,
+          "regressed": 0,
+          "score": 0.8376587341298458,
+          "total": 176.74599290139747
+        },
+        "full": {
+          "delta_from_archive": 0.00961927478529423,
+          "evaluated": 28,
+          "improved": 20,
+          "inputs": 503,
+          "n": 503,
+          "regressed": 7,
+          "score": 0.7448636370973476,
+          "total": 374.66640945996585
+        },
+        "hold": {
+          "delta_from_archive": 0.00918294550434362,
+          "evaluated": 27,
+          "improved": 19,
+          "inputs": 292,
+          "n": 292,
+          "regressed": 7,
+          "score": 0.6778096457485219,
+          "total": 197.92041655856838
+        },
+        "markdown_sha256": "952e6590946bca09d53cab708c23c30743130696d871d3e3bb9716816e0af49e",
+        "reference_mode": "fast",
+        "reference_sha256": "8a5b2cd6054f9aa681ec3676c7bfffbfb2623f8c8b95520187159542f898890a",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
+          "metric": "grits_trm_composite",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "previous": {
+        "dev": {
+          "delta_from_archive": 0.009884528764432021,
+          "evaluated": 16,
+          "improved": 16,
+          "inputs": 211,
+          "n": 211,
+          "regressed": 0,
+          "score": 0.8373201580140186,
+          "total": 176.6745533409579
+        },
+        "full": {
+          "delta_from_archive": 0.006622042879058321,
+          "evaluated": 25,
+          "improved": 25,
+          "inputs": 503,
+          "n": 503,
+          "regressed": 0,
+          "score": 0.7418664051911117,
+          "total": 373.1588018111292
+        },
+        "hold": {
+          "delta_from_archive": 0.0042645616399700215,
+          "evaluated": 9,
+          "improved": 9,
+          "inputs": 292,
+          "n": 292,
+          "regressed": 0,
+          "score": 0.6728912618841483,
+          "total": 196.48424847017128
+        },
+        "markdown_sha256": "8a5b2cd6054f9aa681ec3676c7bfffbfb2623f8c8b95520187159542f898890a",
+        "reference_mode": "fast",
+        "reference_sha256": "e1b10380b48e8317567731db4ae0d5df7c2374f72c70ab4f0a80be85938e3dec",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
+          "metric": "grits_trm_composite",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "rootplus": {
+        "dev": {
+          "delta_from_archive": 0.009884528764432021,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 211,
+          "n": 211,
+          "regressed": 0,
+          "score": 0.8373201580140186,
+          "total": 176.6745533409579
+        },
+        "full": {
+          "delta_from_archive": 0.006622042879058321,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 503,
+          "n": 503,
+          "regressed": 0,
+          "score": 0.7418664051911117,
+          "total": 373.1588018111292
+        },
+        "hold": {
+          "delta_from_archive": 0.0042645616399700215,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 292,
+          "n": 292,
+          "regressed": 0,
+          "score": 0.6728912618841483,
+          "total": 196.48424847017128
+        },
+        "markdown_sha256": "8a5b2cd6054f9aa681ec3676c7bfffbfb2623f8c8b95520187159542f898890a",
+        "reference_mode": "fast",
+        "reference_sha256": "8a5b2cd6054f9aa681ec3676c7bfffbfb2623f8c8b95520187159542f898890a",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
+          "metric": "grits_trm_composite",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      }
+    },
+    "text_content": {
+      "candidate": {
+        "dev": {
+          "delta_from_archive": -1.0906602501026263e-05,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7402260056771225,
+          "total": 187.277179436312
+        },
+        "full": {
+          "delta_from_archive": -4.048134377154788e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 506,
+          "n": 506,
+          "regressed": 0,
+          "score": 0.741263732706597,
+          "total": 375.0794487495381
+        },
+        "hold": {
+          "delta_from_archive": 2.810333746827709e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7423014597360714,
+          "total": 187.80226931322608
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
+          "metric": "content_faithfulness",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "previous": {
+        "dev": {
+          "delta_from_archive": -1.0906602501026263e-05,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7402260056771225,
+          "total": 187.277179436312
+        },
+        "full": {
+          "delta_from_archive": -4.048134377154788e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 506,
+          "n": 506,
+          "regressed": 0,
+          "score": 0.741263732706597,
+          "total": 375.0794487495381
+        },
+        "hold": {
+          "delta_from_archive": 2.810333746827709e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7423014597360714,
+          "total": 187.80226931322608
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
+          "metric": "content_faithfulness",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "rootplus": {
+        "dev": {
+          "delta_from_archive": -1.0906602501026263e-05,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7402260056771225,
+          "total": 187.277179436312
+        },
+        "full": {
+          "delta_from_archive": -4.048134377154788e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 506,
+          "n": 506,
+          "regressed": 0,
+          "score": 0.741263732706597,
+          "total": 375.0794487495381
+        },
+        "hold": {
+          "delta_from_archive": 2.810333746827709e-06,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 253,
+          "n": 253,
+          "regressed": 0,
+          "score": 0.7423014597360714,
+          "total": 187.80226931322608
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
+          "metric": "content_faithfulness",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      }
+    },
+    "text_formatting": {
+      "candidate": {
+        "dev": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 241,
+          "n": 230,
+          "regressed": 0,
+          "score": 0.5768022290147983,
+          "total": 132.6645126734036
+        },
+        "full": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 476,
+          "n": 456,
+          "regressed": 0,
+          "score": 0.5774340177208692,
+          "total": 263.30991208071634
+        },
+        "hold": {
+          "delta_from_archive": 0.0,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 235,
+          "n": 226,
+          "regressed": 0,
+          "score": 0.5780769885279325,
+          "total": 130.64539940731277
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
+          "metric": "semantic_formatting",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "previous": {
+        "dev": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 241,
+          "n": 230,
+          "regressed": 0,
+          "score": 0.5768022290147983,
+          "total": 132.6645126734036
+        },
+        "full": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 476,
+          "n": 456,
+          "regressed": 0,
+          "score": 0.5774340177208692,
+          "total": 263.30991208071634
+        },
+        "hold": {
+          "delta_from_archive": 0.0,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 235,
+          "n": 226,
+          "regressed": 0,
+          "score": 0.5780769885279325,
+          "total": 130.64539940731277
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
+          "metric": "semantic_formatting",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      },
+      "rootplus": {
+        "dev": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 241,
+          "n": 230,
+          "regressed": 0,
+          "score": 0.5768022290147983,
+          "total": 132.6645126734036
+        },
+        "full": {
+          "delta_from_archive": -1.1102230246251565e-16,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 476,
+          "n": 456,
+          "regressed": 0,
+          "score": 0.5774340177208692,
+          "total": 263.30991208071634
+        },
+        "hold": {
+          "delta_from_archive": 0.0,
+          "evaluated": 0,
+          "improved": 0,
+          "inputs": 235,
+          "n": 226,
+          "regressed": 0,
+          "score": 0.5780769885279325,
+          "total": 130.64539940731277
+        },
+        "markdown_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "reference_mode": "fast",
+        "reference_sha256": "731752692c2db9318298b02f5bd0721f6611f9fd935b938cf9713aff2fd3e67f",
+        "scoring": {
+          "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+          "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+          "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+          "labels_sha256": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
+          "metric": "semantic_formatting",
+          "normalization": "off",
+          "packages": {
+            "Levenshtein": "0.28.0",
+            "beautifulsoup4": "4.15.0",
+            "lxml": "6.2.1",
+            "markdown2": "2.5.6",
+            "numpy": "2.5.5",
+            "rapidfuzz": "4.0.1",
+            "scipy": "1.18.1"
+          },
+          "python": "3.12.16",
+          "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+          "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+          "version": "2.4.0"
+        }
+      }
+    }
+  }
+}
