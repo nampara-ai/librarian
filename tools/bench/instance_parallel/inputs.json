@@ -1,0 +1,163 @@
+{
+  "label_boxes": "839efd0dfb7e774cd257f2be381eac884467ebf7f0f2fa3ea350e852189dfcbb",
+  "sources": {
+    "e0": {
+      "history": "w000",
+      "page": 104,
+      "panels": [
+        {
+          "cuts": [
+            325,
+            418,
+            486
+          ],
+          "joins": {},
+          "y": [
+            166,
+            633
+          ]
+        },
+        {
+          "cuts": [
+            325,
+            418,
+            486
+          ],
+          "joins": {},
+          "y": [
+            160,
+            370
+          ]
+        }
+      ],
+      "sha256": "95376bf48d00e4d0c5d0e50d728bc388b3c100ed43649988641a2f5d135521e9",
+      "url": "https://s203.q4cdn.com/873173963/files/doc_financials/2025/ar/v2/2025-Annual-Report.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "e1": {
+      "history": "w003",
+      "page": 83,
+      "panels": [
+        {
+          "cuts": [
+            327,
+            440,
+            508
+          ],
+          "joins": {
+            "23": 2
+          },
+          "y": [
+            160,
+            766
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            327,
+            440,
+            508
+          ],
+          "joins": {},
+          "y": [
+            20,
+            335
+          ]
+        }
+      ],
+      "sha256": "7364e322852a98b14b4b8db9fba7f62acca3b1a4d3bb7f4b71650fde19c1b429",
+      "url": "https://s21.q4cdn.com/997934001/files/doc_financials/2025/q4/4820e49a-816f-4921-b395-ff786a2a0eee.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "e2": {
+      "history": "z005",
+      "page": 32,
+      "panels": [
+        {
+          "cuts": [
+            371,
+            486
+          ],
+          "joins": {},
+          "y": [
+            149,
+            623
+          ]
+        },
+        {
+          "cuts": [
+            371,
+            486
+          ],
+          "joins": {
+            "11": 2
+          },
+          "supplement": [
+            377,
+            410
+          ],
+          "y": [
+            145,
+            330
+          ]
+        }
+      ],
+      "sha256": "3e903f657b66f4cf8db170ae19fb693ca7e8365fe56a148140b9e1a1071052ff",
+      "url": "https://s22.q4cdn.com/450980033/files/doc_financials/2025/q4/bd60b075-7de9-4d39-a9a5-f90ab83f7cf4.pdf",
+      "years": [
+        "2025",
+        "2024"
+      ]
+    },
+    "e3": {
+      "history": "x001",
+      "page": 82,
+      "panels": [
+        {
+          "cuts": [
+            393.5,
+            458.5,
+            517.0
+          ],
+          "joins": {
+            "42": 2,
+            "44": 2
+          },
+          "y": [
+            132,
+            691
+          ]
+        },
+        {
+          "cuts": [
+            393.5,
+            458.5,
+            517.0
+          ],
+          "joins": {},
+          "y": [
+            130,
+            250
+          ]
+        }
+      ],
+      "sha256": "df0e55945627d84c75764fba4a909edf1f7de7b0e6c0857aab9a79782c3e2f47",
+      "url": "https://s23.q4cdn.com/407969754/files/doc_events/2026/May/04/2025-Annual-Report.pdf",
+      "years": [
+        "2023",
+        "2024",
+        "2025"
+      ]
+    }
+  },
+  "truth": "bd221a4155e5658c1c7a4146f1fb6073c25fb30c8fdf785483d1a3011dfb9528"
+}

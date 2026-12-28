@@ -1,0 +1,201 @@
+{
+  "label_lock": "bb254ee9dfcee8cd518a717e1e32385d0e28a8fe85f067f3db69c75cc9ce6d37",
+  "lock": "18665b8e43ef6965f6c6f6b3669488508170896b875a2d3b4a4fb52a46ed3cc4",
+  "sources": {
+    "t000": {
+      "cuts": [
+        389.3,
+        444.4,
+        491.4
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 103,
+      "sha256": "bb1cc94ca16c2a11e685139425bb7dcab89ca92b660858fe610d45588fdd23de",
+      "url": "https://s23.q4cdn.com/949900249/files/doc_financials/2024/ar/HCA-2025-Annual-Report-to-Shareholders-FINAL.pdf",
+      "y": [
+        131,
+        652
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t001": {
+      "cuts": [
+        301.5,
+        438.8,
+        512.1
+      ],
+      "file": "f01.pdf",
+      "joins": {},
+      "page": 74,
+      "sha256": "c370c190096477596bc89c581f6e98e625dcb82a0ecfec3e93c31b775d8b2486",
+      "url": "https://s202.q4cdn.com/665319960/files/doc_financials/2024/q4/Elevance-Health-2024-10K.pdf",
+      "y": [
+        145,
+        597
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "t002": {
+      "cuts": [
+        278.5,
+        376.1,
+        469.5
+      ],
+      "file": "f02.pdf",
+      "joins": {
+        "13": 2
+      },
+      "page": 66,
+      "sha256": "5071dcfb03631df64682edfbb88ffc2f216f21adceb4f37738e51d80deeca068",
+      "url": "https://s206.q4cdn.com/477567247/files/doc_financials/2025/ar/2025-Pebblebrook-Hotel-Trust-Annual-Report.pdf",
+      "y": [
+        141,
+        661
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t003": {
+      "cuts": [
+        353.9,
+        417.0,
+        478.7
+      ],
+      "file": "f03.pdf",
+      "joins": {},
+      "page": 175,
+      "sha256": "c9430a6d0950daa4c772abb234c73b71f8934cf44869b9fa7fea3cac1b62c358",
+      "url": "https://s206.q4cdn.com/953769211/files/doc_financials/2025/ar/2025-Annual-Report-Texas-Roadhouse.pdf",
+      "y": [
+        139,
+        611
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t004": {
+      "cuts": [
+        352.2,
+        452.5,
+        515.9
+      ],
+      "file": "f04.pdf",
+      "joins": {
+        "46": 2
+      },
+      "page": 51,
+      "sha256": "ddfd168f0f46a5127e651ad14a31f30000723c7b5bf2bf98dec6a96499b7dedb",
+      "url": "https://s204.q4cdn.com/155295784/files/doc_financials/2025/ar/2025-Six-Flags-Entertainment-Corporation-Annual-Report.pdf",
+      "y": [
+        120,
+        680
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t005": {
+      "cuts": [
+        382.5,
+        448.1,
+        502.8
+      ],
+      "file": "f06.pdf",
+      "joins": {},
+      "page": 47,
+      "sha256": "f51ed29f28040a8c7e93a9905bd5c739b538cfa5305fa5ebb649a898ff857458",
+      "url": "https://s204.q4cdn.com/581939372/files/doc_financials/2025/DONALDSON_10K_2025-Web.pdf",
+      "y": [
+        118,
+        688
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t006": {
+      "cuts": [
+        395.1,
+        459.0,
+        511.5
+      ],
+      "file": "f07.pdf",
+      "joins": {
+        "39": 2
+      },
+      "page": 56,
+      "sha256": "131fd07675d442621a37ef750df25215f18bdfba15297802e90bf29b30737333",
+      "url": "https://cognizant.q4cdn.com/123993165/files/doc_financials/2025/q4/CTSH-2025-12-31-10K_Final-web.pdf",
+      "y": [
+        108,
+        710
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t007": {
+      "cuts": [
+        366.3,
+        439.2,
+        506.7
+      ],
+      "file": "f09.pdf",
+      "joins": {},
+      "page": 54,
+      "sha256": "965f8b316af119042f5f76f615d1a663dd5ae19d69e60c85d292ebcca49035e3",
+      "url": "https://s21.q4cdn.com/502874060/files/doc_financials/2025/q4/fy2025-form-10-k-jci-plc.pdf",
+      "y": [
+        98,
+        700
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t008": {
+      "cuts": [
+        380.0,
+        450.3,
+        507.3
+      ],
+      "file": "f10.pdf",
+      "joins": {},
+      "page": 52,
+      "sha256": "40e1fe6025e0d9e16c13cd1b25edd373b872b3a0da2120d0d9099d86b1eacf32",
+      "url": "https://s201.q4cdn.com/282904488/files/doc_financials/2025/q4/OMC-2025-Form-10-K.pdf",
+      "y": [
+        117,
+        567
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}

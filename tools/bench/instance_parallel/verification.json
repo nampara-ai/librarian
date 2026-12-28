@@ -1,0 +1,70 @@
+{
+  "counts": {
+    "e0@1": {
+      "absent": 2,
+      "blank": 2,
+      "negative": 38,
+      "rows": 26,
+      "targets": 76
+    },
+    "e0@2": {
+      "blank": 0,
+      "negative": 24,
+      "rows": 12,
+      "targets": 36
+    },
+    "e1@1": {
+      "absent": 4,
+      "blank": 0,
+      "negative": 26,
+      "rows": 27,
+      "targets": 77
+    },
+    "e1@2": {
+      "absent": 4,
+      "blank": 0,
+      "negative": 32,
+      "rows": 17,
+      "targets": 47
+    },
+    "e2@1": {
+      "absent": 10,
+      "blank": 0,
+      "negative": 44,
+      "rows": 40,
+      "targets": 70
+    },
+    "e2@2": {
+      "absent": 3,
+      "blank": 0,
+      "negative": 10,
+      "rows": 16,
+      "targets": 29
+    },
+    "e3@1": {
+      "absent": 5,
+      "blank": 0,
+      "negative": 48,
+      "rows": 34,
+      "targets": 97
+    },
+    "e3@2": {
+      "absent": 2,
+      "blank": 0,
+      "negative": 0,
+      "rows": 5,
+      "targets": 13
+    }
+  },
+  "equations": {
+    "cash_composition": 2,
+    "cash_reconciled": 2,
+    "closing": 11,
+    "financing": 11,
+    "investment": 3,
+    "movement": 11,
+    "prior_year": 7,
+    "repeated": 4
+  },
+  "period_swap_rejected": true
+}

@@ -1,0 +1,47 @@
+{
+  "dp": {
+    "continuation": {
+      "pages": 4,
+      "pixel_matches": 0,
+      "token_matches": 0
+    },
+    "empty_pages": 0,
+    "files": 200,
+    "opening": {
+      "pages": 4,
+      "pixel_matches": 0,
+      "token_matches": 0
+    },
+    "pages": 200
+  },
+  "history": {
+    "continuation": {
+      "pages": 4,
+      "pixel_matches": 0,
+      "token_matches": 0
+    },
+    "empty_pages": 0,
+    "files": 200,
+    "opening": {
+      "pages": 4,
+      "pixel_matches": 4,
+      "token_matches": 4
+    },
+    "pages": 215
+  },
+  "parsebench": {
+    "continuation": {
+      "pages": 4,
+      "pixel_matches": 0,
+      "token_matches": 0
+    },
+    "empty_pages": 94,
+    "files": 1010,
+    "opening": {
+      "pages": 4,
+      "pixel_matches": 0,
+      "token_matches": 0
+    },
+    "pages": 1012
+  }
+}

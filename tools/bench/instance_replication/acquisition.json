@@ -1,0 +1,71 @@
+[
+  {
+    "url": "https://s23.q4cdn.com/949900249/files/doc_financials/2024/ar/HCA-2025-Annual-Report-to-Shareholders-FINAL.pdf",
+    "file": "f00.pdf",
+    "id": "t000",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s202.q4cdn.com/665319960/files/doc_financials/2024/q4/Elevance-Health-2024-10K.pdf",
+    "file": "f01.pdf",
+    "id": "t001",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s206.q4cdn.com/477567247/files/doc_financials/2025/ar/2025-Pebblebrook-Hotel-Trust-Annual-Report.pdf",
+    "file": "f02.pdf",
+    "id": "t002",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s206.q4cdn.com/953769211/files/doc_financials/2025/ar/2025-Annual-Report-Texas-Roadhouse.pdf",
+    "file": "f03.pdf",
+    "id": "t003",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s204.q4cdn.com/155295784/files/doc_financials/2025/ar/2025-Six-Flags-Entertainment-Corporation-Annual-Report.pdf",
+    "file": "f04.pdf",
+    "id": "t004",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s28.q4cdn.com/640198178/files/doc_financials/2025/ar/LVS-2025-Annual-Report.pdf",
+    "file": "f05.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s204.q4cdn.com/581939372/files/doc_financials/2025/DONALDSON_10K_2025-Web.pdf",
+    "file": "f06.pdf",
+    "id": "t005",
+    "outcome": "included"
+  },
+  {
+    "url": "https://cognizant.q4cdn.com/123993165/files/doc_financials/2025/q4/CTSH-2025-12-31-10K_Final-web.pdf",
+    "file": "f07.pdf",
+    "id": "t006",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s23.q4cdn.com/116192123/files/doc_financials/2025/ar/DuPont-2025-10-K.pdf",
+    "file": "f08.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s21.q4cdn.com/502874060/files/doc_financials/2025/q4/fy2025-form-10-k-jci-plc.pdf",
+    "file": "f09.pdf",
+    "id": "t007",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s201.q4cdn.com/282904488/files/doc_financials/2025/q4/OMC-2025-Form-10-K.pdf",
+    "file": "f10.pdf",
+    "id": "t008",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s24.q4cdn.com/286931391/files/doc_financials/2025/ar/KNX-2025-Annual-Report.pdf",
+    "file": "f11.pdf",
+    "outcome": "size limit"
+  }
+]
