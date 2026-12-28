@@ -16,11 +16,12 @@ fn ordinal(s: &str) -> Option<u32> {
 }
 
 fn numbered(ctx: &Ctx, band: &Band) -> bool {
-    if !band.fields[0].is_empty() {
-        return false;
-    }
+    band.fields[0].is_empty() && consecutive(ctx, &band.fields[1..])
+}
+
+fn consecutive(ctx: &Ctx, fields: &[Vec<u32>]) -> bool {
     let mut prior = None;
-    band.fields[1..].iter().all(|words| {
+    fields.iter().all(|words| {
         let [id] = words.as_slice() else { return false };
         let Some(n) = ordinal(&ctx.word(*id).text) else {
             return false;
@@ -117,7 +118,7 @@ fn labels(ctx: &Ctx, lines: &[Line], edges: &[f32], pitch: f32) -> Option<Vec<Ba
     };
     let mut top = lines.last()?.baseline + pitch;
     let mut closed = false;
-    for line in lines.iter().rev().take(8) {
+    for (i, line) in lines.iter().enumerate().rev().take(9) {
         if (top - line.baseline - pitch).abs() > 0.3 * pitch {
             break;
         }
@@ -137,7 +138,32 @@ fn labels(ctx: &Ctx, lines: &[Line], edges: &[f32], pitch: f32) -> Option<Vec<Ba
         if across.next().is_some() {
             return None;
         }
+        // A separate stack of centered, bold titles may run at exactly
+        // the label pitch. Otherwise even one unplaced word over the
+        // value columns might be part of a wrapped or grouped heading.
+        let title = |l: &Line| {
+            l.bold
+                && l.bbox.w < 0.25 * ctx.page.width
+                && (l.bbox.cx() - 0.5 * ctx.page.width).abs() < pitch
+                && l.text(ctx).contains(char::is_alphabetic)
+        };
+        if rule.is_none()
+            && !closed
+            && lines.get(i + 1).is_some_and(|below| !below.bold)
+            && title(line)
+            && lines[..i].last().is_some_and(|prev| {
+                (line.baseline - prev.baseline - pitch).abs() <= 0.3 * pitch && title(prev)
+            })
+        {
+            break;
+        }
+        if lines.len() - i > 8 {
+            return None;
+        }
         let Some(mut band) = columns(ctx, line, edges, rule, true) else {
+            if line.bbox.right() > edges[0] {
+                return None;
+            }
             break;
         };
         if numbered(ctx, &band) {
@@ -145,6 +171,9 @@ fn labels(ctx: &Ctx, lines: &[Line], edges: &[f32], pitch: f32) -> Option<Vec<Ba
             break;
         }
         if closed || !line.text(ctx).contains(char::is_alphabetic) {
+            if line.bbox.right() > edges[0] {
+                return None;
+            }
             break;
         }
         if rule.is_some() {
@@ -272,6 +301,11 @@ fn read(ctx: &Ctx, lines: &[Line], head: &[Rect], total: &[Rect]) -> Option<Tabl
             return None;
         }
         let band = columns(ctx, &lines[i], &edges, None, false)?;
+        // A complete ordinal row under the rules is ambiguous. Keep
+        // genuine parenthesized amounts in all other numeric records.
+        if i == first && consecutive(ctx, &band.fields) {
+            return None;
+        }
         if i == foot {
             let used: Vec<_> = band
                 .fields
@@ -293,6 +327,24 @@ fn read(ctx: &Ctx, lines: &[Line], head: &[Rect], total: &[Rect]) -> Option<Tabl
             return None;
         }
         rows.push(band);
+    }
+    // Don't consume only the part preceding a subtotal. Check the next
+    // few baselines, allowing the next schedule's numbered header.
+    for line in lines[foot + 1..]
+        .iter()
+        .take_while(|l| l.baseline - lines[foot].baseline <= 3.0 * pitch)
+    {
+        if let Some(band) = columns(ctx, line, &edges, None, false)
+            && !numbered(ctx, &band)
+            && band
+                .fields
+                .iter()
+                .filter(|v| !v.is_empty())
+                .nth(1)
+                .is_some()
+        {
+            return None;
+        }
     }
     build(ctx, rows, heading)
 }
@@ -419,7 +471,7 @@ fn clear(ctx: &Ctx, t: &TableNode) -> bool {
         })
         && p.words
             .iter()
-            .filter(|w| t.bbox.contains_center(&w.bbox))
+            .filter(|w| t.bbox.intersection_area(&w.bbox) > 0.)
             .count()
             == t.words().count()
 }
