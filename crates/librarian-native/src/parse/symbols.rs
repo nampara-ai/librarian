@@ -1,3 +1,5 @@
+use librarian_core::layout::{Font, Word};
+
 const SYMBOL_LOW: &str = " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼";
 const SYMBOL_HIGH: &str =
     "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪";
@@ -272,9 +274,89 @@ pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
     Set::of(font)?.read(c)
 }
 
+/// Word processors draw the hollow bullet of a list as the letter `o` of a
+/// typewriter face before the words of the item. The filled bullet of Symbol is
+/// its glyph 120, and some programs store that number as the code, which is `ξ`.
+pub(crate) fn letter_bullets(words: &mut [Word], fonts: &[Font]) {
+    let typed = |word: &Word| fonts.get(word.font as usize).is_some_and(|f| f.mono);
+    let level = |a: &Word, b: &Word| a.bbox.y < b.bbox.bottom() && b.bbox.y < a.bbox.bottom();
+    for at in 1..words.len() {
+        let (before, rest) = words.split_at_mut(at);
+        let (mark, next) = (&before[at - 1], &rest[0]);
+        let gap = (next.bbox.x - mark.bbox.right()).max(mark.bbox.x - next.bbox.right());
+        let opens = at < 2 || !level(&before[at - 2], mark);
+        let symbol = |word: &Word| {
+            let font = fonts.get(word.font as usize);
+            font.is_some_and(|f| Set::of(&f.name) == Some(Set::Symbol))
+        };
+        let bullet = match mark.text.as_str() {
+            "o" if typed(mark) && !typed(next) && gap > 0.4 * mark.bbox.w => "◦",
+            "ξ" if symbol(mark) && !symbol(next) && gap > 2.0 * mark.bbox.w => "•",
+            _ => continue,
+        };
+        if opens && !mark.rotated && level(mark, next) {
+            before[at - 1].text = bullet.into();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, decoded};
+    use super::{Font, SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, Word, decoded, letter_bullets};
+
+    #[test]
+    fn a_letter_set_before_an_item_as_its_bullet_is_one() {
+        let word = |text: &str, x: f32, y: f32, font: u32| {
+            let mut word = Word {
+                text: text.into(),
+                font,
+                ..Word::default()
+            };
+            (word.bbox.x, word.bbox.y, word.bbox.w, word.bbox.h) = (x, y, 6.0, 6.0);
+            word
+        };
+        let mono = Font {
+            mono: true,
+            ..Font::default()
+        };
+        let mut words = vec![
+            word("o", 72.0, 100.0, 1),
+            word("Invitations", 90.0, 100.0, 0),
+            word("o", 108.0, 100.0, 1),
+            word("Brasil", 126.0, 100.0, 0),
+            word("o", 72.0, 120.0, 1),
+            word("is", 80.0, 120.0, 0),
+            word("o", 72.0, 140.0, 0),
+            word("Senado", 90.0, 140.0, 0),
+            word("ξ", 72.0, 160.0, 2),
+            word("Feiten", 100.0, 160.0, 0),
+            word("ξ", 72.0, 180.0, 2),
+            word("denotes", 80.0, 180.0, 0),
+        ];
+        let symbol = Font {
+            name: "SymbolMT".into(),
+            ..Font::default()
+        };
+        letter_bullets(&mut words, &[Font::default(), mono, symbol]);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "◦",
+                "Invitations",
+                "o",
+                "Brasil",
+                "o",
+                "is",
+                "o",
+                "Senado",
+                "•",
+                "Feiten",
+                "ξ",
+                "denotes"
+            ]
+        );
+    }
 
     #[test]
     fn symbol_positions_follow_the_adobe_encoding() {

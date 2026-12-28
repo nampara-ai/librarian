@@ -2709,6 +2709,7 @@ fn mine_with(
             };
             spacing::mend(&mut words, &mut cells, typed);
             spacing::close(&mut words, &mut cells, &gaps, typed);
+            symbols::letter_bullets(&mut words, &fonts);
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {
