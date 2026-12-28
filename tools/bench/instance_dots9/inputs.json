@@ -1,0 +1,142 @@
+{
+  "label_lock": "d65bbdeb4e1b23e77d38f65a94561cc7df4727ee6974cfeb7d3e9ccc63deb892",
+  "lock": "6e8b91f5df6fab17bd5df5dcaf102ff156b082ba8f6c17ac6b11d06cd7036e72",
+  "sources": {
+    "g000": {
+      "cuts": [
+        419,
+        464,
+        506
+      ],
+      "file": "g01.pdf",
+      "joins": {
+        "19": 2
+      },
+      "page": 91,
+      "sha256": "ee23f8111cbd5a6d2bfbeeb60b49610e7f34a340e44280b097b898f655fa3790",
+      "url": "https://s1.q4cdn.com/906437698/files/doc_financials/2025/ar/2025-Annual-Report-AHT.pdf",
+      "y": [
+        108,
+        722
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "g001": {
+      "cuts": [
+        350,
+        415,
+        477
+      ],
+      "file": "g85.pdf",
+      "joins": {
+        "11": 2,
+        "13": 2,
+        "15": 2,
+        "17": 2,
+        "19": 2,
+        "21": 2,
+        "23": 2,
+        "25": 2,
+        "27": 2,
+        "30": 2,
+        "32": 2,
+        "34": 2,
+        "36": 2,
+        "38": 2,
+        "40": 2,
+        "42": 2,
+        "44": 2,
+        "46": 2,
+        "6": 2,
+        "9": 2
+      },
+      "page": 89,
+      "sha256": "bde2400707db8d15f0dbf6868926af640f2339c98fdc9eeaf0d9404b5447d546",
+      "url": "https://s27.q4cdn.com/682800059/files/doc_financials/2025/ar/2025-Wheels-Up-Experience-Inc-Annual-Report-to-Stockholders.pdf",
+      "y": [
+        155,
+        709
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "g002": {
+      "cuts": [
+        350,
+        425,
+        494
+      ],
+      "file": "g86.pdf",
+      "joins": {},
+      "page": 123,
+      "sha256": "e664f2ea281a37bf0c17ac08ea7f6f6b6375941d7303bb97343971f8cf6ad728",
+      "url": "https://s26.q4cdn.com/410417801/files/doc_financials/2025/q4/TRV-12-31-2025-10K-Web-Version.pdf",
+      "y": [
+        86,
+        656
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "g003": {
+      "cuts": [
+        384,
+        432,
+        480
+      ],
+      "file": "g03.pdf",
+      "joins": {},
+      "page": 103,
+      "sha256": "074134f3cd785bc96ea6918268d216f2dc6ef70acef2954a33cde08576a5fd99",
+      "supplement": [
+        665,
+        697
+      ],
+      "url": "https://s2.q4cdn.com/208827006/files/doc_financials/2025/ar/2025-SVC-Annual-Report.pdf",
+      "y": [
+        118,
+        622
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "g004": {
+      "cuts": [
+        368,
+        420,
+        470
+      ],
+      "file": "g93.pdf",
+      "joins": {
+        "11": 2,
+        "13": 2,
+        "36": 2
+      },
+      "page": 83,
+      "sha256": "224b89192abe8e64b5b83b54e72ee0caeeefb94a57c5bfe5e50a0653925817cd",
+      "url": "https://s22.q4cdn.com/903350330/files/doc_financials/2024/ar/ILPT_2024_Annual-Report_FINAL.pdf",
+      "y": [
+        140,
+        669
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  }
+}
