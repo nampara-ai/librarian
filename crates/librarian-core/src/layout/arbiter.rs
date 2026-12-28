@@ -124,7 +124,100 @@ fn precedes(blocks: &[Block], a: usize, b: usize) -> bool {
     })
 }
 
+// A date and credit can be so far apart that each follows a different
+// column. Move a broken footer only when the last printed line is fully
+// accounted for, with a clear gap between it and everything above.
+fn split_footer(ctx: &Ctx, nodes: &[Node]) -> Option<Vec<u32>> {
+    let p = ctx.page;
+    let regions = p.regions.as_ref()?;
+    let mut marks = regions.iter().filter(|r| r.kind == RegionKind::PageFooter);
+    let a = marks.next()?.bbox;
+    let b = marks.next()?.bbox;
+    let height = a.h.max(b.h);
+    let top = a.y.min(b.y);
+    if marks.next().is_some()
+        || !a.finite()
+        || !b.finite()
+        || top < 0.9 * p.height
+        || height > 0.04 * p.height
+        || (a.cy() - b.cy()).abs() > 0.5 * a.h.min(b.h)
+        || (a.cx() - b.cx()).abs() < 0.5 * p.width
+        || a.x.max(b.x) <= a.right().min(b.right())
+        || regions
+            .iter()
+            .any(|r| r.kind != RegionKind::PageFooter && r.bbox.bottom() > top)
+        || p.images.iter().any(|r| r.bottom() > top)
+    {
+        return None;
+    }
+    let mut ids = Vec::new();
+    let mut sides = [false; 2];
+    for (i, w) in p.words.iter().enumerate() {
+        if w.bbox.bottom() <= top - height {
+            continue;
+        }
+        if w.origin != super::Origin::Native
+            || w.hidden
+            || w.reread
+            || w.rotated
+            || w.quarter_turns != 0
+            || w.leftward
+            || w.excluded.is_some()
+            || ids.len() == 24
+        {
+            return None;
+        }
+        let side = [a, b].iter().position(|r| r.contains_center(&w.bbox))?;
+        sides[side] = true;
+        ids.push(i as u32);
+    }
+    if !sides[0] || !sides[1] {
+        return None;
+    }
+    let mut lines = lines_from(ctx, &ids);
+    if lines.len() != 1 {
+        return None;
+    }
+    let mut seen = 0;
+    let mut split = false;
+    for node in nodes {
+        let Node::Flow(words) = node else {
+            if node.bbox(ctx).bottom() > top - height {
+                return None;
+            }
+            split |= seen > 0;
+            continue;
+        };
+        for id in words {
+            if ids.contains(id) {
+                seen += 1;
+            } else {
+                split |= seen > 0;
+            }
+        }
+    }
+    if !split || seen != ids.len() {
+        return None;
+    }
+    Some(lines.pop()?.words)
+}
+
 pub(super) fn arrange(ctx: &Ctx, nodes: Vec<Node>) -> Vec<Node> {
+    let mut nodes = columns(ctx, nodes);
+    if let Some(footer) = split_footer(ctx, &nodes) {
+        nodes.retain_mut(|node| {
+            let Node::Flow(words) = node else {
+                return true;
+            };
+            words.retain(|id| !footer.contains(id));
+            !words.is_empty()
+        });
+        nodes.push(Node::Flow(footer));
+    }
+    nodes
+}
+
+fn columns(ctx: &Ctx, nodes: Vec<Node>) -> Vec<Node> {
     let boxes = boxes(ctx);
     let flows = || {
         nodes.iter().filter_map(|node| match node {

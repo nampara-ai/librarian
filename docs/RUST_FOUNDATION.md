@@ -1030,6 +1030,8 @@ Recovery under a shared units exception requires distinct, consecutive year colu
 
 **Underlined financial schedules.** A heading and its total can have one short underline per participating column. The reader checks the right edges of the values against those marks, keeps the original column numbers and tests that both schedules describe the same ordered series. Notes outside the records remain separate. The page can still contain other tables.
 
+**Split footers.** A date at one corner and a credit at the other can interrupt adjacent columns. When both marks cover a single isolated line of original text, the reader can reunite the line after the body without changing either entry. Text inside an image or table keeps its existing owner.
+
 **Schedules in one frame.** A slide can show two schedules inside a single border. Matching painted strips, shared column labels and complete rows of centered values can recover each schedule independently. The reader keeps spanning titles and the original row labels. A conflicting image, figure caption or explicit word assignment takes priority.
 
 **Table headings on separate lines.** A predicted row can hold the second line of every column name. The reader checks ink alignment, the separation before the amounts and two rows of figures before joining those labels. For a wide comparison heading, independent printed rules and repeated period labels beneath them can support splitting a single proposed cell. The original text order, periods and amounts stay visible.
