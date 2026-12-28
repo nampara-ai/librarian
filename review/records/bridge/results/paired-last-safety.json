@@ -1,0 +1,59 @@
+{
+  "against_bridge": {
+    "guarded": {
+      "all": {
+        "current": 648,
+        "gained": 332,
+        "lost": 0,
+        "neither": 0,
+        "prior": 316,
+        "retained": 316,
+        "targets": 648
+      },
+      "lost_by_bridge_digit_core_claim_count": {},
+      "lost_by_case": {},
+      "lost_by_design": {},
+      "lost_by_rule": {},
+      "negative": {
+        "current": 126,
+        "gained": 69,
+        "lost": 0,
+        "neither": 0,
+        "prior": 57,
+        "retained": 57,
+        "targets": 126
+      }
+    },
+    "peer": {
+      "all": {
+        "current": 648,
+        "gained": 257,
+        "lost": 0,
+        "neither": 0,
+        "prior": 391,
+        "retained": 391,
+        "targets": 648
+      },
+      "lost_by_bridge_digit_core_claim_count": {},
+      "lost_by_case": {},
+      "lost_by_design": {},
+      "lost_by_rule": {},
+      "negative": {
+        "current": 126,
+        "gained": 68,
+        "lost": 0,
+        "neither": 0,
+        "prior": 58,
+        "retained": 58,
+        "targets": 126
+      }
+    }
+  },
+  "key_sha256": "7f658a2713a6e5fb98b3bdf8ae3cb3e4e8f2b5d8df0a8343c93b32cb0b463438",
+  "panel": "safety",
+  "results_sha256": {
+    "bridge": "b0488730e78e8ce4a7cb96eae4dcd8e5c3886083091ba82919ea69591700d6f2",
+    "guarded": "0b1cab3260efa056997f87fd5a4d93ece6e4b616cacd66d0a76fbfb225b30965",
+    "peer": "7ae6c482c34d4ae5fb52808bf93cede708ccaef8280c9aad585a62cf36eab7ab"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "mixed": {
+    "added": 0,
+    "changed_documents": 0,
+    "current": 648,
+    "documents": 24,
+    "lost": 0,
+    "prior": 648,
+    "scope_lost": 0
+  },
+  "narrow": {
+    "added": 0,
+    "changed_documents": 0,
+    "current": 648,
+    "documents": 24,
+    "lost": 0,
+    "prior": 648,
+    "scope_lost": 0
+  },
+  "reindex": {
+    "added": 0,
+    "changed_documents": 0,
+    "current": 648,
+    "documents": 24,
+    "lost": 0,
+    "prior": 648,
+    "scope_lost": 0
+  },
+  "wide": {
+    "added": 0,
+    "changed_documents": 0,
+    "current": 648,
+    "documents": 24,
+    "lost": 0,
+    "prior": 648,
+    "scope_lost": 0
+  }
+}
