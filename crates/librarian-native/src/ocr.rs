@@ -6,6 +6,7 @@ mod detect;
 mod gather;
 mod paddle;
 pub(crate) mod recovery;
+pub mod ruled;
 mod spacing;
 mod strip;
 mod support;
