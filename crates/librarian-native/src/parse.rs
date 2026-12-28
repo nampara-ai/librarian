@@ -11,6 +11,7 @@ mod illustrations;
 mod ink;
 mod leftward;
 mod level;
+mod named_digits;
 mod operators;
 mod pictures;
 mod proof;
@@ -629,6 +630,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
+    let file_size = input.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
@@ -653,7 +655,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+        let digit_probe = named_digits::probe(pdfium, &pdf, file_size);
+        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, digit_probe.as_ref())?;
         if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
@@ -1920,7 +1923,7 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false)
+    mine_pdf(pdf, false, None)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2010,7 +2013,11 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
     }
 }
 
-fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+fn mine_pdf(
+    pdf: &PdfDocument<'_>,
+    studio: bool,
+    digit_probe: Option<&PdfDocument<'_>>,
+) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
@@ -2095,13 +2102,18 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 });
             }
         };
+        let named = named_digits::page(digit_probe, index, &chars);
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
             if character.index() < consumed_until {
                 continue;
             }
-            let raw = character.unicode_value();
+            let raw = named
+                .as_ref()
+                .and_then(|map| map.get(&character.index()))
+                .copied()
+                .unwrap_or_else(|| character.unicode_value());
             let mut c = if let Some(c) = char::from_u32(raw) {
                 c
             } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
