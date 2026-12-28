@@ -1666,7 +1666,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rounded_full_turn_is_upright_only_for_cell_review() {
+    fn amount_text_accepts_a_rounded_full_turn_when_cells_are_enabled() {
         for a in [0., -0.2, 0.2, 359.9, 360., -360.] {
             assert!(horizontal_text(a, true));
         }

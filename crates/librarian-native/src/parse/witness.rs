@@ -448,6 +448,10 @@ fn horizontal_text(angle: f32, allow_full_turn: bool) -> bool {
     angle.abs() < 1. || (allow_full_turn && (angle.abs() - 360.).abs() < 1.)
 }
 
+fn digit_upright(angle: f32, mode: DigitMode, cells: bool) -> bool {
+    horizontal_text(angle, cells || mode == DigitMode::Native)
+}
+
 fn inspect(
     page: &PdfPage<'_>,
     samples: &Specimens,
@@ -491,7 +495,7 @@ fn inspect(
             || unpainted(&c)
             || !c
                 .angle_degrees()
-                .is_ok_and(|a| horizontal_text(a, cells || mode == DigitMode::Native))
+                .is_ok_and(|a| digit_upright(a, mode, cells))
         {
             continue;
         }
@@ -585,13 +589,15 @@ mod tests {
     }
 
     #[test]
-    fn full_turn_preserves_the_upright_tolerance() {
-        assert!(horizontal_text(359.99, true));
-        assert!(horizontal_text(360.000_03, true));
-        assert!(!horizontal_text(359.99, false));
-        for angle in [1., 90., 180., 359., 361., f32::NAN] {
-            assert!(!horizontal_text(angle, true));
+    fn near_full_turn_preserves_the_standalone_mode_boundary() {
+        let angle = 360.000_03;
+        assert!(digit_upright(angle, DigitMode::Native, false));
+        for mode in [DigitMode::PrivateUse, DigitMode::Shifted] {
+            assert!(!digit_upright(angle, mode, false));
+            assert!(digit_upright(angle, mode, true));
+            assert!(digit_upright(0., mode, false));
         }
+        assert!(!digit_upright(361., DigitMode::Native, false));
     }
 
     #[test]
