@@ -243,15 +243,16 @@ impl Rip {
         // import can itself contain a failed outcome with a private path.
         if job_errors && report.exit_code() != 0 {
             use batch::StopReason;
-            let code = match report.stop_reason {
-                Some(StopReason::DiscoveryInterrupted | StopReason::Cancelled) => "cancelled",
-                Some(StopReason::ProgressFailed) => "progress_failed",
-                None => report
-                    .failed
-                    .first()
-                    .map_or("failed", |failure| failure.code),
-            };
-            job::emit(code);
+            match report.stop_reason {
+                Some(StopReason::DiscoveryInterrupted | StopReason::Cancelled) => {
+                    job::emit("cancelled")
+                }
+                Some(StopReason::ProgressFailed) => job::emit("progress_failed"),
+                None => match report.failed.first() {
+                    Some(failure) => job::emit_at(failure.code, failure.page),
+                    None => job::emit("failed"),
+                },
+            }
             return Ok(report.exit_code());
         }
         match report.write_result(single, json) {

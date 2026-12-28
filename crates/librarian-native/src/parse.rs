@@ -1815,7 +1815,7 @@ pub(crate) fn overpaint_candidates(
         &mut drawn,
         0,
     );
-    let direct = paint::inspect(page, display, check)?;
+    let direct = paint::inspect(page, display, input.number, check)?;
     if drawn.overpaint.is_empty() && direct.is_empty() {
         return Ok(drawn.overpaint);
     }
@@ -2495,8 +2495,9 @@ fn mine_pdf(
         let mut overlays = studio.then(|| pdf_overlays(&page, display, width, OverlayScope::All));
         if let Some(survey) = &mut overlays {
             let mut remaining = 2_000_000;
-            for run in paint::inspect(&page, display, check)? {
-                let evidence = run.exclude(&page, &chars, &mut words, &ranges, &mut remaining)?;
+            for run in paint::inspect(&page, display, number, check)? {
+                let evidence =
+                    run.exclude(&page, number, &chars, &mut words, &ranges, &mut remaining)?;
                 survey.complete &= !evidence.slots.is_empty();
                 covered_text.push(evidence);
             }
