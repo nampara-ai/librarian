@@ -1224,22 +1224,26 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
 
     // 3. Whitespace segmentation of everything else.
-    let free: Vec<u32> = (0..total as u32)
+    let mut free: Vec<u32> = (0..total as u32)
         .filter(|id| available[*id as usize])
         .collect();
+    let [head, foot] = [false, true].map(|foot| super::margin::row(ctx, &free, &atoms, foot));
+    free.retain(|id| !head.contains(id) && !foot.contains(id));
     let horizontal: Vec<Rect> = page
         .rules
         .iter()
         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
         .copied()
         .collect();
-    let nodes = segment(
+    let mut nodes = segment(
         ctx,
         &free,
         atoms,
         &horizontal,
         learned.then_some(expected.as_slice()),
     );
+    super::margin::place(ctx, &mut nodes, head, false);
+    super::margin::place(ctx, &mut nodes, foot, true);
 
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();

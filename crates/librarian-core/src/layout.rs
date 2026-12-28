@@ -18,6 +18,7 @@ mod guide;
 mod judge;
 mod labels;
 mod lattice;
+mod margin;
 mod marks;
 mod numbering;
 mod outline;
