@@ -1,0 +1,101 @@
+{
+  "selection": "From the 49 successfully opened URLs in the 67-URL numreal public financial-report screen, sort by ascending source SHA-256 then input index. Skip the five prior numreal selections and any hash or normalized host found in the previously checked Kepler metadata. Retain first 12 unique hashes and hosts, skipping documents over 60 pages and keeping cumulative pages at most 400. Host normalization removes initial www. Full PDFs, including potential scans. No native or audit predictions used.",
+  "sources": [
+    {
+      "id": "u032",
+      "host": "docs.candid.org",
+      "url": "https://docs.candid.org/edoc/10482078/document.pdf",
+      "sha256": "0dfe2fa27ceeaa763b3b88235be173d3a6a841b30edf080140a7fc3d5d8af3fe",
+      "pages": 18,
+      "bytes": 256027
+    },
+    {
+      "id": "u034",
+      "host": "lung.org",
+      "url": "https://www.lung.org/getmedia/520f4c7e-eb06-499a-8f74-fb58c78cc8e9/fy20-audited-financial-statements.pdf",
+      "sha256": "0f98f4f3f2b0265cf181eab7a0b31a6d6d4d47e43e483a3ccb846e281f2dab28",
+      "pages": 34,
+      "bytes": 390211
+    },
+    {
+      "id": "u003",
+      "host": "aimcofoundation.ca",
+      "url": "https://aimcofoundation.ca/wp-content/uploads/2024/07/AIMCo-Foundation-Audited-Financial-Statements-2023.pdf",
+      "sha256": "10c7db3541639716b9fc9858097fef4a5b5ce796aaf2a6277de0af49fdfa898b",
+      "pages": 13,
+      "bytes": 555117
+    },
+    {
+      "id": "u042",
+      "host": "grandparade.co.za",
+      "url": "https://grandparade.co.za/images/pdf/GPI_Disposal-circular_25May_WEB-Final-circular.pdf",
+      "sha256": "152008fbc94118a44062d004f291b7b7fb96d95bfa320cae6146f9b065d6cf31",
+      "pages": 48,
+      "bytes": 215685
+    },
+    {
+      "id": "u009",
+      "host": "sierraclub.ca",
+      "url": "https://www.sierraclub.ca/wp-content/uploads/2024/07/2023-SCCF-audited-financial-statements-final.pdf",
+      "sha256": "26bf97f51d159747003eb40eb4ea963413c29a27643f4c919fed7c1049fdd2ce",
+      "pages": 10,
+      "bytes": 446259
+    },
+    {
+      "id": "u066",
+      "host": "rns-pdf.londonstockexchange.com",
+      "url": "https://www.rns-pdf.londonstockexchange.com/rns/4819F_-2017-5-17.pdf",
+      "sha256": "27cb9a50e0b95b3ef04019a74a51962a28f6b1eceda2804d9aaeaeb38c85bfba",
+      "pages": 59,
+      "bytes": 1061909
+    },
+    {
+      "id": "u046",
+      "host": "portotago.co.nz",
+      "url": "https://www.portotago.co.nz/assets/Uploads/InterimReportTo31stDecember2011-Unaudited.pdf",
+      "sha256": "27d93068276329c21e4943cc1afdb44fbe37912eeae81241f8fee6418a8441e1",
+      "pages": 2,
+      "bytes": 229277
+    },
+    {
+      "id": "u045",
+      "host": "media.nzherald.co.nz",
+      "url": "https://media.nzherald.co.nz/webcontent/document/pdf/20137/michaelHill.pdf",
+      "sha256": "2ba1e129f29f323649ce09ad92464d0323d1bc2a6f8c902a577052b0f37560e3",
+      "pages": 10,
+      "bytes": 154311
+    },
+    {
+      "id": "u026",
+      "host": "riversideartmuseum.org",
+      "url": "https://riversideartmuseum.org/wp-content/uploads/2021/09/Riverside-Art-Museum-2020-Financial-Statements-Final.pdf",
+      "sha256": "2c9650d40dfbf77a21a6e9eea1a0c7911f2fb32b610dfb8dbf029b7965ab5de6",
+      "pages": 31,
+      "bytes": 411682
+    },
+    {
+      "id": "u001",
+      "host": "mississaugaartscouncil.com",
+      "url": "https://www.mississaugaartscouncil.com/wp-content/uploads/2022/03/MAC-AnnualReport-2021.pdf",
+      "sha256": "2cc09438c735b0009e7b221ee35c488a60168a3b94fe6cbdd65f7caf21c9b7b0",
+      "pages": 24,
+      "bytes": 3674061
+    },
+    {
+      "id": "u049",
+      "host": "investors.sparknz.co.nz",
+      "url": "https://investors.sparknz.co.nz/FormBuilder/_Resource/_module/XZdfKzNUJ02K93habZUuMw/file/results/2012/H2-FY12-Condensed-Accounts.pdf",
+      "sha256": "30f33813c5d19b2f2e639529427d168d36e0302ae1fbc9ecc5907b12f2ac9721",
+      "pages": 17,
+      "bytes": 448032
+    },
+    {
+      "id": "u020",
+      "host": "darwin.cam.ac.uk",
+      "url": "https://www.darwin.cam.ac.uk/wp-content/uploads/2023/08/Darwin-Accounts-2022-FINAL-Signed9.pdf",
+      "sha256": "311d117752e431bd06365449fd65694378f73f6bfe03f70042ae987a12a9a567",
+      "pages": 43,
+      "bytes": 614692
+    }
+  ]
+}

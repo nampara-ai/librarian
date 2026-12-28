@@ -1,0 +1,276 @@
+{
+  "paired": {
+    "files": 48,
+    "pages": 48,
+    "tables_after": 48,
+    "tables_before": 48,
+    "changes": [],
+    "positions": {
+      "amount_at_source": 1776,
+      "before_correct": 1328,
+      "before_layout_missing": 0,
+      "before_wrong_value": 0,
+      "blank_ok": 112,
+      "blanks": 144,
+      "correct": 1328,
+      "declined": 0,
+      "exact_table": 28,
+      "files": 48,
+      "improved": 0,
+      "lost": 0,
+      "misses": 448,
+      "path_matches": 144,
+      "restored": 0,
+      "retained": 1328,
+      "row_matches": 480,
+      "tables": 48,
+      "targets": 1776,
+      "tied": 48
+    }
+  },
+  "finance": {
+    "files": 8,
+    "pages": 142,
+    "tables_after": 127,
+    "tables_before": 127,
+    "changes": [],
+    "rows": [
+      {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60
+      },
+      {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60
+      }
+    ],
+    "grid_delta": {
+      "1_to_1": 71,
+      "0_to_0": 13
+    },
+    "period_delta": {
+      "1_to_1": 60,
+      "0_to_0": 24
+    }
+  },
+  "papers": {
+    "files": 2,
+    "pages": 34,
+    "tables_after": 27,
+    "tables_before": 27,
+    "changes": [],
+    "rows": [
+      {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 47,
+        "grid": 43,
+        "period": 0
+      },
+      {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 47,
+        "grid": 43,
+        "period": 0
+      }
+    ],
+    "grid_delta": {
+      "1_to_1": 43,
+      "0_to_0": 4
+    },
+    "period_delta": {
+      "0_to_0": 47
+    }
+  },
+  "court": {
+    "files": 8,
+    "pages": 74,
+    "tables_after": 90,
+    "tables_before": 90,
+    "changes": [],
+    "rows": [
+      {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0
+      },
+      {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0
+      }
+    ],
+    "grid_delta": {
+      "1_to_1": 62,
+      "0_to_0": 31
+    },
+    "period_delta": {
+      "0_to_0": 93
+    }
+  },
+  "official": {
+    "files": 8,
+    "pages": 423,
+    "tables_after": 284,
+    "tables_before": 284,
+    "changes": [],
+    "rows": [
+      {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65
+      },
+      {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65
+      }
+    ],
+    "grid_delta": {
+      "1_to_1": 79,
+      "0_to_0": 17
+    },
+    "period_delta": {
+      "0_to_0": 31,
+      "1_to_1": 65
+    }
+  },
+  "fontblind": {
+    "files": 10,
+    "pages": 411,
+    "tables_after": 345,
+    "tables_before": 345,
+    "changes": []
+  },
+  "fontbench": {
+    "files": 165,
+    "pages": 165,
+    "tables_after": 299,
+    "tables_before": 299,
+    "changes": []
+  },
+  "slicecourt": {
+    "files": 8,
+    "pages": 8,
+    "tables_after": 6,
+    "tables_before": 6,
+    "changes": []
+  },
+  "slicefinance": {
+    "files": 8,
+    "pages": 8,
+    "tables_after": 12,
+    "tables_before": 12,
+    "changes": []
+  },
+  "sliceofficial": {
+    "before_vs_extraction_markdown_changed": 1,
+    "files": 8,
+    "pages": 8,
+    "tables_after": 9,
+    "tables_before": 9,
+    "changes": []
+  },
+  "slicepapers": {
+    "files": 6,
+    "pages": 6,
+    "tables_after": 13,
+    "tables_before": 13,
+    "changes": []
+  },
+  "fontsprobe": {
+    "files": 3,
+    "pages": 3,
+    "tables_after": 4,
+    "tables_before": 4,
+    "changes": []
+  },
+  "realocr": {
+    "files": 2,
+    "pages": 2,
+    "tables_after": 2,
+    "tables_before": 2,
+    "changes": []
+  },
+  "altslicecourt": {
+    "files": 8,
+    "pages": 8,
+    "tables_after": 6,
+    "tables_before": 6,
+    "changes": []
+  },
+  "altsliceofficial": {
+    "before_vs_extraction_markdown_changed": 1,
+    "files": 8,
+    "pages": 8,
+    "tables_after": 9,
+    "tables_before": 9,
+    "changes": []
+  },
+  "altslicefinance": {
+    "files": 8,
+    "pages": 8,
+    "tables_after": 12,
+    "tables_before": 12,
+    "changes": []
+  },
+  "altslicepapers": {
+    "files": 6,
+    "pages": 6,
+    "tables_after": 13,
+    "tables_before": 13,
+    "changes": []
+  },
+  "altrastercourt": {
+    "files": 2,
+    "pages": 2,
+    "tables_after": 1,
+    "tables_before": 1,
+    "changes": []
+  },
+  "altrasterofficial": {
+    "files": 2,
+    "pages": 2,
+    "tables_after": 2,
+    "tables_before": 2,
+    "changes": []
+  },
+  "altrasterpapers": {
+    "files": 2,
+    "pages": 2,
+    "tables_after": 4,
+    "tables_before": 4,
+    "changes": []
+  }
+}
