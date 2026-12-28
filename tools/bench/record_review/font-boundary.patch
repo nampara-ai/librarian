@@ -1,0 +1,127 @@
+--- a/crates/librarian-native/src/parse/named_digits.rs
++++ b/crates/librarian-native/src/parse/named_digits.rs
+@@ -177,6 +177,61 @@
+     Some((number.parse().ok()?, tail))
+ }
+
++// In PDFium's normalized dictionaries a name value can be followed by
++// the next key or by the end of the dictionary. Widths are optional.
++fn font_dictionary(body: &str) -> bool {
++    body.contains("/Subtype/Type1/")
++        && (body.contains("/Type/Font/") || body.ends_with("/Type/Font>>"))
++}
++
++// Standard Latin base fonts can omit the descriptor. Restrict the
++// descriptor-free probe to the exact built-in names with explicit,
++// conventional decimal glyph names. No subset aliases or inferred codes.
++fn standard_latin(body: &str, encoding: &str) -> bool {
++    let Some((face, _)) = body
++        .strip_prefix("<</BaseFont/")
++        .and_then(|s| s.split_once('/'))
++    else {
++        return false;
++    };
++    let known = matches!(
++        face,
++        "Courier"
++            | "Courier-Bold"
++            | "Courier-Oblique"
++            | "Courier-BoldOblique"
++            | "Helvetica"
++            | "Helvetica-Bold"
++            | "Helvetica-Oblique"
++            | "Helvetica-BoldOblique"
++            | "Times-Roman"
++            | "Times-Bold"
++            | "Times-Italic"
++            | "Times-BoldItalic"
++    );
++    if !known || body.contains("/FontDescriptor") || !body.contains("/ToUnicode ") {
++        return false;
++    }
++    let Some((_, tail)) = encoding.split_once("/Differences[") else {
++        return false;
++    };
++    let Some((names, _)) = tail.split_once(']') else {
++        return false;
++    };
++    let mut seen = [false; 10];
++    for token in names.replace('/', " /").split_ascii_whitespace() {
++        if let Some(name) = token.strip_prefix('/') {
++            let Some(pos) = NAMES.iter().position(|n| *n == name) else {
++                return false;
++            };
++            if std::mem::replace(&mut seen[pos], true) {
++                return false;
++            }
++        }
++    }
++    seen.iter().all(|s| *s)
++}
++
+ fn overlay(bytes: &mut Vec<u8>, mark: u32) -> Option<()> {
+     let tail = bytes.get(bytes.len().saturating_sub(256)..)?;
+     let tail = std::str::from_utf8(tail).ok()?;
+@@ -208,10 +263,7 @@
+     let dicts = dictionaries(bytes, end)?;
+     let mut updates = BTreeMap::new();
+     for (&id, &body) in &dicts {
+-        if !body.contains("/Subtype/Type1/")
+-            || !body.contains("/Type/Font/")
+-            || !body.contains("/FontDescriptor ")
+-        {
++        if !font_dictionary(body) {
+             continue;
+         }
+         let Some((_, spec)) = body.split_once("/Encoding") else {
+@@ -230,6 +282,9 @@
+         let Some(pairs) = digits(encoding) else {
+             continue;
+         };
++        if !body.contains("/FontDescriptor ") && !standard_latin(body, encoding) {
++            continue;
++        }
+         if updates.len() >= 128 || id >= size {
+             return None;
+         }
+@@ -443,3 +498,40 @@
+         assert!(overlay(&mut Vec::new(), MARK).is_none());
+     }
+ }
++
++#[cfg(test)]
++mod boundary_tests {
++    use super::*;
++
++    #[test]
++    fn type_can_end_a_dictionary() {
++        for tail in [">>", "/Widths 18 0 R>>"] {
++            assert!(font_dictionary(&format!(
++                "<</Subtype/Type1/Type/Font{tail}"
++            )));
++        }
++        for bad in [
++            "/Subtype/Type1/Type/FontDescriptor>>",
++            "/Subtype/Type0/Type/Font>>",
++            "/Subtype/Type1C/Type/Font>>",
++            "/Subtype/Type1/Type/FontExtra/Widths[]>>",
++        ] {
++            assert!(!font_dictionary(bad));
++        }
++    }
++
++    #[test]
++    fn require_explicit_standard_decimals_without_descriptor() {
++        let enc = "<</Differences[ 48/zero/one/two/three/four/five/six/seven/eight/nine]>>";
++        let font =
++            "<</BaseFont/Times-Italic/Encoding 5 0 R /Subtype/Type1/ToUnicode 3 0 R /Type/Font>>";
++        assert!(standard_latin(font, enc));
++        for alt in ["Symbol", "CourierExtra", "TABCDF+Times-Italic"] {
++            assert!(!standard_latin(&font.replace("Times-Italic", alt), enc));
++        }
++        for alt in ["", "/one", "/seven.tnum", "/uni0037"] {
++            assert!(!standard_latin(font, &enc.replace("/seven", alt)));
++        }
++        assert!(!standard_latin(&font.replace("/ToUnicode 3 0 R ", ""), enc));
++    }
++}
