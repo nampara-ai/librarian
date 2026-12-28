@@ -251,6 +251,15 @@ fn beside(
         if pictured || right && between.w > 0.5 * table.bbox.w {
             continue;
         }
+        // More text in the same place than the reading holds: running text.
+        let strip = Rect::from_edges(ink.x, edges[0], ink.right(), edges[edges.len() - 1]);
+        let strays = (0..ctx.page.words.len() as u32)
+            .filter(|&id| strip.contains_center(&ctx.word(id).bbox))
+            .filter(|id| !own[*id as usize] && !words.contains(id) && !ctx.word(*id).rotated)
+            .count();
+        if 10 * strays > words.len() {
+            continue;
+        }
         let mut rows: Vec<usize> = words.iter().map(|&id| row(ctx.word(id).bbox.cy())).collect();
         rows.sort_unstable();
         rows.dedup();

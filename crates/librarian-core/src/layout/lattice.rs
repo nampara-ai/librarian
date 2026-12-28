@@ -977,6 +977,37 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 bottom = bottom.max(at);
             }
         }
+        // Shading as wide as the lines closes the outer rows through which a
+        // divider runs.
+        let past = |y: f32| y < top - 6.0 || y > bottom + 6.0;
+        let mut shaded: Vec<f32> = page
+            .fills
+            .iter()
+            .filter(|r| (r.x - left).abs() <= SNAP && (r.right() - right).abs() <= SNAP)
+            .flat_map(|r| [r.y, r.bottom()])
+            .filter(|&y| {
+                past(y)
+                    && vs.iter().any(|v| {
+                        v.drawn
+                            && v.at > left + SNAP
+                            && v.at < right - SNAP
+                            && v.from <= y + SNAP
+                            && v.to >= y - SNAP
+                    })
+            })
+            .collect();
+        shaded.sort_by(f32::total_cmp);
+        shaded.dedup_by(|a, b| *a - *b <= SNAP);
+        for at in shaded {
+            hs.push(Stroke {
+                drawn: true,
+                at,
+                from: left,
+                to: right,
+            });
+            top = top.min(at);
+            bottom = bottom.max(at);
+        }
         // Borders that run past the outermost drawn line to a common end close
         // a row whose own edge was not drawn as a line (a shaded header band).
         for above in [true, false] {

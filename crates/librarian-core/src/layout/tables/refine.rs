@@ -552,12 +552,15 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
         distinct.dedup();
         // A cell drawn as one holds a running sentence more often than the
         // entries of several columns. Entries stand clearly apart.
+        // "1 100,00" with a space between the groups of digits is one amount.
         let sentence = parts.windows(2).zip(homes.windows(2)).any(|(pair, home)| {
             let (a, b) = (&pair[0], &pair[1]);
+            let gap = b.anchor.x - a.anchor.right();
             home[0] != home[1]
                 && a.anchor.overlap_y(&b.anchor) > 0.5 * a.anchor.h.min(b.anchor.h)
-                && b.anchor.x - a.anchor.right() < 1.2 * a.size
-                && !(value(&content(ctx, &a.words)) && value(&content(ctx, &b.words)))
+                && gap < 1.2 * a.size
+                && (gap < 0.4 * a.size
+                    || !(value(&content(ctx, &a.words)) && value(&content(ctx, &b.words))))
         });
         if homes.len() < parts.len() || distinct.len() < 2 || sentence {
             continue;
