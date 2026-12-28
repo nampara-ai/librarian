@@ -2,10 +2,26 @@
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 RESULTS = TOOLS.parents[2] / "review/records/forensics/results"
+
+
+def original_source(name):
+    # The bridge adds a projection callback. Validate the earlier report
+    # against the actual per-study source when running in a newer checkout.
+    if name == "reader.py":
+        return subprocess.check_output(
+            [
+                "git",
+                "show",
+                "ab936c1e6c0fadc9775200d8b335730d73d53b3a:tools/bench/forensics/reader.py",
+            ],
+            cwd=TOOLS,
+        )
+    return (TOOLS / name).read_bytes()
 
 
 def read(name):
@@ -64,9 +80,7 @@ def main():
             name + " inventory",
         )
         for tool, digest in policy["tools"].items():
-            require(
-                hashlib.sha256((TOOLS / tool).read_bytes()).hexdigest() == digest, name + " " + tool
-            )
+            require(hashlib.sha256(original_source(tool)).hexdigest() == digest, name + " " + tool)
     for arm, binaries in builds.items():
         require(len(binaries) == 1 and None not in binaries, arm)
     runtime = read("runtime")

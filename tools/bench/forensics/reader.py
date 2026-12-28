@@ -94,12 +94,12 @@ def repeats(tables):
         yield dict(kind="repeat", status=status, cells=[c for _, c, _ in items])
 
 
-def project(doc, *, complete_paths=False):
+def project(doc, *, complete_paths=False, extract=physical.extract):
     tables = []
     previous = None
     gaps = []
     for p in doc["pages"]:
-        batch, err = physical.extract(p)
+        batch, err = extract(p)
         if err:
             gaps.append([p["number"], err])
         for i, t in enumerate(batch):
