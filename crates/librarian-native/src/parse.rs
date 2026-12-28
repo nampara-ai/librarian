@@ -2275,6 +2275,7 @@ fn mine_pdf(
             }
         };
         let mut digits = tabular::Digits::default();
+        let mut unlabelled = face::Unlabelled::default();
         let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
         let mut shifted = None;
@@ -2443,14 +2444,24 @@ fn mine_pdf(
                         character.render_mode(),
                         Ok(PdfPageTextRenderMode::FilledThenStroked)
                     );
+                let mut measured = None;
                 let look = (!studio).then(|| {
                     let weight = character.font_weight();
+                    if matches!(weight, None | Some(PdfFontWeight::Custom(0))) {
+                        measured = unlabelled.get(character);
+                    }
                     (
                         character.font_is_italic(),
                         weight.map(|w| std::mem::discriminant(&w)),
                     )
                 });
-                let key = (character.font_name(), slanted, traced, look);
+                let mut key = (character.font_name(), slanted, traced, look, 0_i8);
+                if let Some(sample) = measured
+                    && let Some(&id) = font_index.get(&key)
+                    && let Some(first) = faces[id as usize]
+                {
+                    key.4 = sample.contrast(first);
+                }
                 match font_index.get(&key) {
                     Some(id) => *id,
                     None => {
@@ -2459,7 +2470,10 @@ fn mine_pdf(
                         font.italic |= slanted;
                         font.bold |= traced;
                         fonts.push(font);
-                        faces.push((!studio).then(|| face::measure(character)).flatten());
+                        faces.push(
+                            measured
+                                .or_else(|| (!studio).then(|| face::measure(character)).flatten()),
+                        );
                         font_index.insert(key, id);
                         id
                     }

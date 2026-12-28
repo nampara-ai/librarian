@@ -1,5 +1,5 @@
 use librarian_core::layout::Font;
-use pdfium_render::prelude::PdfPageTextChar;
+use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, ToPdfFontToken};
 use ttf_parser::{GlyphId, OutlineBuilder, cff};
 
 type Point = (f32, f32);
@@ -164,6 +164,50 @@ pub fn measure(character: &PdfPageTextChar<'_>) -> Option<Face> {
     )
 }
 
+impl Face {
+    fn heavier_than(self, other: Self) -> bool {
+        match (self.stem, other.stem) {
+            (Some(own), Some(body)) => own >= 1.25 * body && own >= body + 0.02,
+            _ => self.stroke >= 1.25 * other.stroke,
+        }
+    }
+
+    /// Preserve groups of like subsets. A different PDF resource alone
+    /// does not show a change of weight.
+    pub(super) fn contrast(self, first: Self) -> i8 {
+        if self.heavier_than(first) {
+            1
+        } else if first.heavier_than(self) {
+            -1
+        } else {
+            0
+        }
+    }
+}
+
+// Some embedded subsets share even the internal font name, with no
+// family or weight. Cache handles only while their PDF page is open.
+#[derive(Default)]
+pub(super) struct Unlabelled(std::collections::HashMap<PdfFontToken, Option<Face>>);
+
+impl Unlabelled {
+    pub(super) fn get(&mut self, ch: &PdfPageTextChar<'_>) -> Option<Face> {
+        let object = ch.text_object().ok()?;
+        let font = object.font();
+        let token = font.token();
+        if self.0.len() >= 64 && !self.0.contains_key(&token) {
+            return None;
+        }
+        *self.0.entry(token).or_insert_with(|| {
+            if font.is_embedded().ok()? && font.family().is_empty() {
+                measure(ch)
+            } else {
+                None
+            }
+        })
+    }
+}
+
 pub fn judge(fonts: &mut [Font], faces: &[Option<Face>], usage: &[usize]) {
     let main = (0..fonts.len())
         .filter(|i| faces[*i].is_some() && !fonts[*i].mono)
@@ -179,11 +223,7 @@ pub fn judge(fonts: &mut [Font], faces: &[Option<Face>], usage: &[usize]) {
                 .bytes()
                 .zip(name.bytes())
                 .take_while(|(a, b)| a == b);
-            let heavier = match (face.stem, main.stem) {
-                (Some(own), Some(body)) => own >= 1.25 * body && own >= body + 0.02,
-                _ => face.stroke >= 1.25 * main.stroke,
-            };
-            shared.count() >= 5 && heavier
+            shared.count() >= 5 && face.heavier_than(*main)
         });
         let heavy = !font.mono && face.stem.is_some_and(|stem| stem >= 0.125);
         font.bold |= akin || heavy;

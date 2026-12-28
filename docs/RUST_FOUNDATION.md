@@ -1140,6 +1140,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Illustrated columns.** A single OCR word can represent a full line of Chinese, Japanese or Korean text. When paragraphs on opposite sides have been mixed, the reader can use line length and source regions to restore the columns. An isolated title above a fresh pair keeps stacked sections apart. Pages with predicted tables, indexes and forms skip this extra pass.
 
+**Unlabelled typefaces.** Some PDFs describe the bold and regular text with the same font name and no weight. During detailed extraction the reader can compare embedded outlines before grouping those fonts. Separate font resources with similar strokes still share one style. The folder command refreshes older readings.
+
 **Carried column headings.** A sheet can begin with column labels from a previous schedule and then start a different schedule. When both sets have separate underlines and a caption between them, keep the earlier labels in their own table and place the caption before the second table. A word above a tall label needs support from the same column in the earlier heading. Ambiguous groupings retain the original reading.
 
 **Schedule titles.** A bold label below a rule across a schedule can sit inside a cell. The parser can separate it when each indented column has an underlined label, or when two or more ruled sections each contain complete pairs of names and numeric values. It leaves uncertain titles in their original cells.
