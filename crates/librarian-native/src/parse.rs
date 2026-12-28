@@ -5,6 +5,7 @@ mod accents;
 mod cipher;
 mod clip;
 mod decoding;
+mod downward;
 mod face;
 mod facsimile;
 mod figures;
@@ -2914,6 +2915,8 @@ fn mine_with(
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+            } else if downward::present(&words) {
+                downward::rebuild(display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
             let typed = |first: usize| {

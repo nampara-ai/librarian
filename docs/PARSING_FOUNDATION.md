@@ -471,6 +471,8 @@ Charts and maps often paint a label twice in one place, first with a wide pale p
 
 A page on which a quarter or more of these words also hold letters of a more distant script, such as Devanagari or Chinese, has a font with a wrong mapping. Its lines are not rebuilt. PDF Studio keeps the order of the file.
 
+**Vertical writing.** Japanese and Chinese can be set in columns that run from top to bottom and follow each other from right to left. Many files store such a column as single characters. The parser joins at least three characters that follow each other downwards, have the same size and stand on one axis, when at least half of them are Chinese or Japanese. Two digits or Latin letters set side by side inside a column belong to it. Each column becomes one word that carries `quarter_turns` 1. Files that store the columns from left to right are put in reading order. When more than half of the letters and digits of a page stand in such columns, the page is reconstructed as a whole in this direction, so that columns become lines, columns with the same spacing become paragraphs, and tiers are read from the top. On other pages the columns are placed as sideways text. PDF Studio does not use this step.
+
 **Fonts that the file does not contain.** PDFium replaces such a font by one of the computer's fonts or by an adjustable font of its own. The adjustable font keeps the shape last given to it. The parser sets it to one shape before each file, so that the result does not depend on the files read before.
 
 **Scanned and mixed pages.** `parse`, the Parse form and the fast cleaner can read raster placements inside a PDF. By default `parse` and the form read those of scanned pages and large ones whose text the file does not hold; `parse --ocr` and the box of the form read small ones as well. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
@@ -1234,6 +1236,10 @@ With the numbers visible, 41 of the 49 values that are off are points of lines o
 **Words.** 1,651 tagged PDF files from Common Crawl hold 6,210 tagged tables. The parser found 475 charts in 81 of these files, and no tagged table lost a word to a chart. On the 203 pages of the development half on which charts were found, every word belongs to exactly one element.
 
 **Time.** Working out the charts takes 1.2 ms per page at the median of 258 chart pages, 27 ms at the 95th percentile and 473 ms at most, on one processor core.
+
+### 7.20 Vertical writing, 2026-12-28
+
+Of 990 pages with Japanese or Chinese text, drawn by a random number from the [CC-MAIN-2021-31-PDF-UNTRUNCATED](https://digitalcorpora.org/corpora/file-corpora/cc-main-2021-31-pdf-untruncated/) collection, 41 hold at least 20 characters set from top to bottom, and 18 hold more of them than of other text. Before this step was added, the parser wrote most of these pages as single characters in the wrong order. The pages were read by eye, with the order of the blocks drawn on them; there is no reference text for them. Faults that remain are small reading aids beside the characters, which are separate blocks, and tiers divided by printed rules, which can be reported as a table. No character was lost or added on these pages or on the 1,637 files of the sweep. Two of the 1,011 text and table pages of ParseBench changed.
 
 ## 8. Rules for changing the parser
 
