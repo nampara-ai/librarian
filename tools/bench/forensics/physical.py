@@ -87,6 +87,8 @@ def parse(s):
     if len(s) > 64:
         return None
     s = s.translate(NEG)
+    if re.fullmatch(r"[-\u2013\u2014]{1,4}", s):
+        return None, None
     if s in MISSING or re.fullmatch(r"[.·…]{2,}|\(\*{1,4}\)|\*{1,4}", s):
         return (None, None)
     symbol = ""
@@ -98,7 +100,11 @@ def parse(s):
     if parens and s.startswith(("-", "+")):
         return None
     lead = ""
-    if s.startswith(("-", "+")):
+    if s.endswith(("-", "+")):
+        if parens or s.startswith(("-", "+")):
+            return None
+        lead, s = s[-1], s[:-1]
+    elif s.startswith(("-", "+")):
         lead, s = s[0], s[1:]
     if s and s[0] in CURRENCY and not symbol:
         symbol, s = s[0], s[1:]
@@ -178,6 +184,8 @@ def tail(words, index):
             "-$",
         ):
             before = words[j - 1]
+            if before.t.translate(NEG) in ("-", "+") and parse(s) == (None, None):
+                break
             if words[j].left - before.r > 6.0 * words[j].em:
                 break
             j -= 1
@@ -255,7 +263,10 @@ def clusters(rows):
         for cells in zip(*(r.values for r in dense), strict=True):
             trials = []
             for name in ("r", "left", "x"):
-                xs = [getattr(c, name) for c in cells]
+                # Printed missing-value dots can be left-justified in
+                # a column of right-justified amounts.
+                digits = [getattr(c, name) for c in cells if c.amount is not None]
+                xs = digits if len(digits) >= 2 else [getattr(c, name) for c in cells]
                 mid = median(xs)
                 # A stable left edge for a detached sign can mask the shared
                 # digit edge on unsigned rows. Measure support on the full
@@ -281,6 +292,8 @@ def clusters(rows):
                 hits = [
                     j for j, (name, x) in enumerate(aligned) if abs(getattr(v, name) - x) <= limit
                 ]
+                if v.amount is None and not hits:
+                    hits = [j for j, a in enumerate(anchors) if abs(v.x - a) < pitch * 0.45]
                 if len(hits) != 1 or slots[hits[0]] is not None:
                     break
                 if len(row.values) == width and hits[0] != pos:
@@ -339,7 +352,9 @@ def headers(page, ls, start, xs, em, y, lower):
     if len(full) > 1:
         top = [h for h in full if h < full[-1] - em * 0.7]
         if top:
-            ceiling = max(ceiling, top[0])
+            # A wrapped stub can push the first amount several lines
+            # below the unit row. Respect the enclosing printed top edge.
+            ceiling = max(lower, top[0])
     found = []
     for i in range(start - 1, max(-1, start - 14), -1):
         line = ls[i]
@@ -349,9 +364,9 @@ def headers(page, ls, start, xs, em, y, lower):
         words = [w for w in line if cut <= w.x <= xs[-1] + 0.65 * pitch]
         if not words:
             continue
-        if sum(bool(parse(w.t)) and not YEAR.fullmatch(w.t) for w in words) > n and any(
-            "," in w.t or "." in w.t for w in words
-        ):
+        if sum(bool(parse(w.t)) and not YEAR.fullmatch(w.t) for w in words) >= max(
+            2, n // 2
+        ) and any("," in w.t or "." in w.t for w in words):
             break
         if (
             line[0].x < cut
@@ -486,6 +501,7 @@ def schedule(page, ls, cluster, lower):
     title, unit, context_ids = context(ls, head)
     data = []
     held = []
+    unusual_signs = []
     positions = {r.index for r, _ in chosen}
     left = min(slots[0].left for _, slots in chosen if slots[0])
     for row, slots in chosen:
@@ -502,6 +518,8 @@ def schedule(page, ls, cluster, lower):
         # A detached sign in an adjacent empty column can masquerade
         # as the next value's prefix. Withhold the amount in that case.
         for j, v in enumerate(slots):
+            if v and v.amount is not None and v.tokens[-1].t.translate(NEG).endswith(("-", "+")):
+                unusual_signs.append(ids(v.tokens))
             if not v or len(v.tokens) < 2:
                 continue
             if (
@@ -537,6 +555,7 @@ def schedule(page, ls, cluster, lower):
             held.append(ids(ls[i]))
     return dict(
         held_word_ids=held,
+        suffix_sign_ids=unusual_signs,
         page=page["number"],
         title=title,
         unit=unit,
@@ -546,7 +565,9 @@ def schedule(page, ls, cluster, lower):
         rows=data,
         positions=xs,
         header_page=page["number"],
-        review=["experimental"] + (["unassigned_operand"] if held else []),
+        review=["experimental"]
+        + (["unassigned_operand"] if held else [])
+        + (["trailing_sign"] if unusual_signs else []),
     )
 
 

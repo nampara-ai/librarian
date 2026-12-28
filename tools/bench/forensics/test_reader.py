@@ -3,6 +3,7 @@
 import copy
 import unittest
 
+from physical import parse
 from reader import project, verified
 
 
@@ -38,6 +39,14 @@ class Evidence(unittest.TestCase):
         d = dict(pages=[page(1, [DATA[0], ("Other", "2003", "2012"), *DATA[1:]])])
         z = project(d)
         self.assertFalse(any(c["status"] == "match" for c in z["checks"]))
+
+    def test_accounting_notation(self):
+        for raw, value in (("71,203-", "-71203"), ("(7.90)", "-7.90"), ("0.002%", "0.002")):
+            self.assertEqual(parse(raw)[0], value)
+        for raw in ("--", "......", "(**)", "…"):
+            self.assertEqual(parse(raw), (None, None))
+        for raw in ("(12-)", "--12", "-12-", "7.23.4", "1,20", "0981-23"):
+            self.assertIsNone(parse(raw))
 
     def test_scope(self):
         for p in ("USD thousands", ""):
