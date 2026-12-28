@@ -52,6 +52,8 @@ After prose and contents, focused OCR uses the remaining crop allowance for susp
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. A failed import can return `librarian.failure.v1` without a path or diagnostic. Preserve the exit status. Check the project before retrying after a stop or a write error.
 
+**Printed index subjects.** Focused rereading can spend a spare crop on a damaged first word of a scanned index entry. It checks a single word against the print and looks for the spelling on another unprotected page in the same document. A matching reading is a manual choice. The check cannot change a neighboring subject or a page number. A single slash between two terms does not trigger the check. The current rule covers Latin words made of ASCII letters with stray carets or a pair of slashes. Other readings can still need manual comparison.
+
 **Merged table export.** Default Markdown preserves grouped headings as HTML. Large tables in page order are written in one traversal. An out-of-order table retains the source order within each row. Both paths keep the original cell addresses, including the repeated headings of joined pages.
 
 **Saved parses.** This build changes the interpretation of ruled tables with repeated subheadings. A new folder parse uses reader revision 9. Earlier results do not qualify for a skip under the new revision. Use a separate output directory to keep both readings. A saved Studio project retains its original addresses and editing history. Import a fresh project for a new reading.

@@ -680,19 +680,28 @@ pub(crate) fn read_raised(
             .enumerate()
             .any(|(k, w)| k != slot && w.excluded.is_none() && rect.contains_center(&w.bbox))
     {
-        let token = Word {
-            text: word.text.clone(),
-            bbox: rect,
-            font,
-            size: rect.h * 0.8,
-            line: page.next_line().saturating_add(word.line),
-            origin: Origin::Ocr,
-            confidence: word.score,
-            reread: word.reread,
-            ..Default::default()
-        };
-        record_conflict(page, slot, token);
+        keep_reading(page, slot, word, rect, font);
     }
+    finish_crop(page, bbox, &words);
+    Ok(())
+}
+
+fn keep_reading(page: &mut PageInput, slot: usize, word: &OcrWord, rect: Rect, font: u32) {
+    let token = Word {
+        text: word.text.clone(),
+        bbox: rect,
+        font,
+        size: rect.h * 0.8,
+        line: page.next_line().saturating_add(word.line),
+        origin: Origin::Ocr,
+        confidence: word.score,
+        reread: word.reread,
+        ..Default::default()
+    };
+    record_conflict(page, slot, token);
+}
+
+fn finish_crop(page: &mut PageInput, bbox: Rect, words: &[OcrWord]) {
     page.raster_regions.push(RasterRegion {
         bbox,
         ruled: false,
@@ -703,6 +712,50 @@ pub(crate) fn read_raised(
             RasterStatus::NativeCovered
         },
     });
+}
+
+/// A damaged index subject has its own small crop. Only a single, independently
+/// supported observation at the original slot can become a manual choice.
+pub(crate) fn read_subject(
+    source: &PdfPage<'_>,
+    page: &mut PageInput,
+    bbox: Rect,
+    reader: &mut impl ReadRaster,
+    font: u32,
+    probe: PhraseProbe,
+    vocabulary: &librarian_core::studio::targets::SubjectWords,
+) -> Result<()> {
+    let (image, window) = super::pictures::mark_crop(source, page.width, page.height, bbox)
+        .context("Cannot render the index subject")?;
+    let sx = window.w / image.width() as f32;
+    let sy = window.h / image.height() as f32;
+    let slot = probe.slot();
+    let current = page
+        .words
+        .get(slot)
+        .filter(|w| embedded(w))
+        .context("Missing original index subject")?;
+    let original = current.bbox;
+    let words = reader.read(&image)?;
+    if let [word] = words.as_slice()
+        && word.turn == 0
+        && vocabulary.supports(page.number, &current.text, &word.text)
+    {
+        let [x, y, w, h] = word.ink.unwrap_or(word.rect);
+        let rect = Rect::new(window.x + x * sx, window.y + y * sy, w * sx, h * sy);
+        if valid_box(rect)
+            && rect.contains_center(&original)
+            && original.contains_center(&rect)
+            && rect.overlap_x(&original) >= 0.65 * original.w.max(rect.w)
+            && rect.overlap_y(&original) >= 0.60 * original.h.min(rect.h)
+            && !page.words.iter().enumerate().any(|(i, near)| {
+                i != slot && near.excluded.is_none() && rect.contains_center(&near.bbox)
+            })
+        {
+            keep_reading(page, slot, word, rect, font);
+        }
+    }
+    finish_crop(page, bbox, &words);
     Ok(())
 }
 
