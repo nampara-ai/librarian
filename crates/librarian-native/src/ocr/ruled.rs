@@ -1,9 +1,11 @@
 //! Read-only second look at the interiors of printed numeric tables.
 //! Cell boundaries come from the original raster. Word indices always
 //! address the unchanged first reading. A proposal needs human review.
+mod digits;
 mod grid;
 mod strips;
 use anyhow::{Result, ensure};
+pub use digits::{GlyphMatch, Hold, PageMatch};
 use image::GrayImage;
 use librarian_core::layout::{Origin, PageInput};
 use serde::Serialize;
@@ -287,6 +289,19 @@ pub fn review(gray: &GrayImage, page: &PageInput, language: &str) -> Result<Vec<
         }
     }
     Ok(cells)
+}
+
+/// Add independent, page-local visual evidence for withheld rereads.
+/// The original cells, including all proposals and warnings, are unchanged.
+/// Match indices address the returned cells. All matches need human review.
+pub fn review_with_digits(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+) -> Result<(Vec<Cell>, Vec<PageMatch>)> {
+    let cells = review(gray, page, language)?;
+    let matches = digits::check(gray, page, &cells);
+    Ok((cells, matches))
 }
 
 #[cfg(test)]

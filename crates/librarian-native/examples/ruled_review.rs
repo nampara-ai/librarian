@@ -58,10 +58,16 @@ fn main() -> Result<()> {
         "Expected an opaque page"
     );
     let gray = image.into_luma8();
-    let cells = ruled::review(&gray, page, language)?;
+    let (cells, page_matches) = ruled::review_with_digits(&gray, page, language)?;
     serde_json::to_writer(
         io::stdout().lock(),
-        &serde_json::json!({"source_blake3":input.source_blake3,"width":gray.width(),"height":gray.height(),"cells":cells}),
+        &serde_json::json!({
+            "source_blake3": input.source_blake3,
+            "width": gray.width(),
+            "height": gray.height(),
+            "cells": cells,
+            "page_matches": page_matches,
+        }),
     )?;
     Ok(())
 }
