@@ -1,0 +1,47 @@
+{
+  "dp": {
+    "added": 0,
+    "changed_scope_of_retained": 0,
+    "current": 432,
+    "documents": 200,
+    "documents_with_additions": 0,
+    "documents_with_loss": 0,
+    "lost": 0,
+    "lost_signed_source": 0,
+    "new_signed_source": 0,
+    "prior": 432,
+    "retained": 432,
+    "retained_signed_source": 432,
+    "retained_with_changed_owner": 0
+  },
+  "pb-table": {
+    "added": 1063,
+    "changed_scope_of_retained": 0,
+    "current": 19070,
+    "documents": 503,
+    "documents_with_additions": 26,
+    "documents_with_loss": 14,
+    "lost": 921,
+    "lost_signed_source": 0,
+    "new_signed_source": 142,
+    "prior": 18928,
+    "retained": 18007,
+    "retained_signed_source": 18928,
+    "retained_with_changed_owner": 921
+  },
+  "pb-text": {
+    "added": 0,
+    "changed_scope_of_retained": 0,
+    "current": 18,
+    "documents": 507,
+    "documents_with_additions": 0,
+    "documents_with_loss": 0,
+    "lost": 0,
+    "lost_signed_source": 0,
+    "new_signed_source": 0,
+    "prior": 18,
+    "retained": 18,
+    "retained_signed_source": 18,
+    "retained_with_changed_owner": 0
+  }
+}

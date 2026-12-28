@@ -12,7 +12,7 @@ exe=$4
 pdfium=$5
 records=$6
 case "$study" in
-    fiscal|economic|hard|adverse|repeat|quarterly|interventions|temporal|beyond|lastmarks|close) scorer="$bench/arb_$study/score.py" ;;
+    fiscal|economic|hard|adverse|repeat|quarterly|interventions|temporal|beyond|lastmarks|close|locked|lockedgov) scorer="$bench/arb_$study/score.py" ;;
     external|holdout|future|final|period|review|issuers|counter) scorer="$bench/forensic_$study/score.py" ;;
     blind|confirmation|safety|audit) scorer="$bench/forensics_$study/score.py" ;;
     signcheck) scorer="$bench/forensics_sign_check/score.py" ;;
@@ -50,9 +50,9 @@ case "$study" in
         python -B "$scorer" "$root" "${arms[@]}" > "$out/paired.json" ;;
 esac
 case "$study" in
-    close|repeat|fiscal|hard|final|review|issuers|future)
+    locked|close|repeat|fiscal|hard|final|review|issuers|future)
         python -B "$here/company_pair.py" "$study" "$root" "$layouts" "$out" > "$out/transitions.json" ;;
-    economic|quarterly|beyond|temporal)
+    economic|quarterly|beyond|temporal|lockedgov)
         python -B "$bench/arb_$study/econ_pair.py" "$root" "${arms[@]}" > "$out/transitions.json" ;;
 esac
 # The decision is archived before row-level verification. The checked
