@@ -22,6 +22,25 @@ def annual(table, lines, which, words):
         return None
     if any(not g for g in groups):
         return None
+    # Full date cells can repeat the same month and day before each year.
+    if all(len(path) == 1 and len(path[0]) >= 2 for path in groups):
+        dated = [[words[i] for i in path[0]] for path in groups]
+        if (
+            len({p.text(g[:-1]) for g in dated}) == 1
+            and all(YEAR.fullmatch(g[-1].t) for g in dated)
+            and len({which[w.i] for g in dated for w in g}) == 1
+            and re.fullmatch(r"[A-Za-z]+[.]? [0-3]?\d,?", p.text(dated[0][:-1]))
+        ):
+            years = [g[-1].t for g in dated]
+            xs = [g[-1].x for g in dated]
+            pitch = min(b - a for a, b in pairwise(xs))
+            steps = {int(b) - int(a) for a, b in pairwise(years)}
+            if (
+                steps in ({-1}, {1})
+                and pitch > 0
+                and all(abs(x - z) < pitch / 2 for x, z in zip(xs, table["positions"], strict=True))
+            ):
+                return years
     level = {}
     for j, path in enumerate(groups):
         for ids in path:
@@ -230,7 +249,7 @@ def bind(t, idx, groups, explicit, tags, all_lines):
         tags["bracketed_years"] += 1
 
 
-def recover(t, grid, edges, stats, occupied):
+def recover(t, grid, edges, stats, occupied, page, *, fill_only=False):
     lines, which, words = grid
     bounds = limits(t, which)
     if not bounds:
@@ -263,7 +282,7 @@ def recover(t, grid, edges, stats, occupied):
         currency = all(words[g[0]].t in CASH for g, _, _ in cells)
         if n > hi and (not currency or line[-1].y - lines[hi][-1].y > 2 * line[-1].em):
             continue
-        if assigned[n]:
+        if assigned.get(n):
             if len(assigned[n]) != 1:
                 continue
             r = rows[next(iter(assigned[n]))]
@@ -282,6 +301,8 @@ def recover(t, grid, edges, stats, occupied):
                         r["formats"][j] = f
                         recovered.update(g)
                         stats["currency_hole"] += 1
+            if fill_only:
+                continue
             label = r["label_word_ids"]
             prefix = label[: -len(stub)]
             if (
@@ -289,11 +310,70 @@ def recover(t, grid, edges, stats, occupied):
                 and label[-len(stub) :] == p.ids(stub)
                 and n
                 and p.ids(lines[n - 1]) == prefix
-                and words[prefix[-1]].t.endswith(":")
+                and (
+                    words[prefix[-1]].t.endswith(":")
+                    or (
+                        currency
+                        and n + 1 in assigned
+                        and len({page["words"][i].get("font") for i in prefix}) == 1
+                        and all(
+                            page["words"][i].get("font") != page["words"][prefix[-1]].get("font")
+                            for i in p.ids(stub)
+                        )
+                        and abs(lines[n + 1][0].left - stub[0].left) < stub[0].em / 2
+                    )
+                )
                 and stub[0].left > words[prefix[0]].left
             ):
                 r.update(section_word_ids=prefix, label_word_ids=p.ids(stub), label=p.text(stub))
                 stats["section_split"] += 1
+            elif label == p.ids(stub):
+                # A hanging clause can end on a separate printed baseline.
+                # Require lower-case continuity and the same type and indent.
+                if (
+                    n + 1 < hi
+                    and n + 2 in assigned
+                    and n + 1 not in assigned
+                    and re.search(r"\b(?:and|or|of|for|to|in|the)$", p.text(stub), re.I)
+                ):
+                    tail = lines[n + 1]
+                    if (
+                        tail[0].t[:1].islower()
+                        and not p.text(tail).endswith(":")
+                        and tail[-1].r < edges[0] - (edges[1] - edges[0]) / 2
+                        and not occupied.intersection(p.ids(tail))
+                        and abs(tail[0].left - stub[0].left) < stub[0].em
+                        and tail[0].y - stub[0].y < 2 * stub[0].em
+                        and all(
+                            page["words"][w.i].get("font") == page["words"][label[-1]].get("font")
+                            for w in tail
+                        )
+                    ):
+                        r.update(label_word_ids=label + p.ids(tail), label=p.text(stub + tail))
+                        stats["trailing_stub"] += 1
+                elif (
+                    n >= 2
+                    and n - 2 in assigned
+                    and n - 1 not in assigned
+                    and stub[0].t[:1].islower()
+                ):
+                    prior = lines[n - 1]
+                    if (
+                        not occupied.intersection(p.ids(prior))
+                        and not p.text(prior).endswith((":", "."))
+                        and prior[-1].r < edges[0] - (edges[1] - edges[0]) / 2
+                        and prior[-1].r > stub[-1].r + stub[0].em
+                        and abs(prior[0].left - stub[0].left) < stub[0].em
+                        and stub[0].y - prior[0].y < 2 * stub[0].em
+                        and all(
+                            page["words"][w.i].get("font") == page["words"][label[0]].get("font")
+                            for w in prior
+                        )
+                    ):
+                        r.update(label_word_ids=p.ids(prior) + label, label=p.text(prior + stub))
+                        stats["leading_stub"] += 1
+            continue
+        if fill_only:
             continue
         if occupied.intersection(ids + p.ids(stub)) or not any(v is not None for _, v, _ in cells):
             continue
@@ -309,6 +389,7 @@ def recover(t, grid, edges, stats, occupied):
                 or any(c.isdigit() for c in p.text(lines[j]))
                 for j in range(left + 1, right)
                 if j != n
+                and not (p.ids(lines[j]) in t["held_word_ids"] and unpack(lines[j], edges))
             ):
                 continue
             if lines[right][-1].y - lines[left][-1].y > 8 * line[-1].em:
@@ -422,7 +503,7 @@ def appendix(t, grid, edges, stats, occupied, years):
     return candidates[0]
 
 
-def closure(groups, explicit, grids, pages, stats):
+def closure(groups, explicit, grids, pages, claimed, stats):
     """An undated continuation must have no conflicting headings, units
     or money marks. Carry the prior period only with exact additive support."""
     for pn, batch in groups.items():
@@ -430,7 +511,11 @@ def closure(groups, explicit, grids, pages, stats):
             continue
         before = groups[pn - 1][-1]
         t = batch[0]
-        if before["id"] not in explicit or not close(before["positions"], t["positions"]):
+        if before["id"] not in explicit:
+            continue
+        e0 = lanes(before, grids[pn - 1][2])
+        e1 = lanes(t, grids[pn][2])
+        if not (e0 and e1 and close(e0, e1)):
             continue
         pair = [before, t]
         if "bracketed_years" in t["review"]:
@@ -467,6 +552,11 @@ def closure(groups, explicit, grids, pages, stats):
                 continue
             copy_header(t, before, "balanced_continuation")
             stats["balanced_continuation"] += 1
+            # Only fill empty currency slots after independently establishing
+            # the inherited periods. The proof must survive byte for byte.
+            recover(t, grids[pn], e1, stats, claimed[pn], pages[pn], fill_only=True)
+            if roll.witness(pair, pages) != proof:
+                raise ValueError("New amount affected period evidence")
         t["page_subtotal"] = proof
         stats["page_subtotal"] += 1
 
@@ -481,6 +571,7 @@ def adjust(doc, report, stats):
         return report
     if any(len(page["words"]) > p.MAX_WORDS for page in doc["pages"]):
         return report
+    pages = {q["number"]: q for q in doc["pages"]}
     grids = {}
     claimed = {}
     for page in doc["pages"]:
@@ -511,17 +602,24 @@ def adjust(doc, report, stats):
                 continue
             grid = grids[pn]
             edges = lanes(t, grid[2])
-            if edges and any(
-                grid[2][i].t in CASH for r in t["rows"] for g in r["word_ids"] for i in g
+            if edges and (
+                any(grid[2][i].t in CASH for r in t["rows"] for g in r["word_ids"] for i in g)
+                or (
+                    p.SCALE.search(t.get("unit", ""))
+                    and any(
+                        sum(grid[2][i].t in CASH for i in group) == len(edges)
+                        for group in t["held_word_ids"]
+                    )
+                )
             ):
-                recover(t, grid, edges, stats, claimed[pn])
+                recover(t, grid, edges, stats, claimed[pn], pages[pn])
                 if idx == len(batch) - 1 and t["id"] in explicit:
                     extra = appendix(t, grid, edges, stats, claimed[pn], explicit[t["id"]])
                     if extra:
                         extras.append(extra)
     for item in extras:
         groups[item["page"]].append(item)
-    closure(groups, explicit, grids, {p["number"]: p for p in doc["pages"]}, stats)
+    closure(groups, explicit, grids, pages, claimed, stats)
     if original == orig and not extras:
         return report
     out = bridge.reader.project(

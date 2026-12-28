@@ -2,8 +2,8 @@
 # Drive the ordinary native parser and records executable on one independent panel.
 set -euo pipefail
 umask 077
-[[ $# == 6 ]] || { echo "Usage: bash replay.sh {fresh|pages|replication|parallel} SOURCE NEW_DIRECTORY PARSER PDFIUM RECORDS" >&2; exit 2; }
-case "$1" in fresh|pages|replication|parallel) ;; *) exit 2;; esac
+[[ $# == 6 ]] || { echo "Usage: bash replay.sh {fresh|pages|replication|parallel|finalfresh|finalpages} SOURCE NEW_DIRECTORY PARSER PDFIUM RECORDS" >&2; exit 2; }
+case "$1" in fresh|pages|replication|parallel|finalfresh|finalpages) ;; *) exit 2;; esac
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 arb="$here/../forensic_arbiter"
 study=$1
