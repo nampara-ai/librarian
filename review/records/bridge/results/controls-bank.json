@@ -1,0 +1,238 @@
+{
+  "arms": {
+    "bridge": {
+      "credit": "Armenian Bank Financials, compiled by Haik Asatryan, CC BY 4.0.",
+      "evaluation": {
+        "by_format": {
+          "amount": {
+            "exact": 34,
+            "targets": 34
+          },
+          "percent": {
+            "exact": 119,
+            "targets": 119
+          }
+        },
+        "coverage": {
+          "malformed": 0,
+          "offered": 153,
+          "outside": 0,
+          "page_tables": 1
+        },
+        "diagnostic_multisets": {
+          "path_value_and_format": 153,
+          "row_value_and_format": 153,
+          "signed_value_and_format": 153
+        },
+        "layout_blake3": "bf880cacdfec68a595805af2870790a33a069054abf3d694f5961506bd4d551b",
+        "strict": {
+          "exact": 153,
+          "exact_with_distinct_word_ids": 153,
+          "exact_with_printed_scale": 153,
+          "format_mismatch": 0,
+          "multiple": 0,
+          "opposite_sign": 0,
+          "unassigned": 0,
+          "wrong": 0
+        },
+        "targets": 153
+      },
+      "input_checks": {
+        "accounting_checks": 252,
+        "banks": 17,
+        "verified_page_8_fields": 153,
+        "verified_profile_deposits": 17,
+        "verified_repeated_profile_values": 136
+      },
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "poppler_layout_sha256": "fa00bbdf4093a9848511b529a92b2a9b37fe3b11a1931dbe45f959f7bd0f6338",
+      "projection_sha256": "73f6dfd46929837d307994c25063c08a8467a28f2fe94d162d00f527ce06e7bd",
+      "schema": "librarian-rd-armenian-bank-table-v1",
+      "script_sha256": "7fb483d05a1d912605067ea46b9458481d64a825433de13e98139e89820b9bc1",
+      "source": "https://github.com/HaikAsatryan/armenian-bank-financials/tree/a51db3cbafbaeb60ebbe5e813336a2156d0ad40e",
+      "source_sha256": {
+        "armenian-banks-2025.pdf": "9832a24719700cb61bb4083c0f217dda80757909a756d95e5737422e17e26c12",
+        "raw.csv": "f9361a6a63ffad91a5c55f1b17c947cf5101b4ebcccfdca3d877c9b752fb19ff",
+        "sources.csv": "0cc42da2a7492c24d3c783f61cf94bc69b44b5f3f7026a105f3bc4ca8b2390c1"
+      }
+    },
+    "guarded": {
+      "credit": "Armenian Bank Financials, compiled by Haik Asatryan, CC BY 4.0.",
+      "evaluation": {
+        "by_format": {
+          "amount": {
+            "exact": 34,
+            "targets": 34
+          },
+          "percent": {
+            "exact": 119,
+            "targets": 119
+          }
+        },
+        "coverage": {
+          "malformed": 0,
+          "offered": 153,
+          "outside": 0,
+          "page_tables": 1
+        },
+        "diagnostic_multisets": {
+          "path_value_and_format": 153,
+          "row_value_and_format": 153,
+          "signed_value_and_format": 153
+        },
+        "layout_blake3": "bf880cacdfec68a595805af2870790a33a069054abf3d694f5961506bd4d551b",
+        "strict": {
+          "exact": 153,
+          "exact_with_distinct_word_ids": 153,
+          "exact_with_printed_scale": 153,
+          "format_mismatch": 0,
+          "multiple": 0,
+          "opposite_sign": 0,
+          "unassigned": 0,
+          "wrong": 0
+        },
+        "targets": 153
+      },
+      "input_checks": {
+        "accounting_checks": 252,
+        "banks": 17,
+        "verified_page_8_fields": 153,
+        "verified_profile_deposits": 17,
+        "verified_repeated_profile_values": 136
+      },
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "poppler_layout_sha256": "fa00bbdf4093a9848511b529a92b2a9b37fe3b11a1931dbe45f959f7bd0f6338",
+      "projection_sha256": "73f6dfd46929837d307994c25063c08a8467a28f2fe94d162d00f527ce06e7bd",
+      "schema": "librarian-rd-armenian-bank-table-v1",
+      "script_sha256": "7fb483d05a1d912605067ea46b9458481d64a825433de13e98139e89820b9bc1",
+      "source": "https://github.com/HaikAsatryan/armenian-bank-financials/tree/a51db3cbafbaeb60ebbe5e813336a2156d0ad40e",
+      "source_sha256": {
+        "armenian-banks-2025.pdf": "9832a24719700cb61bb4083c0f217dda80757909a756d95e5737422e17e26c12",
+        "raw.csv": "f9361a6a63ffad91a5c55f1b17c947cf5101b4ebcccfdca3d877c9b752fb19ff",
+        "sources.csv": "0cc42da2a7492c24d3c783f61cf94bc69b44b5f3f7026a105f3bc4ca8b2390c1"
+      }
+    },
+    "peer": {
+      "credit": "Armenian Bank Financials, compiled by Haik Asatryan, CC BY 4.0.",
+      "evaluation": {
+        "by_format": {
+          "amount": {
+            "exact": 34,
+            "targets": 34
+          },
+          "percent": {
+            "targets": 119,
+            "unassigned": 119
+          }
+        },
+        "coverage": {
+          "malformed": 0,
+          "offered": 34,
+          "outside": 0,
+          "page_tables": 1
+        },
+        "diagnostic_multisets": {
+          "path_value_and_format": 34,
+          "row_value_and_format": 34,
+          "signed_value_and_format": 34
+        },
+        "layout_blake3": "bf880cacdfec68a595805af2870790a33a069054abf3d694f5961506bd4d551b",
+        "strict": {
+          "exact": 34,
+          "exact_with_distinct_word_ids": 34,
+          "exact_with_printed_scale": 0,
+          "format_mismatch": 0,
+          "multiple": 0,
+          "opposite_sign": 0,
+          "unassigned": 119,
+          "wrong": 0
+        },
+        "targets": 153
+      },
+      "input_checks": {
+        "accounting_checks": 252,
+        "banks": 17,
+        "verified_page_8_fields": 153,
+        "verified_profile_deposits": 17,
+        "verified_repeated_profile_values": 136
+      },
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "poppler_layout_sha256": "fa00bbdf4093a9848511b529a92b2a9b37fe3b11a1931dbe45f959f7bd0f6338",
+      "projection_sha256": "8f0ff6e5afdf162d0692092254ccbf412dc334fbb36cf38b9ea9045416e7924a",
+      "schema": "librarian-rd-armenian-bank-table-v1",
+      "script_sha256": "7fb483d05a1d912605067ea46b9458481d64a825433de13e98139e89820b9bc1",
+      "source": "https://github.com/HaikAsatryan/armenian-bank-financials/tree/a51db3cbafbaeb60ebbe5e813336a2156d0ad40e",
+      "source_sha256": {
+        "armenian-banks-2025.pdf": "9832a24719700cb61bb4083c0f217dda80757909a756d95e5737422e17e26c12",
+        "raw.csv": "f9361a6a63ffad91a5c55f1b17c947cf5101b4ebcccfdca3d877c9b752fb19ff",
+        "sources.csv": "0cc42da2a7492c24d3c783f61cf94bc69b44b5f3f7026a105f3bc4ca8b2390c1"
+      }
+    }
+  },
+  "retention": {
+    "added": 0,
+    "changed_scope_of_retained": 0,
+    "current": 153,
+    "documents": 1,
+    "documents_with_additions": 0,
+    "documents_with_loss": 0,
+    "lost": 0,
+    "prior": 153,
+    "retained": 153
+  },
+  "run": {
+    "cost": {
+      "bridge_s": 0.10530091600230662,
+      "elapsed_s": 0.5791615049965912,
+      "guarded_s": 0.07132894999813288,
+      "peer_s": 0.0002142349985660985,
+      "records_s": 0.07917085100052645
+    },
+    "inputs": {
+      "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+      "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+      "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+      "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+      "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+      "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+      "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+      "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+      "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+      "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+      "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+    },
+    "layout_set": "5ac54a20c51bcb7f8b0bb28281ab566e9246bbb0315fbc5adb217251fe3306ad",
+    "output_sets": {
+      "bridge": "10fe178b5fde0c83ec8c3821026c2b243dea3e4409a99d9fa36dd8f7c5721315",
+      "guarded": "10fe178b5fde0c83ec8c3821026c2b243dea3e4409a99d9fa36dd8f7c5721315",
+      "peer": "84bad5120a1dd7ad88e44b237882ecc7e5e5a9cb3ad9f8cf7ab579db9452db1f"
+    },
+    "stats": {},
+    "totals": {
+      "bridge": {
+        "documents": 1,
+        "figures": 153,
+        "limits": 0,
+        "pages": 11,
+        "tables": 1,
+        "words": 153
+      },
+      "guarded": {
+        "documents": 1,
+        "figures": 153,
+        "limits": 0,
+        "pages": 11,
+        "tables": 1,
+        "words": 153
+      },
+      "peer": {
+        "documents": 1,
+        "figures": 38,
+        "limits": 0,
+        "pages": 11,
+        "tables": 3,
+        "words": 38
+      }
+    }
+  }
+}
