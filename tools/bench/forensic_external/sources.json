@@ -1,0 +1,59 @@
+{
+  "answers": "254e54b1b4375c4d1b7ea9c66b737a4d28c95a66fa7295eddcbc1b57cb6e233f",
+  "sources": {
+    "01112024": {
+      "pages": [
+        9,
+        17
+      ],
+      "pdf": "dc52fcad94ae5891c0e0550a0a66ab29ba37e10d6968360efe21d78eff6c8d23",
+      "table_1": "91a4862317c7c4f873d915da2a1076273dac25613a3e0cfd88f2b329984afee9",
+      "table_3": "f4790ec1f24f9c772cf9d87520aefa30a19f5f77d297c7aa2b8213335053ba04"
+    },
+    "01122023": {
+      "pages": [
+        8,
+        16
+      ],
+      "pdf": "a229d34d959252df4f6f20d6142de975cfc3c088e8b59bd02fb89f58f5b44760",
+      "table_1": "8e409c851a60b644142048949b26a54f980682aca16b672d62534b4ee7e700ab",
+      "table_3": "890d9efa2c3619d36223007003fd388b0d04fa9eca5e4139e16b1e77060890bd"
+    },
+    "01152025": {
+      "pages": [
+        10,
+        18
+      ],
+      "pdf": "4ecd75afc137c99301a8699d5ed97698a61b3a0f6f631a3dc73ed57b43c73abc",
+      "table_1": "11dd5d239a857a544316625e4ae4fe0a95cf3f83082455ded1908bb1b2c203c6",
+      "table_3": "6ee568b34ed517e328f2fb7474631900b65e14e08d48afa478c9df2e20887f7b"
+    },
+    "04102024": {
+      "pages": [
+        9,
+        17
+      ],
+      "pdf": "96f5fa7899741fbcd6bbf22b8ba67b8b6c535933ca00b82cfbdc7463e9cc6d7e",
+      "table_1": "ada2207cb51cd72436469446f0464e993dc5a69cddf149cf3f10bcd5d43a132a",
+      "table_3": "da5f42b83fe903f85ed9cf1f1d87b053258445b94453b6c8e94cfd561e5848f5"
+    },
+    "07112024": {
+      "pages": [
+        9,
+        17
+      ],
+      "pdf": "753c3ad4e67eb02d61406697a9726d58cf6d3ac91506f468ad059ab97e8eed3a",
+      "table_1": "6a977470f6ac0bff9e3982d094a409631dc91e0363b7ac0c504997f97bd8aac7",
+      "table_3": "cdfc2dfb655aeb92bce9474eb1da05db94646d67255ff48e40489f17b1fc759f"
+    },
+    "10102024": {
+      "pages": [
+        9,
+        17
+      ],
+      "pdf": "25601528ab2c5cd5f7d0b8c1ce0fdc7c404de9cc5cc78b4ea6cc00e7c1db2b04",
+      "table_1": "f9d06133757dd4555446a35c2aa875c4be3ed151f4dcf30e7118b138430b4c6a",
+      "table_3": "c28fb5284cc377984adf0cb5c15209397a5c8241b6f79694869265c6e2b34ef7"
+    }
+  }
+}
