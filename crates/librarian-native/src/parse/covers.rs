@@ -1,6 +1,6 @@
 use super::{Display, apply, leftward::Mark, spacing::Cell};
 use image::GenericImageView;
-use librarian_core::layout::{Exclusion, MAX_ANNOTATION_SLOTS, Marks, Rect, Word};
+use librarian_core::layout::{BAR, Exclusion, MAX_ANNOTATION_SLOTS, Marks, Rect, Word};
 use pdfium_render::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -17,7 +17,6 @@ const CORNERS: u32 = 400;
 const DEPTH: usize = 8;
 const BAND: f32 = 24.0;
 const DRIFT: f32 = 0.3;
-const BAR: &str = "█████";
 const BARS: usize = 400;
 const ABREAST: f32 = 0.6;
 const JOIN: f32 = 0.6;

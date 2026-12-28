@@ -1,5 +1,5 @@
 use super::{
-    build::{Builder, Grid, GridCell, Rich, Style, letters},
+    build::{Builder, Grid, GridCell, Rich, Style, blackened, letters},
     drawing,
     math::{equation, latex},
     numbering::{Label, Numbering, alphabetic, roman},
@@ -71,6 +71,8 @@ struct Reader {
     furniture: Option<Role>,
     nesting: u32,
     hidden: u64,
+    blackened: u64,
+    doubtful: u64,
     folded: u64,
     removed: usize,
     added: usize,
@@ -267,6 +269,8 @@ pub fn read(mut package: Package, main: &str, format: &str, marked: bool) -> Res
         furniture: None,
         nesting: 0,
         hidden: 0,
+        blackened: 0,
+        doubtful: 0,
         folded: 0,
         removed: 0,
         added: 0,
@@ -286,7 +290,8 @@ pub fn read(mut package: Package, main: &str, format: &str, marked: bool) -> Res
     source += reader.annotations(&endnotes, end_part, true)?;
     source += reader.comments(&remarks, remarks_part)?;
     reader.report(comments);
-    reader.out.source = Some(source.saturating_sub(reader.hidden + reader.folded));
+    reader.out.source =
+        Some(source.saturating_sub(reader.hidden + reader.blackened + reader.folded));
     Ok(reader.out.finish(format))
 }
 
@@ -308,6 +313,15 @@ impl Reader {
             self.out.finding(format!(
                 "{} characters of hidden text left out",
                 self.hidden
+            ));
+        }
+        if self.blackened > 0 {
+            self.out.finding(blackened(self.blackened));
+        }
+        if self.doubtful > 0 {
+            self.out.finding(format!(
+                "{} characters are highlighted in black and may be meant to be hidden; they are part of the text",
+                self.doubtful
             ));
         }
         if self.embedded > 0 {
@@ -863,7 +877,14 @@ impl Reader {
                         self.hidden += count;
                     } else if !shown {
                         self.folded += count;
+                    } else if look.blackened() {
+                        self.blackened += count;
+                        if count > 0 {
+                            into.page.get_or_insert(self.out.page);
+                        }
+                        into.rich.black_out(text);
                     } else {
+                        self.doubtful += if look.doubtful() { count } else { 0 };
                         if count > 0 {
                             into.page.get_or_insert(self.out.page);
                             *into.sizes.entry(look.size.unwrap_or(20)).or_default() += count;

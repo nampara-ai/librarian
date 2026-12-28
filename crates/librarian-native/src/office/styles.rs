@@ -2,6 +2,32 @@ use super::package::{Reading, Xml};
 use librarian_core::layout::Placed;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shade {
+    Automatic,
+    Dark,
+    Light,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ground {
+    Highlighted,
+    Shaded,
+    Light,
+}
+
+pub const DARK: i32 = 48;
+
+pub fn dark(color: &str) -> bool {
+    color.len() == 6
+        && (0..6).step_by(2).all(|at| {
+            color
+                .get(at..at + 2)
+                .and_then(|part| i32::from_str_radix(part, 16).ok())
+                .is_some_and(|part| part <= DARK)
+        })
+}
+
 #[derive(Clone, Default, Debug)]
 pub struct Look {
     pub bold: Option<bool>,
@@ -14,6 +40,8 @@ pub struct Look {
     pub raised: Option<i8>,
     pub size: Option<u32>,
     pub font: Option<String>,
+    pub ink: Option<Shade>,
+    pub ground: Option<Ground>,
 }
 
 impl Look {
@@ -23,6 +51,7 @@ impl Look {
             (a, b) => a.or(b),
         };
         let value = |name: &str| node.part(name).and_then(|n| n.value("val"));
+        let shade = node.part("shd").and_then(|n| n.value("fill"));
         Self {
             bold: node.on("b"),
             italic: node.on("i"),
@@ -43,7 +72,28 @@ impl Look {
                 .part("rFonts")
                 .and_then(|n| n.value("ascii").or_else(|| n.value("hAnsi")))
                 .map(str::to_owned),
+            ink: value("color").map(|color| match color {
+                "auto" => Shade::Automatic,
+                color if dark(color) => Shade::Dark,
+                _ => Shade::Light,
+            }),
+            ground: match (value("highlight"), shade) {
+                (Some("black"), _) => Some(Ground::Highlighted),
+                (None | Some("none"), Some(fill)) if dark(fill) => Some(Ground::Shaded),
+                (None, None) => None,
+                _ => Some(Ground::Light),
+            },
         }
+    }
+
+    pub fn blackened(&self) -> bool {
+        self.ink == Some(Shade::Dark)
+            && matches!(self.ground, Some(Ground::Highlighted | Ground::Shaded))
+    }
+
+    pub fn doubtful(&self) -> bool {
+        matches!(self.ink, None | Some(Shade::Automatic))
+            && self.ground == Some(Ground::Highlighted)
     }
 
     pub fn over(&self, under: &Self) -> Self {
@@ -58,6 +108,8 @@ impl Look {
             raised: self.raised.or(under.raised),
             size: self.size.or(under.size),
             font: self.font.clone().or_else(|| under.font.clone()),
+            ink: self.ink.or(under.ink),
+            ground: self.ground.or(under.ground),
         }
     }
 
