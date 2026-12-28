@@ -1028,6 +1028,8 @@ Recovery under a shared units exception requires distinct, consecutive year colu
 
 **Printed heading groups.** When the same sequence of distinct labels repeats, a centered heading can name each whole group. The reader checks whether the printed words fit one title and keeps separate years apart. It can also separate a pair of names printed above aligned amounts and percentages. Inspect the resulting `columns[].path` and follow `header_cells` back to the print.
 
+**Underlined financial schedules.** A heading and its total can have one short underline per participating column. The reader checks the right edges of the values against those marks, keeps the original column numbers and tests that both schedules describe the same ordered series. Notes outside the records remain separate. The page can still contain other tables.
+
 **Schedules in one frame.** A slide can show two schedules inside a single border. Matching painted strips, shared column labels and complete rows of centered values can recover each schedule independently. The reader keeps spanning titles and the original row labels. A conflicting image, figure caption or explicit word assignment takes priority.
 
 **Table headings on separate lines.** A predicted row can hold the second line of every column name. The reader checks ink alignment, the separation before the amounts and two rows of figures before joining those labels. For a wide comparison heading, independent printed rules and repeated period labels beneath them can support splitting a single proposed cell. The original text order, periods and amounts stay visible.

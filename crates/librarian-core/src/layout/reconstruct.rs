@@ -1038,6 +1038,23 @@ fn page_elements(
             }
         }
     }
+    let schedules = super::tables::underlined::schedules(ctx, &available);
+    if schedules.iter().all(|t| {
+        figure_caption(&t.bbox) != Some(true)
+            && !figures
+                .iter()
+                .chain(&table_boxes)
+                .any(|b| b.intersection_area(&t.bbox) > 0.0)
+    }) {
+        for t in schedules {
+            for id in t.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(t.bbox);
+            atoms.push(Node::Table(t));
+        }
+    }
     // A full-panel prediction can conflate two independent schedules.
     // Try the painted rows after spelled cells and ruled tables have priority.
     let mut panel_labels = Vec::new();
