@@ -2,6 +2,7 @@ use super::super::Rect;
 use super::super::finder::{Field, Sheet};
 use super::super::geom::{merge_intervals, quantile, union_all};
 use super::super::text::{Ctx, Line, leader, word_baseline};
+use super::headings::{self, Names};
 use super::refine::{Piece, figure, lettered, pieces, sum};
 use super::{TableCell, TableNode, drop_empty_tracks};
 use std::collections::{BTreeMap, HashMap};
@@ -341,6 +342,35 @@ pub(crate) fn listing(ctx: &Ctx, strips: &[Vec<Line>]) -> bool {
     known.len() * 10 >= texts.len() * 9 && worded * 10 >= first.len() * 7 && rising(&known)
 }
 
+/// The columns that a label from one place to another covers.
+fn touched(from: f32, to: f32, slack: f32, tracks: &[(f32, f32)]) -> (usize, usize) {
+    // Inset the ends to tolerate a label overhanging the next column.
+    // A narrow track can be smaller than the inset. Give it credit
+    // whenever the label covers the track's centre.
+    let first = tracks
+        .iter()
+        .position(|&(a, b)| b >= from + slack || (a + b) / 2. >= from)
+        .unwrap_or(0);
+    let last = tracks
+        .iter()
+        .rposition(|&(a, b)| a <= to - slack || (a + b) / 2. <= to)
+        .unwrap_or(first);
+    (first.min(last), last.max(first))
+}
+
+fn own(piece: &Rect, size: f32, tracks: &[(f32, f32)]) -> (usize, usize) {
+    touched(piece.x, piece.right(), inset(piece, size), tracks)
+}
+
+fn inset(piece: &Rect, size: f32) -> f32 {
+    (0.25 * piece.w).min(size)
+}
+
+fn joined(ctx: &Ctx, words: &[u32]) -> String {
+    let texts: Vec<&str> = words.iter().map(|&id| ctx.word(id).text.as_str()).collect();
+    texts.join(" ")
+}
+
 fn reach(
     ctx: &Ctx,
     piece: &Rect,
@@ -349,21 +379,8 @@ fn reach(
     tracks: &[(f32, f32)],
 ) -> (usize, usize) {
     let (from, to) = (piece.x, piece.right());
-    let slack = (0.25 * (to - from)).min(size);
-    // Inset the ends to tolerate a label overhanging the next column.
-    // A narrow track can be smaller than the inset. Give it credit
-    // whenever the label covers the track's centre.
-    let touched = |from: f32, to: f32| {
-        let first = tracks
-            .iter()
-            .position(|&(a, b)| b >= from + slack || (a + b) / 2. >= from)
-            .unwrap_or(0);
-        let last = tracks
-            .iter()
-            .rposition(|&(a, b)| a <= to - slack || (a + b) / 2. <= to)
-            .unwrap_or(first);
-        (first.min(last), last.max(first))
-    };
+    let slack = inset(piece, size);
+    let touched = |from, to| touched(from, to, slack, tracks);
     let own = touched(from, to);
     let line = ctx
         .page
@@ -404,37 +421,6 @@ fn reach(
         }
     }
     best
-}
-
-fn squeezed(ctx: &Ctx, piece: &Piece, gutters: &[(f32, f32)]) -> Option<Vec<Piece>> {
-    let mut breaks: Vec<usize> = Vec::new();
-    for gutter in gutters {
-        if gutter.1 <= piece.anchor.x + piece.size || gutter.1 >= piece.anchor.right() {
-            continue;
-        }
-        breaks
-            .push((1..piece.words.len()).find(|&i| {
-                (ctx.word(piece.words[i]).bbox.x - gutter.1).abs() < 0.3 * piece.size
-            })?);
-    }
-    if breaks.len() < 2 {
-        return None;
-    }
-    let mut parts = Vec::with_capacity(breaks.len() + 1);
-    let mut start = 0;
-    for end in breaks.into_iter().chain([piece.words.len()]) {
-        let words = piece.words[start..end].to_vec();
-        let anchor = words[1..].iter().fold(ctx.word(words[0]).bbox, |all, &id| {
-            all.union(&ctx.word(id).bbox)
-        });
-        parts.push(Piece {
-            words,
-            anchor,
-            size: piece.size,
-        });
-        start = end;
-    }
-    Some(parts)
 }
 
 fn flag(value: bool) -> f32 {
@@ -514,15 +500,7 @@ impl Plan {
         let cuts: Vec<f32> = gutters.iter().map(|g| (g.0 + g.1) / 2.0).collect();
         let track = |x: f32| cuts.iter().filter(|cut| **cut < x).count();
         let mut courses: Vec<Course> = Vec::with_capacity(rows.len());
-        for mut row in rows.into_values() {
-            if let [(_, _, piece)] = row.pieces.as_slice()
-                && let Some(parts) = squeezed(ctx, piece, &gutters)
-            {
-                row.pieces = parts
-                    .into_iter()
-                    .map(|part| (part.anchor.x, part.anchor.right(), part))
-                    .collect();
-            }
+        for row in rows.into_values() {
             let parts: Vec<Part> = row
                 .pieces
                 .into_iter()
@@ -1404,21 +1382,84 @@ fn assemble_bands(
         .then(|| stacked_heading(ctx, &plan))
         .flatten();
     let head = stacked.unwrap_or(head);
-    for course in &mut plan.courses[..head] {
+    let mut goes_on = vec![false; plan.courses.len()];
+    let mut below: Vec<headings::Label> = Vec::new();
+    for at in (0..head).rev() {
         if stacked.is_some() {
+            let course = &mut plan.courses[at];
             let start = 2 - course.parts.len();
             for (i, part) in course.parts.iter_mut().enumerate() {
                 (part.from, part.to) = (start + i, start + i);
             }
+            goes_on[at] = at + 1 < head;
             continue;
         }
+        let course = &plan.courses[at];
         let inks: Vec<(f32, f32)> = course
             .parts
             .iter()
             .map(|p| (p.bbox.x, p.bbox.right()))
             .collect();
-        for part in &mut course.parts {
-            (part.from, part.to) = reach(ctx, &part.bbox, plan.size, &inks, &plan.tracks);
+        let mut line: Vec<headings::Label> = Vec::with_capacity(course.parts.len());
+        for part in &course.parts {
+            line.push(headings::Label {
+                ink: part.bbox,
+                span: own(&part.bbox, plan.size, &plan.tracks),
+                text: joined(ctx, &part.words),
+            });
+        }
+        let names = match plan.courses.get(at + 1).filter(|_| at + 1 < head) {
+            Some(next) => {
+                let drawn = ctx.page.rules.iter().chain(&ctx.page.fills);
+                let lines: Vec<&Rect> = drawn
+                    .filter(|r| r.h <= 2.5 && r.cy() > course.bbox.y && r.cy() < next.bbox.cy())
+                    .collect();
+                let parted = |ink: &Rect| {
+                    let under = |r: &&Rect| r.cy() > ink.cy() && r.overlap_x(ink) > 0.0;
+                    lines.iter().copied().any(|r| under(&r))
+                };
+                let after: Vec<headings::Label> = next
+                    .parts
+                    .iter()
+                    .map(|p| headings::Label {
+                        ink: p.bbox,
+                        span: (p.from, p.to),
+                        text: String::new(),
+                    })
+                    .collect();
+                let step = next.baseline - course.baseline;
+                headings::named(&line, &after, &below, step, plan.size, parted)
+            }
+            None => vec![Names::Open; line.len()],
+        };
+        goes_on[at] = headings::goes_on(&names);
+        for (label, name) in line.iter_mut().zip(names) {
+            let wide = reach(ctx, &label.ink, plan.size, &inks, &plan.tracks);
+            label.span = match name {
+                Names::On(span) if goes_on[at] => span,
+                Names::Nothing if goes_on[at] => label.span,
+                Names::All(span) if wide.0 > span.0 || wide.1 < span.1 => span,
+                _ => wide,
+            };
+        }
+        for (part, label) in plan.courses[at].parts.iter_mut().zip(&line) {
+            (part.from, part.to) = label.span;
+        }
+        let spans: Vec<(usize, usize)> = line.iter().map(|l| l.span).collect();
+        if at + 1 < head && (goes_on[at] || seams[at] > 0.5) && fits(&spans, &plan.courses[at + 1])
+        {
+            for label in line {
+                match below.iter_mut().find(|b| b.span == label.span) {
+                    Some(held) => {
+                        held.ink = held.ink.union(&label.ink);
+                        held.text = format!("{} {}", label.text, held.text);
+                    }
+                    None => below.push(label),
+                }
+            }
+            below.sort_by(|a, b| a.ink.x.total_cmp(&b.ink.x));
+        } else {
+            below = line;
         }
     }
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
@@ -1426,7 +1467,7 @@ fn assemble_bands(
     for (at, course) in plan.courses.iter().enumerate() {
         let joined = at > 0
             && at != head
-            && ((stacked.is_some() && at < head) || seams[at - 1] > 0.5)
+            && (seams[at - 1] > 0.5 || goes_on[at - 1])
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
             && !grid.is_some_and(|g| {

@@ -3,6 +3,7 @@
 pub(super) mod columns;
 pub(super) mod framed;
 pub(super) mod grouped;
+mod headings;
 pub mod open;
 pub(super) mod paint;
 mod panels;

@@ -102,6 +102,11 @@ pub(super) fn sum(ctx: &Ctx, words: &[u32]) -> bool {
     }) && amounts == 1
 }
 
+/// A number is complete unless a comma follows it, as in "December 31, 2012".
+fn ended(text: &str) -> bool {
+    value(text) && !text.ends_with(',')
+}
+
 pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
     let mut found: Vec<Piece> = Vec::new();
     for line in lines_from(ctx, words) {
@@ -123,7 +128,7 @@ pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
                     let limit = if blank > 0.45 { 1.25 * blank } else { 0.45 };
                     gap < limit * size
                         && !currency(&word.text)
-                        && !(value(&before.text) && value(&word.text))
+                        && !(ended(&before.text) && value(&word.text))
                 }
             });
             match found.last_mut().filter(|_| joined) {
