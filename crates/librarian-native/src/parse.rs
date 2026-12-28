@@ -2342,12 +2342,6 @@ fn mine_pdf(
                 continue;
             }
             let hidden = unpainted(&character);
-            if !hidden
-                && display.upright
-                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
-            {
-                tabular_digits.push(reading);
-            }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
@@ -2451,6 +2445,21 @@ fn mine_pdf(
                     }
                 }
             };
+            // Capture the destination after every word boundary decision.
+            // A skipped PDF character or a decoded surrogate pair means
+            // source indices need not advance with Unicode scalars.
+            if !hidden
+                && display.upright
+                && let Some(reading) = digits.read(
+                    &mut catalogs,
+                    &character,
+                    c,
+                    current.as_ref().map_or(0, |p| p.text.len()),
+                    &to_rect,
+                )
+            {
+                tabular_digits.push((words.len(), reading));
+            }
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
                 // glyph describes it.
@@ -2517,7 +2526,7 @@ fn mine_pdf(
         flush(&mut current, &mut words, line);
 
         check_pale_text(&page, width, height, &mut words, &pale);
-        tabular::bind(&mut words, &cells, tabular_digits);
+        tabular::bind(&mut words, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
