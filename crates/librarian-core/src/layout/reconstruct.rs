@@ -259,6 +259,29 @@ fn plain(ctx: &Ctx, ids: &[u32]) -> String {
     words.join(" ")
 }
 
+fn spacing(page: &PageInput, available: &[bool]) -> HashMap<u32, f32> {
+    let mut lines: HashMap<u32, Vec<&Rect>> = HashMap::new();
+    for (word, _) in page.words.iter().zip(available).filter(|(_, free)| **free) {
+        lines.entry(word.line).or_default().push(&word.bbox);
+    }
+    lines
+        .into_iter()
+        .map(|(line, mut boxes)| {
+            boxes.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let mut gaps: Vec<f32> = boxes
+                .windows(2)
+                .map(|pair| (pair[1].x - pair[0].right()).max(0.0))
+                .collect();
+            let usual = if gaps.len() < 3 {
+                0.0
+            } else {
+                super::geom::median(&mut gaps)
+            };
+            (line, usual)
+        })
+        .collect()
+}
+
 fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
     let mut captions: Vec<(Rect, bool)> = Vec::new();
     for (index, word) in page.words.iter().enumerate() {
@@ -543,16 +566,6 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             micro_regions.push(region);
         }
     }
-    for region in &micro_regions {
-        match figures
-            .iter()
-            .position(|f| f.intersection_area(region) > 0.3 * region.area().min(f.area()))
-        {
-            Some(index) => figures[index] = figures[index].union(region),
-            None => figures.push(*region),
-        }
-    }
-
     let captions = captions(page, &available);
     let captioned_as_figure = |bbox: &Rect| -> bool {
         captions
@@ -583,6 +596,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         .map(|sheet| sheet.judged(page, &grids, &captions))
         .unwrap_or_default();
     fields.retain(|field| field.likely >= 0.5);
+    micro_regions.retain(|region| {
+        let ruled = page.regions.iter().flatten().filter(|r| r.tabular());
+        let tables = ruled.map(|r| r.bbox).chain(fields.iter().map(|f| f.bbox));
+        let covered: f32 = tables.map(|t| t.intersection_area(region)).sum();
+        covered <= 0.5 * region.area()
+    });
+    for region in &micro_regions {
+        match figures
+            .iter()
+            .position(|f| f.intersection_area(region) > 0.3 * region.area().min(f.area()))
+        {
+            Some(index) => figures[index] = figures[index].union(region),
+            None => figures.push(*region),
+        }
+    }
     let mut expected = vec![1.0f32; total];
     if let Some(sheet) = &sheet {
         for (piece, likely) in sheet.pieces.iter().zip(&likely) {
@@ -913,6 +941,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         figures.push(bbox);
     }
     let mut meaningful: Vec<Rect> = Vec::new();
+    let spaced = spacing(page, &available);
     for region in figures.iter().copied() {
         let mut inside: Vec<u32> = (0..total as u32)
             .filter(|id| {
@@ -943,7 +972,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     beside.iter().any(|other| {
                         let o = ctx.word(*other);
                         let gap = (w.bbox.x - o.bbox.right()).max(o.bbox.x - w.bbox.right());
-                        gap < 0.8 * w.size.max(o.size)
+                        let usual = if w.line == o.line {
+                            spaced[&w.line]
+                        } else {
+                            0.0
+                        };
+                        gap < (0.8 * w.size.max(o.size)).max(1.5 * usual)
                             && (w.size - o.size).abs() <= 0.12 * w.size
                             && w.bbox.overlap_y(&o.bbox) > 0.6 * w.bbox.h.min(o.bbox.h)
                     })

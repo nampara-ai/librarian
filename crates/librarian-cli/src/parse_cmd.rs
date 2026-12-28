@@ -62,6 +62,12 @@ impl Request<'_> {
     }
 }
 
+macro_rules! say {
+    ($($text:tt)*) => {
+        let _ = writeln!(io::stdout(), $($text)*);
+    };
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Careful {
     pub lines: bool,
@@ -548,9 +554,11 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             _ => aside(line.to_owned()),
         },
         |result| match result {
-            Ok(parsed) if json => println!("{}", parsed.line()),
+            Ok(parsed) if json => {
+                say!("{}", parsed.line());
+            }
             Err((source, error)) if json => {
-                println!(
+                say!(
                     "{}",
                     serde_json::json!({"source": source.display().to_string(), "error": error})
                 );
@@ -576,23 +584,25 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         if folder_input || outcome.files.len() + outcome.failures.len() > 1 {
             tell(&outcome);
         } else if let Some(file) = outcome.files.first() {
-            println!(
+            say!(
                 "Parsed {} pages ({} words) in {:.0} ms on this computer",
-                file.pages, file.words, file.total_ms
+                file.pages,
+                file.words,
+                file.total_ms
             );
-            println!("Elements: {}", counts(&file.roles));
-            println!("Pages: {}", routing_words(&file.routing));
+            say!("Elements: {}", counts(&file.roles));
+            say!("Pages: {}", routing_words(&file.routing));
             if file.ocr_pages > 0 {
-                println!("Pages read by local OCR: {}", file.ocr_pages);
+                say!("Pages read by local OCR: {}", file.ocr_pages);
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
-                println!("Wrote {}", path.display());
+                say!("Wrote {}", path.display());
             }
             if !file.images.is_empty() {
-                println!("Pictures saved: {}", file.images.len());
+                say!("Pictures saved: {}", file.images.len());
             }
             if !file.attachments.is_empty() {
-                println!("Attachments saved: {}", file.attachments.len());
+                say!("Attachments saved: {}", file.attachments.len());
             }
         }
     }
@@ -602,7 +612,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
 }
 
 fn tell(outcome: &Outcome) {
-    println!(
+    say!(
         "Parsed {} of {} files ({} pages) in {:.1} s on this computer",
         outcome.files.len(),
         outcome.files.len() + outcome.failures.len() + outcome.skipped,
@@ -611,33 +621,33 @@ fn tell(outcome: &Outcome) {
     );
     let kept = outcome.files.iter().filter(|file| file.kept).count();
     if kept > 0 {
-        println!("{kept} file(s) had been parsed before and were left as they are");
+        say!("{kept} file(s) had been parsed before and were left as they are");
     }
-    println!("Pages: {}", routing_words(&outcome.routing()));
+    say!("Pages: {}", routing_words(&outcome.routing()));
     if let Some(folder) = &outcome.destination {
-        println!("Wrote results to {}", folder.display());
+        say!("Wrote results to {}", folder.display());
     }
     let images: usize = outcome.files.iter().map(|file| file.images.len()).sum();
     if images > 0 {
-        println!("Pictures saved: {images}");
+        say!("Pictures saved: {images}");
     }
     let attachments = outcome.files.iter().map(|file| file.attachments.len());
     let attachments: usize = attachments.sum();
     if attachments > 0 {
-        println!("Attachments saved: {attachments}");
+        say!("Attachments saved: {attachments}");
     }
     let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
     if noted > 0 {
-        println!("{noted} file(s) were parsed with a limitation; see the notes above");
+        say!("{noted} file(s) were parsed with a limitation; see the notes above");
     }
     if !outcome.failures.is_empty() {
-        println!(
+        say!(
             "{} file(s) could not be parsed; see messages above",
             outcome.failures.len()
         );
     }
     if outcome.skipped > 0 {
-        println!(
+        say!(
             "Stopped before {} file(s) were parsed. Run the same command to continue.",
             outcome.skipped
         );
@@ -648,7 +658,7 @@ fn tell(outcome: &Outcome) {
             .iter()
             .map(|(kind, count)| format!("{count} {kind}"))
             .collect();
-        println!(
+        say!(
             "Not read, because this program does not parse these kinds: {}",
             kinds.join(", ")
         );
