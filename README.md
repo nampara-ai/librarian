@@ -93,7 +93,7 @@ In `studio check-held` reports, a `no_distinct_match` result can carry a `reason
 
 The standalone scorer accepts candidates of up to 256 model tokens, including context. Longer inputs go to review without truncation. Replacing the scorer or its weights causes a fresh comparison on the next run.
 
-In the Mac app, attach a proposed edition and choose **Held for review → Check held words in PDF**. Studio reads only eligible pages with local Vision. A disagreement stays a human decision.
+Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf. Inspect the print before deciding.
 
 Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
 
@@ -123,7 +123,7 @@ Run `librarian studio schema` for the running worker’s block and patch schemas
 
 In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. For candidates from OCR, the document or the English lexicon, Studio holds either model choice if the readings differ only by one inserted or deleted letter. Verify the source before choosing.
 
-The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Add `--paddle-engines PATH` alone or alongside that option for the PP-OCRv6 small text detector and recognizer. Point it at the unmodified `engines` directory from `librarian engines install`. The kit includes one shared ONNX Runtime. For a second reading of held words, use `studio check-held PROJECT --edition EDITION --reader paddle`. The check makes no edits. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
 
 In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
 
@@ -283,6 +283,11 @@ librarian parse filing.pdf -o results --structure=careful
 librarian parse report.docx -o results --images --redlines
 librarian parse mail-folder -o results --recursive --attachments
 librarian parse article.pdf -o results --link-labels
+librarian records results/filing.layout.json
+librarian records results/filing.layout.json --expect-layout "$LAYOUT_BLAKE3"
+librarian records --schema
+librarian parse ledger.pdf -o results --words
+librarian records results/ledger.layout.json --check-bands
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -313,6 +318,10 @@ For scanned tables, combine `--ocr=selective` with `--structure=all` to use loca
 For pages with doubtful lines, `--ocr=careful` checks a reading by the local vision model against the image. A word that the model leaves out stays if it holds a digit or more than one letter. Review critical values against the original.
 
 With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
+
+**Table records.** `records` prints private JSON to standard output. Use the exact layout file from a completed parse. Set `LAYOUT_BLAKE3` to the trusted receipt's layout digest for the optional check. Each original table cell keeps its row and column even when two headings have the same name. The report proposes heading paths, sections, signed amounts and checks of printed totals. It checks date columns against body rows, recognizes calendar headings beside a two-row merged title, preserves separate caption rows and scale notes and can associate repeated labels with unstyled sections. It can withhold an inferred section when the same row label appears without a parent elsewhere. It can flag repeated schedules across an intermediate total, withhold likely identifiers or calendar years and decline amounts near an unattached sign. The recorded cells carry the original text. It can read footnoted years in stacked headings, associate repeated measures below periods and flag inferred closing parentheses in a separate column. Verify these suggestions against the source before using a figure. The command leaves the parse and source files alone. For a native PDF parsed with `--words`, add `--check-bands` to compare sparse ledger entries with the printed column lines and word positions. Review inferred dividers, open sides and wrapped labels against the page. Each proposed link gives the original amount cell and reports whether the ordinary label and heading agree, disagree or lack enough evidence. The portable API calls this operation `table_records`. See [the records format](docs/PARSING_FOUNDATION.md#34-table-records).
+
+The records reader can recognize identical sequences of periods beneath repeated group titles in separate columns. It checks full dates in inferred headings beside a two-row label. It accepts four-digit years from 1800 through 2199, numeric dates and full month names in English, French, German, Spanish, Italian and Portuguese. It retains the printed text and coordinates. Review `invalid_header_date` for a recognized date form with an impossible day or month. Review `possible_date_alias` for different leaf labels under the same parent path that could denote the same date. These flags leave the source headers and amounts in place.
 
 **Scans.** `librarian parse` reads scanned pages and large regions without text when the bundled OCR engine or Tesseract is installed. The engine starts at the first picture that needs it, so files with their own text take no longer. If the page structure models are installed, they also read the pages that come from OCR. Use `--ocr=off` to read no picture and `--ocr` to read small illustrations as well. Without an engine such pages are reported and not read.
 

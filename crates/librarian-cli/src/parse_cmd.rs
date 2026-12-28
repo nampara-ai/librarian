@@ -290,7 +290,7 @@ struct Report<'a> {
     outline: Option<&'a [layout::OutlineItem]>,
 }
 
-struct Coordinates;
+pub(crate) struct Coordinates;
 
 impl serde_json::ser::Formatter for Coordinates {
     fn write_f32<W: ?Sized + Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {

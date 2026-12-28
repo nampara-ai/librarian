@@ -68,7 +68,9 @@
     root.replaceChildren(pane);
 
     let plan, attached, groups, filter, start, selected, target, listeners;
-    let manualRows = [], heldEvidence = null;
+    let manualRows = [];
+    // One receipt per actual reader on this sheet. A null reader means no eligible pages.
+    const heldEvidence = new Map();
     const inspections = new Map(); // Keyed by row object, independent of display order.
     let inspectionWarning = '';
     let blocked = false, pending = false, spent = false, generation = 0;
@@ -100,7 +102,7 @@
 
     // Keep the previous sheet only for matching choices when show installs a fresh one.
     function suspend(message, {retry, detach, focus = false} = {}) {
-      heldEvidence = null;
+      heldEvidence.clear();
       generation++;
       releaseLocation();
       pending = spent = false;
@@ -110,7 +112,7 @@
     }
 
     function invalidate() {
-      heldEvidence = null;
+      heldEvidence.clear();
       generation++;
       recovery = null;
       returnTo = null;
@@ -168,7 +170,7 @@
         'Some inspection records could not be matched. Total progress unknown.';
     }
 
-    function groupSheet() {
+    function groupSheet(findings) {
       groups = new Map();
       for (const key of filters.keys()) groups.set(key, []);
       plan.questions.forEach((q, i) => {
@@ -187,7 +189,20 @@
       // participate in question numbering, marks or the checked set.
       const indices = plan.alignment?.unresolved_indices || [];
       const affected = new Set(indices);
-      manualRows = plan.unresolved.map((q, i) => ({...q, unaligned: affected.has(i)}));
+      // Core measures the mark against both neighbors. A finding identifies
+      // the source position only, never the reading or a question number.
+      const raised = new Map();
+      for (const f of findings) {
+        if (f.reason !== 'raised_mark' || !f.block) continue;
+        for (const slot of f.words || []) raised.set(`${f.page}/${slot}`, f.block);
+      }
+      manualRows = plan.unresolved.map((q, i) => ({
+        ...q, unaligned: affected.has(i),
+        raisedMark: q.reason === 'uncertain text geometry' && q.words.length === 1 &&
+          q.other_words.length === 1 && q.words[0] !== q.other_words[0] &&
+          /^[0-9]{1,3}$/.test(q.alternative) && !!q.block &&
+          raised.get(`${q.page}/${q.words[0]}`) === q.block
+      }));
       indexInspections();
       for (const q of plan.alignment?.non_ocr || []) manualRows.push({...q, unaligned: true});
       manualRows.sort((a, b) => a.page - b.page);
@@ -227,7 +242,7 @@
       focus();
     }
 
-    function show(sheet, withEdition) {
+    function show(sheet, withEdition, findings = []) {
       const same = plan && plan.source_blake3 === sheet.source_blake3;
       const old = same && rows()[selected];
       const oldPairId = inspections.get(old)?.pair_id;
@@ -244,7 +259,7 @@
       for (const i of saved) checked.add(i);
       plan = sheet;
       attached = withEdition;
-      groupSheet();
+      groupSheet(findings);
       if (filter === 'matches') {
         if (matches && withinMatches(matches, matches) && withinMatches(saved, matches)) {
           groups.set(filter, matches);
@@ -294,17 +309,20 @@
       focus();
     }
 
-    async function checkHeld() {
+    async function checkHeld(reader) {
       if (locked() || filter !== 'held' || !attached || !groups.get('held').length) return;
       const token = generation, sheet = plan, ids = groups.get('held');
-      heldEvidence = null;
+      heldEvidence.delete(reader);
+      heldEvidence.delete(null);
       pending = true;
       render();
       try {
-        const report = await api.checkHeld(sheet);
+        const report = await api.checkHeld(sheet, reader);
         if (!report || token !== generation || sheet !== plan) return;
-        const same = report.revision === sheet.revision && report.plan_id === sheet.plan_id &&
+        const same = report.source_blake3 === sheet.source_blake3 &&
+          report.revision === sheet.revision && report.plan_id === sheet.plan_id &&
           report.mark_revision === sheet.mark_revision && Array.isArray(report.pages) &&
+          report.reader === (report.pages.length ? reader : null) &&
           report.questions && Object.keys(report.questions).length === ids.length;
         if (!same || !ids.every(i => {
           const q = sheet.questions[i], row = report.questions[i + 1];
@@ -312,14 +330,21 @@
           return row?.page === q.page && (!paired ||
             (q.words?.length === 1 && row.original === q.words[0]));
         })) throw new Error('The print check no longer matches this review. Refresh the project.');
-        heldEvidence = report;
+        if (report.reader === null) heldEvidence.clear();
+        heldEvidence.set(report.reader, report);
       } catch (error) {
-        if (token === generation) api.error(error);
+        if (token === generation) {
+          heldEvidence.clear();
+          api.error(error);
+        }
       } finally {
         if (token === generation) {
           pending = false;
           render();
-          if (!pane.hidden && !locked()) head.querySelector('.rv-read')?.focus();
+          if (!locked() && !pane.closest('[hidden], [inert], [aria-hidden="true"]')) {
+            const action = head.querySelector(`.rv-read[data-reader="${reader}"]:enabled`);
+            (action || head.querySelector('select.rv-filter'))?.focus();
+          }
         }
       }
     }
@@ -327,22 +352,34 @@
     function printFinding(row) {
       switch (row.status) {
         case 'difference':
-          if (row.matches_alternative) return 'Fresh OCR matched the proposed word.';
-          if (!row.other) return 'Fresh OCR read a third word.';
+          if (row.matches_alternative) return 'Matched the proposed word.';
+          if (!row.other) return 'Read a third word.';
           // A direction change in an untrusted word must end before the guidance.
           const finding = document.createDocumentFragment();
-          finding.append('Fresh OCR read “', node('bdi', '', row.other), '”. Inspect the print.');
+          finding.append('Read “', node('bdi', '', row.other), '”. Inspect the print.');
           return finding;
         case 'protected': return 'No comparison. Page flagged or checks incomplete.';
         case 'not_comparable': return 'Needs a single embedded source word.';
-        case 'no_text': return 'Fresh OCR found no usable text.';
+        case 'no_text': return 'Found no usable text.';
         case 'no_distinct_match':
-          if (row.reason === 'matches_current') return 'Fresh OCR matched the current word. Check the print.';
+          if (row.reason === 'matches_current') return 'Matched the current word. Check the print.';
           if (row.reason === 'unlocated') return 'No OCR word at this position. Inspect the print.';
           if (row.reason === 'ambiguous') return 'Conflicting or overlapping readings. Inspect the print.';
           return 'No distinct match. Compare the print.';
         default: return 'Compare the print.';
       }
+    }
+
+    // A manual System check can finish while the same cards are open.
+    function updateReaders() {
+      const paddle = head.querySelector('.rv-read[data-reader="paddle"]');
+      if (!paddle) return;
+      const missing = api.paddleAssets() === false;
+      paddle.disabled = locked() || missing;
+      head.querySelector('.rv-unavailable').hidden = !missing;
+      const select = head.querySelector('select.rv-filter');
+      if (missing) select.setAttribute('aria-describedby', 'heldReadStatus');
+      else select.removeAttribute('aria-describedby');
     }
 
     function header() {
@@ -375,7 +412,7 @@
         summary.append(counter);
       }
       const hasHolds = filter === 'held' && groups.get('held').length > 0;
-      const hint = hasHolds ? 'Inspect the scan before accepting. OCR can repeat an error.' :
+      const hint = hasHolds ? 'Check held words in PDF · On this Mac' :
         filter === 'settled' ? 'These readings are already in the text.' :
         rows() === manualRows ? '' :
         groups.get(filter).length === 0 ? '' :
@@ -403,17 +440,26 @@
       head.append(select);
       if (hint) head.append(node('div', 'rv-note', hint));
       if (hasHolds) {
-        const read = button(heldEvidence ? 'Check held words again' : 'Check held words in PDF', checkHeld, 'rv-filter rv-read');
-        head.append(read);
-        if (heldEvidence) {
-          const n = heldEvidence.pages.length;
-          const result = node('div', 'rv-note', n ? `Vision · ${n} ${n === 1 ? 'page' : 'pages'} read · No edits` :
-            'No eligible pages. Inspect the source.');
-          result.id = 'heldReadStatus';
-          result.setAttribute('role', 'status');
+        const actions = node('div', 'rv-readers');
+        const result = node('div', 'rv-note');
+        result.id = 'heldReadStatus';
+        result.setAttribute('role', 'status');
+        for (const [reader, name] of api.heldReaders) {
+          const read = button(name, () => checkHeld(reader), 'rv-filter rv-read');
+          read.dataset.reader = reader;
+          read.setAttribute('aria-label', `Check held words in PDF with ${name} on this Mac`);
           read.setAttribute('aria-describedby', result.id);
-          head.append(result);
+          actions.append(read);
         }
+        for (const report of heldEvidence.values()) {
+          const n = report.pages.length;
+          result.append(node('div', '', n ? `${api.heldReaders.get(report.reader)} · ${n} ${n === 1 ? 'page' : 'pages'} read` :
+            'No eligible pages. No OCR ran.'));
+        }
+        result.append(node('div', 'rv-unavailable', 'Paddle OCR files unavailable in this copy.'));
+        result.append('No edits. OCR can repeat errors. Inspect the print.');
+        head.append(actions, result);
+        updateReaders();
       }
       const unaligned = groups.get('unaligned').length;
       if (plan.unaligned > unaligned) {
@@ -468,7 +514,9 @@
       } catch (error) {
         if (token === generation) api.error(error);
       } finally {
-        if (token === generation && epoch === locationEpoch && verified < 0) api.release(q);
+        // release() tests object identity. A sheet replaced during navigation
+        // must not leave its old question highlighted on a new revision.
+        if (token !== generation || (epoch === locationEpoch && verified < 0)) api.release(q);
         if (token === generation) {
           pending = false;
           render();
@@ -574,7 +622,8 @@
       const active = selected === i;
       const card = node('div', active ? 'rv-card rv-current' : 'rv-card');
       const open = settled ? node('div', 'rv-open') : button('', () => inspect(i), 'rv-open');
-      const meta = node('span', 'rv-meta', `Page ${q.page} · ${sources.get(q.source) || 'Other OCR'}`);
+      const source = q.raisedMark ? 'Possible raised mark' : sources.get(q.source) || 'Other OCR';
+      const meta = node('span', 'rv-meta', `Page ${q.page} · ${source}`);
       if (!settled) {
         const label = question && checked.has(i) ? 'Checked' : active && verified === i ? (question ? 'Located' : 'Page shown') : 'Inspect';
         meta.append(node('span', 'rv-link', label));
@@ -582,11 +631,14 @@
       }
       const current = settled ? 'Original' : question ? 'Current' : 'Source';
       const other = settled ? 'In text' : question ? 'Proposed' : q.source ? 'Suggestion' : 'Other OCR';
-      open.append(meta, reading(current, q.current), reading(other, q.alternative, !settled));
+      const proposed = !settled && !q.raisedMark;
+      open.append(meta, reading(current, q.current), reading(other, q.alternative, proposed));
       if (question) {
         const context = node('span', 'rv-context', excerpt(q.left, 220, true));
         context.append(node('strong', '', excerpt(q.current, previewLimit)), document.createTextNode(excerpt(q.right, 220)));
         open.append(context);
+      } else if (q.raisedMark && active && verified === i) {
+        open.append(node('span', 'rv-context', 'Position alone cannot confirm a footnote number. Check both readings against the PDF.'));
       }
       const entry = inspections.get(q);
       if (q.unaligned || entry) {
@@ -610,7 +662,7 @@
           text.tabIndex = 0;
           text.setAttribute('role', 'region');
           text.setAttribute('aria-label', `Full readings on page ${q.page}: ${current} and ${other}`);
-          text.append(reading(current, q.current, false, true), reading(other, q.alternative, !settled, true));
+          text.append(reading(current, q.current, false, true), reading(other, q.alternative, proposed, true));
           details.append(text);
         }, {signal: listeners.signal});
         card.append(details);
@@ -630,11 +682,17 @@
         } else if (hint) {
           tags.append(node('span', 'rv-link', `At cleanup: ${hint}`));
         }
-        const evidence = heldEvidence?.questions[i + 1];
-        if (evidence) {
-          const text = node('span', 'rv-note');
+        for (const report of heldEvidence.values()) {
+          const evidence = report.questions[i + 1];
+          if (!evidence) continue;
+          const text = node('span', 'rv-note rv-finding');
+          // A word excluded before OCR has the same explanation for both readers.
+          const skipped = evidence.status === 'not_comparable' ||
+            (evidence.status === 'protected' && !report.pages.includes(q.page));
+          if (!skipped) text.append(node('b', '', api.heldReaders.get(report.reader)), ' · ');
           text.append(printFinding(evidence));
           tags.append(text);
+          if (skipped) break;
         }
         if (origin?.mark_then && origin.kind !== 'human_mark') {
           tags.append(node('span', 'rv-note', `Mark then: ${marks.get(origin.mark_then)}`));
@@ -724,7 +782,7 @@
     }
 
     clear();
-    return {show, busy, focus, clear, leaveLocation, suspend, suspended: () => !!recovery,
+    return {show, busy, focus, clear, leaveLocation, suspend, updateReaders, suspended: () => !!recovery,
       // The tab signals outstanding actions. View-only evidence stays in the sheet.
       needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
         groups.get('uninspected').length || (manualRows.length && inspectionWarning))),

@@ -1,0 +1,56 @@
+{
+  "nios08": {
+    "bands": 1,
+    "exact": 10,
+    "extra": 0,
+    "linked": 10,
+    "same": 10,
+    "same_by_full_path": 10,
+    "target": 10,
+    "unpaired_labels": 0,
+    "unresolved": 2
+  },
+  "nios16": {
+    "bands": 1,
+    "exact": 8,
+    "extra": 0,
+    "linked": 8,
+    "same": 8,
+    "same_by_full_path": 8,
+    "target": 8,
+    "unpaired_labels": 1,
+    "unresolved": 2
+  },
+  "nios18": {
+    "bands": 0,
+    "exact": 0,
+    "extra": 0,
+    "linked": 0,
+    "target": 17,
+    "unpaired_labels": 0,
+    "unresolved": 0
+  },
+  "nios20": {
+    "bands": 1,
+    "exact": 16,
+    "extra": 0,
+    "linked": 16,
+    "same": 16,
+    "same_by_full_path": 16,
+    "target": 16,
+    "unpaired_labels": 1,
+    "unresolved": 2
+  },
+  "sss05": {
+    "bands": 0,
+    "linked": 0,
+    "unpaired_labels": 0,
+    "unresolved": 0
+  },
+  "sss06": {
+    "bands": 0,
+    "linked": 0,
+    "unpaired_labels": 0,
+    "unresolved": 0
+  }
+}

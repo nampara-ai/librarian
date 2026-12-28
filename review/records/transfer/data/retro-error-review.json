@@ -1,0 +1,17 @@
+{
+  "group": "retro",
+  "input": "e1197604f3f2bde7818aee46a1d5dce54d74ccb07ecf45643627f9a1023123cc",
+  "reader": "a0ef7b4c80f4882049caff25081c7a45978042605da69186bb499b581c5a5c23",
+  "counters": {
+    "eligible": 12656,
+    "different_value": 2,
+    "predicted_on_other_row": 2,
+    "predicted_at_eligible_position": 0,
+    "required_section": 2,
+    "predicted_at_inferred_section_table": 2,
+    "predicted_at_repeated_displayed_section": 2,
+    "same_physical_column": 2,
+    "physical_amount_label_path_intact": 2,
+    "missing_required_source_section": 2
+  }
+}

@@ -158,9 +158,13 @@ Without an attached edition, Studio can update just the marks after a confirmed 
 
 ### Compare a held word with fresh OCR
 
-With a clean edition attached, select **Held for review** and then **Check held words in PDF**. Studio asks Vision to reread the eligible PDF pages on this Mac. A status line shows the number of pages read. You can stop the check. No new project or edition is created.
+A **Possible raised mark** in **Unresolved** pairs a small raised symbol in the hidden text with an OCR reading of one to three digits. Inspect the surrounding words in the PDF before editing. Studio keeps both readings outside automatic decisions. If the original cannot highlight every source word, Studio leaves review actions unavailable. After saving a draft, reselect the reading on the refreshed sheet.
 
-Each card shows whether OCR matched the proposed word or the current word, found a third reading, could not locate the word, or found ambiguous evidence. A third reading appears when it fits the detail limit. The model preference stays separate. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
+Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf.
+
+Select **System check** to see which files are present. A missing Paddle reader leaves Vision available. Studio shows the number of pages each reader checked. You can stop the check. If no pages qualify, Studio skips OCR. The check creates no new project or edition.
+
+Each card shows whether OCR matched the proposed word or the current word, found a third reading, could not locate the word, or found ambiguous evidence. A third reading appears when it fits the detail limit. The model preference stays separate. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly if you choose the same reader twice. Two matching readings can still be wrong. Select **Inspect** to see the printed word before deciding.
 
 The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
 
@@ -216,7 +220,7 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 
 Use a trusted local build. Both Studio packagers run the staged CLI during packaging. Finish the Cargo build before packaging and keep the inputs unchanged. `--binary target/release/librarian-studio` can share a hard link with a file in `release/deps`. The packager copies the bytes to a new file before changing permissions or signing. This exception applies only to the CLI input. Do not use symbolic links in the input path.
 
-Both packagers omit structure models by default. Add `--structure-engines PATH` to bundle ONNX Runtime and the layout and table models from the unmodified `engines` directory prepared by `librarian engines install --structure`.
+Both packagers omit structure models by default. Add `--structure-engines PATH` to bundle ONNX Runtime and the layout and table models from the unmodified `engines` directory prepared by `librarian engines install --structure`. Add `--paddle-engines PATH` alone or alongside that option for the PP-OCRv6 small text detector and recognizer. Point it at the unmodified `engines` directory from `librarian engines install`. The kit includes one shared ONNX Runtime. For a second reading of held words, use `studio check-held PROJECT --edition EDITION --reader paddle`. The check makes no edits.
 
 Both packagers default to ad hoc signing (`--identity -`). This does not identify a publisher. To sign with a certificate, pass `--identity` with a signing identity available to `codesign` on the build Mac. The packagers verify signatures and check that the signed runtime components and, for the app build, the app use the same leaf certificate. Neither packager requests a signing timestamp or notarizes the result.
 
