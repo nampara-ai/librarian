@@ -217,7 +217,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | Title | `# text` |
 | Heading | One to six `#` characters by level, then the text |
 | Paragraph, caption, footnote | The text. Consecutive paragraphs that are lines broken on purpose, as in an address, are written as lines of one paragraph, each ended by two spaces |
-| List item | `- text`. A printed number or letter label is kept after the dash |
+| List item | `- text`. A printed label with a number of up to three digits and a full stop or a closing bracket, such as `4.`, takes the place of the dash when it begins a list or follows the number before it. Other printed labels are kept after the dash. A nested item is set in as far as the text of the item above it |
 | Code | A fenced block |
 | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
 | Picture | An HTML comment giving the page and the position, or a link to the saved picture with the images option. Labels printed inside the picture, or its description in an Office file, follow |

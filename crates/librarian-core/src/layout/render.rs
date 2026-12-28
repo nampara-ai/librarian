@@ -784,7 +784,7 @@ pub fn markdown_with_locations(
     let mut tight = false;
     let mut before: Option<&Element> = None;
     let mut skip_until = 0usize;
-    let mut nest: Vec<u8> = Vec::new();
+    let mut nest: Vec<Item> = Vec::new();
     let mut sequence = Vec::with_capacity(document.elements.len());
     let figures = if options.reading_edition {
         &document.reading_figures[..]
@@ -912,16 +912,14 @@ pub fn markdown_with_locations(
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
+        let mut indent = String::new();
         if element.role == Role::ListItem {
-            let level = element.level.unwrap_or(1);
-            while nest.last().is_some_and(|open| *open >= level) {
-                nest.pop();
-            }
-            nest.push(level);
+            let item = Item::after(&mut nest, element.level.unwrap_or(1), text);
+            indent = " ".repeat(nest.iter().map(Item::width).sum());
+            nest.push(item);
         } else {
             nest.clear();
         }
-        let indent = "  ".repeat(nest.len().saturating_sub(1));
         let piece = match element.role {
             Role::Title => format!("# {}", body(0).trim()),
             Role::Heading => format!(
@@ -938,7 +936,12 @@ pub fn markdown_with_locations(
                 } else {
                     list_marker(text).unwrap_or(0)
                 };
-                format!("{indent}- {}", body(from))
+                match nest.last().and_then(|item| item.label.as_ref()) {
+                    Some(label) => {
+                        format!("{indent}{label} {}", body(list_marker(text).unwrap_or(0)))
+                    }
+                    None => format!("{indent}- {}", body(from)),
+                }
             }
             Role::Code => format!("```\n{text}\n```"),
             Role::Table => table(element, options, |row, column, cell_index| {
@@ -1018,7 +1021,10 @@ pub fn markdown_with_locations(
             _ => body(0),
         };
         let piece = match element.role {
-            Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
+            Role::ListItem => {
+                let width = nest.last().map_or(2, Item::width);
+                piece.replace('\n', &format!("  \n{indent}{}", " ".repeat(width)))
+            }
             Role::Paragraph | Role::Caption | Role::Footer => piece.replace('\n', "  \n"),
             _ => piece,
         };
@@ -1064,8 +1070,70 @@ pub fn markdown_with_locations(
     out
 }
 
+/// An open item of a list and the items it stands in.
+struct Item {
+    level: u8,
+    /// The printed number with its sign, when Markdown counts to the same number.
+    label: Option<String>,
+}
+
+impl Item {
+    /// The item that follows the open ones, which it closes down to its level.
+    fn after(open: &mut Vec<Item>, level: u8, text: &str) -> Self {
+        let mut last = None;
+        while open.last().is_some_and(|item| item.level >= level) {
+            last = open.pop().filter(|item| item.level == level);
+        }
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        let number = |label: &str| label[..label.len() - 1].parse::<u32>().ok();
+        let label = text.get(..digits + 1).filter(|label| {
+            let counted = last.as_ref().and_then(|item| item.label.as_deref());
+            digits > 0
+                && (digits == 1 || !label.starts_with('0'))
+                && label.ends_with(['.', ')'])
+                && list_marker(text).is_some()
+                && counted.is_none_or(|before| {
+                    before[before.len() - 1..] != label[digits..]
+                        || number(label) == number(before).map(|n| n + 1)
+                })
+        });
+        Self {
+            level,
+            label: label.map(str::to_owned),
+        }
+    }
+
+    /// How far the text of the item is set in.
+    fn width(&self) -> usize {
+        self.label.as_ref().map_or(2, |label| label.len() + 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_numbered_item_is_ordered_when_markdown_counts_to_its_number() {
+        let mut open = Vec::new();
+        let mut labels = Vec::new();
+        for (level, text) in [
+            (1, "3. Safety"),
+            (2, "a. Gloves"),
+            (1, "4. Storage"),
+            (1, "7. Disposal"),
+            (1, "8. Contact"),
+            (1, "2019. A year"),
+        ] {
+            let item = super::Item::after(&mut open, level, text);
+            labels.push(item.label.clone());
+            open.push(item);
+        }
+        let known = |label: &str| Some(label.to_owned());
+        assert_eq!(
+            labels,
+            [known("3."), None, known("4."), None, known("8."), None]
+        );
+    }
+
     use super::*;
 
     #[test]
