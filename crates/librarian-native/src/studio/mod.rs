@@ -92,9 +92,9 @@ pub use forms::FormReport;
 mod inspections;
 mod layers;
 mod support;
-pub use layers::LayerAudit;
 #[doc(hidden)]
 pub use layers::worker::ink_worker_if_requested;
+pub use layers::{DarkRegionAudit, LayerAudit};
 mod captions;
 mod plates;
 mod review;

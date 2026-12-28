@@ -1264,6 +1264,7 @@ fn read_stacked_fraction(
 /// Maps unrotated page user space to the displayed page with a top-left origin.
 #[derive(Clone, Copy)]
 struct Display {
+    verified_bounds: bool,
     upright: bool,
     rotation: u8,
     left: f32,
@@ -2007,12 +2008,13 @@ fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
         Ok(PdfPageRenderRotation::Degrees270) => 3,
         _ => 0,
     };
-    let user = page
-        .boundaries()
-        .bounding()
+    let bounds = page.boundaries().bounding();
+    let verified_bounds = rotation_known && bounds.is_ok();
+    let user = bounds
         .map(|b| b.bounds)
         .unwrap_or_else(|_| page.page_size());
     let display = Display {
+        verified_bounds,
         upright: rotation_known && rotation == 0,
         rotation,
         left: user.left().value,
@@ -2031,7 +2033,11 @@ pub(crate) fn original_overlays(
     p: &PageInput,
 ) -> (librarian_core::layout::Overlays, bool) {
     let (width, height, display) = page_geometry(page);
-    let same = (width, height) == (p.width, p.height) && p.pdf_to_view == Some(display.matrix());
+    // Fallback dimensions can be useful to open the page. They do not
+    // establish the coordinate frame for an annotation or slot report.
+    let same = display.verified_bounds
+        && (width, height) == (p.width, p.height)
+        && p.pdf_to_view == Some(display.matrix());
     (pdf_overlays(page, display, width), same)
 }
 

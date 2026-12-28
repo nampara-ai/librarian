@@ -1,6 +1,8 @@
 //! A low-contrast or displaced invisible layer can survive text-only checks.
 //! Inspect the original source coordinates in the current projection. This
 //! catches missing paint, not substitutions inside correctly placed boxes.
+mod regions;
+pub use regions::DarkRegionAudit;
 pub(super) mod worker;
 
 use super::{
