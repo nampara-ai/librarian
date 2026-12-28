@@ -371,7 +371,60 @@ fn panels(ctx: &Ctx, blocks: Vec<Block>, boxes: &[Rect], prose: &[bool]) -> Vec<
     for block in blocks {
         bands[cuts.partition_point(|&v| v < block.bbox.cy())].push(block);
     }
-    bands.into_iter().flat_map(ordered).collect()
+    bands
+        .into_iter()
+        .flat_map(|band| panel_order(band, ctx.stats.body))
+        .collect()
+}
+
+// When text wraps around a central plate, an image that shares an
+// x-range with the last line on the left can interrupt that column.
+// Complete both margins before interposing any gallery captions.
+fn panel_order(blocks: Vec<Block>, em: f32) -> Vec<Node> {
+    let boxes = blocks.iter().map(|b| b.bbox);
+    let frame = union_all(boxes);
+    let mid = frame.cx();
+    let photos: Vec<_> = blocks
+        .iter()
+        .filter(|b| matches!(b.node, Node::Figure(..)))
+        .map(|b| b.bbox)
+        .collect();
+    if photos.is_empty()
+        || photos
+            .iter()
+            .any(|p| p.x < frame.x + 5. * em || p.right() > frame.right() - 5. * em)
+    {
+        return ordered(blocks);
+    }
+    let mut sides = [false; 2];
+    let mut columns = Vec::new();
+    for b in &blocks {
+        let r = b.bbox;
+        let col = match &b.node {
+            Node::Flow(_) if r.right() < mid && r.x <= frame.x + 2.5 * em => 0,
+            Node::Flow(_) if r.x > mid && r.right() >= frame.right() - 2.5 * em => 1,
+            Node::Figure(..) => 2,
+            Node::Flow(_)
+                if r.h <= 2.5 * em
+                    && photos.iter().any(|p| p.grow(2. * em).contains_center(&r)) =>
+            {
+                2
+            }
+            _ => return ordered(blocks),
+        };
+        if col < 2 && r.h >= 3. * em && photos.iter().any(|p| p.overlap_y(&r) >= em) {
+            sides[col] = true
+        }
+        columns.push(col);
+    }
+    if !sides.into_iter().all(|s| s) {
+        return ordered(blocks);
+    }
+    let mut groups: [Vec<_>; 3] = Default::default();
+    for (b, c) in blocks.into_iter().zip(columns) {
+        groups[c].push(b)
+    }
+    groups.into_iter().flat_map(ordered).collect()
 }
 
 fn flow(ctx: &Ctx, words: Vec<u32>) -> Block {
