@@ -992,3 +992,92 @@ fn display_emphasis_preserves_source_weight_and_plain_output() {
     doc.elements[0].origin = Origin::Native;
     assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
 }
+
+#[test]
+fn centered_groups_keep_sparse_amounts_under_their_printed_labels() {
+    let mut input = page(
+        1,
+        vec![
+            word("Billed", 255., 74., 10.),
+            word("Received", 430., 74., 10.),
+        ],
+    );
+    for (x, label) in [
+        (48., "Work"),
+        (210., "Fees"),
+        (300., "Costs"),
+        (390., "Fees"),
+        (480., "Costs"),
+    ] {
+        input.words.push(word(label, x, 94., 10.));
+    }
+    for (i, row) in [
+        ["Survey", "105", "200", "100", "150"],
+        ["Paving", "205", "", "125", ""],
+        ["Repairs", "305", "400", "225", "175"],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (x, label) in [48., 235., 325., 415., 505.].into_iter().zip(row) {
+            if !label.is_empty() {
+                input.words.push(word(label, x, 114. + 20. * i as f32, 10.));
+            }
+        }
+    }
+    for y in [60., 80., 100., 120., 140., 160.] {
+        input.rules.push(Rect::new(40., y, 500., 0.));
+    }
+    let parsed = document(vec![input.clone()]);
+    assert!(parsed.stats.accounted());
+    let table = parsed
+        .elements
+        .iter()
+        .find(|e| e.role == Role::Table)
+        .unwrap();
+    let cell = |r, c| {
+        table
+            .cells
+            .iter()
+            .find(|e| e.row == r && e.col == c)
+            .unwrap()
+    };
+    assert_eq!((table.rows, table.cols), (5, 5));
+    for (col, label) in [(1, "Billed"), (3, "Received")] {
+        let group = cell(0, col);
+        assert_eq!((group.text.as_str(), group.colspan), (label, 2));
+        assert!(group.header && cell(1, col).header);
+    }
+    assert!(cell(3, 2).words.is_empty() && cell(3, 4).words.is_empty());
+    assert_eq!(cell(3, 3).text, "125");
+
+    let accepted = |page: &PageInput| {
+        let stats = text::DocStats::measure(std::iter::once(page));
+        let ctx = text::Ctx {
+            page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let grid = lattice::grids(page, &[]).pop().unwrap();
+        tables::measured(&ctx, &grid, &vec![true; page.words.len()]).is_some()
+    };
+    assert!(accepted(&input));
+    // A sign on a separate baseline must not disappear into the label.
+    let mut detached = input.clone();
+    detached.words.push(word("-", 176., 117., 10.));
+    assert!(!accepted(&detached));
+
+    // A first record of four-digit amounts cannot establish a header.
+    let mut amounts = input.clone();
+    for w in &mut amounts.words {
+        if w.text == "Fees" || w.text == "Costs" {
+            w.text = "2025".into();
+        }
+    }
+    assert!(!accepted(&amounts));
+
+    // An amount between tracks has no stable owner.
+    let amount = input.words.iter_mut().find(|w| w.text == "125").unwrap();
+    amount.bbox.x = 367.;
+    assert!(!accepted(&input));
+}

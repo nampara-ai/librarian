@@ -9,6 +9,7 @@ mod panels;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
+mod tiers;
 mod tracks;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
@@ -326,7 +327,7 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
             .iter()
             .map(|words| lines_from(ctx, words))
             .collect();
-        return series::read(ctx, grid, &bands);
+        return series::read(ctx, grid, &bands).or_else(|| tiers::read(ctx, grid, &bands));
     }
     let mut table = ruled(ctx, grid, available, inside)?;
     drop_empty_tracks(&mut table);
@@ -737,6 +738,17 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
     }
     // Rules that frame sections rather than rows leave tall bands full of lines.
     let band_lines: Vec<Vec<Line>> = band_words.iter().map(|w| lines_from(ctx, w)).collect();
+    // Scanned pages skip the early native record readers.
+    if ctx.page.regions.is_none()
+        && inside.iter().any(|&id| {
+            let word = ctx.word(id);
+            word.hidden || matches!(word.origin, super::Origin::Ocr | super::Origin::OcrLayer)
+        })
+        && let Some(table) = tiers::read(ctx, grid, &band_lines)
+        && table.words().count() == inside.len()
+    {
+        return Some(table);
+    }
     let total_lines: usize = band_lines.iter().map(Vec::len).sum();
     let row_ruled = used.len() >= 3 && used.len() * 5 >= total_lines * 2;
     if !row_ruled {
