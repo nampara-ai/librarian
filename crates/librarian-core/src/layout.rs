@@ -499,6 +499,9 @@ pub struct PageInput {
     pub unopened: bool,
     #[serde(skip)]
     pub enclosed: u32,
+    /// Letters printed on different letters.
+    #[serde(skip)]
+    pub mixed: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

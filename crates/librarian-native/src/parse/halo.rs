@@ -15,6 +15,11 @@ const NEXT: f32 = 0.02;
 /// glyph that stands for several letters, such as "LL" or "ppen", into one part
 /// for each, and gives all of them the origin of the glyph.
 const COVERED: f32 = 0.5;
+/// Two different letters stand on each other when their boxes share this much of
+/// the area that both take up.
+const MIXED: f32 = 0.6;
+/// The letters of one glyph at most.
+const GLYPH: usize = 3;
 
 /// A character as it was painted.
 #[derive(Clone)]
@@ -37,6 +42,20 @@ pub struct Halo {
     painted: Vec<(Copy, usize)>,
     /// The character after the one that was last found again.
     next: Option<usize>,
+    /// Letters and digits printed on different ones. Two texts in one place are
+    /// a mixture that no reader can trust.
+    pub mixed: u32,
+}
+
+fn alike(a: &Rect, b: &Rect) -> bool {
+    [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
+        .iter()
+        .all(|d| d.abs() < 0.001)
+}
+
+/// Other scripts have signs that are drawn over the letter before them.
+fn plain(c: char) -> bool {
+    c.is_ascii_digit() || c.is_uppercase() || c.is_lowercase()
 }
 
 impl Halo {
@@ -64,12 +83,8 @@ impl Halo {
         let (old, word) = &self.painted[at];
         // Two letters of one glyph, such as the ligature "ff", follow each other
         // and are alike in everything.
-        let (a, b) = (&old.bbox, &new.bbox);
-        let alike = [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
-            .iter()
-            .all(|d| d.abs() < 0.001);
-        let ligature = old.index + 1 == new.index && alike && ink(old.index) == ink(new.index);
-        if ligature {
+        let next = old.index + 1 == new.index && alike(&old.bbox, &new.bbox);
+        if next && ink(old.index) == ink(new.index) {
             return None;
         }
         self.next = Some(at + 1);
@@ -77,6 +92,20 @@ impl Halo {
     }
 
     pub fn add(&mut self, copy: Copy, word: usize) {
+        let last = &self.painted[self.painted.len().saturating_sub(REACH)..];
+        let on = |old: &Copy| {
+            let shared = old.bbox.intersection_area(&copy.bbox);
+            let glyph = copy.index - old.index < GLYPH && alike(&old.bbox, &copy.bbox);
+            old.text != copy.text
+                && plain(old.text)
+                && old.under == copy.under
+                && shared > 0.0
+                && shared >= MIXED * (old.bbox.area() + copy.bbox.area() - shared)
+                && !glyph
+        };
+        if plain(copy.text) && last.iter().any(|(old, _)| on(old)) {
+            self.mixed += 1;
+        }
         self.painted.push((copy, word));
     }
 }
@@ -203,6 +232,16 @@ mod tests {
             assert!(halo.first(&new, |_| Some([0; 3])).is_none());
             halo.add(new, 1);
         }
+        assert_eq!(halo.mixed, 0);
+        // Without the box both can be seen, and neither can be read.
+        let mut halo = Halo::default();
+        for (index, text) in "2019202".chars().enumerate() {
+            let new = copy(index, text, None);
+            if halo.first(&new, |_| Some([0; 3])).is_none() {
+                halo.add(new, 0);
+            }
+        }
+        assert_eq!(halo.mixed, 1);
     }
 
     #[test]

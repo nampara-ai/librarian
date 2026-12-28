@@ -1739,6 +1739,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             ));
         }
     }
+    if page.mixed > 0 {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "{} letter(s) are printed on other letters; a word or number there may be a mixture of two",
+            page.mixed
+        ));
+    }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {
             (RasterStatus::Unread, _) => (Tier::Ocr, "image region has not been read by local OCR"),

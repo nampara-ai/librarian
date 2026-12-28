@@ -2412,13 +2412,13 @@ fn mine_with(
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
+        if !studio {
+            covers.survey(&mut page, display);
+        }
         let Ok(text) = page.text() else {
             pages.push(unopened(pdf, index));
             continue;
         };
-        if !studio {
-            covers.survey(&page, display);
-        }
         let mut beneath: Vec<(usize, usize)> = Vec::new();
         let mut severed: Vec<usize> = Vec::new();
         let chars = text.chars();
@@ -2664,7 +2664,8 @@ fn mine_with(
             let Ok(bounds) = character.tight_bounds() else {
                 continue;
             };
-            let bbox = to_rect(bounds);
+            let away = covers.away(&character);
+            let bbox = away.back(to_rect(bounds));
             if !bbox.finite() {
                 continue;
             }
@@ -2678,7 +2679,8 @@ fn mine_with(
             let hidden = unpainted(&character);
             let single =
                 !studio && !hidden && !librarian_core::layout::bidi::kind(c).right_to_left();
-            let origin = character.origin().ok().map(|(x, y)| (x.value, y.value));
+            let origin = character.origin().ok();
+            let origin = origin.map(|(x, y)| away.origin((x.value, y.value)));
             let under = (!forms::boxed(c))
                 .then(|| covers.over(&character, &bbox, hidden))
                 .flatten();
@@ -2768,6 +2770,7 @@ fn mine_with(
             // of neighbouring letters touch; a clear gap between them is a
             // word space the file left implicit.
             let cell = character.loose_bounds().map(&to_rect).ok();
+            let cell = cell.map(|cell| away.back(cell));
             if let (Some(p), Some(cell)) = (current.as_ref(), cell.as_ref())
                 && !p.rotated
                 && cell.overlap_y(&p.bbox) > 0.0
@@ -2938,7 +2941,8 @@ fn mine_with(
         }
         flush(&mut current, &mut words, line);
 
-        covers.confirm(&page, width, height, &mut words, &beneath);
+        covers.settle(&page);
+        let mixed = painted.mixed + covers.confirm(&page, width, height, &mut words, &beneath);
         covers::rejoin(&severed, &mut words, &mut cells, &mut marks, &mut pale);
         let vast = !studio && covers.doubtful(&page, &words, &mut pale);
         if vast {
@@ -3062,6 +3066,7 @@ fn mine_with(
             frames: added.fills,
             unopened: false,
             enclosed,
+            mixed,
             links,
             text_chars,
             bad_chars,

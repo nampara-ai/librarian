@@ -26,6 +26,11 @@ const LOW: f32 = 0.6;
 const HIGH: f32 = 2.2;
 const REPLACED: f32 = 0.3;
 const SAME: f32 = 0.6;
+/// PDFium leaves out a letter that equals one of the last seven, has the same
+/// font and stands within 0.07 of the type size of it. A text printed on a box
+/// over an older one would lose the letters that both have in the same place.
+/// While the letters are read, such a text is moved by this share of its size.
+const APART: f32 = 0.1;
 
 #[derive(Debug, Clone, Copy)]
 struct Cover {
@@ -47,12 +52,45 @@ enum Ground {
     Mixed,
 }
 
+/// How far a text was moved, on the page and as displayed.
+#[derive(Debug, Clone, Copy)]
+struct Shift {
+    page: (f32, f32),
+    shown: (f32, f32),
+}
+
+/// The part of the shift of a text that belongs to the place of one letter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Away(Option<Shift>);
+
+impl Away {
+    pub fn back(&self, rect: Rect) -> Rect {
+        match self.0 {
+            Some(shift) => Rect::new(
+                rect.x - shift.shown.0,
+                rect.y - shift.shown.1,
+                rect.w,
+                rect.h,
+            ),
+            None => rect,
+        }
+    }
+
+    pub fn origin(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        match self.0 {
+            Some(shift) => (x - shift.page.0, y - shift.page.1),
+            None => (x, y),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Covers {
     grounds: Vec<(Rect, Ground)>,
     boxes: Vec<Cover>,
     texts: Vec<Text>,
     order: HashMap<[u32; 4], usize>,
+    away: HashMap<[u32; 4], Shift>,
     paths: usize,
 }
 
@@ -243,14 +281,110 @@ impl Covers {
         })
     }
 
-    pub fn survey(&mut self, page: &PdfPage<'_>, display: Display) {
+    pub fn survey(&mut self, page: &mut PdfPage<'_>, display: Display) {
         self.walk(page.objects().iter(), &mut Vec::new(), &display, 0);
         if self.boxes.is_empty() {
             self.texts.clear();
         }
+        let replacing = self.replacing();
+        if !replacing.is_empty() {
+            // Otherwise PDFium writes the page anew after each move.
+            page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
+            let mut chain = Vec::new();
+            texts(
+                page.objects().iter(),
+                &mut chain,
+                &mut 0,
+                0,
+                &mut |at, object, chain| {
+                    if replacing.contains(&at) {
+                        self.shift(at, object, chain, &display);
+                    }
+                },
+            );
+        }
         for (at, text) in self.texts.iter().enumerate() {
             self.order.insert(text.key, at);
         }
+    }
+
+    /// The texts printed on a box over an older text.
+    fn replacing(&self) -> HashSet<usize> {
+        let mut found = HashSet::new();
+        for cover in self.boxes.iter().filter(|cover| !cover.seen) {
+            let (old, new) = self.texts.split_at(cover.before);
+            let on = |text: &&Text| meets(&cover.rect, &text.rect);
+            let old: Vec<&Text> = old.iter().filter(on).collect();
+            for (at, text) in new.iter().enumerate().filter(|(_, text)| on(text)) {
+                if old.iter().any(|old| meets(&old.rect, &text.rect)) {
+                    found.insert(cover.before + at);
+                }
+            }
+        }
+        found
+    }
+
+    fn shift(
+        &mut self,
+        at: usize,
+        object: &mut PdfPageObject<'_>,
+        chain: &[PdfMatrix],
+        display: &Display,
+    ) {
+        let Some(size) = object.as_text_object().map(|text| text.scaled_font_size()) else {
+            return;
+        };
+        let up = APART * size.value.abs();
+        if object
+            .translate(PdfPoints::ZERO, PdfPoints::new(up))
+            .is_err()
+        {
+            return;
+        }
+        let Ok(bounds) = object.bounds() else {
+            return;
+        };
+        let (from, to) = (apply(chain, 0.0, 0.0), apply(chain, 0.0, up));
+        let (first, last) = (display.point(from.0, from.1), display.point(to.0, to.1));
+        self.texts[at].key = key(&bounds);
+        self.away.insert(
+            key(&bounds),
+            Shift {
+                page: (to.0 - from.0, to.1 - from.1),
+                shown: (last.0 - first.0, last.1 - first.1),
+            },
+        );
+    }
+
+    /// How far the letter stands from its place because its text was moved.
+    pub fn away(&self, character: &PdfPageTextChar<'_>) -> Away {
+        if self.away.is_empty() {
+            return Away::default();
+        }
+        let bounds = character.text_object().and_then(|object| object.bounds());
+        Away(bounds.ok().and_then(|b| self.away.get(&key(&b)).copied()))
+    }
+
+    /// Moves the texts back to their places after the letters have been read.
+    pub fn settle(&mut self, page: &PdfPage<'_>) {
+        if self.away.is_empty() {
+            return;
+        }
+        let away = std::mem::take(&mut self.away);
+        texts(
+            page.objects().iter(),
+            &mut Vec::new(),
+            &mut 0,
+            0,
+            &mut |_, object, _| {
+                let moved = object.bounds().is_ok_and(|b| away.contains_key(&key(&b)));
+                let size = object.as_text_object().map(|text| text.scaled_font_size());
+                if let Some(size) = size.filter(|_| moved) {
+                    let down = -APART * size.value.abs();
+                    let _ = object.translate(PdfPoints::ZERO, PdfPoints::new(down));
+                }
+            },
+        );
     }
 
     fn walk<'a>(
@@ -504,6 +638,8 @@ impl Covers {
         }
     }
 
+    /// Sets aside the words that a box hides. Returns the number of those that
+    /// can be seen although another text is printed on them.
     pub fn confirm(
         &self,
         page: &PdfPage<'_>,
@@ -511,9 +647,9 @@ impl Covers {
         height: f32,
         words: &mut [Word],
         beneath: &[(usize, usize)],
-    ) {
+    ) -> u32 {
         if beneath.is_empty() {
-            return;
+            return 0;
         }
         let sheet = beneath
             .iter()
@@ -525,25 +661,47 @@ impl Covers {
             .filter(|at| !buried.contains(at) && !words[*at].hidden)
             .map(|at| words[at].bbox)
             .collect();
+        let mut mixed = 0;
         for &(at, cover) in beneath {
             let (word, cover) = (&mut words[at], &self.boxes[cover]);
+            let over = visible.iter().map(|b| b.intersection_area(&word.bbox));
+            let replaced = over.sum::<f32>() >= REPLACED * word.bbox.area();
             let hides = || {
                 let pixels = sheet.as_ref()?.pixels(&shared(&word.bbox, &cover.rect));
                 if let Some(ink) = uniform(&pixels) {
                     return Some(!word.hidden || ink.iter().all(|part| *part <= DARK));
                 }
-                let over: f32 = visible
-                    .iter()
-                    .map(|b| b.intersection_area(&word.bbox))
-                    .sum();
                 let same = pixels.iter().filter(|p| alike(p, &cover.ink)).count();
-                Some(
-                    !word.hidden
-                        && over >= REPLACED * word.bbox.area()
-                        && same as f32 >= SHOWN * pixels.len() as f32,
-                )
+                Some(!word.hidden && replaced && same as f32 >= SHOWN * pixels.len() as f32)
             };
             word.excluded = (cover.seen || hides() == Some(true)).then_some(Exclusion::Covered);
+            mixed += u32::from(word.excluded.is_none() && !word.hidden && replaced);
+        }
+        mixed
+    }
+}
+
+/// Visits the texts in the order of `Covers::walk`, with their number.
+fn texts<'a>(
+    objects: impl Iterator<Item = PdfPageObject<'a>>,
+    chain: &mut Vec<PdfMatrix>,
+    count: &mut usize,
+    depth: usize,
+    visit: &mut dyn FnMut(usize, &mut PdfPageObject<'_>, &[PdfMatrix]),
+) {
+    for mut object in objects {
+        if matches!(object, PdfPageObject::Text(_)) {
+            if object.bounds().is_ok() {
+                visit(*count, &mut object, chain);
+                *count += 1;
+            }
+        } else if let Some(form) = object.as_x_object_form_object()
+            && depth < DEPTH
+            && let Ok(matrix) = object.matrix()
+        {
+            chain.push(matrix);
+            texts(form.iter(), chain, count, depth + 1, visit);
+            chain.pop();
         }
     }
 }
