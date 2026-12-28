@@ -550,11 +550,6 @@ pub fn verify(
         "Duplicate or invalid inventory member"
     );
     let base = checksum(&r["base_blake3"])?;
-    let files = scan(dir, &r, true)?;
-    ensure!(
-        files == expected,
-        "Edition paths, sizes or checksums differ from inventory"
-    );
     let mut marks_current = None;
     if let Some(path) = project {
         let p = Project::open_archive(path)?;
@@ -568,7 +563,7 @@ pub fn verify(
         if r.get("review_blake3").is_some() {
             // Replay the exact questions and the marks as they stood at publication.
             // A later bookmark can prevent acceptance without invalidating the evidence.
-            let (sheet, _) = p.review_with_history(Some(dir))?;
+            let (sheet, _) = p.review_pinned(Some(dir), Some(&receipt_blake3))?;
             let mut patch = p.template();
             let marks = checksum(&r["mark_revision"])?;
             marks_current = Some(sheet.mark_revision == marks);
@@ -586,6 +581,33 @@ pub fn verify(
             );
         }
     }
+    // Replay reads only bounded, pinned proposal files. Walk the whole
+    // inventory afterwards so replacing an image or adding a member while
+    // the project opens cannot pass on a stale digest. Hash large assets once.
+    let files = scan(dir, &r, true)?;
+    ensure!(
+        files == expected,
+        "Edition paths, sizes or checksums differ from inventory"
+    );
+    // A large image set may take time to read. Reopen the small mutable
+    // files by path so a replaced Markdown or proposal file is noticed.
+    storage::check_dir(dir)?;
+    if project.is_some() {
+        for m in files.iter().filter(|m| !m.path.starts_with("assets/")) {
+            let mut file = storage::regular(&dir.join(&m.path))?;
+            ensure!(
+                file.metadata()?.len() == m.bytes && stream_digest(&mut file)? == m.blake3,
+                "Edition member changed during verification: {}",
+                m.path
+            );
+        }
+    }
+    let mut receipt = storage::regular(&dir.join("receipt.json"))?;
+    ensure!(
+        receipt.metadata()?.len() <= review::RECEIPT_LIMIT
+            && stream_digest(&mut receipt)? == receipt_blake3,
+        "Edition receipt changed during verification"
+    );
     Ok(Verification {
         receipt_blake3,
         files: files.len(),
