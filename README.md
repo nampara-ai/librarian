@@ -509,6 +509,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Highlighted code.** A bold keyword inside fixed-width text need not start a new block. In a detected code area, the reader can retain indentation across font changes when the characters share a measured advance and each deeper level follows a visible opening delimiter.
 
+**Conflicting spellings.** On a noisy hidden text layer, a local reading and the embedded text can agree at one position and disagree at another. For a one-to-one overlap the reader can retain a repeated alphabetic spelling when the competing reading is weak and lacks the same support. It keeps the alternative as a conflict. This check does not apply to numbers or change the stored words.
+
 **Text around a central illustration.** When separate paragraphs wrap around a group of pictures, the reader can finish the text on each side before placing the pictures and their short captions. If a picture sits against an outside margin, or a block cannot be assigned to one side or to the pictures, the normal reading order stays in use.
 
 **Carried column headings.** A sheet can begin with column labels from a previous schedule and then start a different schedule. When both sets have separate underlines and a caption between them, keep the earlier labels in their own table and place the caption before the second table. A word above a tall label needs support from the same column in the earlier heading. Ambiguous groupings retain the original reading.

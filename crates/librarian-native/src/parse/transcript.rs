@@ -150,6 +150,59 @@ fn split_number(
     rest.is_empty().then_some(first..end)
 }
 
+// A word corroborated at a separate position on this page is evidence
+// against replacing the same spelling with one weak reading. Keep the
+// two source slots and the disagreement. This is not a new agreement.
+fn repeated_words(
+    old: &[librarian_core::layout::Word],
+    new: &mut [librarian_core::layout::Word],
+    paired: &[Option<usize>],
+    pairs: &[usize],
+    same: &[Option<usize>],
+) {
+    fn stem(text: &str) -> Option<&str> {
+        let word = text.trim_end_matches(['.', ',', ';', ':', '?', '!']);
+        (word.chars().take(3).count() == 3 && word.chars().all(char::is_alphabetic)).then_some(word)
+    }
+    let mut known = std::collections::BTreeMap::new();
+    for (j, &slot) in same.iter().enumerate() {
+        if let Some(i) = slot
+            && pairs[j] == 1
+            && new[j].excluded.is_none()
+            && let Some(word) = stem(&old[i].text)
+        {
+            known.entry(word).or_insert(old[i].bbox);
+        }
+    }
+    if known.is_empty() {
+        return;
+    }
+    for (i, &other) in paired.iter().enumerate() {
+        let Some(j) = other else { continue };
+        let a = &old[i];
+        let b = &mut new[j];
+        if !a.hidden
+            || pairs[j] != 1
+            || same[j].is_some()
+            || b.excluded.is_some()
+            || b.confidence >= 0.9
+            || anomaly(&a.text)
+            || a.bbox.intersection_area(&b.bbox) < 0.5 * a.bbox.area().max(b.bbox.area())
+        {
+            continue;
+        }
+        if let Some(word) = stem(&a.text)
+            && let Some(elsewhere) = known.get(word)
+            && elsewhere.intersection_area(&a.bbox) == 0.
+            && let Some(candidate) = stem(&b.text)
+            && !known.contains_key(candidate)
+            && a.text[word.len()..] == b.text[candidate.len()..]
+        {
+            b.excluded = Some(Exclusion::OcrConflict(i as u32));
+        }
+    }
+}
+
 fn align(page: &mut PageInput, first: usize) -> bool {
     let (old, new) = page.words.split_at_mut(first);
     let mut trust = 0.;
@@ -252,6 +305,7 @@ fn align(page: &mut PageInput, first: usize) -> bool {
             new[j].excluded = Some(Exclusion::OcrConflict(i as u32));
         }
     }
+    repeated_words(old, new, &paired, &pairs, &same);
     let mut next = first;
     let slots: Vec<usize> = same
         .iter()
