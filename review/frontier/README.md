@@ -258,6 +258,31 @@ In the first pair the sign raises the amounts that are fully right from 6,257 to
 
 The branch `codex/ledger-records-20261227` has a finer approach to the same question (6894428, `review/records/arbitration`). It decides region by region with evidence from the page. We have not checked it.
 
+## The heading tree of two colleagues, 2026-12-28
+
+Linnaeus and Bob Ross built a heading tree with parents, extents and cross-references, a fuller reading of PDF bookmarks, described status icons from HTML, TIFF pages with unequal resolution and tiled LZW images (d687209, d965002, 1a03b67, 85b3fcc, 595eb11). Their commits are merged under their names. We checked them on files of our own.
+
+**Files with bookmarks.** 62 tagged web files hold 768 headings that their authors marked. Both programs find 75.0 % of them. On the files with bookmarks the right parent rises from 77.1 % of the headings found to 85.5 %. Six files gain and none loses. This part is taken as it is.
+
+**Files without bookmarks.** Their pass also weighs type, counters and indentation where the author set no bookmarks. We removed the bookmarks of 54 other web files and used them as the answers.
+
+| Levels from | Right parent | Mean of the files | Right path from the top |
+| --- | --- | --- | --- |
+| The style of the heading, as before | 69.2 % | 73.2 % | 62.9 % |
+| The ordered-tree pass | 69.9 % | 70.8 % | 65.7 % |
+
+The pass is better on 8 files and worse on 11. Its evidence from decimal numbers was right 27 times and wrong never, but all 27 headings stand in one data sheet. Its evidence from type was right 13 times and wrong 40 times. We left it out where fewer than three headings match a bookmark. There the levels come from the style, and the tree, the extents and the references follow these levels.
+
+**Icons in HTML.** On 577 office and HTML files, 40 changed. Descriptions of icons are now read. Some of them are noise, such as "line" or "next page". Two faults were repaired: a description was joined to the next word ("flagNew Zealand"), and a picture between two list items ended the list.
+
+## Two rules for records that were not built, 2026-12-28
+
+The records of annual reports were compared with the annotations of FinTabNet.c, on the development companies only.
+
+**Sections after a total.** Of 1,584 amounts with a wrong section, 769 stand below a total at which the program ends the section. The annotation continues the section there: 606 of the amounts follow the total, and 163 are totals themselves. In print, the row after a total often belongs to the whole table. Nothing on the page decides it, so the program keeps its reading. A rule fitted to the annotation would raise the score and tell the reader nothing.
+
+**Bare years as sections.** A row that holds only "2017" can head the rows below it. In the annual reports 262 amounts in 5 tables would gain from such a rule. Among 5,183 tables from web pages one such row exists, and it does head the rows below. Among 317 tables of our kept set four exist, and none of them does. The rule was left out.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
