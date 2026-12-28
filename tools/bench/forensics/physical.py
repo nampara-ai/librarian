@@ -637,9 +637,9 @@ def schedule(page, ls, cluster, lower):
     held = []
     unusual_signs = []
     positions = {r.index for r, _ in chosen}
-    left = min(slots[0].left for _, slots in chosen if slots[0])
+    body_left = min(slots[0].left for _, slots in chosen if slots[0])
     for row, slots in chosen:
-        extra = wrapped(ls, row, em, left, positions, page["rules"])
+        extra = wrapped(ls, row, em, body_left, positions, page["rules"])
         label = extra + row.label
         ordinal = []
         if (
@@ -748,7 +748,7 @@ def schedule(page, ls, cluster, lower):
     # Preserve possible missing operands and suspended punctuation for review.
     for i in range(first.index + 1, chosen[-1][0].index):
         if i not in positions and any(
-            w.x >= left and parse(w.t) and parse(w.t)[0] is not None for w in ls[i]
+            w.x >= body_left and parse(w.t) and parse(w.t)[0] is not None for w in ls[i]
         ):
             held.append(ids(ls[i]))
     return dict(
