@@ -127,6 +127,28 @@ impl Library {
     pub fn open(root: &Path) -> Result<Self> {
         Self::open_with(root, Access::Native)
     }
+    /// Inspect a saved edition without initializing a library or running migrations.
+    pub fn open_for_review(root: &Path) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        let root = root
+            .canonicalize()
+            .context("Cannot locate library for review")?;
+        check_library_folder(&root)?;
+        let db = Connection::open_with_flags(
+            root.join("library.sqlite3"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .context("Cannot open library for review")?;
+        db.busy_timeout(Duration::from_secs(15))?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        check_workspace(&db)?;
+        Ok(Self {
+            root,
+            db,
+            access: Access::Native,
+            tables: Default::default(),
+        })
+    }
     pub fn open_for_gui(root: &Path, trusted_profile: bool) -> Result<Self> {
         if trusted_profile {
             return Self::open_with(root, Access::LaunchProfile);

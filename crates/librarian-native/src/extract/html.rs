@@ -12,8 +12,32 @@ fn omitted(e: ElementRef<'_>) -> bool {
     )
 }
 
-fn local_image(root: Option<&Path>, src: &str) -> Option<image::DynamicImage> {
-    let root = root?;
+const MANAGED_DIRS: [&str; 4] = ["assets", "originals", "engines", ".librarian-work"];
+
+struct ImageRoots {
+    source: PathBuf,
+    managed: [PathBuf; MANAGED_DIRS.len()],
+}
+
+// The source tree can contain another library or start inside one. A folder
+// named "assets" alone is common in ordinary HTML exports.
+fn in_library_storage(path: &Path) -> bool {
+    path.ancestors().skip(1).any(|dir| {
+        dir.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                MANAGED_DIRS
+                    .iter()
+                    .any(|entry| name.eq_ignore_ascii_case(entry))
+            })
+            && dir.parent().is_some_and(|root| {
+                root.join("library.sqlite3").is_file() || root.join("librarian.sqlite").is_file()
+            })
+    })
+}
+
+fn local_image(roots: Option<&ImageRoots>, src: &str) -> Option<image::DynamicImage> {
+    let roots = roots?;
     if src.is_empty()
         || src.contains([':', '\\'])
         || !Path::new(src).components().all(|c| {
@@ -25,8 +49,14 @@ fn local_image(root: Option<&Path>, src: &str) -> Option<image::DynamicImage> {
     {
         return None;
     }
-    let path = root.join(src).canonicalize().ok()?;
-    if !path.starts_with(root) || !path.is_file() {
+    let requested = roots.source.join(src);
+    let path = requested.canonicalize().ok()?;
+    if !path.starts_with(&roots.source)
+        || roots.managed.iter().any(|dir| path.starts_with(dir))
+        || !path.is_file()
+        || in_library_storage(&path)
+        || (requested != path && in_library_storage(&requested))
+    {
         return None;
     }
     image::open(path).ok()
@@ -220,16 +250,20 @@ pub(super) fn extract(
     config: &Config,
 ) -> Result<()> {
     let source_path = PathBuf::from(library.job(job)?.source);
-    let source_folder =
+    let image_roots =
         if library.gui() || crate::pipeline::selected::Source::load(library, job)?.is_some() {
             None
         } else {
-            Some(
-                source_path
+            Some(ImageRoots {
+                source: source_path
                     .parent()
                     .unwrap_or(Path::new("."))
                     .canonicalize()?,
-            )
+                managed: MANAGED_DIRS.map(|name| {
+                    let dir = library.root.join(name);
+                    dir.canonicalize().unwrap_or(dir)
+                }),
+            })
         };
     let source = bounded_read(path, 32 * 1024 * 1024)?;
     let doc = Html::parse_document(&source);
@@ -578,7 +612,7 @@ pub(super) fn extract(
                         .attr("src")
                         .or_else(|| item.attr("data-src"))
                         .unwrap_or_default();
-                    let content = if let Some(image) = local_image(source_folder.as_deref(), src) {
+                    let content = if let Some(image) = local_image(image_roots.as_ref(), src) {
                         let asset = save_image(library, &image)?;
                         visuals.push(Visual {
                             asset: asset.clone(),

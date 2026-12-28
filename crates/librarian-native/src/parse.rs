@@ -2206,8 +2206,9 @@ fn mine_with(
         };
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
+        let number = index as u32 + 1;
         if !studio {
-            form = forms::survey(&page, display, index as u32 + 1)?;
+            form = forms::survey(&page, display, number)?;
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2619,7 +2620,7 @@ fn mine_with(
         let mut input = PageInput {
             tags,
             regions: None,
-            number: index as u32 + 1,
+            number,
             pdf_to_view: Some(display.matrix()),
             width,
             height,
@@ -2629,6 +2630,7 @@ fn mine_with(
             list_markers: vec![],
             markers_checked: false,
             overlays,
+            omitted_printable_widgets: (form.omitted_widgets > 0).then_some(form.omitted_widgets),
             rules: drawn.rules,
             fills: drawn.fills,
             tones: drawn.tones,

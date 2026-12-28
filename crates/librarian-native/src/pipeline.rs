@@ -242,17 +242,21 @@ async fn process(
     };
     let profile = if positioned {
         format!(
-            "layout-v7/{}/{}/{}",
+            "layout-v8/{}/{}/{}",
             config.processing.ocr,
             config.processing.ocr_language,
             local_reader
                 .as_ref()
                 .map_or("unavailable", |reader| reader.name())
         )
-    } else if matches!(format.as_str(), "csv" | "tsv" | "html" | "xhtml" | "htm") {
+    } else if matches!(format.as_str(), "html" | "xhtml" | "htm") {
+        "extract-html-v4".into()
+    } else if matches!(format.as_str(), "csv" | "tsv") {
         "extract-v3".into()
+    } else if matches!(format.as_str(), "md" | "markdown") {
+        "extract-markdown-v3".into()
     } else if format == "docx" {
-        "extract-docx-v5".into()
+        "extract-docx-v6".into()
     } else {
         extract::EXTRACT_VERSION.into()
     };
@@ -998,7 +1002,7 @@ async fn interpret(
             if !blocks.is_empty() {
                 observation.blocks = blocks;
             } else if observation.blocks.is_empty() {
-                observation.blocks.push(extract::segment(
+                let mut fallback = extract::segment(
                     &format!("unresolved-{scope}"),
                     observation.page,
                     0,
@@ -1009,7 +1013,15 @@ async fn interpret(
                         caption: String::new(),
                         description: String::new(),
                     },
-                ));
+                );
+                // The fast editor stores Markdown and retains evidence, while
+                // the ordinary editor can also consult the typed figure.
+                for source in &mut fallback.evidence {
+                    source.asset = Some(visual.asset.clone());
+                    source.element = Some(format!("visual-{scope}-{index}"));
+                    source.role = Some(librarian_core::layout::Role::Picture);
+                }
+                observation.blocks.push(fallback);
             }
         } else {
             let mut description = String::new();

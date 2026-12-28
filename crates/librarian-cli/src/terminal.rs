@@ -295,6 +295,10 @@ fast pipeline: the rounds and commands of each section, the sections a
 check did not confirm, and the words kept, repaired, replaced, removed
 and added.
 
+For documents marked ! (needs review), the document menu and the result
+screen offer Review notes. It shows findings and source coverage even
+when the Markdown contains only the body.
+
 LIMITS
 
 A document that reaches its request, token or cost ceiling stops and
@@ -398,7 +402,8 @@ COMMAND LINE
 parse FILE|FOLDER -o FOLDER [--ocr=off] · clean SOURCE -o FOLDER · status
 search QUERY · passage JOB BLOCK [--find TEXT] [--open-original]
         [--source-image N | --cell-image N] [--open-image]
-show ID · pages ID · print ID · changes ID · doctor
+show ID · review JOB · pages ID · print ID · changes ID · doctor
+--json review JOB    All findings and zero-based passage indices
 export ID --output FOLDER [--format md|txt|okf] [--create-output]
 budget ID · budget ID --max-requests N --resume --start
 Run librarian --help for every command. The complete reference is the
@@ -773,6 +778,9 @@ fn document_menu(
     if job.output.is_some() {
         choices.push(("open", "Read the result".into()));
     }
+    if status == "needs_review" {
+        choices.push(("review", "Review notes".into()));
+    }
     if matches!(status, "complete" | "needs_review") {
         choices.push(("export", "Export this edition".into()));
     }
@@ -838,6 +846,7 @@ fn document_menu(
                 )?;
             }
         }
+        "review" => review_notes(terminal, library, job.id)?,
         "export" => {
             use librarian_native::export::edition::{Format, export};
             let formats = [Format::Md, Format::Txt, Format::Okf];
@@ -1095,6 +1104,9 @@ pub(crate) fn finished_screen(
         if job.output.is_some() {
             choices.push(("open", "Read the result"));
         }
+        if job.status == "needs_review" {
+            choices.push(("review", "Review notes"));
+        }
         if has_changes(library, id)? {
             choices.push(("changes", "Read what the cleaning changed"));
         }
@@ -1127,6 +1139,7 @@ pub(crate) fn finished_screen(
                     )?;
                 }
             }
+            "review" => review_notes(terminal, library, id)?,
             "changes" => {
                 let report = librarian_native::fast::report(library, id)?;
                 ui::notice(
@@ -1166,6 +1179,12 @@ pub(crate) fn has_changes(library: &Library, id: i64) -> Result<bool> {
         |row| row.get(0),
     )?;
     Ok(cleaned > 0)
+}
+
+fn review_notes(terminal: &mut ratatui::DefaultTerminal, library: &Library, id: i64) -> Result<()> {
+    let body = crate::review_output(library, id, false)
+        .unwrap_or_else(|error| ui::clean(&format!("Could not read review notes. {error:#}")));
+    ui::notice(terminal, &format!("Review notes · #{id}"), &body)
 }
 
 fn diagnostics(terminal: &mut ratatui::DefaultTerminal, library: &Library, id: i64) -> Result<()> {

@@ -1964,6 +1964,7 @@ dependencies = [
  "hyper-util",
  "image",
  "indicatif",
+ "libc",
  "librarian-core",
  "librarian-native",
  "ratatui",

@@ -51,9 +51,15 @@ pub struct PhraseProbe {
 enum ProbeKind {
     Spelling,
     Margin,
+    Raised,
 }
 
 impl PhraseProbe {
+    /// A tiny mark must be read as a complete word between both anchors.
+    pub fn raised(self) -> bool {
+        self.kind == ProbeKind::Raised
+    }
+
     pub fn slot(self) -> usize {
         self.slot as usize
     }
@@ -65,6 +71,7 @@ impl PhraseProbe {
                 ProbeKind::Spelling => spelling::plausible_reading(&w.text, reading),
                 // Reject even a second difference. Context never gets a vote.
                 ProbeKind::Margin => w.text.strip_prefix('[') == Some(reading),
+                ProbeKind::Raised => false,
             })
     }
 }
@@ -145,6 +152,70 @@ pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u
                 spare -= 1;
             }
         }
+        // A small raised mark alone has too little context. Only spend
+        // leftover capacity and never displace an ordinary line check.
+        for block in &map.blocks {
+            if spare == 0 {
+                break;
+            }
+            let n = block.element.page;
+            if !selected(n) {
+                continue;
+            }
+            let Some(p) = n.checked_sub(1).and_then(|i| pages.get(i as usize)) else {
+                continue;
+            };
+            if p.raster_regions.len() > 1024 || p.images.len() > 32 {
+                continue;
+            }
+            for id in raised_slots(p, block) {
+                let crops = out.get(&n).map(Vec::as_slice).unwrap_or_default();
+                if spare == 0 || crops.len() >= MAX_GROUPS {
+                    break;
+                }
+                let i = id as usize;
+                let mark = p.words[i].bbox;
+                let before = &p.words[i - 1];
+                let after = &p.words[i + 1];
+                let em = before.size.min(after.size);
+                if !(4.0..=36.0).contains(&em)
+                    || before.bbox.right() > after.bbox.x
+                    || !p
+                        .images
+                        .iter()
+                        .any(|r| r.area() >= 0.4 * p.width * p.height && r.contains_center(&mark))
+                    || p.raster_regions
+                        .iter()
+                        .any(|r| r.status != RasterStatus::Unread && r.bbox.contains_center(&mark))
+                {
+                    continue;
+                }
+                let rect = Rect::from_edges(
+                    (mark.cx() - 4.5 * em).min(before.bbox.x - 0.2 * em).max(0.),
+                    (mark.y - 0.35 * em).max(0.),
+                    (mark.cx() + 4.5 * em)
+                        .max(after.bbox.right() + 0.2 * em)
+                        .min(p.width),
+                    (before.bbox.bottom().max(after.bbox.bottom()) + 0.35 * em).min(p.height),
+                );
+                if placed(p, rect)
+                    && rect.w <= 18. * em
+                    && rect.h <= 2.5 * em
+                    && !crops
+                        .iter()
+                        .any(|prior| prior.bbox.intersection_area(&rect) > 0.)
+                {
+                    out.entry(n).or_default().push(Check {
+                        bbox: rect,
+                        probe: Some(PhraseProbe {
+                            slot: id,
+                            kind: ProbeKind::Raised,
+                        }),
+                    });
+                    spare -= 1;
+                }
+            }
+        }
         return out;
     }
     as_checks(out)
@@ -178,6 +249,28 @@ fn prose(block: &Block) -> bool {
                 | Role::Title
                 | Role::Caption
         )
+}
+
+/// A dot or ring in a hidden text layer can stand in for a raised number.
+/// Quotes, actual digits, native punctuation and single-sided marks do not
+/// qualify. The two source neighbors must also surround it in this passage.
+pub(super) fn raised_slots<'a>(
+    page: &'a PageInput,
+    block: &'a Block,
+) -> impl Iterator<Item = u32> + 'a {
+    let words = if prose(block) && block.element.role == Role::Paragraph {
+        block.element.words.as_slice()
+    } else {
+        &[]
+    };
+    words.windows(3).filter_map(|ids| {
+        let id = ids[1];
+        let w = page.words.get(id as usize)?;
+        (!w.corroborated
+            && matches!(w.text.as_str(), "°" | "˚" | "○" | "◦" | "·" | "•")
+            && page.raised_scan_mark(id) == Some((ids[0], ids[2])))
+        .then_some(id)
+    })
 }
 
 struct PhraseBand {

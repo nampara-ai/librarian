@@ -154,6 +154,20 @@ pub enum Reply {
     Done(Box<Parsed>),
 }
 
+// Only the private worker may take this path. Its coordinator owns publication
+// and each complete reply has been flushed before control returns to the worker.
+fn leave_worker(code: i32) -> ! {
+    #[cfg(unix)]
+    // SAFETY: _exit accepts any status. A control pipe can close on a different
+    // thread during native inference. Running process-wide C++ finalizers here
+    // can tear down resources still in use, causing an abort on parent loss.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
+}
+
 fn reply(message: &Reply) {
     let mut line = serde_json::to_vec(message).unwrap_or_default();
     line.push(b'\n');
@@ -163,7 +177,7 @@ fn reply(message: &Reply) {
         .and_then(|()| output.flush())
         .is_err()
     {
-        std::process::exit(1);
+        leave_worker(1);
     }
 }
 
@@ -173,7 +187,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
     }
     std::panic::set_hook(Box::new(|info| {
         reply(&Reply::Broken(info.to_string().replace('\n', " ")));
-        std::process::exit(101);
+        leave_worker(101);
     }));
     let (send, lines) = mpsc::channel();
     std::thread::spawn(move || {
@@ -185,7 +199,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
                 break;
             }
         }
-        std::process::exit(0);
+        leave_worker(0);
     });
     match serve(&lines) {
         Ok(()) => Some(ExitCode::SUCCESS),

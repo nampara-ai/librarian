@@ -286,14 +286,25 @@ impl Project {
         key.finalize()
     }
 
+    pub const IMAGE_LIMIT: u64 = 64 * 1024 * 1024;
+
     pub fn import_image(&self, path: &Path) -> Result<String> {
         let source = storage::regular(path)?;
+        let size = source.metadata()?.len();
+        self.stage_image(std::io::BufReader::new(source), size)
+    }
+
+    pub fn import_image_bytes(&self, bytes: Vec<u8>) -> Result<String> {
+        let size = bytes.len() as u64;
+        self.stage_image(std::io::Cursor::new(bytes), size)
+    }
+
+    fn stage_image(&self, source: impl std::io::BufRead + Seek, size: u64) -> Result<String> {
         ensure!(
-            source.metadata()?.len() <= 64 * 1024 * 1024,
+            size <= Self::IMAGE_LIMIT,
             "Choose an image smaller than 64 MiB"
         );
-        let mut image =
-            image::ImageReader::new(std::io::BufReader::new(source)).with_guessed_format()?;
+        let mut image = image::ImageReader::new(source).with_guessed_format()?;
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(128 * 1024 * 1024);
         limits.max_image_width = Some(12_000);
@@ -301,7 +312,7 @@ impl Project {
         image.limits(limits);
         let bytes = png(&image.decode()?)?;
         ensure!(
-            bytes.len() <= 64 * 1024 * 1024,
+            bytes.len() as u64 <= Self::IMAGE_LIMIT,
             "The decoded PNG exceeds 64 MiB"
         );
         self.publish_png(&bytes)

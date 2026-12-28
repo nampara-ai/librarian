@@ -103,7 +103,8 @@ enum Command {
         /// Send no image requests to the model.
         #[arg(long)]
         no_vision: bool,
-        /// Omit front matter, title, synopsis, page markers and review notes.
+        /// Omit front matter, title, synopsis, page markers and review notes
+        /// from the Markdown.
         #[arg(long)]
         body_only: bool,
         /// Queue without starting the worker.
@@ -213,6 +214,14 @@ enum Command {
     Show {
         /// Job number.
         id: i64,
+    },
+    /// Show review notes and source coverage for a library job.
+    ///
+    /// Notes remain available for jobs cleaned with --body-only.
+    /// Use --json for all findings and zero-based passage indices.
+    Review {
+        /// Job number.
+        job: i64,
     },
     /// Show what the fast pipeline's editor did to a job: rounds, commands, words changed.
     Changes {
@@ -698,6 +707,13 @@ async fn run(cli: Cli) -> Result<u8> {
             configure(action, &config_path)?;
             return Ok(0);
         }
+        Command::Review { job } => {
+            let output = Library::open_for_review(&root)
+                .and_then(|library| review_output(&library, job, cli.json))
+                .map_err(|error| anyhow::Error::msg(ui::clean(&format!("{error:#}"))))?;
+            writeln!(io::stdout().lock(), "{output}")?;
+            return Ok(0);
+        }
         _ => {}
     }
     let library = Library::open(&root)?;
@@ -1104,6 +1120,14 @@ async fn run(cli: Cli) -> Result<u8> {
         _ => unreachable!(),
     }
     Ok(0)
+}
+
+fn review_output(library: &Library, job: i64, json: bool) -> Result<String> {
+    let report = librarian_native::export::review::report(library, job)?;
+    if json {
+        return Ok(serde_json::to_string_pretty(&report)?);
+    }
+    Ok(report.text())
 }
 
 /// The command line starts the worker whatever the state of the connection

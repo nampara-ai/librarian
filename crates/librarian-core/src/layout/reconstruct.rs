@@ -1539,6 +1539,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         reasons.push("table rows or cell structure need confirmation".to_owned());
         regions.extend(uncertain_tables.iter().copied());
     }
+    if let Some(notice) = page.widget_notice() {
+        raise(&mut tier, Tier::Review);
+        reasons.push(notice);
+    }
     if reasons.is_empty() {
         reasons.push(if settled && page.words.is_empty() {
             "the page is blank".to_owned()

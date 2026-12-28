@@ -1,22 +1,49 @@
 //! A read-only optical check for open model holds. No OCR cache, child
 //! project or model calls. Each pixel sheet lives only for its comparison.
-use super::{ScanMatch, collect_page_matches, compare};
+use super::{Location, ScanMatch, collect_page_matches, compare_with_locations, index, window};
 use crate::{
-    parse,
+    parse::{self, ReadRaster},
     studio::{Engine, Project, ProjectError, engine, host, render},
 };
 use anyhow::{Result, ensure};
-use librarian_core::layout::Rect;
+use librarian_core::layout::{PageInput, Rect};
+use librarian_core::studio::clean::Question;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
+// The held check compares printed words. A text line expanded for layout
+// can overlap a neighboring line even when none of its ink does.
+struct InkReader<'a>(&'a mut dyn ReadRaster);
+
+impl ReadRaster for InkReader<'_> {
+    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        let mut words = self.0.read(image)?;
+        for word in &mut words {
+            if word.turn == 0
+                && let Some(box_) = word.ink
+            {
+                word.rect = box_;
+            }
+        }
+        Ok(words)
+    }
+}
+
 #[derive(Serialize)]
 struct Reading {
     text: String,
     bbox: Rect,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+enum Reason {
+    MatchesCurrent { original: u32, optical: u32 },
+    Ambiguous,
+    Unlocated,
 }
 
 #[derive(Serialize)]
@@ -36,6 +63,8 @@ enum Finding {
     },
     NoDistinctMatch {
         page: u32,
+        #[serde(flatten)]
+        reason: Reason,
     },
     Difference {
         #[serde(flatten)]
@@ -58,6 +87,104 @@ pub struct HeldReport {
     reader: Option<Engine>,
     pages: Vec<u32>,
     questions: BTreeMap<usize, Finding>,
+}
+
+fn check_page(
+    original: &PageInput,
+    slots: &BTreeSet<u32>,
+    optical: &PageInput,
+    candidates: &[(usize, u32, &Question)],
+    include_reading: bool,
+    questions: &mut BTreeMap<usize, Finding>,
+) -> Result<()> {
+    let page = original.number;
+    let covered = render::sensitive(optical);
+    if covered || optical.words.iter().all(|word| word.excluded.is_some()) {
+        for &(number, _, _) in candidates {
+            let finding = if covered {
+                Finding::Protected { page }
+            } else {
+                Finding::NoText { page }
+            };
+            questions.insert(number, finding);
+        }
+        return Ok(());
+    }
+
+    // Measure the full selection, retaining locations only for open holds.
+    let mut locations: BTreeMap<_, _> = candidates
+        .iter()
+        .map(|&(_, slot, _)| (slot, Location::Ambiguous))
+        .collect();
+    let detail = compare_with_locations(original, slots, optical, true, |slot, location| {
+        if let Some(entry) = locations.get_mut(&slot) {
+            *entry = location;
+        }
+    })?;
+    // An exact reading cannot resolve a conflicting alternate on either side.
+    let originals: BTreeSet<_> = detail
+        .alignment
+        .original_conflict_slots
+        .iter()
+        .map(|c| c.target)
+        .collect();
+    // A narrow fragment may fall below the ordinary area threshold when
+    // the scan uses tall boxes. A second glyph in this slot still competes.
+    // The same bounded window as the pairing pass fails closed on overflow.
+    let ink = index(optical, |w| w.origin == librarian_core::layout::Origin::Ocr)?;
+    for (&slot, location) in &mut locations {
+        if let Location::Unique(other) = *location {
+            let a = original.words[slot as usize].bbox;
+            if window(a, &ink).is_none_or(|near| {
+                near.iter().any(|e| {
+                    let b = e.rect;
+                    e.slot != other
+                        && a.overlap_x(&b) >= 0.5 * b.w
+                        && a.overlap_y(&b) >= 0.5 * a.h.min(b.h)
+                })
+            }) {
+                *location = Location::Ambiguous;
+            }
+        }
+    }
+    let optical_conflicts: BTreeSet<_> = detail
+        .alignment
+        .optical_conflict_slots
+        .iter()
+        .map(|c| c.target)
+        .collect();
+    for &(number, slot, q) in candidates {
+        let reason = match locations[&slot] {
+            Location::Missing => Reason::Unlocated,
+            Location::Unique(other)
+                if !originals.contains(&slot)
+                    && optical.words[other as usize].text == q.current
+                    && !optical_conflicts.contains(&other) =>
+            {
+                Reason::MatchesCurrent {
+                    original: slot,
+                    optical: other,
+                }
+            }
+            _ => Reason::Ambiguous,
+        };
+        questions.insert(number, Finding::NoDistinctMatch { page, reason });
+    }
+    // Only the existing difference filter can replace the fallback or expose a reading.
+    for (number, evidence) in collect_page_matches(original, optical, &detail, candidates) {
+        if locations[&evidence.original] != Location::Unique(evidence.optical) {
+            continue;
+        }
+        let reading = include_reading.then(|| {
+            let word = &optical.words[evidence.optical as usize];
+            Reading {
+                text: word.text.clone(),
+                bbox: word.bbox,
+            }
+        });
+        questions.insert(number, Finding::Difference { evidence, reading });
+    }
+    Ok(())
 }
 
 impl Project {
@@ -118,7 +245,8 @@ impl Project {
                 let index = usize::try_from(page - 1)?;
                 let original = &self.map.input.pages[index];
                 // A standalone pixel sheet uses only its own OCR font (slot 0).
-                let optical = parse::read_page_from_ink(&pdf, index, &mut session, 0)?;
+                let optical =
+                    parse::read_page_from_ink(&pdf, index, &mut InkReader(&mut session), 0)?;
                 ensure!(
                     original.number == page
                         && optical.number == page
@@ -127,33 +255,14 @@ impl Project {
                         && original.pdf_to_view == optical.pdf_to_view,
                     "Different page coordinate frames on page {page}"
                 );
-                let covered = render::sensitive(&optical);
-                let empty = optical.words.iter().all(|word| word.excluded.is_some());
-                for &(number, _, _) in &candidates {
-                    let finding = if covered {
-                        Finding::Protected { page }
-                    } else if empty {
-                        Finding::NoText { page }
-                    } else {
-                        Finding::NoDistinctMatch { page }
-                    };
-                    questions.insert(number, finding);
-                }
-                if !covered && !empty {
-                    let detail = compare(original, &slots[&page], &optical, true)?;
-                    for (number, evidence) in
-                        collect_page_matches(original, &optical, &detail, &candidates)
-                    {
-                        let reading = include_reading.then(|| {
-                            let word = &optical.words[evidence.optical as usize];
-                            Reading {
-                                text: word.text.clone(),
-                                bbox: word.bbox,
-                            }
-                        });
-                        questions.insert(number, Finding::Difference { evidence, reading });
-                    }
-                }
+                check_page(
+                    original,
+                    &slots[&page],
+                    &optical,
+                    &candidates,
+                    include_reading,
+                    &mut questions,
+                )?;
                 progress(done + 1, pages.len(), page)?;
             }
             used = session.used();

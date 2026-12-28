@@ -215,7 +215,7 @@ enum JobReports {
                 "ranker_present": installed("ranker"), "server_present": installed("llama_server")]
     }
 
-    static func recovery(_ raw: Object?) -> String? {
+    static func recovery(_ raw: Object?, kind: String) -> String? {
         guard let raw, raw["schema"] as? String == "librarian.failure.v1",
               raw["ok"] as? Bool == false, let code = raw["error_code"] as? String else { return nil }
         switch code {
@@ -230,6 +230,8 @@ enum JobReports {
         case "marks_changed", "inspections_changed":
             return "Review decisions changed on disk. Refresh the project and check those decisions again."
         case "unsupported_reading": return "This version of Studio cannot use the saved reading. Check the project and application versions."
+        case "not_durable" where kind == "image":
+            return "The image may already be stored. No block was changed. Reopen the intended project and check the image before trying again."
         case "not_durable": return "A change was written but could not be confirmed on disk. Inspect the saved copy before trying again."
         case "storage_full": return "The drive or its storage quota is full. Free space or choose another drive."
         case "read_only": return "This location is read-only. Choose a writable copy or destination."
@@ -300,6 +302,18 @@ struct HeldRequest {
             case "no_text", "no_distinct_match", "difference":
                 guard scanned.contains(page) else { return nil }
                 accounted.insert(page)
+                if status == "no_distinct_match", entry["reason"] != nil {
+                    guard let reason = entry["reason"] as? String, entry["reading"] == nil else { return nil }
+                    switch reason {
+                    case "matches_current":
+                        guard let slot = Self.slot(entry["original"]), Self.slot(entry["optical"]) != nil else { return nil }
+                        record["original"] = Int(slot)
+                    case "ambiguous", "unlocated":
+                        guard entry["original"] == nil, entry["optical"] == nil else { return nil }
+                    default: return nil
+                    }
+                    record["reason"] = reason
+                }
                 if status == "difference" {
                     guard let original = Self.slot(entry["original"]), Self.slot(entry["optical"]) != nil,
                           let numeric = Self.flag(entry["numeric"]),
