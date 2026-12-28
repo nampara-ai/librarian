@@ -807,7 +807,7 @@ librarian studio export book.librarian -o reading --text-only
 librarian studio verify reading --project book.librarian
 ```
 
-`rip` needs PDFium. `--pdfium FILE` selects it explicitly. The default output replaces `.pdf` with `.librarian`. For a folder use `librarian rip PDFs -o projects --recursive`. The destination parent is required and `--recursive` includes subfolders. `--progress` writes JSON progress to standard error.
+`rip` needs PDFium. `--pdfium FILE` selects it explicitly. The default output replaces `.pdf` with `.librarian`. For a folder use `librarian rip PDFs -o projects --recursive`. The destination parent is required and `--recursive` includes subfolders. `--progress` writes JSON progress to standard error. `--scan-workers 1` or `2` limits the pages that `--ocr scan` reads at the same time. The default is 2 with Apple Vision and 1 with another reader.
 
 | Task | Command |
 | --- | --- |
@@ -818,6 +818,12 @@ librarian studio verify reading --project book.librarian
 | Replace selected pages from visible print | `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` followed by `librarian studio reread book.librarian --scan-pages 12,20 --output child.librarian` |
 | Inspect extraction problems or compare readings without a model | `librarian studio findings book.librarian`, `librarian studio plan book.librarian`, `librarian studio review book.librarian` |
 | Publish a reading edition with local images | `librarian studio export book.librarian -o illustrated` |
+| Find text in a project | `librarian studio search book.librarian "net income" --page 3` |
+| Write one PDF as a single Markdown file without keeping a project | `librarian studio transcript book.pdf -o book.md` |
+
+`studio search PROJECT QUERY` prints JSON with the matches of a literal phrase in the current text, including table cells. Matching ignores case and runs of whitespace. Each match gives the block, the page and the UTF-8 byte offsets in the text of the block or cell. `--page N` limits the search to one page. `--include-hidden` adds blocks that the reading copy leaves out, and `--include-removed` adds removed blocks. `--limit N` sets the number of matches returned (default 50, at most 200), and `--offset N` skips matches. `total` counts all matches. [Studio sessions](STUDIO_SESSION.md) describes the fields.
+
+`studio transcript SOURCE -o FILE.md` reads one PDF and writes one new Markdown file of at most 4 MiB with a marker for every page. It keeps no project and prints a JSON receipt. The folder of the output must exist and the file must not. `--ocr off` is the default. `--ocr missing`, `all` and `scan` read the page with a local engine, and `--reader auto`, `paddle` or `tesseract` selects it. The command stops without output when the text could be mistaken for a page marker. Use `rip` in that case.
 
 In the terminal choose **Reread locally → Selective** or **Reread locally → Structure**. Enter comma-separated PDF page numbers starting at 1 or leave the field blank for all eligible pages. Selective asks for a local reader and can leave images unread. Structure uses installed models without OCR and rejects `--reader`.
 
