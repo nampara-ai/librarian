@@ -306,9 +306,15 @@ impl Project {
             host::check()?;
             tick(n)?;
             let page = pdf.pages().get((n - 1).try_into()?)?;
-            crate::parse::check_overpaint(&page, &self.map.input.pages[n as usize - 1], |i, _| {
-                indices.contains(&(i as u32))
-            })?;
+            crate::parse::check_overpaint(
+                &page,
+                &self.map.input.pages[n as usize - 1],
+                |i, _| indices.contains(&(i as u32)),
+                || {
+                    host::check()?;
+                    tick(n)
+                },
+            )?;
         }
         self.verified_source()?;
         let _ = self.native_ink.set(key);

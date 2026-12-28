@@ -367,8 +367,20 @@ pub struct DividerEvidence {
     pub reader_id: Option<String>,
 }
 
+/// A direct page text object hidden by a later fill, and the native word
+/// slots with ink from it. Indices refer only to this source PDF page.
+/// An empty slot list means the object could not be assigned. Its page
+/// requires an incomplete survey even if other objects were identified.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CoveredText {
+    pub object: u32,
+    pub slots: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered_text: Vec<CoveredText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub index_letters: Vec<DividerEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

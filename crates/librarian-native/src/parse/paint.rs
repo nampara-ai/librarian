@@ -1,0 +1,358 @@
+//! A fill may carry a caption, so a solid-color test can miss a whole text
+//! run beneath it. Use the page's actual draw order. Never derive an object
+//! identity from its bounds. All state changes are transient, inside the
+//! already isolated PDFium document. No page contents are regenerated.
+use super::Display;
+use anyhow::{Context, Result, ensure};
+use librarian_core::layout::{Rect, Word};
+use pdfium_render::prelude::*;
+
+/// A native text object whose contribution appeared only after removing
+/// a later paint operation. The object index is valid for this open page.
+pub(super) struct CoveredRun {
+    object: usize,
+    rect: Rect,
+    fills: Vec<usize>,
+}
+
+// A failed render restarts with the same object states. Discard the
+// inspection document if restoration itself fails. All objects are read
+// from the caller's private, unsaved page.
+struct Muted<'a>(Option<PdfPageObject<'a>>);
+
+impl Muted<'_> {
+    fn restore(&mut self) -> Result<()> {
+        if let Some(object) = &mut self.0 {
+            object.set_active()?;
+            ensure!(object.is_active()?, "Could not restore the inspection view");
+            self.0 = None;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Muted<'_> {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
+fn without<T>(
+    page: &PdfPage<'_>,
+    indices: &[usize],
+    read: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let mut guards = Vec::with_capacity(indices.len());
+    for &index in indices {
+        let object = page.objects().get(index)?;
+        ensure!(
+            object.is_active()?,
+            "Paint order changed during page inspection"
+        );
+        let mut guard = Muted(Some(object));
+        let obj = guard.0.as_mut().context("Incomplete inspection handle")?;
+        obj.set_inactive()?;
+        ensure!(!obj.is_active()?, "Could not isolate page content");
+        guards.push(guard);
+    }
+    let result = read();
+    for guard in guards.iter_mut().rev() {
+        guard.restore()?
+    }
+    result
+}
+
+fn bounds(object: &PdfPageObject<'_>, display: Display) -> Result<Rect> {
+    let r = object.bounds()?.to_rect();
+    let (x, y, u, v) = (
+        r.left().value,
+        r.bottom().value,
+        r.right().value,
+        r.top().value,
+    );
+    Ok(display.rect([(x, y), (x, v), (u, y), (u, v)]))
+}
+
+// A path can cover a whole page before clipping (for example, the
+// background of a code sample). Prove separation only for a complete,
+// closed, four-sided clip. Leave other paths to the pixel check.
+fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Rect> {
+    let paths = object.get_clip_path()?;
+    if paths.len() != 1 {
+        return None;
+    }
+    let path = paths.get(0).ok()?;
+    if path.len() != 5 {
+        return None;
+    }
+    let mut vertices = [(0., 0.); 5];
+    for (i, point) in vertices.iter_mut().enumerate() {
+        let segment = path.get(i.try_into().ok()?).ok()?;
+        match (i, segment.segment_type()) {
+            (0, PdfPathSegmentType::MoveTo) | (1.., PdfPathSegmentType::LineTo) => {}
+            _ => return None,
+        }
+        let (x, y) = segment.point();
+        *point = (x.value, y.value);
+        // The binding also returns the origin on a failed point read.
+        if !x.value.is_finite() || !y.value.is_finite() || *point == (0., 0.) {
+            return None;
+        }
+    }
+    let [a, b, c, d, end] = vertices;
+    if a != end {
+        return None;
+    }
+    let clip = display.rect([a, b, c, d]);
+    (clip.finite() && clip.w > 0. && clip.h > 0.).then_some(clip)
+}
+
+fn clear_of_clip(clip: Rect, ink: Rect) -> bool {
+    // Keep the full four-pixel inspection margin at twice page scale.
+    const EDGE: f32 = 2.;
+    ink.right() < clip.x - EDGE
+        || ink.bottom() < clip.y - EDGE
+        || ink.x > clip.right() + EDGE
+        || ink.y > clip.bottom() + EDGE
+}
+
+const LIMIT: &str = "Cover check exceeded the inspection budget. Inspect the PDF privately.";
+const MAX_OBJECTS: usize = 100_000;
+const MAX_PAIRS: usize = 8_000_000;
+const MAX_WINDOWS: usize = 96;
+const MAX_PIXELS: usize = 24_000_000;
+
+// Render just the object and a small surrounding margin. No unbounded
+// page bitmap, no disk image, no dependency on fonts or OCR outside PDFium.
+fn confirmed(
+    page: &PdfPage<'_>,
+    run: &CoveredRun,
+    remaining: &mut usize,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<bool> {
+    let r = run.rect;
+    let x = (r.x * 2.).floor() - 4.;
+    let y = (r.y * 2.).floor() - 4.;
+    let w = ((r.right() * 2.).ceil() + 4. - x) as i32;
+    let h = ((r.bottom() * 2.).ceil() + 4. - y) as i32;
+    ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), LIMIT);
+    let pixels = (w as usize) * (h as usize);
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(w, h)
+        .clip(0, 0, w, h)
+        .render_form_data(false)
+        .limit_render_image_cache_size(true)
+        .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
+    let mut view = || -> Result<blake3::Hash> {
+        check()?;
+        *remaining = remaining.checked_sub(pixels).context(LIMIT)?;
+        let bitmap = page.render_with_config(&config)?;
+        ensure!(
+            bitmap.width() == w && bitmap.height() == h,
+            "Unexpected cover preview size"
+        );
+        Ok(blake3::hash(&bitmap.as_raw_bytes()))
+    };
+    let original = view()?;
+    let unchanged = without(page, &[run.object], &mut view)? == original;
+    let hidden = unchanged
+        && without(page, &run.fills, || {
+            let uncovered = view()?;
+            Ok(uncovered != original && without(page, &[run.object], &mut view)? != uncovered)
+        })?;
+    ensure!(
+        view()? == original,
+        "The inspection view did not return to its original pixels"
+    );
+    ensure!(
+        !unchanged || hidden,
+        "The covered text check was inconclusive. Inspect this PDF privately."
+    );
+    Ok(hidden)
+}
+
+// Only direct page objects are paired here. Nested and partial covers
+// still need visual inspection. An ordinary background before text never
+// becomes its cover. Bound both rectangle comparisons and raster work.
+pub(super) fn inspect(
+    page: &PdfPage<'_>,
+    display: Display,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Vec<CoveredRun>> {
+    let objects = page.objects();
+    ensure!(objects.len() <= MAX_OBJECTS, LIMIT);
+    let mut text: Vec<CoveredRun> = Vec::new();
+    let mut pairs = MAX_PAIRS;
+    let mut windows = MAX_WINDOWS;
+    let mut pixels = MAX_PIXELS;
+    let mut hits = Vec::new();
+    let mut saw_text = false;
+    let mut cursor = 0;
+    for i in 0..objects.len() {
+        if i > 0 && i.is_multiple_of(512) {
+            check()?;
+        }
+        let obj = objects.get(i)?;
+        if matches!(obj, PdfPageObject::Text(_)) {
+            saw_text = true;
+        }
+        let PdfPageObject::Path(ref shape) = obj else {
+            continue;
+        };
+        if !saw_text || matches!(shape.fill_mode()?, PdfPathFillMode::None) {
+            continue;
+        }
+        let rect = bounds(&obj, display)?;
+        if !rect.finite() || rect.w <= 0. || rect.h <= 0. || !obj.is_active()? {
+            continue;
+        }
+        // Defer text geometry until there is a later, filled path.
+        for j in cursor..i {
+            let prior = objects.get(j)?;
+            if let PdfPageObject::Text(ref native) = prior
+                && native.is_visible()
+                && prior.is_active()?
+            {
+                let ink = bounds(&prior, display)?;
+                if ink.finite() && ink.w > 0. && ink.h > 0. {
+                    text.push(CoveredRun {
+                        object: j,
+                        rect: ink,
+                        fills: Vec::new(),
+                    });
+                }
+            }
+        }
+        cursor = i + 1;
+        pairs = pairs.checked_sub(text.len()).context(LIMIT)?;
+        let mut clip = None;
+        for run in &mut text {
+            let r = run.rect;
+            if rect.x <= r.x
+                && rect.y <= r.y
+                && rect.right() >= r.right()
+                && rect.bottom() >= r.bottom()
+            {
+                if clip
+                    .get_or_insert_with(|| clip_bounds(&obj, display))
+                    .is_some_and(|c| clear_of_clip(c, r))
+                {
+                    continue;
+                }
+                if run.fills.is_empty() {
+                    windows = windows.checked_sub(1).context(LIMIT)?;
+                }
+                ensure!(run.fills.len() < 16, LIMIT);
+                run.fills.push(i);
+            }
+        }
+    }
+    for run in text {
+        if !run.fills.is_empty() && confirmed(page, &run, &mut pixels, check)? {
+            hits.push(run);
+        }
+    }
+    Ok(hits)
+}
+
+pub(super) fn require_visible(
+    page: &PdfPage<'_>,
+    display: Display,
+    number: u32,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<()> {
+    let runs = inspect(page, display, check)
+        .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
+    ensure!(
+        runs.is_empty(),
+        "Page {number} contains text obscured by a later fill. Inspect a private project in Studio."
+    );
+    Ok(())
+}
+
+impl CoveredRun {
+    /// Match the source object, including the interior of words assembled
+    /// from several PDF drawing operations. Two objects may share a box.
+    pub(super) fn exclude(
+        &self,
+        page: &PdfPage<'_>,
+        chars: &PdfPageTextChars<'_>,
+        words: &mut [Word],
+        ranges: &[std::ops::Range<usize>],
+        remaining: &mut usize,
+    ) -> Result<librarian_core::layout::CoveredText> {
+        ensure!(
+            words.len() == ranges.len(),
+            "Incomplete native cover mapping"
+        );
+        *remaining = remaining.checked_sub(words.len()).context(LIMIT)?;
+        let mut candidates = Vec::new();
+        for (i, (word, range)) in words.iter().zip(ranges).enumerate() {
+            if self.rect.intersection_area(&word.bbox) <= 0. {
+                continue;
+            }
+            *remaining = remaining.checked_sub(range.len()).context(LIMIT)?;
+            ensure!(
+                range.len() <= 32768 && candidates.len() + range.len() <= 65536,
+                LIMIT
+            );
+            for index in range.clone() {
+                let ch = chars.get(index)?;
+                if ch.is_generated()? {
+                    continue;
+                }
+                candidates.push((i, ch));
+            }
+        }
+        // A text object borrows its glyph. Bind every handle before
+        // hiding the run, while keeping its owner alive through restoration.
+        let mut objects = Vec::new();
+        for (i, ch) in &candidates {
+            let object = PdfPageObject::Text(ch.text_object()?);
+            if object.is_active()? {
+                objects.push((*i, object));
+            }
+        }
+        let slots = without(page, &[self.object], || {
+            let mut slots = Vec::new();
+            for (i, object) in objects {
+                let index = u32::try_from(i)?;
+                if slots.last() != Some(&index) && !object.is_active()? {
+                    words[i].excluded = Some(librarian_core::layout::Exclusion::Covered);
+                    slots.push(index);
+                }
+            }
+            Ok(slots)
+        })?;
+        Ok(librarian_core::layout::CoveredText {
+            object: self.object.try_into()?,
+            slots,
+        })
+    }
+
+    /// A different word marked covered in a nearby area is not evidence
+    /// about this object. Old projects without the binding require reimport.
+    pub(super) fn unaccounted(
+        &self,
+        p: &librarian_core::layout::PageInput,
+        eligible: impl Fn(usize, &Word) -> bool,
+    ) -> bool {
+        let Some(record) = p
+            .covered_text
+            .iter()
+            .find(|r| r.object as usize == self.object)
+        else {
+            return true;
+        };
+        record.slots.is_empty()
+            || record.slots.iter().any(|&i| {
+                let index = i as usize;
+                p.words.get(index).is_none_or(|w| {
+                    w.excluded != Some(librarian_core::layout::Exclusion::Covered)
+                        || w.origin != librarian_core::layout::Origin::Native
+                        || self.rect.intersection_area(&w.bbox) <= 0.
+                        || eligible(index, w)
+                })
+            })
+    }
+}

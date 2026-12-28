@@ -185,7 +185,8 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
     }
     let mut covers = Vec::new();
     let mut uncertain = || {
-        let Ok(painted) = parse::overpaint_candidates(&page, p, |_, _| true) else {
+        let Ok(painted) = parse::overpaint_candidates(&page, p, |_, _| true, &mut host::check)
+        else {
             return true;
         };
         // A control can have no underlying native words. Check the entire
