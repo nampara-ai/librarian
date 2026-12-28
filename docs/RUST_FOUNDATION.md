@@ -913,6 +913,8 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 **Centered group names.** The parser can rejoin a split title or separate several titles on the first line of an existing table. Each title must fit a unique run of at least two named columns on the next line. Together the runs must cover all value columns. This repair keeps the row labels and body cells in place.
 
+**Paired table checks.** In a source checkout, `python3 tools/bench/table_pairs.py TRUTH PDFS BEFORE AFTER` compares two folders of `parse --words` output for single-page PDFs with zero or one expected table. It requires Python 3.12 and `blake3`. The JSON summary reports exact pages, span errors and text matches at fixed cell addresses.
+
 The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
 
 | Command | Action |

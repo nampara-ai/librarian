@@ -1,0 +1,89 @@
+# Brunel | table structure
+
+Branch `brunel/table-structure` starts at `2ea807bf05a6d0c0208e3a7b24ab53445be72c64`. The changes use Rust and existing positioned words. They add no model, runtime package, provider request or new parser option.
+
+## What changed
+
+* `9f46974` adds a reader for schedules with horizontal rules. Two rows with neighboring entries must support each divider. Different pairs may come from different rows. The reader intersects the whitespace intervals. An isolated amount must stay on the same side at both endpoints of every neighboring interval. Competing amounts for one label cause the reader to decline.
+* `21b00ed` covers blank corners above row labels, repeated consecutive periods under different headings, and single-tier schedules with a rule for each record. An identifiable run of years requires repetition across groups. A plain amount can resemble a year.
+* `221403a` repairs the top row of an existing grid with a complete second heading row. The first row can contain combined names or fragments of one name. Each title must select a unique contiguous run of two or more lower headings. The runs must exhaust the value columns. The repair skips model readings. The body boundary pass retains its previous evidence for grouping.
+
+For a group heading centered at x and an admissible interval R for the right edge, the possible left edge lies in 2x − R with a tolerance of one type size. It must fit a supported gap. Work inward from the drawn right edge. Accept a unique partition within 4,096 attempted cuts. Other cases continue through existing reconstruction. See [tiers.rs](../crates/librarian-core/src/layout/tables/tiers.rs).
+
+Root's `af6d684` also changes table reconstruction. Main incorporated it in `71b0b25`. Kepler independently [replayed the first two revisions](https://github.com/nampara-ai/librarian/blob/b5c703e68bad26688693a88785366caf71b875a9/review/transfer-20261227/digit-audit/groups/brunel/supplement.md). Those checks predate the top-row repair.
+
+I also built main at `71b0b25` and a temporary tree with `221403a` applied to that revision. The existing `relayout` example replayed 331 pages with extraction fixed. Across the 202 private native pages, 42 OCR copies and 87 public report pages, the main replay matched the original base on Markdown, cell text and spans. The combined replay matched `221403a` on the same measures. No branch was merged.
+
+## Evidence
+
+Independent agents generated new PDFs with separate answer keys. Each row below represents a distinct collection except for the OCR copies. The keys and page contents stay outside Git. Aggregate results from earlier collections guided subsequent research. The last collection was generated for the final validation. The formal project benchmarks remain untouched.
+
+An exact page requires one table with the right dimensions, all spanning-cell anchors and extents, and all cell text at the right addresses, including blanks. Whitespace collapses and case stays significant. Header flags, coordinates and reading order outside the table are unscored. A negative page requires zero tables. Nonblank counts give credit for exact text at the right address, including on an otherwise incorrect grid. A wrong table count yields zero such credit and an empty set of predicted spans for the paired comparison.
+
+| Collection | PDFs | Exact at base | Exact at 221403a | Nonblank at base | Nonblank at 221403a | New wrong spans |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Horizontal layouts and controls | 42 | 15 | 17 | 1,196 | 1,198 | 1 |
+| Portrait and landscape schedules | 48 | 17 | 22 | 2,303 | 2,311 | 0 |
+| Two-tier follow-up | 50 | 27 | 28 | 3,359 | 3,361 | 0 |
+| Final open and horizontal layouts | 36 | 9 | 20 | 1,412 | 1,428 | 2 |
+| **Subtotal** | **176** | **68** | **87** | **8,270** | **8,298** | **3** |
+| Mixed controls, including six negative pages | 26 | 23 | 23 | 725 | 725 | 0 |
+| OCR copies of the first collection | 42 | 9 | 13 | 1,374 | 1,385 | 2 |
+
+On the 176 native pages, 152 grids had the correct dimensions under both builds. The number with correct dimensions and spans rose from 70 to 88. Of 9,250 nonblank addresses, 28 gained correct text, all in headings. Across 292 expected spans the candidate recovered 33, introduced three wrong spans and removed two wrong spans. No previously correct exact table, span or nonblank address was lost. The three added errors occurred on pages already scored incorrect. An incorrect heading can associate a value with the wrong period. Review inferred groups before relying on them. Four of the 36 final pages still had the wrong table count.
+
+With the top-row repair alone, 18 of 48 became 22 of 48 and 17 of 36 became 20 of 36. The new repair also introduced two of the three wrong spans. Comparing `21b00ed` with `221403a` preserved all serialized cells below row zero in the four collections, the mixed controls, the OCR copies and the government reports. All six negative controls stayed free of tables. The OCR copies used PyMuPDF grayscale at 216 dpi and Tesseract with `--dpi 216 --psm 6 pdf`. They test recovery from an embedded OCR layer. Their 1,639 nonblank targets repeat those of the first collection. Five spans were recovered, two new wrong spans appeared and no correct spans were lost.
+
+The paired scorer also measures a body value together with its printed row label and complete path of column headings. On the 176 native pages, 4,357 of 6,526 such links were correct at base and 4,775 were correct at `221403a`. The 418 gains comprised 22, 92, 24 and 280 across the four sets. No links were lost. On the 42 OCR copies the count rose from 681 to 718 of 1,125. The 61 gains and 24 losses show a risk hidden by the page-level score. In particular, a new span can incorrectly extend a label to an adjacent period.
+
+The engineering sets were separate from these trials. The first contained 72 documents with varied body bands, wrapping, alignment and sparsity. Exact matches rose from 13 to 64 by `9f46974`. In 36 further development cases the second revision improved 16 to 36. Development scores measure the designs used to build the reader.
+
+### Public report checks
+
+Four new public reports contained 87 pages, 99,477 words and 87 detected tables. Character and word accounting passed. The final revision changed the top row of four tables in the November 2026 BLS employment report. A visual check of PDF pages 16, 17, 18 and 27 confirmed the group names and the pairs of periods. The remaining three documents retained identical reconstructed document JSON and Markdown. These reports lack comprehensive answer keys.
+
+| Source | SHA-256 of tested PDF |
+| --- | --- |
+| [BLS employment, November 2026](https://www.bls.gov/news.release/pdf/empsit.pdf) | `85892784e40097d17ece39acc7b90834141530c9a669b4941c96eca9af325ca6` |
+| [BLS CPI, November 2026](https://www.bls.gov/news.release/pdf/cpi.pdf) | `38f41b6f44f8758b571a4985d993628a978f9efd8f3c6165865223f53e551c42` |
+| [Census residential sales, May 2026](https://www.census.gov/construction/nrs/pdf/newressales_202605.pdf) | `56a0126f2da0ba6d552d59bc0eceddda351c53757676d6244772451b1774789a` |
+| [Census residential sales, November 2026](https://www.census.gov/construction/nrs/pdf/newressales.pdf) | `f88081d80ca481f6e7b35f8b6fcf3877172cd3514baacf1fa0371770d7cc8a75` |
+
+### Local cost check
+
+The unoptimized Linux CLI with debug symbols disabled grew from 135,294,632 to 135,472,408 bytes. Five alternating single-worker parses of the 48-page collection after one warmup per build used median process CPU times of 6.39 and 6.09 seconds respectively. The observed ranges were 4.14 to 9.57 and 3.66 to 6.61 seconds on a shared host. The variation precludes a speed claim. Production size and throughput remain unmeasured.
+
+## Table Transformer
+
+[Microsoft's postprocessor](https://github.com/microsoft/table-transformer/blob/16d124f616109746b7785f03085100f1f6247575/src/postprocess.py) distinguishes row and column geometry from spanning cells. [aioaneid's training constraints](https://github.com/aioaneid/table-transformer/blob/11819eededba16c02378bbdcd8b27c9fee7b35d2/relax/relax_constraints.py#L294-L390) preserve token ownership as box edges move. Both ideas motivated the interval test. [Susanin1991](https://github.com/Susanin1991/table-transformer/blob/ebebb42e205c92d3def7619736443b2829cd9758/detr/util/cv2_prediction.py#L110-L133) uses OCR geometry and image operations. [baulbo](https://github.com/baulbo/table-transformer-simple-inference/blob/c233947e2902c2fea0fd97b8a3e28f6bb561feb2/main.py#L245-L301) uses row and column intersections with per-cell OCR. These are useful alternatives for scans. The private comparison used Microsoft's MIT postprocessor. All new parser code is original. Upstream code, DETR and weights stay outside this branch.
+
+The comparison used the [Xenova FP32 export](https://huggingface.co/Xenova/table-transformer-structure-recognition/tree/5387550de655512721e1b88e4e42117001ba4813) of Microsoft's structure recognizer, 115,811,109 bytes, SHA-256 `2c90a63298df61006a45267932f47b345a8b104ce53fd504eacf11aee3c05a41`. ONNX Runtime 1.24.4 ran on one CPU thread. PyMuPDF cropped the union of horizontal lines and rectangles at least 20% of page width and at most 2.5 points high, padded by 8 points, at 144 dpi. The export's normalization and 800/1000 edge settings applied. Each query used the softmax winner including the no-object class and a 0.5 cutoff. The reference `objects_to_cells` received native PyMuPDF words from the crop. Librarian used whole pages through PDFium. Cropping, word extraction and rendering differ. This measures two specific pipelines on these layouts. It does not establish general model rankings.
+
+| Collection | TATR exact | Base exact | 221403a exact | TATR nonblank | 221403a nonblank |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Horizontal layouts and controls | 12/42 | 15/42 | 17/42 | 1,308/1,639 | 1,198/1,639 |
+| Portrait and landscape | 5/48 | 17/48 | 22/48 | 914/2,341 | 2,311/2,341 |
+
+TATR recovered the right grid shape on 32 of the first 42 pages. Librarian recovered 29. The model placed 298 nonblank entries correctly that Librarian missed on that set. Librarian placed 188 entries correctly that the model missed. Across the 90 PDFs, 13 exact tables were common to both, 26 were unique to Librarian and four were unique to the model. Even perfect selection between these complete outputs would reach 43 of 90 exact tables. The next experiment should measure whether a disputed grid can be resolved from independent image evidence, with a separate budget for false span assignments. A first trial can restrict the extra work to uncertain regions. Keep model inference optional and preserve a record of competing readings.
+
+## Repeating the paired check
+
+Use separate builds, fresh output directories, the same PDFium and identical PDF bytes. Supply an independent, privately held answer key. Python 3.12 with `blake3` is sufficient for the [comparison script](../tools/bench/table_pairs.py).
+
+```sh
+"$BEFORE" parse "$PDFS" --pdfium "$PDFIUM" -o "$LEFT" --words -j 2 --json
+"$AFTER" parse "$PDFS" --pdfium "$PDFIUM" -o "$RIGHT" --words -j 2 --json
+python3 tools/bench/table_pairs.py "$TRUTH" "$PDFS" "$LEFT" "$RIGHT"
+```
+
+Use one page per file. The JSON answer key is a list of records with PDF basename `file`, lowercase `sha256`, text matrix `rows`, and list `cells`. Give each span a zero-based `row` and `col` plus `rowspan` and `colspan`. Ordinary cells may be omitted from the list. Put the text at the upper left of a span and empty strings in all covered positions. Use empty arrays for both fields on a negative page. Optional `header_rows` enables the link measure. The scorer expands spans in the first column and specified heading rows, then checks each nonblank body entry at its address with the entire label path. It includes entries with a printed first-column label and at least one printed column heading. The reference supplies the heading depth to both readings. This measure tests the grid at that depth and leaves header classification unscored. The scorer verifies source hashes, rejects duplicate PDFs and checks word and character accounting. It prints aggregate JSON.
+
+Original private answer-key SHA-256 fingerprints before basename normalization follow in collection order. These identify this run. Independent replications should use fresh inputs.
+
+```
+9007536819a5225aa18ab565ce5b0ca5ee4f6be2a1ed235202b39e7f2bf3f552
+5da54dcdccd0937ae5915b3944db90a686eecb40fe7ca01f29b985d41a69f847
+75332986af3989c2435d05c938de9dbe15e64e517d0709b45327e4471be9687a
+b7546c8416d32a0a121bb781eb007c4fa772fd4b50d987799cc9a1ae7cd8b912
+ea5a377382c17ded55dce611c891b5e22ed09a28737151fe7357ed0a8603609c
+```
