@@ -252,6 +252,21 @@ fn values(
         let mut parts = Vec::new();
         let mut number = None;
         let owned = header.is_some() && header != stub;
+        // An accounting dash in a separately headed currency cell is
+        // incomplete. It cannot supply a sign to another column. Retain
+        // the warning and never use this row for an arithmetic check.
+        if owned
+            && let [cell] = group
+            && cell.colspan == 1
+            && plain(cell)
+            && !cell.header
+            && let Some(mark) = cell.text.trim().strip_prefix(['$', '£', '€', '¥'])
+            && mark.trim_start() == "—"
+        {
+            *ambiguous = true;
+            complete = false;
+            continue;
+        }
         let mut valid = true;
         let mut sign = false;
         let mut fragment = false;
