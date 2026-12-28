@@ -9,7 +9,7 @@ mod panels;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
-mod tiers;
+pub(super) mod tiers;
 mod tracks;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;

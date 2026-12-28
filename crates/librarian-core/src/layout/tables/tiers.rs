@@ -381,3 +381,98 @@ fn assemble(
         confidence: 0.85,
     })
 }
+
+// The first row may combine adjacent names or fragment one title.
+// A complete second tier can establish the spans independently of
+// the body. Keep existing groups when every title already has a span.
+pub(in crate::layout) fn restore(ctx: &Ctx, table: &mut TableNode) {
+    if table.modelled || table.rows < 4 || !(5..=60).contains(&table.cols) {
+        return;
+    }
+    let n = table.cols as usize;
+    let end = table.cells.partition_point(|c| c.row == 0);
+    let top = &table.cells[..end];
+    let Some(labels) = table.cells.get(end..end + n) else {
+        return;
+    };
+    if top.len() < 2
+        || top[0].col != 0
+        || top[0].colspan != 1
+        || top
+            .iter()
+            .any(|c| c.row != 0 || !c.header || c.rowspan != 1)
+        || labels.iter().enumerate().any(|(j, c)| {
+            c.row != 1
+                || !c.header
+                || c.col as usize != j
+                || c.colspan != 1
+                || c.rowspan != 1
+                || (j > 0 && c.words.is_empty())
+        })
+    {
+        return;
+    }
+    let ids: Vec<_> = top[1..]
+        .iter()
+        .flat_map(|c| c.words.iter().copied())
+        .collect();
+    if !(2..=240).contains(&ids.len()) || ids.iter().any(|&id| ctx.word(id).rotated) {
+        return;
+    }
+    let lines = super::lines_from(ctx, &ids);
+    let [line] = lines.as_slice() else { return };
+    let em = line.size.max(1.);
+    if ctx.page.rules.iter().any(|r| {
+        r.h > r.w && r.x > line.bbox.x && r.x < line.bbox.right() && r.overlap_y(&line.bbox) > 0.
+    }) {
+        return;
+    }
+    let titles = split_line(ctx, line, 1.);
+    if titles.len() < 2
+        || titles.len() * 2 > n - 1
+        || (titles.len() == top.len() - 1
+            && top[1..]
+                .iter()
+                .all(|c| c.colspan > 1 && !c.words.is_empty()))
+        || titles
+            .iter()
+            .any(|l| !named(ctx, l) && year(ctx, l).is_none())
+    {
+        return;
+    }
+    let leaves: Vec<_> = labels[1..]
+        .iter()
+        .map(|c| union_all(c.words.iter().map(|&id| ctx.word(id).bbox)))
+        .collect();
+    if leaves.windows(2).any(|p| p[1].x < p[0].right() + 0.5 * em)
+        || leaves.iter().any(|b| b.y < line.bbox.bottom())
+    {
+        return;
+    }
+    let mut result = Vec::new();
+    let mut start = 0;
+    for title in &titles {
+        let Some(left) = leaves.get(start) else {
+            return;
+        };
+        // Adjacent candidate group centers differ by half a column
+        // pitch. Refuse near-ties and widths that miss the entire title.
+        let mut choices = (start + 1..leaves.len()).filter(|&last| {
+            let b = leaves[last];
+            let pitch = (b.cx() - left.cx()) / (last - start) as f32;
+            let center = (left.cx() + b.cx()) * 0.5;
+            (title.bbox.cx() - center).abs() <= 0.18 * pitch
+                && title.bbox.x >= left.cx() - pitch * 0.5
+                && title.bbox.right() <= b.cx() + pitch * 0.5
+        });
+        let Some(last) = choices.next() else { return };
+        if choices.next().is_some() {
+            return;
+        }
+        result.push(slot(0, start + 1, last + 1 - start, Some(title), true));
+        start = last + 1;
+    }
+    if start == leaves.len() {
+        table.cells.splice(1..end, result);
+    }
+}
