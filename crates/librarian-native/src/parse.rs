@@ -26,6 +26,7 @@ mod spacing;
 mod supplementary;
 pub(crate) mod symbols;
 mod transcript;
+pub mod witness;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};

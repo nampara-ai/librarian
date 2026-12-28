@@ -301,6 +301,18 @@ enum Command {
         #[command(subcommand)]
         action: EngineCommand,
     },
+    /// Check native PDF digits against visible ink locally. Print JSON review
+    /// candidates without changing any text. An empty list cannot certify a PDF.
+    AuditDigits {
+        /// One PDF, with a printed text layer.
+        source: PathBuf,
+        /// Check one page (1-based). By default check all pages.
+        #[arg(long)]
+        page: Option<u32>,
+        /// Use an explicit PDFium shared library.
+        #[arg(long)]
+        pdfium: Option<PathBuf>,
+    },
     /// Parse a document, or a folder of documents, locally into typed layout
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
     /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
@@ -569,6 +581,18 @@ async fn run(cli: Cli) -> Result<u8> {
             } else {
                 println!("{}",serde_json::to_string_pretty(&roles.iter().map(|(role,version,text)|serde_json::json!({"role":role,"version":version,"sha256":editorial::contract::digest(text)})).collect::<Vec<_>>())?);
             }
+            return Ok(0);
+        }
+        Command::AuditDigits {
+            source,
+            page,
+            pdfium,
+        } => {
+            let engine = librarian_native::parse::pdfium(&root, pdfium.as_deref())?;
+            let audit = librarian_native::parse::witness::audit(&engine, &source, page)?;
+            let mut out = io::stdout().lock();
+            serde_json::to_writer(&mut out, &audit)?;
+            writeln!(out)?;
             return Ok(0);
         }
         Command::Parse {
