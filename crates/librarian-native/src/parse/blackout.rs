@@ -21,6 +21,8 @@ const INKED: f32 = 0.85;
 const BLOCK: (usize, usize) = (6, 3);
 const FILLED: f32 = 0.6;
 const STROKE: f32 = 1.5;
+/// How far the ink of a bar may run on, as into a letter beside it.
+const APART: f32 = 1.5;
 
 pub struct Found {
     bar: Rect,
@@ -34,6 +36,45 @@ struct Page<'a> {
     gray: &'a GrayImage,
     across: f32,
     down: f32,
+}
+
+/// The page in squares, each full of ink or not. A letter or a thin rule fills
+/// few of them.
+struct Squares {
+    side: f32,
+    columns: usize,
+    rows: usize,
+    inked: Vec<bool>,
+}
+
+impl Squares {
+    /// Whether the ink of the bar ends with it. A dark edge or corner of a
+    /// photograph goes on into the rest of the picture.
+    fn apart(&self, bar: &Rect, size: f32) -> bool {
+        let at = |value: f32, limit: usize| ((value / self.side) as usize).min(limit);
+        let room = bar.grow(APART * size);
+        let (left, right) = (at(bar.x, self.columns), at(bar.right(), self.columns));
+        let (top, bottom) = (at(bar.y, self.rows), at(bar.bottom(), self.rows));
+        let mut seen = vec![false; self.inked.len()];
+        let mut open: Vec<usize> = (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| y * self.columns + x))
+            .collect();
+        while let Some(square) = open.pop() {
+            if !self.inked[square] || std::mem::replace(&mut seen[square], true) {
+                continue;
+            }
+            let (x, y) = (square % self.columns, square / self.columns);
+            if !room.contains_point((x as f32 + 0.5) * self.side, (y as f32 + 0.5) * self.side) {
+                return false;
+            }
+            for y in y.saturating_sub(1)..(y + 2).min(self.rows) {
+                open.extend(
+                    (x.saturating_sub(1)..(x + 2).min(self.columns)).map(|x| y * self.columns + x),
+                );
+            }
+        }
+        true
+    }
 }
 
 impl Page<'_> {
@@ -120,24 +161,36 @@ impl Page<'_> {
         (free && shaped).then_some(bar)
     }
 
-    /// The places that a marker pen has blackened. Their edges are ragged, so
-    /// that they fill no rectangle. No letter has ink as wide and high as this.
-    fn strokes(&self, size: f32) -> Vec<Rect> {
+    fn squares(&self, size: f32) -> Option<Squares> {
         let side = SQUARE * size;
-        let (width, height) = (
-            self.gray.width() as f32 / self.across,
-            self.gray.height() as f32 / self.down,
-        );
         if side * self.across.min(self.down) < 1.0 {
-            return Vec::new();
+            return None;
         }
-        let (columns, rows) = ((width / side) as usize, (height / side) as usize);
-        let inked: Vec<bool> = (0..rows * columns)
+        let columns = (self.gray.width() as f32 / self.across / side) as usize;
+        let rows = (self.gray.height() as f32 / self.down / side) as usize;
+        let inked = (0..rows * columns)
             .map(|at| {
                 let (x, y) = ((at % columns) as f32 * side, (at / columns) as f32 * side);
                 self.dark(self.columns(x, x + side), self.rows(y, y + side)) >= INKED
             })
             .collect();
+        Some(Squares {
+            side,
+            columns,
+            rows,
+            inked,
+        })
+    }
+
+    /// The places that a marker pen has blackened. Their edges are ragged, so
+    /// that they fill no rectangle. No letter has ink as wide and high as this.
+    fn strokes(&self, squares: &Squares, size: f32) -> Vec<Rect> {
+        let Squares {
+            side,
+            columns,
+            rows,
+            ref inked,
+        } = *squares;
         let (across, down) = BLOCK;
         let mut solid = vec![false; inked.len()];
         for y in 0..rows.saturating_sub(down - 1) {
@@ -198,23 +251,17 @@ impl Page<'_> {
     /// Adds the strokes of a pen that stand beside a word. If the page has one,
     /// those that stand alone between its margins are marked as well: such a
     /// line is black from end to end.
-    fn pen(&self, words: &mut [Word], found: &mut Vec<Found>) {
+    fn pen(&self, squares: &Squares, size: f32, words: &mut [Word], found: &mut Vec<Found>) {
         let plain = |word: &Word| {
             word.excluded.is_none() && !word.rotated && word.size > 0.0 && word.bbox.finite()
         };
-        let mut sizes: Vec<f32> = words.iter().filter(|w| plain(w)).map(|w| w.size).collect();
-        if sizes.is_empty() {
-            return;
-        }
-        sizes.sort_by(f32::total_cmp);
-        let size = sizes[sizes.len() / 2];
         let known = |bar: &Rect, found: &[Found]| {
             let shared = |other: &Found| bar.intersection_area(&other.bar);
             found.iter().any(|other| shared(other) >= 0.3 * bar.area())
         };
         let mut left = Vec::new();
-        for bar in self.strokes(size) {
-            if known(&bar, found) {
+        for bar in self.strokes(squares, size) {
+            if known(&bar, found) || !squares.apart(&bar, size) {
                 continue;
             }
             let inside = |word: &Word| bar.intersection_area(&word.bbox) >= 0.5 * word.bbox.area();
@@ -328,7 +375,14 @@ pub fn find(gray: &GrayImage, width: f32, height: f32, words: &mut [Word]) -> Ve
             }
         }
     }
-    page.pen(words, &mut found);
+    let mut sizes: Vec<f32> = words.iter().filter(|w| plain(w)).map(|w| w.size).collect();
+    sizes.sort_by(f32::total_cmp);
+    if let Some(&size) = sizes.get(sizes.len() / 2)
+        && let Some(squares) = page.squares(size)
+    {
+        found.retain(|other| squares.apart(&other.bar, size));
+        page.pen(&squares, size, words, &mut found);
+    }
     found
 }
 
@@ -399,5 +453,8 @@ mod tests {
         let below = [[60, 150, 200, 24], [80, 146, 100, 32]];
         assert_eq!(marks(&[&pen[..], &below[..]].concat()), (2, true));
         assert_eq!(marks(&below), (0, false));
+        // The dark edge of a photograph runs on into the picture.
+        let edge = [[100, 94, 200, 32], [270, 60, 100, 140]];
+        assert_eq!(marks(&edge), (0, true));
     }
 }
