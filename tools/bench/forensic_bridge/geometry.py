@@ -237,7 +237,7 @@ def years(native, rows, ls, first, em):
             a <= w.left and w.r <= b for w, (a, b) in zip(periods, pairwise(edges), strict=True)
         ):
             return None
-        return Model([[w] for w in periods], edges, head, "annual", [])
+        return Model([[[w]] for w in periods], edges, head, "annual", [])
     return None
 
 
