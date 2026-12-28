@@ -219,9 +219,12 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
 }
 
 impl Bench {
-    fn prepare(&mut self) -> Result<()> {
+    fn prepare(&mut self, reduced: bool) -> Result<()> {
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         parse::pdfium(&self.root, explicit.as_deref())?;
+        if reduced {
+            return Ok(());
+        }
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
@@ -275,22 +278,32 @@ impl Bench {
     fn take(&mut self, job: Job) -> Result<()> {
         let source = PathBuf::from(job.source.clone());
         if parse::drawn(&source) {
-            self.prepare()?;
+            self.prepare(job.reduced)?;
         }
         let done = parse::settled(&source, |digest| {
-            let kept = job.known.as_ref().is_some_and(|known| {
-                // System dictionaries and binaries can change independently.
+            if let Some(known) = &job.known
+                && known.source == digest
+            {
                 let reader = self.reader_for(&source);
-                known.source == digest
+                // System dictionaries and binaries can change independently.
+                let reusable = !job.reduced
                     && known.reader.as_deref() == reader
-                    && matches!(reader, None | Some("paddle"))
+                    && matches!(reader, None | Some("paddle"));
+                if (reusable || job.reduced)
                     && known.files.iter().all(|(path, digest)| {
                         export::file_digest(&PathBuf::from(path.clone()))
                             .is_ok_and(|found| found == *digest)
                     })
-            });
-            if kept {
-                return Ok(None);
+                {
+                    // A limited retry cannot attest to the requested engines.
+                    // Protect a matching full pair even with --replace.
+                    if job.reduced {
+                        anyhow::bail!(
+                            "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
+                        );
+                    }
+                    return Ok(None);
+                }
             }
             self.one(&source, digest, &job).map(Some)
         });

@@ -38,6 +38,7 @@ pub struct Request<'a> {
     pub structure: Option<parse::Scope>,
     pub json: bool,
     pub jobs: Option<usize>,
+    pub worker_memory: Option<u64>,
     pub patience: u64,
     pub replace: bool,
     pub stop: Option<&'a AtomicBool>,
@@ -52,6 +53,11 @@ pub struct Careful {
 pub const PATIENCE: u64 = 300;
 
 impl Request<'_> {
+    fn ceiling(&self, automatic: u64) -> u64 {
+        self.worker_memory
+            .map_or(automatic, |bytes| bytes.min(automatic))
+    }
+
     fn stopping(&self) -> bool {
         self.stop.is_some_and(|flag| flag.load(Ordering::Relaxed))
     }
@@ -322,7 +328,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 8;
+const PARSE_REVISION: u32 = 9;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -379,6 +385,11 @@ fn work(
     progress: &mut impl FnMut(&str),
     each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
 ) -> Result<(Outcome, Option<String>)> {
+    if request.worker_memory.is_some()
+        && !cfg!(any(windows, target_os = "linux", target_os = "macos"))
+    {
+        bail!("This platform cannot sample reader memory");
+    }
     let started = Instant::now();
     let mut settings = vec![
         serde_json::json!({

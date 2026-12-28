@@ -121,7 +121,7 @@ fn corroborated(table: &Table, band: &Band, page: &Page) -> bool {
     })
 }
 
-fn observe(table: &Table, p: &Page) -> Option<Band> {
+fn observe(table: &mut Table, p: &Page) -> Option<Band> {
     if table.origin != Origin::Native || table.rows < 2 {
         return None;
     }
@@ -184,6 +184,7 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         .enumerate()
         .any(|(id, w)| frame.contains_center(&w.bbox) && !ids.contains(&(id as u32)))
     {
+        table.review.insert("band_frame_conflict".into());
         return None;
     }
     let mut columns = vec![Vec::new(); edges.len() - 1];

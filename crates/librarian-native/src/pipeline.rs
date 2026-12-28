@@ -235,34 +235,17 @@ async fn process(
     if format == "pdf" {
         library.progress(job, "checking PDF annotations and covers", 0, 0)?;
         let input = library.root.join("originals").join(&original);
-        use crate::export::{checked_stream_digest, file_version, open_regular};
-        use std::io::Seek;
-
-        // The retained digest authorizes reuse only after inspection of
-        // the same bytes. Hash and read through a single open file. A new
-        // path lookup after PDFium closes checks for a replacement.
-        let mut file = open_regular(&input)?;
-        let before = file_version(&mut file)?;
-        let actual = checked_stream_digest(&mut file, || {
+        let (inspection, reader) = crate::export::Inspection::open(&input, &digest, || {
             anyhow::ensure!(!stop.load(Ordering::Relaxed), "Processing stopped");
             Ok(())
         })?;
-        anyhow::ensure!(
-            actual == digest,
-            "The retained PDF changed before inspection"
-        );
-        file.rewind()?;
         let engine = crate::parse::pdfium(library.engine_root(), None)?;
         let pdf = engine
-            .load_pdf_from_reader(file.try_clone()?, None)
+            .load_pdf_from_reader(reader, None)
             .context("Cannot open PDF (encrypted documents require an unencrypted copy)")?;
         crate::parse::check_source_annotations(&pdf, || checkpoint(library, job, stop))?;
         drop(pdf);
-        anyhow::ensure!(
-            before == file_version(&mut file)?
-                && before == file_version(&mut open_regular(&input)?)?,
-            "The retained PDF changed during inspection"
-        );
+        inspection.finish()?;
     }
     let positioned = extract::uses_layout(&config, &format);
     let mut local_reader = if positioned {

@@ -365,6 +365,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             pdfium: None,
                             json: false,
                             jobs: None,
+                            worker_memory: None,
                             patience: parse_cmd::PATIENCE,
                             replace: false,
                             stop: Some(cancel.as_ref()),

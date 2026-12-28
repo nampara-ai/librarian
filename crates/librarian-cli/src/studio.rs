@@ -631,6 +631,13 @@ pub enum Action {
         #[command(flatten)]
         target: CellTarget,
     },
+    /// Inspect original pages for dark bands, shaded panels or redaction annotations. No transcription. Candidates or incomplete reports exit 2.
+    DarkRegions {
+        project: PathBuf,
+        /// One-based PDF page, repeatable for up to 32 distinct pages. Never certifies redaction.
+        #[arg(long, required = true, value_name = "N")]
+        page: Vec<u32>,
+    },
     /// Check whether embedded OCR regions contain visible contrast. Holds exit 2.
     Audit {
         project: PathBuf,
@@ -1119,6 +1126,19 @@ impl Action {
             Self::Clean(args) => {
                 emit(&args.run(root).await?)?;
                 return Ok(0);
+            }
+            Self::DarkRegions { project, page } => {
+                let root = root.to_owned();
+                let report = import_worker(move |stop| {
+                    let p = Project::open(&project)?;
+                    p.dark_regions(&root, &page, |_| {
+                        ensure!(!stop.load(Ordering::Acquire), "Review cancelled");
+                        Ok(())
+                    })
+                })
+                .await?;
+                emit(&report)?;
+                return Ok(if report.requires_review { 2 } else { 0 });
             }
             Self::Audit {
                 project,

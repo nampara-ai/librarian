@@ -415,12 +415,16 @@ fn squeezed(ctx: &Ctx, piece: &Piece, gutters: &[(f32, f32)]) -> Option<Vec<Piec
     let mut parts = Vec::with_capacity(breaks.len() + 1);
     let mut start = 0;
     for end in breaks.into_iter().chain([piece.words.len()]) {
-        let words = piece.words[start..end].to_vec();
-        let anchor = words[1..].iter().fold(ctx.word(words[0]).bbox, |all, &id| {
+        // Gutters follow the page. Word indices follow the supplied
+        // line, which may run the other way or hit one word twice.
+        // Decline the whole split unless every part is nonempty.
+        let words = piece.words.get(start..end)?;
+        let (&first, rest) = words.split_first()?;
+        let anchor = rest.iter().fold(ctx.word(first).bbox, |all, &id| {
             all.union(&ctx.word(id).bbox)
         });
         parts.push(Piece {
-            words,
+            words: words.to_vec(),
             anchor,
             size: piece.size,
         });
