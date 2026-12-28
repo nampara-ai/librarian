@@ -1,0 +1,58 @@
+{
+  "court": {
+    "files": 8,
+    "replacements_before": 0,
+    "replacements_after": 0,
+    "supplementary_before": 0,
+    "supplementary_after": 0,
+    "identical": 8
+  },
+  "official": {
+    "files": 8,
+    "replacements_before": 0,
+    "replacements_after": 0,
+    "supplementary_before": 0,
+    "supplementary_after": 0,
+    "identical": 8
+  },
+  "finance": {
+    "files": 8,
+    "replacements_before": 1082,
+    "replacements_after": 1082,
+    "supplementary_before": 0,
+    "supplementary_after": 0,
+    "identical": 8
+  },
+  "paired": {
+    "files": 48,
+    "replacements_before": 0,
+    "replacements_after": 0,
+    "supplementary_before": 0,
+    "supplementary_after": 0,
+    "identical": 48
+  },
+  "glyphs": {
+    "files": 3,
+    "replacements_before": 480,
+    "replacements_after": 0,
+    "supplementary_before": 0,
+    "supplementary_after": 240,
+    "identical": 0,
+    "poppler_supplementary": 240,
+    "identical_sequence": 3,
+    "same_counts": 3,
+    "overlap": 240
+  },
+  "papers": {
+    "files": 2,
+    "replacements_before": 1300,
+    "replacements_after": 2,
+    "supplementary_before": 0,
+    "supplementary_after": 649,
+    "identical": 1,
+    "poppler_supplementary": 649,
+    "identical_sequence": 1,
+    "same_counts": 2,
+    "overlap": 649
+  }
+}

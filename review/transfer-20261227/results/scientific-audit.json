@@ -1,0 +1,122 @@
+{
+  "reference": {
+    "A": {
+      "grid": 7,
+      "printed_scope": 7,
+      "corrected": 7
+    },
+    "B": {
+      "grid": 0,
+      "printed_scope": 0,
+      "corrected": 0
+    }
+  },
+  "24a91c8-replay": {
+    "A": {
+      "grid": 8,
+      "printed_scope": 10,
+      "corrected": 8
+    },
+    "B": {
+      "grid": 17,
+      "printed_scope": 18,
+      "corrected": 17
+    }
+  },
+  "e706772-replay": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 27,
+      "printed_scope": 28,
+      "corrected": 27
+    }
+  },
+  "005f9d4-fast": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 27,
+      "printed_scope": 28,
+      "corrected": 27
+    }
+  },
+  "894abf5-fast": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 27,
+      "printed_scope": 28,
+      "corrected": 27
+    }
+  },
+  "9c409af-fast": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 27,
+      "printed_scope": 28,
+      "corrected": 27
+    }
+  },
+  "fixed-fast": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 30,
+      "printed_scope": 32,
+      "corrected": 31
+    }
+  },
+  "894abf5-select": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 25,
+      "printed_scope": 26,
+      "corrected": 25
+    }
+  },
+  "894abf5-layout": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 30,
+      "printed_scope": 31,
+      "corrected": 30
+    }
+  },
+  "894abf5-standard": {
+    "A": {
+      "grid": 13,
+      "printed_scope": 15,
+      "corrected": 13
+    },
+    "B": {
+      "grid": 30,
+      "printed_scope": 31,
+      "corrected": 30
+    }
+  }
+}

@@ -1,0 +1,3052 @@
+{
+  "totals": {
+    "005f9d4-fast": {
+      "court": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "005f9d4",
+        "mode": "fast",
+        "group": "court",
+        "wall": 5.924,
+        "maxrss_KiB": 68480,
+        "code": 0,
+        "count": 8,
+        "sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+        "input_pages": 74,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "005f9d4",
+        "mode": "fast",
+        "group": "finance",
+        "wall": 20.401,
+        "maxrss_KiB": 63416,
+        "code": 0,
+        "count": 8,
+        "sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+        "input_pages": 142,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "official": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "005f9d4",
+        "mode": "fast",
+        "group": "official",
+        "wall": 34.56,
+        "maxrss_KiB": 125496,
+        "code": 0,
+        "count": 8,
+        "sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+        "input_pages": 423,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "005f9d4",
+        "mode": "fast",
+        "group": "papers",
+        "wall": 3.156,
+        "maxrss_KiB": 68524,
+        "code": 0,
+        "count": 2,
+        "sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+        "input_pages": 34,
+        "attempts": 2,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "005f9d4",
+        "mode": "fast",
+        "group": "slicefinance",
+        "wall": 3.383,
+        "maxrss_KiB": 68480,
+        "code": 0,
+        "count": 8,
+        "sha256": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      }
+    },
+    "240a0e8-replay": {
+      "slicecourt": {
+        "pages": 8,
+        "tables": 8,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 77,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        }
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      }
+    },
+    "24a91c8-replay": {
+      "court": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 47,
+        "label_cell": 52,
+        "grid": 36,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 11,
+        "targets": 84,
+        "line": 31,
+        "label_cell": 32,
+        "grid": 19,
+        "period": 10,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "official": {
+        "pages": 8,
+        "tables": 8,
+        "targets": 96,
+        "line": 75,
+        "label_cell": 79,
+        "grid": 78,
+        "period": 63,
+        "routes": {
+          "review": 2,
+          "deterministic": 6
+        }
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 26,
+        "targets": 47,
+        "line": 32,
+        "label_cell": 39,
+        "grid": 25,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 19,
+            "targets": 15,
+            "line": 10,
+            "label_cell": 11,
+            "grid": 8,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 17,
+            "period": 0
+          }
+        }
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 47,
+        "label_cell": 52,
+        "grid": 36,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 11,
+        "targets": 84,
+        "line": 31,
+        "label_cell": 32,
+        "grid": 19,
+        "period": 10,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 8,
+        "targets": 96,
+        "line": 75,
+        "label_cell": 79,
+        "grid": 78,
+        "period": 63,
+        "routes": {
+          "review": 2,
+          "deterministic": 6
+        }
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 26,
+        "targets": 47,
+        "line": 32,
+        "label_cell": 39,
+        "grid": 25,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 19,
+            "targets": 15,
+            "line": 10,
+            "label_cell": 11,
+            "grid": 8,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 17,
+            "period": 0
+          }
+        }
+      }
+    },
+    "894abf5-fast": {
+      "court": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "court",
+        "wall": 5.979,
+        "maxrss_KiB": 68224,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 74,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "finance",
+        "wall": 38.562,
+        "maxrss_KiB": 63072,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 142,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "official": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "official",
+        "wall": 40.595,
+        "maxrss_KiB": 126480,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 423,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "papers",
+        "wall": 5.13,
+        "maxrss_KiB": 68296,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 34,
+        "attempts": 2,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "slicecourt",
+        "wall": 2.093,
+        "maxrss_KiB": 37068,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "slicefinance",
+        "wall": 5.21,
+        "maxrss_KiB": 68480,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "sliceofficial",
+        "wall": 0.539,
+        "maxrss_KiB": 68480,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "fast",
+        "group": "slicepapers",
+        "wall": 0.346,
+        "maxrss_KiB": 68480,
+        "code": 0,
+        "count": 6,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      }
+    },
+    "894abf5-layout": {
+      "rastercourt": {
+        "pages": 2,
+        "tables": 1,
+        "targets": 25,
+        "line": 15,
+        "label_cell": 0,
+        "grid": 0,
+        "period": 0,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "rastercourt",
+        "wall": 35.1,
+        "maxrss_KiB": 1100492,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "rasterofficial": {
+        "pages": 2,
+        "tables": 2,
+        "targets": 24,
+        "line": 22,
+        "label_cell": 22,
+        "grid": 22,
+        "period": 22,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "rasterofficial",
+        "wall": 27.488,
+        "maxrss_KiB": 1247712,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "rasterpapers": {
+        "pages": 2,
+        "tables": 4,
+        "targets": 17,
+        "line": 9,
+        "label_cell": 16,
+        "grid": 15,
+        "period": 0,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "rasterpapers",
+        "wall": 32.724,
+        "maxrss_KiB": 1256220,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 6,
+        "targets": 93,
+        "line": 63,
+        "label_cell": 52,
+        "grid": 52,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "slicecourt",
+        "wall": 81.783,
+        "maxrss_KiB": 1015932,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 12,
+        "targets": 84,
+        "line": 79,
+        "label_cell": 81,
+        "grid": 79,
+        "period": 79,
+        "routes": {
+          "deterministic": 6,
+          "review": 1,
+          "ocr": 1
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "slicefinance",
+        "wall": 359.215,
+        "maxrss_KiB": 1138064,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 1
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 96,
+        "line": 91,
+        "label_cell": 94,
+        "grid": 93,
+        "period": 93,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "sliceofficial",
+        "wall": 169.409,
+        "maxrss_KiB": 1025588,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 13,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 46,
+        "grid": 43,
+        "period": 0,
+        "routes": {
+          "deterministic": 4,
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "layout",
+        "group": "slicepapers",
+        "wall": 105.683,
+        "maxrss_KiB": 1281196,
+        "code": 0,
+        "count": 6,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 2,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 6,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 25,
+            "label_cell": 31,
+            "grid": 30,
+            "period": 0
+          }
+        }
+      }
+    },
+    "894abf5-replay": {
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        }
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      }
+    },
+    "894abf5-select": {
+      "rastercourt": {
+        "pages": 2,
+        "tables": 3,
+        "targets": 25,
+        "line": 15,
+        "label_cell": 15,
+        "grid": 0,
+        "period": 0,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "rastercourt",
+        "wall": 13.565,
+        "maxrss_KiB": 479948,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "rasterofficial": {
+        "pages": 2,
+        "tables": 2,
+        "targets": 24,
+        "line": 13,
+        "label_cell": 16,
+        "grid": 13,
+        "period": 13,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "rasterofficial",
+        "wall": 9.38,
+        "maxrss_KiB": 509436,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "rasterpapers": {
+        "pages": 2,
+        "tables": 4,
+        "targets": 17,
+        "line": 9,
+        "label_cell": 16,
+        "grid": 12,
+        "period": 0,
+        "routes": {
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "rasterpapers",
+        "wall": 12.526,
+        "maxrss_KiB": 517864,
+        "code": 0,
+        "count": 2,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 2,
+        "attempts": 2,
+        "ocr_pages": 2
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "slicecourt",
+        "wall": 3.572,
+        "maxrss_KiB": 222996,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 14,
+        "targets": 84,
+        "line": 81,
+        "label_cell": 83,
+        "grid": 81,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "review": 1,
+          "ocr": 1
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "slicefinance",
+        "wall": 29.519,
+        "maxrss_KiB": 392104,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 1
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "sliceofficial",
+        "wall": 4.492,
+        "maxrss_KiB": 227312,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 46,
+        "grid": 38,
+        "period": 0,
+        "routes": {
+          "deterministic": 4,
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "select",
+        "group": "slicepapers",
+        "wall": 22.95,
+        "maxrss_KiB": 533492,
+        "code": 0,
+        "count": 6,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 2,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 25,
+            "label_cell": 31,
+            "grid": 25,
+            "period": 0
+          }
+        }
+      }
+    },
+    "894abf5-standard": {
+      "slicecourt": {
+        "pages": 8,
+        "tables": 6,
+        "targets": 93,
+        "line": 63,
+        "label_cell": 52,
+        "grid": 52,
+        "period": 0,
+        "routes": {
+          "vision": 1,
+          "deterministic": 6,
+          "review": 1
+        },
+        "rev": "894abf5",
+        "mode": "standard",
+        "group": "slicecourt",
+        "wall": 105.181,
+        "maxrss_KiB": 1069972,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 2
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 12,
+        "targets": 84,
+        "line": 79,
+        "label_cell": 81,
+        "grid": 79,
+        "period": 79,
+        "routes": {
+          "deterministic": 6,
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "standard",
+        "group": "slicefinance",
+        "wall": 381.106,
+        "maxrss_KiB": 1165828,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 2
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 96,
+        "line": 91,
+        "label_cell": 94,
+        "grid": 93,
+        "period": 93,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "894abf5",
+        "mode": "standard",
+        "group": "sliceofficial",
+        "wall": 258.409,
+        "maxrss_KiB": 1014292,
+        "code": 0,
+        "count": 8,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 13,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 46,
+        "grid": 43,
+        "period": 0,
+        "routes": {
+          "deterministic": 4,
+          "review": 2
+        },
+        "rev": "894abf5",
+        "mode": "standard",
+        "group": "slicepapers",
+        "wall": 100.708,
+        "maxrss_KiB": 1286932,
+        "code": 0,
+        "count": 6,
+        "sha256": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 2,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 6,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 25,
+            "label_cell": 31,
+            "grid": 30,
+            "period": 0
+          }
+        }
+      }
+    },
+    "9c409af-fast": {
+      "court": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "court",
+        "wall": 22.036,
+        "maxrss_KiB": 58380,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 74,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "finance",
+        "wall": 37.751,
+        "maxrss_KiB": 83456,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 142,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "official": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "official",
+        "wall": 50.856,
+        "maxrss_KiB": 141996,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 423,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "papers",
+        "wall": 17.381,
+        "maxrss_KiB": 83328,
+        "code": 0,
+        "count": 2,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 34,
+        "attempts": 2,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "slicecourt",
+        "wall": 2.975,
+        "maxrss_KiB": 83424,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "slicefinance",
+        "wall": 5.319,
+        "maxrss_KiB": 83424,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "sliceofficial",
+        "wall": 4.653,
+        "maxrss_KiB": 83424,
+        "code": 0,
+        "count": 8,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "9c409af",
+        "mode": "fast",
+        "group": "slicepapers",
+        "wall": 3.196,
+        "maxrss_KiB": 83424,
+        "code": 0,
+        "count": 6,
+        "sha256": "43d7f0b87552f6566f3f0bc6fd9fea7a7f6d53621761aeb75c41b2ca59a8b47c",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      }
+    },
+    "e706772-replay": {
+      "court": {
+        "pages": 8,
+        "tables": 8,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 77,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "official": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        }
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 8,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 77,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        }
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        }
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        }
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 43,
+        "grid": 40,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 22,
+            "label_cell": 28,
+            "grid": 27,
+            "period": 0
+          }
+        }
+      }
+    },
+    "fixed-fast": {
+      "court": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "court",
+        "wall": 17.35,
+        "maxrss_KiB": 57944,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 74,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "finance",
+        "wall": 29.449,
+        "maxrss_KiB": 83328,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 142,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "official": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "official",
+        "wall": 61.417,
+        "maxrss_KiB": 142024,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 423,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 47,
+        "grid": 43,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "papers",
+        "wall": 13.58,
+        "maxrss_KiB": 83328,
+        "code": 0,
+        "count": 2,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 34,
+        "attempts": 2,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 25,
+            "label_cell": 32,
+            "grid": 30,
+            "period": 0
+          }
+        }
+      },
+      "slicecourt": {
+        "pages": 8,
+        "tables": 9,
+        "targets": 93,
+        "line": 73,
+        "label_cell": 93,
+        "grid": 62,
+        "period": 0,
+        "routes": {
+          "ocr": 2,
+          "deterministic": 6
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "slicecourt",
+        "wall": 3.331,
+        "maxrss_KiB": 83404,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicefinance": {
+        "pages": 8,
+        "tables": 13,
+        "targets": 84,
+        "line": 71,
+        "label_cell": 73,
+        "grid": 71,
+        "period": 60,
+        "routes": {
+          "deterministic": 6,
+          "ocr": 2
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "slicefinance",
+        "wall": 4.857,
+        "maxrss_KiB": 83404,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "sliceofficial": {
+        "pages": 8,
+        "tables": 10,
+        "targets": 96,
+        "line": 76,
+        "label_cell": 80,
+        "grid": 79,
+        "period": 65,
+        "routes": {
+          "deterministic": 8
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "sliceofficial",
+        "wall": 6.077,
+        "maxrss_KiB": 83404,
+        "code": 0,
+        "count": 8,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 8,
+        "attempts": 8,
+        "ocr_pages": 0
+      },
+      "slicepapers": {
+        "pages": 6,
+        "tables": 14,
+        "targets": 47,
+        "line": 30,
+        "label_cell": 47,
+        "grid": 43,
+        "period": 0,
+        "routes": {
+          "deterministic": 6
+        },
+        "rev": "fixed",
+        "mode": "fast",
+        "group": "slicepapers",
+        "wall": 3.143,
+        "maxrss_KiB": 83404,
+        "code": 0,
+        "count": 6,
+        "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+        "input_pages": 6,
+        "attempts": 6,
+        "ocr_pages": 0,
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 15,
+            "line": 5,
+            "label_cell": 15,
+            "grid": 13,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 7,
+            "targets": 32,
+            "line": 25,
+            "label_cell": 32,
+            "grid": 30,
+            "period": 0
+          }
+        }
+      }
+    },
+    "reference": {
+      "court": {
+        "pages": 8,
+        "tables": 3,
+        "targets": 93,
+        "line": 88,
+        "label_cell": 28,
+        "grid": 28,
+        "period": 0,
+        "routes": {
+          "reference": 8
+        }
+      },
+      "finance": {
+        "pages": 8,
+        "tables": 0,
+        "targets": 84,
+        "line": 70,
+        "label_cell": 0,
+        "grid": 0,
+        "period": 0,
+        "routes": {
+          "reference": 8
+        }
+      },
+      "official": {
+        "pages": 8,
+        "tables": 7,
+        "targets": 96,
+        "line": 86,
+        "label_cell": 69,
+        "grid": 47,
+        "period": 47,
+        "routes": {
+          "reference": 8
+        }
+      },
+      "papers": {
+        "pages": 6,
+        "tables": 28,
+        "targets": 47,
+        "line": 27,
+        "label_cell": 14,
+        "grid": 7,
+        "period": 0,
+        "routes": {
+          "reference": 6
+        },
+        "article": {
+          "A": {
+            "pages": 3,
+            "tables": 28,
+            "targets": 15,
+            "line": 10,
+            "label_cell": 14,
+            "grid": 7,
+            "period": 0
+          },
+          "B": {
+            "pages": 3,
+            "tables": 0,
+            "targets": 32,
+            "line": 17,
+            "label_cell": 0,
+            "grid": 0,
+            "period": 0
+          }
+        }
+      }
+    }
+  },
+  "paired": {
+    "24a91c8-replay vs e706772-replay court all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 36,
+      "end": 62,
+      "base_macro": 0.48438,
+      "test_macro": 0.75,
+      "gains": 26,
+      "losses": 0,
+      "wins": 3,
+      "ties": 5,
+      "declines": 0,
+      "ci95": [
+        0.01562,
+        0.625
+      ]
+    },
+    "24a91c8-replay vs e706772-replay court unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 23,
+      "end": 35,
+      "base_macro": 0.47917,
+      "test_macro": 0.75,
+      "gains": 12,
+      "losses": 0,
+      "wins": 3,
+      "ties": 5,
+      "declines": 0,
+      "ci95": [
+        0.02083,
+        0.625
+      ]
+    },
+    "24a91c8-replay vs e706772-replay official all": {
+      "n": 96,
+      "metric": "period",
+      "start": 63,
+      "end": 65,
+      "base_macro": 0.68571,
+      "test_macro": 0.725,
+      "gains": 13,
+      "losses": 11,
+      "wins": 2,
+      "ties": 5,
+      "declines": 1,
+      "ci95": [
+        -0.28214,
+        0.3875
+      ]
+    },
+    "24a91c8-replay vs e706772-replay official unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 63,
+      "end": 65,
+      "base_macro": 0.78367,
+      "test_macro": 0.82857,
+      "gains": 13,
+      "losses": 11,
+      "wins": 2,
+      "ties": 4,
+      "declines": 1,
+      "ci95": [
+        -0.32245,
+        0.44286
+      ]
+    },
+    "24a91c8-replay vs e706772-replay finance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 10,
+      "end": 60,
+      "base_macro": 0.125,
+      "test_macro": 0.71458,
+      "gains": 51,
+      "losses": 1,
+      "wins": 5,
+      "ties": 2,
+      "declines": 1,
+      "ci95": [
+        0.225,
+        0.86458
+      ]
+    },
+    "24a91c8-replay vs e706772-replay papers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 25,
+      "end": 40,
+      "base_macro": 0.53229,
+      "test_macro": 0.85521,
+      "gains": 15,
+      "losses": 0,
+      "wins": 2,
+      "ties": 0,
+      "declines": 0,
+      "ci95": [
+        0.3125,
+        0.33333
+      ]
+    },
+    "9c409af-fast vs fixed-fast court all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast court unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast official all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast official unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast finance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast papers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 43,
+      "base_macro": 0.85521,
+      "test_macro": 0.90208,
+      "gains": 3,
+      "losses": 0,
+      "wins": 1,
+      "ties": 1,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.09375
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast court all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast court unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast official all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast official unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast finance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast papers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "24a91c8-replay vs e706772-replay slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 36,
+      "end": 62,
+      "base_macro": 0.48438,
+      "test_macro": 0.75,
+      "gains": 26,
+      "losses": 0,
+      "wins": 3,
+      "ties": 5,
+      "declines": 0,
+      "ci95": [
+        0.01562,
+        0.625
+      ]
+    },
+    "24a91c8-replay vs e706772-replay slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 23,
+      "end": 35,
+      "base_macro": 0.47917,
+      "test_macro": 0.75,
+      "gains": 12,
+      "losses": 0,
+      "wins": 3,
+      "ties": 5,
+      "declines": 0,
+      "ci95": [
+        0.02083,
+        0.625
+      ]
+    },
+    "24a91c8-replay vs e706772-replay sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 63,
+      "end": 65,
+      "base_macro": 0.68571,
+      "test_macro": 0.725,
+      "gains": 13,
+      "losses": 11,
+      "wins": 2,
+      "ties": 5,
+      "declines": 1,
+      "ci95": [
+        -0.28214,
+        0.3875
+      ]
+    },
+    "24a91c8-replay vs e706772-replay sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 63,
+      "end": 65,
+      "base_macro": 0.78367,
+      "test_macro": 0.82857,
+      "gains": 13,
+      "losses": 11,
+      "wins": 2,
+      "ties": 4,
+      "declines": 1,
+      "ci95": [
+        -0.32245,
+        0.44286
+      ]
+    },
+    "24a91c8-replay vs e706772-replay slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 10,
+      "end": 60,
+      "base_macro": 0.125,
+      "test_macro": 0.71458,
+      "gains": 51,
+      "losses": 1,
+      "wins": 5,
+      "ties": 2,
+      "declines": 1,
+      "ci95": [
+        0.225,
+        0.86458
+      ]
+    },
+    "24a91c8-replay vs e706772-replay slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 25,
+      "end": 40,
+      "base_macro": 0.53229,
+      "test_macro": 0.85521,
+      "gains": 15,
+      "losses": 0,
+      "wins": 2,
+      "ties": 0,
+      "declines": 0,
+      "ci95": [
+        0.3125,
+        0.33333
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "e706772-replay vs 240a0e8-replay slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "240a0e8-replay vs 894abf5-replay slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-replay vs 894abf5-fast slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast court all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast court unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast official all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast official unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast finance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "005f9d4-fast vs 894abf5-fast papers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-select vs 894abf5-layout slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 52,
+      "base_macro": 0.75,
+      "test_macro": 0.625,
+      "gains": 0,
+      "losses": 10,
+      "wins": 0,
+      "ties": 7,
+      "declines": 1,
+      "ci95": [
+        -0.375,
+        0.0
+      ]
+    },
+    "894abf5-select vs 894abf5-layout slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 27,
+      "base_macro": 0.75,
+      "test_macro": 0.625,
+      "gains": 0,
+      "losses": 8,
+      "wins": 0,
+      "ties": 7,
+      "declines": 1,
+      "ci95": [
+        -0.375,
+        0.0
+      ]
+    },
+    "894abf5-select vs 894abf5-layout sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 93,
+      "base_macro": 0.725,
+      "test_macro": 0.96667,
+      "gains": 28,
+      "losses": 0,
+      "wins": 2,
+      "ties": 6,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.6
+      ]
+    },
+    "894abf5-select vs 894abf5-layout sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 79,
+      "base_macro": 0.82857,
+      "test_macro": 0.97143,
+      "gains": 14,
+      "losses": 0,
+      "wins": 1,
+      "ties": 6,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.42857
+      ]
+    },
+    "894abf5-select vs 894abf5-layout slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 79,
+      "base_macro": 0.71458,
+      "test_macro": 0.94167,
+      "gains": 21,
+      "losses": 2,
+      "wins": 2,
+      "ties": 4,
+      "declines": 2,
+      "ci95": [
+        -0.04375,
+        0.6
+      ]
+    },
+    "894abf5-select vs 894abf5-layout slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 38,
+      "end": 43,
+      "base_macro": 0.82396,
+      "test_macro": 0.90208,
+      "gains": 5,
+      "losses": 0,
+      "wins": 1,
+      "ties": 1,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.15625
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 52,
+      "end": 52,
+      "base_macro": 0.625,
+      "test_macro": 0.625,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 27,
+      "end": 27,
+      "base_macro": 0.625,
+      "test_macro": 0.625,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 93,
+      "end": 93,
+      "base_macro": 0.96667,
+      "test_macro": 0.96667,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 79,
+      "end": 79,
+      "base_macro": 0.97143,
+      "test_macro": 0.97143,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 79,
+      "end": 79,
+      "base_macro": 0.94167,
+      "test_macro": 0.94167,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "894abf5-layout vs 894abf5-standard slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 43,
+      "end": 43,
+      "base_macro": 0.90208,
+      "test_macro": 0.90208,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs fixed-fast slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 43,
+      "base_macro": 0.85521,
+      "test_macro": 0.90208,
+      "gains": 3,
+      "losses": 0,
+      "wins": 1,
+      "ties": 1,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.09375
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast slicecourt all": {
+      "n": 93,
+      "metric": "grid",
+      "start": 62,
+      "end": 62,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast slicecourt unique": {
+      "n": 44,
+      "metric": "grid",
+      "start": 35,
+      "end": 35,
+      "base_macro": 0.75,
+      "test_macro": 0.75,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast sliceofficial all": {
+      "n": 96,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.725,
+      "test_macro": 0.725,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast sliceofficial unseen_domain": {
+      "n": 81,
+      "metric": "period",
+      "start": 65,
+      "end": 65,
+      "base_macro": 0.82857,
+      "test_macro": 0.82857,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 7,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast slicefinance all": {
+      "n": 84,
+      "metric": "period",
+      "start": 60,
+      "end": 60,
+      "base_macro": 0.71458,
+      "test_macro": 0.71458,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 8,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "9c409af-fast vs 894abf5-fast slicepapers all": {
+      "n": 47,
+      "metric": "grid",
+      "start": 40,
+      "end": 40,
+      "base_macro": 0.85521,
+      "test_macro": 0.85521,
+      "gains": 0,
+      "losses": 0,
+      "wins": 0,
+      "ties": 2,
+      "declines": 0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "24a91c8-replay sliceofficial": {
+    "eligible": 96,
+    "period": 63,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "24a91c8-replay slicefinance": {
+    "eligible": 82,
+    "period": 10,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "e706772-replay sliceofficial": {
+    "eligible": 96,
+    "period": 65,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "e706772-replay slicefinance": {
+    "eligible": 82,
+    "period": 58,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-fast sliceofficial": {
+    "eligible": 96,
+    "period": 65,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-fast slicefinance": {
+    "eligible": 82,
+    "period": 58,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-layout sliceofficial": {
+    "eligible": 96,
+    "period": 93,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-layout slicefinance": {
+    "eligible": 82,
+    "period": 77,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-standard sliceofficial": {
+    "eligible": 96,
+    "period": 93,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  },
+  "894abf5-standard slicefinance": {
+    "eligible": 82,
+    "period": 77,
+    "swapped": 0,
+    "both_orders": 0,
+    "reversed_signs": 0,
+    "both_signs": 0
+  }
+}

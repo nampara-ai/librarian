@@ -1,0 +1,21 @@
+id	status	url	sha256	note
+nz	included	https://www.treasury.govt.nz/sites/default/files/2025-02/fsgnz-6mths-dec24.pdf	69932bd514597be18b11b6a5fd0daac9b4f0cc0074e1917e7203f144a59437f1	PDF p. 8, 10 rows.
+ie	excluded	https://data.oireachtas.ie/ie/oireachtas/parliamentaryBudgetOffice/2025/2025-09-17_pre-budget-2026_en.pdf	9c13c881c5333c6f8be29b03b4a383839f12f41847a0f794a73c50ebf32f573c	Table 1 on PDF page 59 repeats Exchequer, Non-Exchequer and Total across blocks. Selected a different source in Ireland.
+uk	included	https://assets.publishing.service.gov.uk/media/6874fa6f92691289bdb7d393/Public_Expenditure_Statistical_Analyses_2025.pdf	4809113b30552d591daad323c3fbeaba1942ffaf3167ed27b05894de76df2ee1	PDF p. 22, 12 rows.
+ca	included	https://www.canada.ca/content/dam/fin/publications/fm-rf/2025/12/2025-12-eng.pdf	1e83d994b5e4aed028418c953c201e1b1fb94b8c08980f030ff574d26e62f64f	PDF p. 7, 14 rows.
+us	excluded	https://www.bls.gov/news.release/pdf/empsit.pdf	85892784e40097d17ece39acc7b90834141530c9a669b4941c96eca9af325ca6	The current release URL gave identical bytes to the dated archive URL usa. Counted once.
+au	excluded	https://archive.budget.gov.au/2025-26/myefo/download/01_Part_1.pdf	66ea49cc9caefc207f7aa40d73c59b2f1a29fa02593f0a32cba9b5e6c7d7eb2b	Table 1.2 on page 5 repeats MYEFO, PEFO and Budget across all three blocks.
+pl	failed	https://krakow.stat.gov.pl/files/gfx/krakow/pl/defaultaktualnosci/760/6/18/1/informator_statystyczny_-_miasto_nowy_sacz_2025.pdf		HTTP 500
+sg	excluded	https://www.singstat.gov.sg/files/d766058f-a568-4f04-bf5a-4907be0a214f.pdf	558e9027aef1f329ce9fd39a1d863af2370eadb44a8281f48c6d25ec16db7099	Chart and narrative results in the examined pages. No suitable annual table identified.
+usa	included	https://www.bls.gov/news.release/archives/empsit_12042026.pdf	85892784e40097d17ece39acc7b90834141530c9a669b4941c96eca9af325ca6	PDF p. 5, 15 rows.
+za	failed	https://www.statssa.gov.za/publications/P2041/P2041June2025.pdf		Response body was HTML.
+hk	included	https://www.legco.gov.hk/yr2024/english/counmtg/papers/cm20240320-sp015-e.pdf	22997cdd982c78626ce2ca8fb52f09026d3adc35196d0f940a641e6bbeb0546f	PDF p. 9, 10 rows.
+nsw	failed	https://www.budget.nsw.gov.au/sites/default/files/2022-06/2022-23_Budget-Paper-No-1-Budget-Statement-Revenue.pdf		Response body was HTML.
+lk	failed	https://www.cbsl.gov.lk/sites/default/files/cbslweb_documents/press/pr/press_20260130_external_sector_performance_december_2025_e.pdf		HTTP 403
+ng	failed	https://www.cbn.gov.ng/Out/2025/STD/August%202025%20PMI%20Report.pdf		HTTP 503
+gb	excluded	https://www.bankofengland.co.uk/-/media/boe/files/monetary-policy-report/2025/february/monetary-policy-report-february-2025.pdf	b808304f0ca9a623644b7a62d52acdc6d5976539d30a2bab8002117df2c7b42e	Table 1.B on page 10 and Table 1.D on page 20 pair forecasts with earlier forecasts in parentheses, including mixed fractions. Ambiguous numeric target per year.
+in	failed	https://data.tourism.gov.in/mrd/Uploads/tourism_data/India%20Tourism%20Data%20Compendium%202024.pdf		HTTP 503
+jp	included	https://www.jnto.go.jp/news/_files/20260121_1615.pdf	2d7519b9f1db26a43f495c5b4f2a5938bcaff94b313488421167dad1a99ee0b3	PDF p. 3, 12 rows.
+cen	excluded	https://www.census.gov/retail/marts/www/marts_current.pdf	452509422b2e279a3179335c4acefe113f11363267bfbcb9a5f59804cce698bd	Current URL with changing content. Table 1 includes unavailable and suppressed estimates among the candidate rows.
+ire	included	https://enterprise.gov.ie/en/publications/publication-files/recent-trends-in-migration-flows-impacting-the-irish-labour-market.pdf	d45e9501fcbfd1a5a5338166e8af5a1820eb5a6d1e7689e6ae01905f484a4e24	PDF p. 7, 13 rows.
+zat	included	https://www.tourism.gov.za/AboutNDT/Publications/Summary%20Analysis%20of%20Tourist%20Arrivals%20-%20December%202024.pdf	2f1abdc3a657a7c822e5fd507f7dfad16d606526e4aecc0266d936adfad9dc1c	PDF p. 4, 10 rows.
