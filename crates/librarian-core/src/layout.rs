@@ -493,13 +493,16 @@ impl PageInput {
         last.map_or(0, |line| line.saturating_add(1))
     }
 
+    /// Whether the file states a text of the page, more than a stamp or a page
+    /// number on a scan.
+    fn typed(&self) -> bool {
+        let mut typed = (self.words.iter())
+            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden);
+        typed.nth(7).is_some()
+    }
+
     fn insets(&self) -> Vec<Rect> {
-        let typed = self
-            .words
-            .iter()
-            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden)
-            .count();
-        if typed < 8 {
+        if !self.typed() {
             return Vec::new();
         }
         self.raster_regions

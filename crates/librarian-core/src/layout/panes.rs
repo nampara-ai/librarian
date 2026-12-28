@@ -456,13 +456,12 @@ impl Pane {
         })
     }
 
-    /// Whether the file itself sets a block apart from the one above it: every
-    /// block of a heading, a line broken on purpose, and a change of weight. The
-    /// type of a scan states nothing.
-    fn set_apart(&self, ctx: &Ctx, above: &Draft, draft: &Draft) -> bool {
+    /// Whether the file itself sets a block apart from the one above it: a line
+    /// broken on purpose or a change of weight. The type of a scan states nothing.
+    fn set_apart(ctx: &Ctx, above: &Draft, draft: &Draft) -> bool {
         let mut words = above.words.iter().chain(&draft.words);
         !words.any(|&id| ctx.word(id).ocr_typography())
-            && (titular(self.kind) || draft.stacked || above.bold != draft.bold)
+            && (draft.stacked || above.bold != draft.bold)
     }
 
     /// The blocks of the region. Running text keeps the items, code and entries
@@ -492,7 +491,7 @@ impl Pane {
             let typed = draft.role;
             let cut = !itemized && !parts.is_empty();
             match parts.last_mut() {
-                Some(part) if cut && !self.set_apart(ctx, &part.draft, &draft) => {
+                Some(part) if cut && !Self::set_apart(ctx, &part.draft, &draft) => {
                     if part.typed == Role::Heading {
                         part.typed = typed;
                     }

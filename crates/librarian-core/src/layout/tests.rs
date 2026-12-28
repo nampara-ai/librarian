@@ -540,21 +540,12 @@ fn a_chart_that_was_read_takes_the_place_of_the_picture() {
     );
 }
 
-/// The model often sees a whole title block, or a label and its text, as one
-/// region. Where the file states the type, each title stays one and a bold line
-/// keeps its own line. The type of a scan states nothing.
+/// The model often sees a label and its text as one region. Where the file states
+/// the type, a bold line keeps its own line. The type of a scan states nothing.
 #[test]
 fn type_that_the_file_states_parts_a_region() {
     let read = |origin| {
         let mut words = Vec::new();
-        line(&mut words, &["Annual", "Report"], 72.0, 100.0, 24.0);
-        line(
-            &mut words,
-            &["Sites", "and", "Buildings"],
-            72.0,
-            126.0,
-            16.0,
-        );
         line(&mut words, &["Opening", "hours"], 72.0, 200.0, 10.0);
         let bold = words.len() - 2;
         for (row, texts) in [
@@ -573,18 +564,14 @@ fn type_that_the_file_states_parts_a_region() {
         words[bold..bold + 2].iter_mut().for_each(|w| w.font = 1);
         words.iter_mut().for_each(|w| w.origin = origin);
         let mut sheet = page(1, words);
-        let region = |kind, y: f32, h: f32, order| ModelRegion {
-            kind,
-            bbox: Rect::new(70.0, y, 400.0, h),
+        sheet.regions = Some(vec![ModelRegion {
+            kind: RegionKind::Text,
+            bbox: Rect::new(70.0, 190.0, 400.0, 40.0),
             score: 0.9,
-            order: Some(order),
+            order: Some(0),
             also: Vec::new(),
             table: None,
-        };
-        sheet.regions = Some(vec![
-            region(RegionKind::SectionHeader, 78.0, 52.0, 0),
-            region(RegionKind::Text, 190.0, 40.0, 1),
-        ]);
+        }]);
         let document = reconstruct(&DocumentInput {
             format: "test".into(),
             fonts: vec![
@@ -602,21 +589,70 @@ fn type_that_the_file_states_parts_a_region() {
         parts.map(|e| e.text.clone()).collect::<Vec<_>>()
     };
     let text = "the gates open at eight in the morning and close again when it is getting dark";
-    assert_eq!(
-        read(Origin::Native),
-        [
-            "Annual Report".to_owned(),
-            "Sites and Buildings".to_owned(),
-            format!("Opening hours\n{text}"),
-        ]
-    );
-    assert_eq!(
-        read(Origin::Ocr),
-        [
-            "Annual Report Sites and Buildings".to_owned(),
-            format!("Opening hours {text}"),
-        ]
-    );
+    assert_eq!(read(Origin::Native), [format!("Opening hours\n{text}")]);
+    assert_eq!(read(Origin::Ocr), [format!("Opening hours {text}")]);
+}
+
+/// The words read inside a diagram stay with it, at its place on the page. A
+/// passage that was pasted as an image is read as text, and type that the file
+/// prints over an image is text of the page.
+#[test]
+fn lettering_stays_with_its_picture_and_a_pasted_passage_does_not() {
+    let read = |pasted: bool, origin: Origin| {
+        let image = if pasted {
+            Rect::new(100.0, 185.0, 260.0, 80.0)
+        } else {
+            Rect::new(100.0, 150.0, 400.0, 200.0)
+        };
+        let mut words = Vec::new();
+        let above = ["the", "cycle", "can", "be", "drawn", "as", "follows"];
+        let below = ["our", "project", "set", "out", "to", "explore", "it"];
+        line(&mut words, &above, 72.0, 120.0, 10.0);
+        line(&mut words, &below, 72.0, 400.0, 10.0);
+        let native = words.len();
+        if pasted {
+            for row in 0..5 {
+                let texts = [
+                    "these", "lines", "were", "pasted", "from", "another", "sheet",
+                ];
+                line(&mut words, &texts, 110.0, 200.0 + 13.0 * row as f32, 10.0);
+            }
+        } else {
+            for (text, x, y) in [("READERS", 400.0, 180.0), ("PUBLISHERS", 120.0, 182.0)] {
+                line(&mut words, &[text], x, y, 10.0);
+            }
+            line(&mut words, &["LIBRARIES"], 260.0, 320.0, 10.0);
+        }
+        words[native..].iter_mut().for_each(|w| w.origin = origin);
+        let mut sheet = page(1, words);
+        sheet.images = vec![image];
+        sheet.raster_regions = vec![RasterRegion {
+            bbox: image,
+            status: RasterStatus::Recognized,
+            ruled: false,
+            asset: None,
+        }];
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        document
+    };
+    let roles = |document: &Document| {
+        let elements = document.elements.iter();
+        elements.map(|e| e.role).collect::<Vec<_>>()
+    };
+    let diagram = read(false, Origin::Ocr);
+    let (text, picture) = (Role::Paragraph, Role::Picture);
+    assert_eq!(roles(&diagram), [text, picture, text]);
+    assert_eq!(diagram.elements[1].words.len(), 3);
+    let passage = read(true, Origin::Ocr);
+    let texts = passage.elements.iter().filter(|e| e.role == text);
+    let texts: Vec<_> = texts.map(|e| e.words.len()).collect();
+    assert_eq!(texts, [7, 35, 7]);
+    let background = &passage.elements[0];
+    assert!(background.role == picture && background.words.is_empty());
+    let printed = read(false, Origin::Native);
+    let mut pictures = printed.elements.iter().filter(|e| e.role == picture);
+    assert!(pictures.all(|e| e.words.is_empty()));
 }
 
 /// Names printed left of a grid are its first column. The ends of the lines of

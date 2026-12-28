@@ -122,6 +122,13 @@ fn picture(ctx: &Ctx, bbox: Rect, words: Vec<u32>, tally: &mut Tally) -> Element
     e
 }
 
+/// Many words that fill their place are a text. The lettering of a drawing is
+/// sparse.
+fn dense(ctx: &Ctx, words: &[u32], place: &Rect) -> bool {
+    let ink: f32 = words.iter().map(|id| ctx.word(*id).bbox.area()).sum();
+    words.len() > 25 && ink > 0.12 * place.area()
+}
+
 /// Keep currency rows in the body. Column names may extend onto one or
 /// two lines above a stable run of numeric rows, even in an unruled table.
 fn settle_body_boundary(table: &mut Element, grouped: bool) {
@@ -1245,6 +1252,26 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .map(|pane| pane.drawn)
             .collect();
     }
+    // Lettering that was read inside an image stays with it. Dense text there is
+    // text of the page, and so is type that the file prints over an image, and
+    // all text of a page that is a scan.
+    if !paned && page.typed() {
+        backgrounds.retain(|image| {
+            let inside: Vec<u32> = (0..total as u32)
+                .filter(|&id| available[id as usize] && image.contains_center(&ctx.word(id).bbox))
+                .collect();
+            let lettered = image.area() < 0.6 * page_area
+                && !inside.is_empty()
+                && (inside.iter()).all(|id| ctx.word(*id).origin == Origin::Ocr)
+                && !table_boxes.iter().any(|t| t.intersection_area(image) > 0.0)
+                && !dense(ctx, &inside, image);
+            if lettered {
+                captioned_images.push(*image);
+                figures.push(*image);
+            }
+            !lettered
+        });
+    }
     let mut meaningful: Vec<Rect> = Vec::new();
     if paned {
         let large = |figure: &&Rect| figure.area() >= 0.03 * page_area;
@@ -1293,13 +1320,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             beside = leaving;
         }
         let crossing = covered - inside.len();
-        let ink: f32 = inside.iter().map(|id| ctx.word(*id).bbox.area()).sum();
         let illustration = micro_regions
             .iter()
             .any(|m| m.intersection_area(&region) > 0.5 * m.area());
         let authored = captioned_images.iter().any(|r| region.contains_center(r));
         // Dense text over a shape is a framed or tinted text box, not a figure.
-        if inside.len() > 25 && ink > 0.12 * region.area() && !illustration && !authored {
+        if dense(ctx, &inside, &region) && !illustration && !authored {
             continue;
         }
         if crossing >= 20 && crossing > inside.len() && !illustration && !authored {
