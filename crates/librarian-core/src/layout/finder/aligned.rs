@@ -195,9 +195,10 @@ mod tests {
         (pieces, lines)
     }
 
-    fn found(rows: &[&[(f32, f32)]]) -> Vec<Range<usize>> {
+    fn found(rows: &[&[(f32, f32)]]) -> Vec<(usize, usize)> {
         let (pieces, lines) = sheet(rows);
-        blocks(&pieces, &lines, &vec![false; pieces.len()])
+        let blocks = blocks(&pieces, &lines, &vec![false; pieces.len()]);
+        blocks.into_iter().map(|b| (b.start, b.end)).collect()
     }
 
     #[test]
@@ -209,7 +210,7 @@ mod tests {
             &[(150.0, 30.0)],
             &[(50.0, 30.0), (150.0, 50.0), (300.0, 80.0)],
         ];
-        assert_eq!(found(&entries), [1..11]);
+        assert_eq!(found(&entries), [(1, 11)]);
         // Three columns of text fill their width.
         let text: &[(f32, f32)] = &[(50.0, 150.0), (215.0, 150.0), (380.0, 150.0)];
         assert!(found(&[text; 5]).is_empty());

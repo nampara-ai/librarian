@@ -1,6 +1,6 @@
 use super::super::Rect;
 use super::super::finder::{Field, Sheet};
-use super::super::geom::{merge_intervals, quantile, union_all};
+use super::super::geom::{median, merge_intervals, quantile, union_all};
 use super::super::text::{Ctx, Line, leader, word_baseline};
 use super::headings::{self, Names};
 use super::refine::{Piece, figure, lettered, pieces, sum};
@@ -1383,6 +1383,31 @@ fn titled(ctx: &Ctx, course: &Course, next: &Course, edge: f32, size: f32) -> bo
         && text_of(ctx, &label.words).starts_with(char::is_uppercase)
 }
 
+/// Whether a line without a label and without amounts goes on with the entries
+/// above it: each stands under one, no line is drawn between, and the text
+/// begins with a small letter or a digit or is set closer than the rows.
+fn continued(ctx: &Ctx, above: &Course, line: &Course, step: Option<f32>, size: f32) -> bool {
+    let under = |part: &Part| {
+        let mut entries = above.parts.iter();
+        !part.figure
+            && part.from > 0
+            && entries.any(|p| {
+                (p.from, p.to) == (part.from, part.to) && part.bbox.x > p.bbox.x - 0.4 * size
+            })
+    };
+    let mut drawn = ctx.page.rules.iter().chain(&ctx.page.fills);
+    let parted = drawn.any(|r| {
+        let between = r.h <= 2.5 && r.cy() > above.baseline && r.cy() < line.bbox.cy();
+        between && r.overlap_x(&line.bbox) > 0.0
+    });
+    let text = line.parts.first().map(|p| text_of(ctx, &p.words));
+    let begins = |c: char| c.is_lowercase() || c.is_ascii_digit();
+    line.parts.iter().all(under)
+        && !parted
+        && (text.is_some_and(|text| text.starts_with(begins))
+            || step.is_some_and(|step| line.baseline - above.baseline < 0.9 * step))
+}
+
 /// A number that goes on in the next line, as "3.00–" does above "9.50%".
 fn unfinished(text: &str) -> bool {
     text.contains(|c: char| c.is_ascii_digit())
@@ -1524,6 +1549,14 @@ fn assemble_bands(
         .filter(|p| p.from == 0)
         .map(|p| p.bbox.right())
         .fold(f32::MIN, f32::max);
+    // The usual step to a line that begins a row: one with a label and an amount.
+    let mut steps: Vec<f32> = plan.courses[head..]
+        .windows(2)
+        .filter(|pair| pair[1].parts.iter().any(|p| p.from == 0))
+        .filter(|pair| pair[1].parts.iter().any(|p| p.from > 0 && p.figure))
+        .map(|pair| pair[1].baseline - pair[0].baseline)
+        .collect();
+    let step = (!steps.is_empty()).then(|| median(&mut steps));
     // The columns in which the row holds a whole number, or a dash, already.
     let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
@@ -1534,7 +1567,9 @@ fn assemble_bands(
             .collect();
         let joined = at > 0
             && at != head
-            && (seams[at - 1] > 0.5 || goes_on[at - 1])
+            && (seams[at - 1] > 0.5
+                || goes_on[at - 1]
+                || at > head && continued(ctx, &plan.courses[at - 1], course, step, plan.size))
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
             && (at < head || !numbers.iter().any(|p| taken.contains(&p.from)))
@@ -1663,6 +1698,64 @@ mod tests {
         for text in ["2012", "1.2", "$000", "($)", "31,", "—", "1,2"] {
             assert!(!amount(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_title_begins_a_row_and_the_rest_of_an_entry_does_not() {
+        // Column, left edge, text; one line in each string of entries.
+        let lines: [&[(usize, f32, &str)]; 7] = [
+            &[(0, 10., "Assets:")],
+            &[(0, 10., "Land"), (1, 90., "including"), (2, 200., "12")],
+            &[(1, 90., "2028 and later")],
+            &[(1, 90., "Notes")],
+            &[(2, 200., "14")],
+            &[(0, 10., "Other")],
+            &[
+                (0, 10., "Buildings and equipment of all kinds"),
+                (2, 200., "7"),
+            ],
+        ];
+        let mut page = PageInput::default();
+        let mut courses = Vec::new();
+        for (at, line) in lines.iter().enumerate() {
+            let baseline = 12. * at as f32;
+            let parts = line.iter().map(|&(col, x, text)| {
+                let bbox = Rect::new(x, baseline - 7., 5. * text.len() as f32, 7.);
+                page.words.push(crate::layout::Word {
+                    text: text.into(),
+                    bbox,
+                    ..Default::default()
+                });
+                Part {
+                    words: vec![page.words.len() as u32 - 1],
+                    bbox,
+                    from: col,
+                    to: col,
+                    figure: col == 2,
+                    year: false,
+                }
+            });
+            let parts: Vec<Part> = parts.collect();
+            courses.push(Course {
+                bbox: union_all(parts.iter().map(|p| p.bbox)),
+                parts,
+                baseline,
+            });
+        }
+        let stats = DocStats::measure(std::iter::once(&page));
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let titled = |at: usize| titled(&ctx, &courses[at], &courses[at + 1], 190., 10.);
+        assert!(titled(0) && titled(5) && !titled(1));
+        let goes_on = |at: usize, step| continued(&ctx, &courses[at], &courses[at + 1], step, 10.);
+        assert!(goes_on(1, None));
+        // The next line begins with a capital letter: only its distance tells.
+        assert!(!goes_on(2, None) && !goes_on(2, Some(12.)) && goes_on(2, Some(24.)));
+        assert!(!goes_on(3, Some(24.)) && !goes_on(4, Some(24.)));
+        assert!(unfinished("3.00–") && !unfinished("—") && !unfinished("3.00"));
     }
 
     #[test]
