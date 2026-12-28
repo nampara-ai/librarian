@@ -460,6 +460,58 @@ fn title_groups(elements: &mut [Element]) {
     }
 }
 
+// A numbered label can look like a list marker even when its peers
+// are section headings. Require two consecutive numbers, each followed
+// by its own longer paragraph, and a heading already in this sequence.
+fn numbered_series(elements: &mut [Element]) {
+    let mut last: Option<(usize, u16)> = None;
+    for i in 0..elements.len().saturating_sub(1) {
+        let line = &elements[i];
+        let Some(n) = numbered_line(&line.text) else {
+            if !matches!(line.role, Role::Paragraph | Role::ListItem) {
+                last = None;
+            }
+            continue;
+        };
+        let previous = last.take();
+        let next = &elements[i + 1];
+        let size = line.font_size;
+        if !matches!(line.role, Role::Heading | Role::ListItem)
+            || line.evidence != Evidence::Layout
+            || line.continues
+            || size <= 0.0
+            || line.bbox.h > 1.5 * size
+            || !super::text::section_number(&line.text)
+            || super::text::sentence_end(&line.text)
+            || super::text::leader(&line.text)
+            || next.role != Role::Paragraph
+            || next.page != line.page
+            || !(0.0..=3.0).contains(&((next.bbox.y - line.bbox.bottom()) / size))
+            || !(-0.5..=4.0).contains(&((next.bbox.x - line.bbox.x) / size))
+            || next.text.chars().count() <= line.text.chars().count()
+        {
+            continue;
+        }
+        last = Some((i, n));
+        let Some((j, m)) = previous else { continue };
+        let first = &elements[j];
+        if n == m + 1
+            && first.page == line.page
+            && first.origin == line.origin
+            && (first.bbox.x - line.bbox.x).abs() <= 0.5 * size
+            && (first.font_size - size).abs() <= 0.1 * size
+            && first.bbox.bottom() < line.bbox.y
+            && (covered(first, |s| s.underline) == covered(line, |s| s.underline))
+            && elements[j + 1].bbox.bottom() + 0.5 * size <= line.bbox.y
+            && (first.role == Role::Heading || line.role == Role::Heading)
+            && (elements[j + 1].bbox.x - first.bbox.x - (next.bbox.x - line.bbox.x)).abs() <= size
+        {
+            elements[i].role = Role::Heading;
+            elements[j].role = Role::Heading;
+        }
+    }
+}
+
 fn display_lines(elements: &mut [Element]) {
     for i in 1..elements.len().saturating_sub(1) {
         let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
@@ -669,6 +721,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     }
     title_groups(elements);
     display_lines(elements);
+    numbered_series(elements);
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();
