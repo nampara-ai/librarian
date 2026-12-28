@@ -1,0 +1,303 @@
+{
+  "audit": {
+    "checked": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+    "prior": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+    "script": "38bdf8bc1f401a24e123e43a7f648291cb051a1718bb04f2ffb6f6531e62b425",
+    "stats": {
+      "documents": 14,
+      "modified": 0
+    }
+  },
+  "receipts_sha256": {
+    "cert.json": "fef0edcb6e6117a8dc986d9d07f7164fb4d4e7308a7fa86adcbca3d82b71de67",
+    "paired.json": "f9b180620dbdb6add577871e9e3496d25597354390bc00261593c43631a6939e",
+    "transitions.json": "871b3f1574df013b85b25d38ba3319c98f1d258e3140aa517f499c5285adee78"
+  },
+  "run": {
+    "inputs": {
+      "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+      "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+      "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+      "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+      "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+      "election.py": "ce954248d97d4a1e9ff6abbcc4143f89db7bd978062dc62b748ea85778c79520",
+      "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+      "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+      "fragments.py": "e55473118d26286919a0e5362b6bb12f98fc5782c2e0e45823ce456f0ea37779",
+      "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+      "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+      "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+      "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+      "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+      "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+      "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+      "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+      "ruled.py": "85098b4fd7e5c8ccbc537e4f05084687c21d5fdd77053934c902a1621eecf920",
+      "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+      "run.py": "bf3be53d9148c7357e5132f2585b7dc37f31e1e63179fa9577308c6861b1986d",
+      "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+      "strips.py": "60ba4262d4546381cc7d34f30dceb8ef63e2d20f146a29926b82aaff01266930"
+    },
+    "layout_set": "2e699da14b18e289ba000780a414c3b543c5e8865009d12a9526bbb30d068d62",
+    "outputs": {
+      "decision": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+      "finance": "41408eea5c038e52d61a0370f515260282e823e74d240f1514823bc6a187c3bd",
+      "native": "bc150d17229f6d121f607dbe19d14eb3c5cea8d0abaea123673fa340f88cbb13"
+    },
+    "seconds": {
+      "arbitration": 1.9944277140020858,
+      "finance": 1.2866313739868929,
+      "native": 1.3177204330204404,
+      "total": 5.6247678810032085
+    },
+    "stats": {
+      "changed_documents": 10,
+      "dates": 11,
+      "unchanged": 4
+    },
+    "totals": {
+      "decision": {
+        "arithmetic_scope_ambiguous": 13,
+        "documents": 14,
+        "figures": 1480,
+        "limits": 0,
+        "pages": 14,
+        "tables": 15,
+        "withheld": 0,
+        "words": 1610
+      },
+      "finance": {
+        "arithmetic_scope_ambiguous": 13,
+        "documents": 14,
+        "figures": 1433,
+        "limits": 0,
+        "pages": 14,
+        "tables": 15,
+        "withheld": 0,
+        "words": 1535
+      },
+      "native": {
+        "documents": 14,
+        "figures": 1473,
+        "limits": 0,
+        "pages": 14,
+        "tables": 15,
+        "withheld": 0,
+        "words": 1596
+      }
+    }
+  },
+  "scores": {
+    "arms": {
+      "decision": {
+        "artifacts_sha256": "45f981e2ecf88d201d142962b45e335c9c4fc9174a6b84d51a5c7b651256bfa8",
+        "log_sha256": "e41ac83068f9d0dbe3d71b6351f43d0248c88979cd57cb9311bd6ee821323be1",
+        "total": {
+          "at_dash": 0,
+          "dash_slots": 124,
+          "duplicate_extras": 0,
+          "eligible": 1430,
+          "emitted": 1480,
+          "exact": 1430,
+          "exact_supported": 1430,
+          "exact_with_year_alone": 589,
+          "missing_reference": 0,
+          "multiple": 0,
+          "negative": 646,
+          "negative_exact": 646,
+          "nonunique_targets": 39,
+          "outside": 50,
+          "pages": 14,
+          "physical_amount_agrees": 1469,
+          "physical_unlocated": 11,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_reference": 0,
+          "sign_flip_only": 0,
+          "unassigned": 0,
+          "wrong": 0,
+          "wrong_polarity": 0
+        }
+      },
+      "finance": {
+        "artifacts_sha256": "85871601466cee66157cfe543d0e145143db130b40445b249d2131d7575cfc30",
+        "log_sha256": "e41ac83068f9d0dbe3d71b6351f43d0248c88979cd57cb9311bd6ee821323be1",
+        "total": {
+          "at_dash": 0,
+          "dash_slots": 124,
+          "duplicate_extras": 0,
+          "eligible": 1430,
+          "emitted": 1433,
+          "exact": 1357,
+          "exact_supported": 1357,
+          "exact_with_year_alone": 969,
+          "missing_reference": 0,
+          "multiple": 0,
+          "negative": 646,
+          "negative_exact": 635,
+          "nonunique_targets": 39,
+          "outside": 76,
+          "pages": 14,
+          "physical_amount_agrees": 1426,
+          "physical_unlocated": 7,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_reference": 0,
+          "sign_flip_only": 0,
+          "unassigned": 73,
+          "wrong": 0,
+          "wrong_polarity": 0
+        }
+      },
+      "native": {
+        "artifacts_sha256": "149477b4e2a93312a08de61fe2b60bae9857a0dc14dd98ef019749180d3e8fb5",
+        "log_sha256": "e41ac83068f9d0dbe3d71b6351f43d0248c88979cd57cb9311bd6ee821323be1",
+        "total": {
+          "at_dash": 0,
+          "dash_slots": 124,
+          "duplicate_extras": 0,
+          "eligible": 1430,
+          "emitted": 1473,
+          "exact": 1420,
+          "exact_supported": 1420,
+          "exact_with_year_alone": 454,
+          "missing_reference": 0,
+          "multiple": 0,
+          "negative": 646,
+          "negative_exact": 644,
+          "nonunique_targets": 39,
+          "outside": 53,
+          "pages": 14,
+          "physical_amount_agrees": 1462,
+          "physical_unlocated": 11,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_reference": 0,
+          "sign_flip_only": 0,
+          "unassigned": 10,
+          "wrong": 0,
+          "wrong_polarity": 0
+        }
+      }
+    },
+    "paired": {
+      "decision": {
+        "exact_to_exact": 1357,
+        "unassigned_to_exact": 73
+      },
+      "native": {
+        "exact_to_exact": 1354,
+        "exact_to_unassigned": 3,
+        "unassigned_to_exact": 66,
+        "unassigned_to_unassigned": 7
+      }
+    },
+    "reference": "finance",
+    "scorer_sha256": "7369dacf0ddd851e1beea53ea50c4de5accc3319e9120611e7b3b8df3fef9082",
+    "truth_sha256": "a44eac116f631feb9b22be3af8f738aebc323155489b96efa415f4d15bb453a8"
+  },
+  "transitions": {
+    "digit_cores": {
+      "account": 33,
+      "decision_only": 7,
+      "disagree": 36,
+      "native_only": 40,
+      "period": 3,
+      "picked_finance": 3,
+      "picked_native": 33,
+      "polarity": 0,
+      "same": 1397,
+      "value": 0
+    },
+    "negative": {
+      "both": 633,
+      "decision": 646,
+      "decision_from_both": 633,
+      "decision_from_finance_only": 2,
+      "decision_from_native_only": 11,
+      "decision_from_neither": 0,
+      "eligible": 646,
+      "finance": 635,
+      "finance_gained": 11,
+      "finance_lost": 0,
+      "finance_only": 2,
+      "finance_retained": 635,
+      "native": 644,
+      "native_gained": 2,
+      "native_lost": 0,
+      "native_only": 11,
+      "native_retained": 644,
+      "neither": 0
+    },
+    "paired_sha256": "f9b180620dbdb6add577871e9e3496d25597354390bc00261593c43631a6939e",
+    "physical": {
+      "decision": {
+        "at_dash": 0,
+        "emitted": 1480,
+        "exact_supported": 1430,
+        "missing_reference": 0,
+        "multiple": 0,
+        "outside": 50,
+        "physical_amount_agrees": 1469,
+        "physical_unlocated": 11,
+        "physical_wrong_polarity": 0,
+        "physical_wrong_value": 0,
+        "reused_reference": 0,
+        "unassigned": 0,
+        "wrong": 0
+      },
+      "finance": {
+        "at_dash": 0,
+        "emitted": 1433,
+        "exact_supported": 1357,
+        "missing_reference": 0,
+        "multiple": 0,
+        "outside": 76,
+        "physical_amount_agrees": 1426,
+        "physical_unlocated": 7,
+        "physical_wrong_polarity": 0,
+        "physical_wrong_value": 0,
+        "reused_reference": 0,
+        "unassigned": 73,
+        "wrong": 0
+      },
+      "native": {
+        "at_dash": 0,
+        "emitted": 1473,
+        "exact_supported": 1420,
+        "missing_reference": 0,
+        "multiple": 0,
+        "outside": 53,
+        "physical_amount_agrees": 1462,
+        "physical_unlocated": 11,
+        "physical_wrong_polarity": 0,
+        "physical_wrong_value": 0,
+        "reused_reference": 0,
+        "unassigned": 10,
+        "wrong": 0
+      }
+    },
+    "script_sha256": "811963e3c25362057f90a77575860eac8694c0523746b48c667836ac96d512ec",
+    "total": {
+      "both": 1354,
+      "decision": 1430,
+      "decision_from_both": 1354,
+      "decision_from_finance_only": 3,
+      "decision_from_native_only": 66,
+      "decision_from_neither": 7,
+      "eligible": 1430,
+      "finance": 1357,
+      "finance_gained": 73,
+      "finance_lost": 0,
+      "finance_only": 3,
+      "finance_retained": 1357,
+      "native": 1420,
+      "native_gained": 10,
+      "native_lost": 0,
+      "native_only": 66,
+      "native_retained": 1420,
+      "neither": 7
+    },
+    "truth_sha256": "a44eac116f631feb9b22be3af8f738aebc323155489b96efa415f4d15bb453a8"
+  }
+}
