@@ -171,6 +171,46 @@ Automatic reading, 230 pages of the development half, score 0.754. Lost on title
 
 Finding titles is nearly solved. Their levels are not.
 
+## Tables on web documents, rules only, 2026-12-28
+
+A change to a table rule is now accepted on three quick checks, none of which is a benchmark page: 872 tagged web files whose authors declared their tables, 364 pages that were right before ("kept"), and 228 annual report tables of companies left out of all training. The held-out half of the benchmark is read as a total at milestones.
+
+| Check | Start | End |
+| --- | --- | --- |
+| Web tables fully right | 50.5 % | 63.6 % |
+| The tenth of the web files that no one looked at | 49.4 % | 62.4 % |
+| ParseBench 1 tables, held out | 0.669 | 0.708 |
+| ParseBench 1 tables, development | 0.825 | 0.821 |
+
+The gain came with a small loss on the development half, which is the expected sign of rules that no longer fit it.
+
+By the way a table is drawn, at the end: full grid 77 % right (three quarters of all tables), column lines only 25, row lines only 34, some lines 17, no lines 17, half of the last found not at all. Most of the wrong ones with a full grid are habits of tagging, not of reading. Rules have reached their limit here; the learned reader takes over from this point.
+
+**What failed.** Joining tables again after a split. Reading stripes as rows in general. Columns implied by the header alone. Clearing the implied columns when stacked lines are found (20 tables worse). Each of them helped some page and cost more elsewhere.
+
+**A check that measured a convention.** The annual report check first gave 23.7 % for the rules and 57.0 % for the reader. The labels let a section title at the left edge span the table; the rules put it in the first column. When both count as right, the figures are 61.0 % and 70.6 %. The reader had learned the convention of its labels. Before a large gain is believed, look at what the baseline is punished for.
+
+**One word costs one page.** A page whose words were not all placed exactly once used to refuse the whole file. The page is now laid out again from its words alone, marked for review, and named in the summary.
+
+## The kind of a document, 2026-12-28
+
+FinePDFs (ODC-By 1.0) holds the text and the address of hundreds of millions of PDFs. The file name is a label that the author wrote without meaning to: `minutes-2014-03.pdf`, `preisliste.pdf`. A tower for the words of a document and a tower for the letters of a name are trained to meet, as CLIP does with pictures and captions. After that any name can be asked for, also one that nobody trained.
+
+Test: 974 documents of sites that were left out, 40 kinds in 13 languages, the truth taken from the file name, so that a perfect reader would not reach 100 %.
+
+| Model | Size | Time for a document | Right at the first try | Among the first three |
+| --- | --- | --- | --- | --- |
+| Ours, 169,000 documents, name only | 3 MB | under 1 ms | 0.360 | 0.543 |
+| multilingual-e5-small, best of four ways to ask | 118 MB | 262 ms | 0.305 | 0.474 |
+| potion-base-8M, best of four ways to ask | 30 MB | 6 ms | 0.137 | 0.270 |
+| A linear model trained on these 40 kinds | 1.3 MB | under 1 ms | 0.616 | 0.799 |
+
+* The score of a name must be compared with its usual score on other documents. Without this, a few names take everything (0.261 instead of 0.360).
+* Thirty examples of each kind bring the ready-made model to 0.354, no more than the bare name brings ours.
+* The time of the ready-made models was taken on a busy machine and is an upper bound.
+
+**Where does one document of a bundle end?** Bundles made from pages of web files: 1,500 of unseen sites. A few features of two neighbouring pages in a small tree model find 62 % of the borders, 72 % of its borders are right, and 14 % of the bundles come out entirely right. A plain rule (page number 1, or new head and foot lines) reaches 0.45 against 0.67 (F1). Not good enough for a product yet.
+
 ## A claim that cannot be checked
 
 `docs/PARSING_FOUNDATION.md` says that companies of the benchmark collections were left out of the training of a model. The list used for it is not in the repository, so the claim cannot be confirmed. Treat it as unproven until the list is stored.
@@ -195,7 +235,6 @@ Finding titles is nearly solved. Their levels are not.
 * **Schemas by pointing.** A decision model chooses, for each field of a schema, among the exact values found in the document. Nothing is generated, so nothing is invented. Candidates: Laya (149M encoder, Apache-2.0), TinyJev 0.6B (MIT).
 * **A router on page geometry**, only if the ceiling measurement shows that one engine per page is worth it.
 * **Heads learned from corrections.** One small frozen encoder with a head of about 1 MB for each question, fitted locally in seconds from the values an owner corrects.
-* **Document classification and splitting.** Owner-supplied classes, page by page, so that a bundle of scanned papers is divided into its documents. Static embeddings with layout features first.
 
 ## Survey of small models, 2026-12-27
 
