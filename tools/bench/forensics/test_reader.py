@@ -35,6 +35,32 @@ class Evidence(unittest.TestCase):
         self.assertNotIn("-12", str([row["values"] for row in z["tables"][0]["rows"]]))
         self.assertFalse(any(c["status"] == "match" for c in z["checks"]))
 
+    def test_punctuation_cannot_seed_a_column(self):
+        q = page(1, DATA)
+        for y in [52, 70]:
+            q["words"].append(dict(text="-", bbox=dict(x=114, y=y, w=3, h=8), size=10))
+        d = dict(pages=[q])
+        z = project(d)
+        verified(d, z)
+        (t,) = z["tables"]
+        self.assertEqual(t["columns"], [["2024"], ["2025"]])
+        self.assertEqual(
+            [r["values"] for r in t["rows"]], [["-9", "10"], ["-8", "7"], ["17", "17"]]
+        )
+        self.assertEqual(len(t["rows"][0]["word_ids"][0]), 2)
+
+    def test_ambiguous_unruled_suffix(self):
+        q = page(1, DATA)
+        for y in [52, 70, 88]:
+            q["words"].append(dict(text="-", bbox=dict(x=122, y=y, w=3, h=8), size=10))
+        d = dict(pages=[q])
+        z = project(d)
+        verified(d, z)
+        for t in z["tables"]:
+            self.assertIn("ambiguous_sign", t["review"])
+            for r in t["rows"]:
+                self.assertIsNone(r["values"][0])
+
     def test_missing_operand(self):
         d = dict(pages=[page(1, [DATA[0], ("Other", "2003", "2012"), *DATA[1:]])])
         z = project(d)

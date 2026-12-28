@@ -169,7 +169,11 @@ def tail(words, index):
             continue
         j = n - 1
         s = words[j].t
-        if s in ("%", ")") and j and words[j].left - words[j - 1].r < words[j].em:
+        if (
+            s in ("%", ")")
+            and j
+            and words[j].left - words[j - 1].r < (1.5 if s == ")" else 1) * words[j].em
+        ):
             j -= 1
             s = words[j].t + s
         while j and words[j - 1].t.translate(NEG) in (
@@ -291,7 +295,87 @@ def partition(row, words, rails, anchors):
     return Row(row.index, row.y, stub, [v for v in out if v], row.em, True), out
 
 
+def digit_grid(rows, ls, rails):
+    """Require independent digit alignment before interpreting loose marks.
+
+    A repeated dash has geometry too. It cannot seed a financial column.
+    Use a complete, repeated block of numeric cores, then test all the
+    words in each lane against that position and the visible dividers.
+    """
+    bodies = [
+        [w for v in row.values for w in v.tokens if any(c.isdecimal() for c in w.t)] for row in rows
+    ]
+    width = max(map(len, bodies), default=0)
+    dense = [words for words in bodies if len(words) == width]
+    if width < 2 or width > MAX_COLS or len(dense) < 2:
+        return None
+    em = median(row.em for row in rows)
+    anchors = [median(w.x for w in col) for col in zip(*dense, strict=True)]
+    pitch = min(b - a for a, b in pairwise(anchors))
+    if pitch < 4 * em:
+        return None
+    limit = min(pitch / 5, 1.5 * em)
+    if any(abs(w.x - x) > limit for words in dense for x, w in zip(anchors, words, strict=True)):
+        return None
+    # Rule out another numeric lane on sparse lines. Require a unique
+    # digit location even when the number of marks would suggest more.
+    cuts = [(a + b) / 2 for a, b in pairwise(anchors)]
+    chosen = []
+    for row, digits in zip(rows, bodies, strict=True):
+        indices = [bisect_right(cuts, w.x) for w in digits]
+        if len(set(indices)) != len(digits) or any(
+            abs(w.x - anchors[k]) > limit for k, w in zip(indices, digits, strict=True)
+        ):
+            return None
+        bounded = partition(row, ls[row.index], rails, anchors) if rails else None
+        if bounded:
+            chosen.append(bounded)
+            continue
+        if any(
+            v.amount is None and not any(abs(v.x - x) < pitch * 0.45 for x in anchors)
+            for v in row.values
+        ):
+            return None
+        body = [w for v in row.values for w in v.tokens]
+        fields = [[] for _ in anchors]
+        for w in body:
+            k = bisect_right(cuts, w.x)
+            if (k and w.left <= cuts[k - 1]) or (k + 1 < width and w.r >= cuts[k]):
+                return None
+            fields[k].append(w)
+        slots = []
+        for x, field in zip(anchors, fields, strict=True):
+            if not field:
+                slots.append(None)
+                continue
+            pair = parse("".join(w.t for w in field))
+            if pair is None:
+                return None
+            # Never join across a partial border or a wide empty span.
+            if any(b.left - a.r > 1.5 * em for a, b in pairwise(field)) or any(
+                field[0].x < rail < field[-1].x and top < row.y < bottom
+                for rail, top, bottom in rails
+            ):
+                return None
+            if pair[0] is None and abs(field[0].x - x) > limit:
+                return None
+            slots.append(Entry(field, *pair))
+        chosen.append((Row(row.index, row.y, row.label, [v for v in slots if v], row.em), slots))
+    return chosen, anchors, em
+
+
 def clusters(rows, ls, rails):
+    if any(
+        w.t.translate(NEG) in ("-", "+", ")")
+        and 0 <= w.left - a.r <= 1.5 * r.em
+        and any(c.isdecimal() for c in a.t)
+        for r in rows
+        for a, w in pairwise(ls[r.index])
+    ):
+        grid = digit_grid(rows, ls, rails)
+        if grid:
+            yield grid
+            return
     # Seed from a repeated width. Include incomplete rows only when each
     # individual entry agrees with exactly one distinct aligned location.
     sizes = Counter(len(r.values) for r in rows if len(r.values) >= 2)
@@ -567,6 +651,59 @@ def schedule(page, ls, cluster, lower):
             label = label[1:]
         # A detached sign in an adjacent empty column can masquerade
         # as the next value's prefix. Withhold the amount in that case.
+        if not row.bounded:
+            # The center of a candidate amount moves when a sign is
+            # attached. Check loose marks against the original digit
+            # edges before trusting that center.
+            suspect = set()
+            for j, (a, b) in enumerate(pairwise(slots)):
+                if not a or not b or a.amount is None or b.amount is None:
+                    continue
+                words = a.tokens + b.tokens
+                for left, mark, right in zip(words, words[1:], words[2:], strict=False):
+                    if mark.t.translate(NEG) not in ("-", "+") or not all(
+                        any(c.isdecimal() for c in w.t) for w in (left, right)
+                    ):
+                        continue
+                    if any(
+                        left.x < r["x"] < right.x
+                        and r["y"] < row.y < r["y"] + r["h"]
+                        and r["h"] > r["w"]
+                        for r in page["rules"]
+                    ):
+                        continue
+                    dl, dr = mark.left - left.r, right.left - mark.r
+                    own, other = (dl, dr) if mark in a.tokens else (dr, dl)
+                    if other <= own * 2 or own > 2 * em:
+                        suspect.update((j, j + 1))
+            for j in sorted(suspect):
+                held.append(ids(slots[j].tokens))
+                slots[j] = None
+            # Even if the width fallback builds a separate dash column,
+            # prevent it from silently changing the neighboring amount.
+            marks = [
+                w
+                for v in slots
+                if v and v.amount is None
+                for w in v.tokens
+                if w.t.translate(NEG) in ("-", "+", "(", ")")
+            ]
+            for j, v in enumerate(slots):
+                if not v or v.amount is None:
+                    continue
+                for mark in marks:
+                    if min(abs(mark.left - v.r), abs(v.left - mark.r)) > 2 * em:
+                        continue
+                    if any(
+                        min(mark.x, v.x) < r["x"] < max(mark.x, v.x)
+                        and r["y"] < row.y < r["y"] + r["h"]
+                        and r["h"] > r["w"]
+                        for r in page["rules"]
+                    ):
+                        continue
+                    held.append(ids(v.tokens) + [mark.i])
+                    slots[j] = None
+                    break
         for j, v in enumerate(slots):
             if v and v.amount is not None and v.tokens[-1].t.translate(NEG).endswith(("-", "+")):
                 unusual_signs.append(ids(v.tokens))
