@@ -1,5 +1,8 @@
 use anyhow::Result;
-use ort::{environment::Environment, session::RunOptions};
+use ort::{
+    environment::Environment,
+    session::{RunOptions, Session, builder::SessionBuilder},
+};
 use std::{
     path::Path,
     sync::{
@@ -96,6 +99,17 @@ pub fn environment(engines: &Path) -> Result<Environment> {
     let environment = ort::init_from(runtime)?.with_telemetry(false).build()?;
     *shared = Some(environment.clone());
     Ok(environment)
+}
+
+/// How every model is opened. Its threads sleep while they wait for work. By
+/// default the runtime lets them keep a processor busy, which costs more than
+/// the work itself and slows down everything that runs beside it.
+pub fn session(environment: &Environment, threads: usize) -> Result<SessionBuilder> {
+    Session::builder(environment)?
+        .with_intra_threads(threads)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+        .with_intra_op_spinning(false)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
 /// Release the last shared ONNX environment after the process has joined its

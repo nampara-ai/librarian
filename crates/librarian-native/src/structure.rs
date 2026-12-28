@@ -170,9 +170,7 @@ impl Structure {
         let threads = threads.clamp(1, 8);
         let open = |folder: &str| -> Result<Session> {
             let path = crate::assets::locate(engines, folder, "model.onnx")?;
-            Ok(Session::builder(&environment)?
-                .with_intra_threads(threads)
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
+            Ok(crate::inference::session(&environment, threads)?
                 .with_config_entry("session.x64quantprecision", "1")
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?
                 .commit_from_file(path)?)
