@@ -1186,6 +1186,26 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    if let Some(sheet) = &sheet {
+        for atom in &mut atoms {
+            let Node::Table(table) = atom else {
+                continue;
+            };
+            let bbox = table.bbox;
+            if !table.ruled && !table.modelled {
+                super::tables::tail::extend(ctx, sheet, table, &available);
+            }
+            if table.bbox != bbox {
+                for id in table.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                for held in table_boxes.iter_mut().filter(|held| **held == bbox) {
+                    *held = table.bbox;
+                }
+            }
+        }
+    }
     // The page layout model saw the page as a reader does: what it calls a
     // picture is one, and a scan behind the text is not.
     let panes = if super::panes::ordered(ctx.page) {

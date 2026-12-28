@@ -1557,6 +1557,54 @@ fn wrapped_column_names_keep_their_words_and_the_existing_body() {
     }
 }
 
+#[test]
+fn the_last_entry_of_a_table_goes_on_below_it() {
+    use super::tables::{TableCell, TableNode, tail};
+    let read = |last: &str, drawn: bool| {
+        let mut input = page(1, vec![]);
+        for (text, x, y) in [
+            ("Lake", 50., 100.),
+            ("Harbour", 150., 100.),
+            ("Park", 50., 120.),
+            (if last == "12" { "44" } else { "South" }, 150., 120.),
+            (last, 150., 132.),
+            ("Street", 150., 144.),
+            ("Notes", 50., 156.),
+        ] {
+            input.words.push(word(text, x, y, 10.));
+        }
+        if drawn {
+            input.rules.push(Rect::new(40., 123., 200., 0.));
+        }
+        layout_context(&input, |ctx, usable| {
+            let cells = (0..4u32).map(|id| TableCell {
+                row: id / 2,
+                col: id % 2,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                words: vec![id],
+                rect: input.words[id as usize].bbox,
+            });
+            let mut table = TableNode {
+                bbox: Rect::new(50., 93., 135., 27.),
+                rows: 2,
+                cols: 2,
+                cells: cells.collect(),
+                ruled: false,
+                modelled: false,
+                confidence: 1.,
+            };
+            tail::extend(ctx, &finder::Sheet::cut(ctx, usable), &mut table, usable);
+            table.cells[3].words.clone()
+        })
+    };
+    assert_eq!(read("Gate", false), [3, 4, 5]);
+    assert_eq!(read("Gate", true), [3]);
+    // Two amounts below each other are two rows.
+    assert_eq!(read("12", false), [3]);
+}
+
 fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) -> R) -> R {
     let stats = text::DocStats::measure(std::iter::once(input));
     let ctx = text::Ctx {

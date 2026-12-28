@@ -11,6 +11,7 @@ pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
 pub(super) mod spans;
+pub(super) mod tail;
 pub(super) mod tiers;
 mod tracks;
 pub(super) mod widen;
