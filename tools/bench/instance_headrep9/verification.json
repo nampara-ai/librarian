@@ -1,0 +1,184 @@
+{
+  "checks": {
+    "r0": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "r1": {
+      "adjustments": 3,
+      "closing": 3,
+      "continuing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "r2": {
+      "adjustments": 3,
+      "closing": 3,
+      "continuing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "r3": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "r4": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "unresolved_permutations": 6
+    },
+    "r5": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5,
+      "restricted": 3
+    },
+    "r6": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "r7": {
+      "additional_constraint": 1,
+      "closing": 3,
+      "financing": 3,
+      "financing_permutations": 2,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    }
+  },
+  "counts": {
+    "r0@1": {
+      "dash": 5,
+      "negative": 36,
+      "rows": 35,
+      "targets": 100
+    },
+    "r0@2": {
+      "dash": 2,
+      "negative": 13,
+      "rows": 18,
+      "targets": 52
+    },
+    "r1@1": {
+      "blank": 2,
+      "dash": 32,
+      "negative": 46,
+      "rows": 40,
+      "targets": 86
+    },
+    "r1@2": {
+      "dash": 10,
+      "negative": 29,
+      "rows": 18,
+      "targets": 44
+    },
+    "r2@1": {
+      "dash": 34,
+      "negative": 46,
+      "rows": 40,
+      "targets": 86
+    },
+    "r2@2": {
+      "dash": 9,
+      "negative": 30,
+      "rows": 18,
+      "targets": 45
+    },
+    "r3@1": {
+      "dash": 17,
+      "negative": 48,
+      "rows": 43,
+      "targets": 112
+    },
+    "r3@2": {
+      "dash": 13,
+      "negative": 7,
+      "rows": 11,
+      "targets": 20
+    },
+    "r4@1": {
+      "dash": 27,
+      "negative": 67,
+      "rows": 56,
+      "targets": 141
+    },
+    "r4@2": {
+      "dash": 9,
+      "negative": 0,
+      "rows": 11,
+      "targets": 24
+    },
+    "r5@1": {
+      "dash": 17,
+      "negative": 43,
+      "rows": 35,
+      "targets": 88
+    },
+    "r5@2": {
+      "dash": 17,
+      "negative": 16,
+      "rows": 20,
+      "targets": 43
+    },
+    "r6@1": {
+      "dash": 12,
+      "negative": 49,
+      "rows": 40,
+      "targets": 108
+    },
+    "r6@2": {
+      "dash": 13,
+      "negative": 19,
+      "rows": 21,
+      "targets": 50
+    },
+    "r7@1": {
+      "blank": 2,
+      "dash": 32,
+      "negative": 42,
+      "rows": 43,
+      "targets": 95
+    },
+    "r7@2": {
+      "blank": 2,
+      "dash": 65,
+      "negative": 45,
+      "rows": 51,
+      "targets": 86
+    }
+  }
+}

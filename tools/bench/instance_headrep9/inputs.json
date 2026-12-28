@@ -1,0 +1,319 @@
+{
+  "label_boxes": "925f8e203e82c118894e0253f88af0b4089cb05c853207e0f1acc9f98cafbd4f",
+  "sources": {
+    "r0": {
+      "page": 61,
+      "panels": [
+        {
+          "cuts": [
+            384,
+            456,
+            510
+          ],
+          "joins": {},
+          "y": [
+            77,
+            565
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            384,
+            456,
+            510
+          ],
+          "joins": {},
+          "y": [
+            52,
+            320
+          ]
+        }
+      ],
+      "sha256": "5f0210be71b89f85ffc79e50259263e87275f3b84d82f365fec9687907075b06",
+      "url": "https://s201.q4cdn.com/956263437/files/doc_financials/2021/ar/SRCE-2021-Annual-Report.pdf",
+      "years": [
+        "2021",
+        "2020",
+        "2019"
+      ]
+    },
+    "r1": {
+      "page": 107,
+      "panels": [
+        {
+          "cuts": [
+            352,
+            446,
+            528
+          ],
+          "joins": {},
+          "y": [
+            100,
+            570
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            352,
+            446,
+            528
+          ],
+          "joins": {
+            "16": 2,
+            "18": 2
+          },
+          "y": [
+            23,
+            240
+          ]
+        }
+      ],
+      "sha256": "33d329f84b34de9c6cd89e96251629ee547912918d91e090ccb53bda716d26ff",
+      "url": "https://s201.q4cdn.com/375981130/files/doc_financials/2021/q4/2021-AIRC-10-K.pdf",
+      "years": [
+        "2021",
+        "2020",
+        "2019"
+      ]
+    },
+    "r2": {
+      "page": 117,
+      "panels": [
+        {
+          "cuts": [
+            352,
+            446,
+            528
+          ],
+          "joins": {},
+          "y": [
+            95,
+            556
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            352,
+            446,
+            528
+          ],
+          "joins": {
+            "16": 2,
+            "18": 2
+          },
+          "y": [
+            19,
+            230
+          ]
+        }
+      ],
+      "sha256": "33d329f84b34de9c6cd89e96251629ee547912918d91e090ccb53bda716d26ff",
+      "url": "https://s201.q4cdn.com/375981130/files/doc_financials/2021/q4/2021-AIRC-10-K.pdf",
+      "years": [
+        "2021",
+        "2020",
+        "2019"
+      ]
+    },
+    "r3": {
+      "page": 60,
+      "panels": [
+        {
+          "cuts": [
+            356,
+            450,
+            520
+          ],
+          "joins": {},
+          "y": [
+            121,
+            620
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            356,
+            450,
+            520
+          ],
+          "joins": {},
+          "y": [
+            46,
+            216
+          ]
+        }
+      ],
+      "sha256": "10f958ed4ab897d9798cc4ae37b676cb5cbf85cf9b12766352873e172db8613b",
+      "url": "https://s27.q4cdn.com/448041563/files/doc_financials/2021/q4/f4aaf48d-3b9e-4008-864e-de615af7718e.pdf",
+      "years": [
+        "2021",
+        "2020",
+        "2019"
+      ]
+    },
+    "r4": {
+      "page": 70,
+      "panels": [
+        {
+          "cuts": [
+            423,
+            492,
+            544
+          ],
+          "joins": {},
+          "y": [
+            110,
+            732
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            423,
+            492,
+            544
+          ],
+          "joins": {},
+          "y": [
+            48,
+            194
+          ]
+        }
+      ],
+      "sha256": "aa58d794247b7fce3d2565da0f360922733975f4101baaa779579b9d8abb72f5",
+      "url": "https://s206.q4cdn.com/753243645/files/doc_financials/2020/q4/68aa4675-ecde-4246-b062-84abbce4af24.pdf",
+      "years": [
+        "2020",
+        "2019",
+        "2018"
+      ]
+    },
+    "r5": {
+      "page": 111,
+      "panels": [
+        {
+          "cuts": [
+            356,
+            427,
+            496
+          ],
+          "joins": {
+            "33": 2,
+            "46": 2
+          },
+          "y": [
+            112,
+            748
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            356,
+            427,
+            496
+          ],
+          "joins": {
+            "1": 3,
+            "25": 2,
+            "5": 2
+          },
+          "y": [
+            30,
+            438
+          ]
+        }
+      ],
+      "sha256": "77083be283a44a0beb16dfd41ce7b885a896ad95601ea8b81b9ab7b2e26631d1",
+      "url": "https://s21.q4cdn.com/673114418/files/doc_financials/2021/ar/2021-Annual-Report-Master_-Web-ready-032322-Spot-K.pdf",
+      "years": [
+        "2021",
+        "2020",
+        "2019"
+      ]
+    },
+    "r6": {
+      "page": 91,
+      "panels": [
+        {
+          "cuts": [
+            382,
+            457,
+            525
+          ],
+          "joins": {},
+          "y": [
+            113,
+            775
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            382,
+            457,
+            525
+          ],
+          "joins": {
+            "5": 2
+          },
+          "y": [
+            12,
+            338
+          ]
+        }
+      ],
+      "sha256": "2c483ebfb35863ed54dd1e0ab3d75eb6ea75e3775416d985ba2f25bd8de339ea",
+      "url": "https://s21.q4cdn.com/997934001/files/doc_financials/2018/q4/assurant-q42018-10k.pdf",
+      "years": [
+        "2018",
+        "2017",
+        "2016"
+      ]
+    },
+    "r7": {
+      "page": 102,
+      "panels": [
+        {
+          "cuts": [
+            352,
+            427,
+            500
+          ],
+          "joins": {},
+          "y": [
+            120,
+            733
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            352,
+            427,
+            500
+          ],
+          "joins": {
+            "14": 2
+          },
+          "y": [
+            30,
+            718
+          ]
+        }
+      ],
+      "sha256": "13a0a54d84bb5e3e3a4de5cfc44e4cce52e5d95c10214fadeb7d5846133fa702",
+      "url": "https://s26.q4cdn.com/501783028/files/doc_financials/2024/ar/NREF-2024-Annual-Report.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  },
+  "truth": "755811c434ab959b7da856d0fbbbe51cd3e22b320736e57117c3d1ef4587b03d"
+}
