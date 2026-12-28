@@ -253,6 +253,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         settle_body_boundary(&mut e);
         // Classify headers on the original grid. Separating a section label
         // from its first record can remove support for a multi-row heading.
+        super::tables::printed_groups::restore(ctx, &mut e);
         super::tables::paired_rows::separate(ctx, &mut e);
     }
     let mut rows: BTreeMap<u32, Vec<&str>> = BTreeMap::new();

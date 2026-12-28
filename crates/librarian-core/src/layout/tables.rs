@@ -8,6 +8,7 @@ pub mod open;
 pub(super) mod paint;
 pub(super) mod paired_rows;
 mod panels;
+pub(super) mod printed_groups;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
