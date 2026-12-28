@@ -158,6 +158,53 @@ pub(crate) fn render_page(page: &PdfPage<'_>, width: f32) -> Result<DynamicImage
         .as_image()?)
 }
 
+/// The darkness of the page in a grid of cells over a small area.
+pub(super) fn cells(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+    side: usize,
+) -> Option<Vec<f32>> {
+    const PIXELS: f32 = 80.0;
+    const WIDEST: f32 = 60_000.0;
+    let r = clipped(rect, width, height)?;
+    let scale = (PIXELS / r.h.min(r.w).max(0.5)).min(WIDEST / width.max(height));
+    let (left, top) = ((r.x * scale).floor(), (r.y * scale).floor());
+    let across = ((r.right() * scale).ceil() - left) as i32;
+    let down = ((r.bottom() * scale).ceil() - top) as i32;
+    if !(1..=2000).contains(&across) || !(1..=2000).contains(&down) {
+        return None;
+    }
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(
+            (width * scale).round() as i32,
+            (height * scale).round() as i32,
+        )
+        .limit_render_image_cache_size(true)
+        .set_origin(-(left as i32), -(top as i32));
+    let mut bitmap = PdfBitmap::empty(across, down, PdfBitmapFormat::default()).ok()?;
+    page.render_into_bitmap_with_config(&mut bitmap, &config)
+        .ok()?;
+    let image = bitmap.as_image().ok()?.to_luma8();
+    let mut sums = vec![(0.0_f32, 0_u32); side * side];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let place = |at: u32, first: f32, from: f32, size: f32| {
+            let part = (at as f32 + 0.5 + first - from * scale) / (size * scale);
+            (0.0..1.0)
+                .contains(&part)
+                .then_some((part * side as f32) as usize)
+        };
+        if let (Some(column), Some(row)) = (place(x, left, r.x, r.w), place(y, top, r.y, r.h)) {
+            let cell = &mut sums[row.min(side - 1) * side + column.min(side - 1)];
+            cell.0 += 1.0 - f32::from(pixel.0[0]) / 255.0;
+            cell.1 += 1;
+        }
+    }
+    let cells = sums.iter().map(|(sum, count)| sum / (*count).max(1) as f32);
+    Some(cells.collect())
+}
+
 /// Use a smaller bitmap for a single export crop, or return None to render the page.
 pub(crate) fn try_render_crop(
     page: &PdfPage<'_>,

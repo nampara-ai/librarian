@@ -1338,6 +1338,25 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             "text comes from an embedded OCR layer of unknown quality".to_owned()
         });
     }
+    let restored: Vec<&Word> = page
+        .words
+        .iter()
+        .filter(|w| w.excluded.is_none() && !w.hidden)
+        .filter(|w| {
+            let font = ctx.fonts.get(w.font as usize);
+            font.is_some_and(|f| f.restored.is_some())
+        })
+        .collect();
+    if !restored.is_empty() {
+        reasons.push("the text layer gives wrong characters for a font; they were restored from the glyph names of the font".to_owned());
+    }
+    let unread = |w: &&&Word| w.text.contains(char::REPLACEMENT_CHARACTER);
+    let unread: Vec<Rect> = restored.iter().filter(unread).map(|w| w.bbox).collect();
+    if !unread.is_empty() {
+        raise(&mut tier, Tier::Ocr);
+        reasons.push("some characters of a restored font could not be told apart".to_owned());
+        regions.extend(unread);
+    }
     if page
         .words
         .iter()

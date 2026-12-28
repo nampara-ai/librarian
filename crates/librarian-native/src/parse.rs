@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod cipher;
 mod clip;
 mod decoding;
 mod face;
@@ -969,6 +970,7 @@ fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
             || ["mono", "courier", "consol", "menlo"]
                 .iter()
                 .any(|w| lower.replace("monotype", "").contains(w)),
+        restored: None,
     }
 }
 
@@ -1065,6 +1067,8 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 
 struct Pending {
     text: String,
+    /// What was corrected in its characters.
+    mend: cipher::Mend,
     first_index: usize,
     small_digit_end: Option<usize>,
     bbox: Rect,
@@ -2068,6 +2072,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
+    let mut cipher = cipher::Cipher::default();
+    let mut restored: HashMap<u32, cipher::Mend> = HashMap::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
         let Ok(mut page) = pdf.pages().get(index) else {
@@ -2115,6 +2121,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             continue;
         };
         let chars = text.chars();
+        if !studio {
+            cipher.survey(&chars, |[left, low, right, high]| {
+                let bounds = PdfRect::new_from_values(low, left, high, right);
+                pictures::cells(&page, width, height, to_rect(bounds), cipher::SIDE)
+            });
+        }
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
@@ -2124,6 +2136,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 });
                 if !studio && p.runs.len() > 1 && !p.rotated {
                     (p.size, p.baseline) = p.base();
+                }
+                if p.mend.any() {
+                    *restored.entry(p.font).or_default() += p.mend;
                 }
                 words.push(Word {
                     ink_font: None,
@@ -2156,6 +2171,14 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 continue;
             }
             let mut c = character.unicode_char().unwrap_or('\0');
+            let mut tail = "";
+            let mut mend = cipher::Mend::default();
+            if let Some(better) = cipher.at(character.index()) {
+                let mut text = better.text.chars();
+                c = text.next().unwrap_or(c);
+                tail = text.as_str();
+                mend = better.into();
+            }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
             // printed but undecodable glyph so a local reread can address it.
@@ -2343,6 +2366,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         p.font = font_of(&character);
                     }
                     p.text.push(glyph);
+                    p.text.push_str(tail);
+                    p.mend += mend;
                     p.cell_right = cell_right;
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
@@ -2368,7 +2393,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         0
                     };
                     current = Some(Pending {
-                        text: glyph.to_string(),
+                        text: format!("{glyph}{tail}"),
+                        mend,
                         first_index: character.index(),
                         small_digit_end: None,
                         bbox,
@@ -2518,6 +2544,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         }
     }
     face::judge(&mut fonts, &faces, &usage);
+    for (font, mend) in restored {
+        fonts[font as usize].restored = Some(mend.report());
+    }
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
     let mut input = DocumentInput {
         format: "pdf".to_owned(),

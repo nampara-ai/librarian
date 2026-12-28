@@ -1,0 +1,565 @@
+//! Fonts whose text layer does not say what is drawn. Every glyph is known by
+//! its exact extent, which finds it again in the font program of the file. A
+//! font that contradicts the text layer is read by its own names and tables.
+mod program;
+mod sketch;
+mod witness;
+
+pub use sketch::SIDE;
+
+use super::decoding::lost;
+use librarian_core::layout::{Restoration, Restored};
+use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, PdfPageTextChars, ToPdfFontToken};
+use program::{Cage, Program, akin, mend, sketches};
+use std::{collections::HashMap, rc::Rc};
+use witness::Vouch;
+
+/// Draws a part of the page and gives the darkness of its cells.
+type Ink<'a> = &'a dyn Fn([f32; 4]) -> Option<Vec<f32>>;
+
+const MEMORY: usize = 6000;
+const PROVEN: usize = 5;
+/// PDFium's mark for a hyphen at the end of a line.
+const HYPHEN: char = '\u{2}';
+/// A gap between words in the memory of a font.
+const GAP: u32 = u32::MAX;
+const LARGEST: usize = 4 << 20;
+/// On so many pages the ink of a glyph is examined, in so many places on each.
+const TRIES: u8 = 3;
+const SPOTS: usize = 8;
+/// The same for a glyph whose character is lost, as others may share it.
+const MORE: usize = 24;
+/// Printed for a glyph that the font does not tell from another one.
+const UNREAD: &str = "\u{fffd}";
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Key {
+    claim: char,
+    cage: [i16; 4],
+}
+
+#[derive(Clone, PartialEq)]
+enum Finding {
+    /// The font program has nothing to say about the glyph.
+    Silent,
+    /// Several glyphs have this extent, and the font names them differently. None is
+    /// the claimed character. True when that character is known to be wrong.
+    Torn(bool),
+    Sound,
+    /// The font names the glyph otherwise and draws the claimed character differently.
+    Refuted(Rc<str>),
+    /// The font names the glyph otherwise. It has no glyph for the claimed character.
+    Doubted(Rc<str>),
+}
+
+/// One glyph as the text layer and the font present it.
+struct Sighting {
+    claim: char,
+    finding: Finding,
+    /// The glyphs of the font with this extent.
+    places: Vec<u16>,
+    /// Where it stands on the open page, when the type is upright.
+    spots: Vec<[f32; 4]>,
+    /// On how many pages its ink was compared with the glyphs of this extent.
+    tries: u8,
+    /// The glyphs that the ink has shown. One is a verdict, several are a contradiction.
+    shown: Vec<u16>,
+    /// What else is known of the glyph, once it was asked.
+    vouched: Option<Vouch>,
+}
+
+#[derive(Default)]
+struct Typeface {
+    program: Option<Program>,
+    /// The font file, as long as it may be needed.
+    data: Vec<u8>,
+    glyphs: HashMap<Key, u32>,
+    sightings: Vec<Sighting>,
+    /// The glyphs in the order of the text.
+    heard: Vec<u32>,
+    trusted: Option<Trust>,
+    fresh: bool,
+    /// Its names cannot be right, whatever they say against the text layer.
+    healthy: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Trust {
+    /// The font names its glyphs well. Only what it refutes is replaced.
+    Exceptions,
+    /// The text layer is wrong throughout.
+    Whole,
+}
+
+/// The character that is drawn, where the text layer has another one.
+pub struct Better<'a> {
+    pub text: &'a str,
+    pub certainty: f32,
+}
+
+impl From<Better<'_>> for Mend {
+    fn from(better: Better<'_>) -> Self {
+        Self {
+            characters: 1,
+            certainty: better.certainty,
+        }
+    }
+}
+
+/// The corrections made in a word, or in all words of a font.
+#[derive(Clone, Copy, Default)]
+pub struct Mend {
+    characters: u32,
+    /// The sum over the characters.
+    certainty: f32,
+}
+
+impl std::ops::AddAssign for Mend {
+    fn add_assign(&mut self, other: Self) {
+        self.characters += other.characters;
+        self.certainty += other.certainty;
+    }
+}
+
+impl Mend {
+    pub fn any(self) -> bool {
+        self.characters > 0
+    }
+
+    pub fn report(self) -> Restored {
+        Restored {
+            by: Restoration::Names,
+            certainty: self.certainty / self.characters.max(1) as f32,
+            characters: self.characters,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Cipher {
+    faces: Vec<Typeface>,
+    known: HashMap<[u8; 32], usize>,
+    here: HashMap<PdfFontToken, usize>,
+    last: Option<usize>,
+    /// The font and the glyph of each character of the page.
+    page: Vec<Option<(usize, u32)>>,
+}
+
+fn identity(name: &str, data: &[u8]) -> [u8; 32] {
+    const BLOCK: usize = 4096;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(name.as_bytes());
+    hasher.update(&data.len().to_le_bytes());
+    let step = (data.len() / 64).max(BLOCK);
+    for at in (0..data.len()).step_by(step) {
+        hasher.update(&data[at..data.len().min(at + BLOCK)]);
+    }
+    *hasher.finalize().as_bytes()
+}
+
+/// The extent of the glyph in its own space, for upright, turned and slanted type.
+fn measured(character: &PdfPageTextChar<'_>) -> Option<Cage> {
+    let bounds = character.tight_bounds().ok()?;
+    let matrix = character.matrix().ok()?;
+    let (x, y) = character.origin().ok()?;
+    let size = character.unscaled_font_size().value;
+    let [a, b, c, d] = [matrix.a(), matrix.b(), matrix.c(), matrix.d()].map(|v| v * size);
+    let [left, right] = [bounds.left(), bounds.right()].map(|v| v.value - x.value);
+    let [low, high] = [bounds.bottom(), bounds.top()].map(|v| v.value - y.value);
+    let ordered = |p: f32, q: f32| if p <= q { (p, q) } else { (q, p) };
+    let small = 0.001 * (a.abs() + b.abs() + c.abs() + d.abs());
+    let cage = if b.abs() <= small && a != 0.0 && d != 0.0 {
+        let (bottom, top) = ordered(low / d, high / d);
+        let (back, ahead) = ordered(c * bottom, c * top);
+        let (l, r) = ordered((left - back) / a, (right - ahead) / a);
+        [l, bottom, r, top]
+    } else if a.abs() <= small && d.abs() <= small && b != 0.0 && c != 0.0 {
+        let (bottom, top) = ordered(left / c, right / c);
+        let (l, r) = ordered(low / b, high / b);
+        [l, bottom, r, top]
+    } else {
+        return None;
+    };
+    cage.iter().all(|v| v.abs() < 8.0).then_some(cage)
+}
+
+fn upright(character: &PdfPageTextChar<'_>) -> Option<[f32; 4]> {
+    let matrix = character.matrix().ok()?;
+    let straight = matrix.a() > 0.0 && matrix.d() > 0.0 && matrix.b() == 0.0 && matrix.c() == 0.0;
+    let r = character.tight_bounds().ok().filter(|_| straight)?;
+    Some([r.left(), r.bottom(), r.right(), r.top()].map(|v| v.value))
+}
+
+fn inked(cage: Cage) -> bool {
+    cage[2] - cage[0] > 0.004 && cage[3] - cage[1] > 0.004
+}
+
+fn astray(claim: char) -> bool {
+    lost(claim) || (claim.is_control() && claim != HYPHEN)
+}
+
+impl Typeface {
+    fn examine(&self, claim: char, cage: Cage) -> Sighting {
+        let drawn = self.program.as_ref().map(|program| program.drawn(cage));
+        let drawn = drawn.unwrap_or_default();
+        Sighting {
+            claim,
+            finding: self.compare(claim, &drawn),
+            places: drawn.iter().map(|glyph| glyph.place).collect(),
+            spots: Vec::new(),
+            tries: 0,
+            shown: Vec::new(),
+            vouched: None,
+        }
+    }
+
+    fn compare(&self, claim: char, drawn: &[&program::Glyph]) -> Finding {
+        let mut texts = drawn.iter().flat_map(|glyph| &glyph.texts);
+        if texts.any(|text| akin(claim, text)) {
+            return Finding::Sound;
+        }
+        let places: Vec<u16> = drawn.iter().map(|glyph| glyph.place).collect();
+        let names = self.names(&places);
+        let mut named = names.iter().flatten();
+        let Some(text) = named.next() else {
+            return Finding::Silent;
+        };
+        // The one without a name can be another form of the claimed character.
+        if names.contains(&None) {
+            return Finding::Torn(astray(claim));
+        }
+        let same = |other: &String| program::single(text).is_some_and(|c| akin(c, other));
+        let owned = self
+            .program
+            .as_ref()
+            .is_some_and(|p| p.named(claim).is_some());
+        // Blanks also stand for the dots that lead to a page number.
+        let hidden = claim == ' ' && text.contains(char::is_alphanumeric);
+        let refuted = owned || astray(claim) || claim == HYPHEN || hidden;
+        if named.any(|other| !same(other)) {
+            return Finding::Torn(refuted);
+        }
+        if refuted {
+            Finding::Refuted(text.as_str().into())
+        } else {
+            Finding::Doubted(text.as_str().into())
+        }
+    }
+
+    /// What the font calls its glyphs. One without a name takes that of the same
+    /// drawing under a name.
+    fn names(&self, places: &[u16]) -> Vec<Option<String>> {
+        const SAME: f32 = 0.995;
+        let glyph = |place: &u16| self.program.as_ref()?.glyph(*place);
+        let mut names: Vec<Option<String>> = places
+            .iter()
+            .map(|place| glyph(place)?.texts.first().cloned())
+            .collect();
+        let named: Vec<usize> = (0..names.len()).filter(|at| names[*at].is_some()).collect();
+        if named.is_empty() || named.len() == names.len() {
+            return names;
+        }
+        let area = places.first().and_then(glyph);
+        let area = area.map_or([0.0; 4], |glyph| sketch::grown(glyph.cage));
+        let drawings = sketches(&self.data, places).into_iter();
+        let drawings: Vec<Vec<f32>> = drawings
+            .flatten()
+            .map(|sketch| sketch.raster(area))
+            .collect();
+        if drawings.len() == names.len() {
+            for at in 0..names.len() {
+                let same =
+                    |other: &&usize| sketch::likeness(&drawings[at], &drawings[**other]) > SAME;
+                if names[at].is_none() {
+                    names[at] = named.iter().find(same).and_then(|at| names[*at].clone());
+                }
+            }
+        }
+        names
+    }
+
+    fn reading(&self, id: u32) -> Option<Better<'_>> {
+        let trust = self.trusted?;
+        let (text, certainty): (&str, f32) = match (&self.sightings[id as usize].finding, trust) {
+            (Finding::Refuted(text), _) | (Finding::Doubted(text), Trust::Whole) => (text, 1.0),
+            (Finding::Torn(true), _) | (Finding::Torn(_) | Finding::Silent, Trust::Whole) => {
+                (UNREAD, 0.0)
+            }
+            _ => return None,
+        };
+        Some(Better { text, certainty })
+    }
+
+    /// Decide on what the text layer and the font program make of the same passage.
+    fn judge(&mut self, ink: Ink<'_>, others: &[Typeface]) {
+        if !std::mem::take(&mut self.fresh) || self.healthy {
+            return;
+        }
+        if self.trusted.is_some() {
+            self.confirm(ink, others);
+            return;
+        }
+        let count = |wanted: fn(&Finding) -> bool| {
+            let found = self.sightings.iter().filter(|s| wanted(&s.finding));
+            found.count()
+        };
+        let sound = count(|f| *f == Finding::Sound);
+        let refuted = count(|f| matches!(f, Finding::Refuted(_) | Finding::Torn(true)));
+        let wrong = refuted + count(|f| matches!(f, Finding::Doubted(_)));
+        if refuted > 0 && sound >= PROVEN.max(2 * wrong) {
+            self.trusted = Some(Trust::Exceptions);
+        } else if wrong > 0 && wrong >= 2 * sound && self.improved() {
+            self.trusted = Some(Trust::Whole);
+        }
+        self.confirm(ink, others);
+    }
+
+    /// The names of the font replace the text layer only where other evidence bears
+    /// them out. A font that they contradict is left alone from then on.
+    fn confirm(&mut self, ink: Ink<'_>, others: &[Typeface]) {
+        self.untie(ink);
+        if self.trusted.is_none() {
+            return;
+        }
+        let vouch = self.attested(ink, others);
+        if vouch != Vouch::For {
+            self.trusted = None;
+        }
+        self.healthy |= vouch == Vouch::Against;
+    }
+
+    // Signs or codes that the font itself calls digits and letters. Where both readings
+    // are written in letters, the font program alone does not decide.
+    fn improved(&self) -> bool {
+        let (mut signs, mut spelled, mut total) = (0, 0, 0);
+        for id in self.heard.iter().filter(|id| **id != GAP) {
+            let seen = &self.sightings[*id as usize];
+            let text: &str = match &seen.finding {
+                Finding::Refuted(text) | Finding::Doubted(text) => text,
+                _ => continue,
+            };
+            total += 1;
+            signs += usize::from(!seen.claim.is_alphanumeric());
+            spelled += usize::from(text.chars().all(char::is_alphanumeric));
+        }
+        // Control codes for a fifth of the glyphs show that the file has only the
+        // numbers of the glyphs, some of which are the codes of digits.
+        let wrong = self
+            .sightings
+            .iter()
+            .filter(|s| s.finding != Finding::Sound);
+        let coded = wrong.clone().filter(|s| astray(s.claim)).count();
+        let numbered = coded >= 3 && coded * 5 >= wrong.count();
+        total > 0 && (numbered || signs * 10 >= total * 9) && spelled * 10 >= total * 9
+    }
+
+    /// The glyph that the ink shows, among those of the same extent. `same` tells
+    /// the glyphs that need not be told apart.
+    fn settle(
+        &mut self,
+        id: usize,
+        ink: Ink<'_>,
+        same: impl Fn(&[Vec<f32>], usize, usize) -> bool,
+    ) -> Option<u16> {
+        let seen = &mut self.sightings[id];
+        // They stay for the second opinion, which looks at the same places.
+        let spots = seen.spots.clone();
+        if seen.tries < TRIES {
+            let glyph = self.program.as_ref()?.glyph(seen.places[0])?;
+            let area = sketch::grown(glyph.cage);
+            let outlines = sketches(&self.data, &seen.places).into_iter();
+            let outlines: Vec<Vec<f32>> = outlines
+                .map(|sketch| Some(sketch?.raster(area)))
+                .collect::<Option<_>>()?;
+            let same = |a: usize, b: usize| same(&outlines, a, b);
+            if (1..outlines.len()).all(|other| same(0, other)) {
+                return Some(seen.places[0]);
+            }
+            seen.tries += u8::from(!spots.is_empty());
+            for drawn in spots
+                .into_iter()
+                .filter_map(|spot| ink(sketch::grown(spot)))
+            {
+                let shown = sketch::shown(&outlines, &drawn, same);
+                let Some((best, _)) = shown.filter(|(_, fit)| *fit >= sketch::SURE) else {
+                    continue;
+                };
+                let first = (0..best).find(|other| same(best, *other)).unwrap_or(best);
+                if !seen.shown.contains(&seen.places[first]) {
+                    seen.shown.push(seen.places[first]);
+                }
+            }
+        }
+        match seen.shown.as_slice() {
+            [place] => Some(*place),
+            _ => None,
+        }
+    }
+
+    /// Settle the glyphs with several names in a font that is read by its names.
+    fn untie(&mut self, ink: Ink<'_>) {
+        for id in 0..self.sightings.len() {
+            let seen = &self.sightings[id];
+            let (Some(trust), false) = (self.trusted, seen.spots.is_empty()) else {
+                continue;
+            };
+            // In a font that is wrong throughout, a name may agree by chance.
+            let open = matches!(seen.finding, Finding::Torn(_))
+                || !seen.shown.is_empty()
+                || trust == Trust::Whole;
+            if seen.places.len() < 2 || !open {
+                continue;
+            }
+            let names = self.names(&seen.places);
+            let places = seen.places.clone();
+            let place = self.settle(id, ink, |_, a, b| names[a] == names[b]);
+            let at = place.and_then(|place| places.iter().position(|p| *p == place));
+            let text = at.and_then(|at| names[at].clone());
+            let named = names.iter().all(Option::is_some);
+            let seen = &mut self.sightings[id];
+            seen.vouched = None;
+            seen.finding = match text {
+                Some(text) if akin(seen.claim, &text) => Finding::Sound,
+                Some(text) => Finding::Refuted(text.into()),
+                None if seen.shown.is_empty() => continue,
+                None => Finding::Torn(named || astray(seen.claim)),
+            };
+        }
+    }
+}
+
+impl Cipher {
+    /// Look at all characters of a page and weigh what the fonts say about them.
+    pub fn survey(
+        &mut self,
+        chars: &PdfPageTextChars<'_>,
+        ink: impl Fn([f32; 4]) -> Option<Vec<f32>>,
+    ) {
+        // Fonts are known by their handle only as long as a page holds them.
+        self.here.clear();
+        self.page.clear();
+        self.pause();
+        let drawn: Vec<_> = chars
+            .iter()
+            .map(|character| {
+                let bounds = character.tight_bounds().ok();
+                let bounds = bounds.map(|r| [r.left(), r.bottom(), r.right(), r.top()]);
+                let bounds = bounds.map(|r| r.map(|v| v.value));
+                (character, bounds.filter(|r| r[2] > r[0] && r[3] > r[1]))
+            })
+            .collect();
+        for (at, (character, bounds)) in drawn.iter().enumerate() {
+            let claim = character.unicode_char().unwrap_or('\0');
+            let beside = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
+            let mut beside = beside.filter_map(|at| drawn.get(at)?.1);
+            // One glyph can stand for several characters, each of them a part of its
+            // text. A blank alone replaces the text of a drawing.
+            let joint = match claim {
+                ' ' => beside.next().is_none(),
+                _ => beside.any(|other| Some(other) == *bounds),
+            };
+            let found = (!joint).then(|| self.note(character, claim)).flatten();
+            self.page.resize(character.index(), None);
+            self.page.push(found);
+        }
+        self.pause();
+        for at in 0..self.faces.len() {
+            let mut face = std::mem::take(&mut self.faces[at]);
+            face.judge(&ink, &self.faces);
+            face.sightings.iter_mut().for_each(|s| s.spots.clear());
+            self.faces[at] = face;
+        }
+    }
+
+    /// The text of a drawn character, where the font is known to say better.
+    pub fn at(&self, index: usize) -> Option<Better<'_>> {
+        let (face, id) = (*self.page.get(index)?)?;
+        self.faces[face].reading(id)
+    }
+
+    fn pause(&mut self) {
+        if let Some(face) = self.last.take() {
+            let heard = &mut self.faces[face].heard;
+            if heard.last().is_some_and(|id| *id != GAP) {
+                heard.push(GAP);
+            }
+        }
+    }
+
+    fn face(&mut self, character: &PdfPageTextChar<'_>) -> Option<usize> {
+        let object = character.text_object().ok()?;
+        let font = object.font();
+        if let Some(face) = self.here.get(&font.token()) {
+            return Some(*face);
+        }
+        let mut data = font.data().unwrap_or_default();
+        let key = identity(&character.font_name(), &data);
+        let face = *self.known.entry(key).or_insert_with(|| {
+            mend(&mut data);
+            let program = Program::read(&data);
+            self.faces.push(Typeface {
+                program,
+                data: if data.len() <= LARGEST {
+                    data
+                } else {
+                    Vec::new()
+                },
+                ..Typeface::default()
+            });
+            self.faces.len() - 1
+        });
+        self.here.insert(font.token(), face);
+        Some(face)
+    }
+
+    fn note(&mut self, character: &PdfPageTextChar<'_>, claim: char) -> Option<(usize, u32)> {
+        let Some(at) = self.face(character) else {
+            self.pause();
+            return None;
+        };
+        if self.last != Some(at) {
+            self.pause();
+        }
+        self.faces[at].program.as_ref()?;
+        let cage = measured(character)?;
+        if !inked(cage) {
+            self.pause();
+            return None;
+        }
+        let face = &mut self.faces[at];
+        let key = Key {
+            claim,
+            cage: cage.map(|v| (v * 1000.0).round() as i16),
+        };
+        let id = match face.glyphs.get(&key) {
+            Some(id) => {
+                let seen = &mut face.sightings[*id as usize];
+                let most = if astray(claim) { MORE } else { SPOTS };
+                let asked = seen.places.len() > 1 && seen.tries < TRIES
+                    || seen.finding != Finding::Sound && seen.vouched.is_none();
+                if asked && seen.spots.len() < most {
+                    seen.spots.extend(upright(character));
+                    face.fresh |= face.trusted.is_some();
+                }
+                *id
+            }
+            None => {
+                let mut seen = face.examine(claim, cage);
+                seen.spots.extend(upright(character));
+                if seen.finding != Finding::Sound && super::unpainted(character) {
+                    return None;
+                }
+                face.fresh |= seen.finding != Finding::Sound;
+                let id = face.sightings.len() as u32;
+                face.sightings.push(seen);
+                face.glyphs.insert(key, id);
+                id
+            }
+        };
+        if face.heard.len() < MEMORY {
+            face.heard.push(id);
+            self.last = Some(at);
+        }
+        Some((at, id))
+    }
+}

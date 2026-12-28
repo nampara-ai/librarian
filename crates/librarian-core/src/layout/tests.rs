@@ -109,6 +109,7 @@ fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
             bold: true,
             italic: true,
             mono: false,
+            restored: None,
         },
     ];
     let stats = text::DocStats::measure(std::iter::once(&input));

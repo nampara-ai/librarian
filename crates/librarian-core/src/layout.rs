@@ -52,6 +52,26 @@ pub struct Font {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    /// Present when the text layer gives wrong characters for this font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored: Option<Restored>,
+}
+
+/// What the characters of a font were restored from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Restoration {
+    /// The glyph names and the character table inside the font.
+    Names,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Restored {
+    pub by: Restoration,
+    /// From 0 to 1.
+    pub certainty: f32,
+    /// How many characters were replaced.
+    pub characters: u32,
 }
 
 /// How a word was obtained. Native text is decoded from the source file itself.
