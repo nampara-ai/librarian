@@ -144,8 +144,8 @@ pub(super) struct Flow<'a> {
     fitted: Option<Fitted>,
 }
 
-impl<'a> Flow<'a> {
-    pub(super) fn new(view: &'a Cow<'_, PageInput>) -> Self {
+impl<'a> From<&'a Cow<'_, PageInput>> for Flow<'a> {
+    fn from(view: &'a Cow<'_, PageInput>) -> Self {
         // Turning a page clears its measured baselines. The absence of
         // those numbers in a transformed view is not OCR evidence.
         let fitted = match view {
@@ -157,7 +157,9 @@ impl<'a> Flow<'a> {
             fitted,
         }
     }
+}
 
+impl Flow<'_> {
     pub(super) fn context<'b>(&'b self, fonts: &'b [Font], stats: &'b DocStats) -> Ctx<'b> {
         Ctx {
             page: self.fitted.as_ref().map_or(self.source, |view| &view.page),

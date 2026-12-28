@@ -459,7 +459,7 @@ pub fn survey(
         .collect();
     let stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
     for page in &reading {
-        let view = optical::Flow::new(page);
+        let view = optical::Flow::from(page);
         let ctx = view.context(&input.fonts, &stats);
         let mut available: Vec<bool> = ctx.page.words.iter().map(in_flow(ctx.page)).collect();
         for id in super::numbering::line_numbers(&ctx, &available) {
@@ -515,7 +515,7 @@ pub fn plans(
             let Some(page) = reading.iter().find(|p| p.number == *number) else {
                 continue;
             };
-            active = Some(optical::Flow::new(page));
+            active = Some(optical::Flow::from(page));
             current = Some(*number);
         }
         let Some(view) = &active else {
@@ -1652,40 +1652,51 @@ fn answer(line: &str) -> bool {
 // A curved scan can attach a short field label to a taller block.
 // Check the ink beside a bare number even if that block was outside the
 // margin band. Do not let a remote heading on the row veto a real folio.
-fn labelled_value(page: &PageInput, bounds: Rect) -> bool {
-    let preceding = |target: Rect, distance: f32| {
+fn labelled_value(page: &PageInput, bounds: Rect, slot: Option<usize>) -> bool {
+    let preceding = |target: Rect, distance: f32, slot: Option<usize>| {
+        let close = |w: &Word| {
+            let b = w.bbox;
+            w.origin == Origin::Ocr
+                && w.excluded.is_none()
+                && !w.hidden
+                && !w.rotated
+                && w.quarter_turns == 0
+                && !w.text.trim().is_empty()
+                && b.finite()
+                && b.w > 0.0
+                && b.h > 0.0
+                && b.right() <= target.x
+                && target.x - b.right() <= distance
+                && b.overlap_y(&target) >= 0.45 * b.h.min(target.h)
+        };
+        // A taller adjacent line can be slightly closer than the field
+        // name. Prefer the physical predecessor on this OCR observation.
+        if let Some(i) = slot
+            && i > 0
+            && page.words[i - 1].line == page.words[i].line
+            && close(&page.words[i - 1])
+        {
+            return Some((i - 1, &page.words[i - 1]));
+        }
         page.words
             .iter()
-            .filter(|w| {
-                let b = w.bbox;
-                w.origin == Origin::Ocr
-                    && w.excluded.is_none()
-                    && !w.hidden
-                    && !w.rotated
-                    && w.quarter_turns == 0
-                    && !w.text.trim().is_empty()
-                    && b.finite()
-                    && b.w > 0.0
-                    && b.h > 0.0
-                    && b.right() <= target.x
-                    && target.x - b.right() <= distance
-                    && b.overlap_y(&target) >= 0.45 * b.h.min(target.h)
-            })
-            .max_by(|a, b| a.bbox.right().total_cmp(&b.bbox.right()))
+            .enumerate()
+            .filter(|(_, w)| close(w))
+            .max_by(|(_, a), (_, b)| a.bbox.right().total_cmp(&b.bbox.right()))
     };
-    let Some(mut label) = preceding(bounds, 6.0 * bounds.h) else {
+    let Some((mut index, mut label)) = preceding(bounds, 6.0 * bounds.h, slot) else {
         return false;
     };
     // OCR can give the field punctuation its own observation.
     if matches!(label.text.trim(), ":" | ".") {
-        let Some(previous) = preceding(label.bbox, bounds.h) else {
+        let Some(previous) = preceding(label.bbox, bounds.h, Some(index)) else {
             return false;
         };
-        label = previous;
+        (index, label) = previous;
     }
     let mut key = label.text.trim().to_lowercase();
     if matches!(key.trim_end_matches(':'), "°" | "º") {
-        let Some(previous) = preceding(label.bbox, bounds.h) else {
+        let Some((_, previous)) = preceding(label.bbox, bounds.h, Some(index)) else {
             return false;
         };
         if !previous
@@ -1750,13 +1761,20 @@ pub(crate) struct MarginRow {
 }
 
 impl MarginRow {
-    pub(crate) fn new(line: &str, bounds: Rect, page: &PageInput) -> Option<Self> {
+    pub(crate) fn new(line: &str, bounds: Rect, page: &PageInput, slots: &[u32]) -> Option<Self> {
         let full = line.split_whitespace().collect::<Vec<_>>().join(" ");
         let lower = full.to_lowercase();
         let number = printed_number(&lower);
+        let number_slot = || {
+            let &[index] = slots else {
+                return None;
+            };
+            let word = page.words.get(index as usize)?;
+            (word.origin == Origin::Ocr && word.text.trim() == lower).then_some(index as usize)
+        };
         if number.as_ref().is_some_and(|n| n.bare)
             && lower.bytes().all(|c| c.is_ascii_digit())
-            && labelled_value(page, bounds)
+            && labelled_value(page, bounds, number_slot())
         {
             return None;
         }
@@ -1964,7 +1982,15 @@ fn margin_rows(
             .collect::<Vec<_>>()
             .join(" ");
         if line.chars().count() <= 160
-            && let Some(row) = MarginRow::new(&line, bounds, page)
+            && let Some(row) = MarginRow::new(
+                &line,
+                bounds,
+                page,
+                match parts {
+                    [i] => &elements[*i].words,
+                    _ => &[],
+                },
+            )
         {
             rows.push((row, parts.iter().map(|&i| start + i).collect()));
         }
@@ -2263,7 +2289,7 @@ pub fn observe(
         .collect();
     let bookmarks = super::bookmarks::by_page(&input.outline);
     for (page, typed) in reading.iter().zip(typed) {
-        let view = optical::Flow::new(page);
+        let view = optical::Flow::from(page);
         let ctx = view.context(if typed { &proportional } else { &fonts }, &stats);
         let result = page_elements(&ctx, &mut tally, bookmarks.get(&page.number));
         let start = elements.len();

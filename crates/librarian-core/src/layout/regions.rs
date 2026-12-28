@@ -9,7 +9,7 @@ use super::{Rect, RegionKind};
 /// A whitespace grid can bisect a paragraph when several ordinary spaces
 /// happen to align. Require independent optical lines and compare their
 /// proposed column breaks with word spacing in this same candidate.
-fn cuts_optical_prose(ctx: &Ctx, table: &TableNode) -> bool {
+fn cuts_optical_prose(ctx: &Ctx, table: &TableNode, continuous: bool) -> bool {
     if ctx.observed.is_none()
         || table.ruled
         || table.modelled
@@ -23,6 +23,27 @@ fn cuts_optical_prose(ctx: &Ctx, table: &TableNode) -> bool {
         })
     {
         return false;
+    }
+    // A narrow amount lane can be a minority of the cells. Do not
+    // reject the grid on spacing alone when a value stands by itself.
+    if table.cells.iter().any(|c| {
+        if c.col == 0 {
+            return false;
+        }
+        let mut digit = false;
+        for &id in &c.words {
+            let word = &ctx.word(id).text;
+            if word.chars().any(char::is_alphabetic) {
+                return false;
+            }
+            digit |= word.chars().any(char::is_numeric);
+        }
+        digit
+    }) {
+        return false;
+    }
+    if continuous {
+        return !table.numeric(ctx);
     }
     let mut map: Vec<_> = table
         .cells
@@ -52,15 +73,7 @@ fn cuts_optical_prose(ctx: &Ctx, table: &TableNode) -> bool {
         }
         if c == col {
             within.push(gap);
-        } else if c.checked_add(1) == Some(col)
-            && !ctx.page.rules.iter().any(|r| {
-                r.h > r.w
-                    && r.cx() > a.bbox.cx()
-                    && r.cx() < b.bbox.cx()
-                    && r.bottom() > a.bbox.y.max(b.bbox.y)
-                    && r.y < a.bbox.bottom().min(b.bbox.bottom())
-            })
-        {
+        } else if c.checked_add(1) == Some(col) && !ctx.divided(a.bbox, b.bbox) {
             crossings.push((c, r, a.line, gap));
         }
     }
@@ -70,58 +83,71 @@ fn cuts_optical_prose(ctx: &Ctx, table: &TableNode) -> bool {
     let limit = (1.35 * median(&mut within)).min(1.5);
     crossings.retain(|x| x.3 <= limit);
     crossings.sort_unstable_by_key(|x| x.0);
-    // Independent cuts through the same proposed boundary. Two lines
-    // wrapped within one row, or different gutters, do not corroborate it.
-    crossings.chunk_by(|a, b| a.0 == b.0).any(|group| {
-        let Some(first) = group.first() else {
-            return false;
-        };
-        group.iter().any(|c| c.1 != first.1) && group.iter().any(|c| c.2 != first.2)
-    }) && !table.numeric(ctx)
+    // Require two different rows and source lines at *each* proposed
+    // boundary. A single narrow gap cannot disprove a wider column.
+    let mut boundaries = crossings.chunk_by(|a, b| a.0 == b.0);
+    table.cols >= 2
+        && (0..table.cols - 1).all(|col| {
+            let Some(group) = boundaries.next() else {
+                return false;
+            };
+            let first = group[0];
+            first.0 == col
+                && group.iter().any(|c| c.1 != first.1)
+                && group.iter().any(|c| c.2 != first.2)
+        })
+        && !table.numeric(ctx)
 }
 
-// Repeated ordinary spaces in typescript can line up like a gutter.
-// An aligned optical line supplies independent spacing evidence. Block
-// cuts only inside one fitted observation with no numeric fields.
-fn continuous_spaces(ctx: &Ctx, entries: &[Entry], members: &[usize], ink: &mut [(f32, f32)]) {
-    if ctx.observed.is_none() || members.len() < 5 {
-        return;
+// Classify every physical gap before considering ordinary optical word
+// spacing. A paragraph can line up across several consecutive lines.
+fn cuts_observation(ctx: &Ctx, entries: &[Entry], rows: &[Row], gutters: &[(f32, f32)]) -> bool {
+    if ctx.observed.is_none() || gutters.is_empty() {
+        return false;
     }
-    let mut gaps = Vec::with_capacity(members.len() - 1);
-    let mut height = Vec::with_capacity(members.len());
-    let mut prev = None;
-    for &id in members {
-        let Item::Word(index) = entries[id].item else {
-            return;
-        };
-        let w = ctx.word(index);
-        if w.origin != super::Origin::Ocr
-            || w.baseline <= 0.0
-            || !w.text.chars().any(char::is_alphabetic)
-        {
-            return;
+    let mut crossed = vec![false; gutters.len()];
+    let mut gaps = Vec::new();
+    let mut height = Vec::new();
+    'next: for row in rows {
+        if row.members.len() < 5 {
+            continue;
         }
-        if let Some(previous) = prev {
-            let a = ctx.word(previous);
-            let gap = w.bbox.x - a.bbox.right();
-            if !ctx.fitted_pair(previous, index)
-                || a.line != w.line
-                || gap < 0.0
-                || (a.baseline - w.baseline).abs() > 0.01
-            {
-                return;
+        gaps.clear();
+        height.clear();
+        let mut prev = None;
+        for &id in &row.members {
+            let Item::Word(index) = entries[id].item else {
+                continue 'next;
+            };
+            let w = ctx.word(index);
+            if !w.text.chars().any(char::is_alphabetic) {
+                continue 'next;
             }
-            gaps.push(gap);
+            if let Some(previous) = prev {
+                let a = ctx.word(previous);
+                let gap = w.bbox.x - a.bbox.right();
+                if gap < 0.0 || !ctx.fitted_pair(previous, index) {
+                    continue 'next;
+                }
+                gaps.push(gap);
+            }
+            height.push(w.bbox.h);
+            prev = Some(index);
         }
-        height.push(w.bbox.h);
-        prev = Some(index);
-    }
-    let limit = (1.5 * median(&mut gaps)).min(1.6 * median(&mut height));
-    for i in 1..ink.len() {
-        if ink[i].0 - ink[i - 1].1 <= limit {
-            ink[i - 1].1 = ink[i].0;
+        let limit = (1.5 * median(&mut gaps)).min(1.6 * median(&mut height));
+        for pair in row.members.windows(2) {
+            let a = entries[pair[0]].bbox;
+            let b = entries[pair[1]].bbox;
+            if b.x - a.right() > limit {
+                continue;
+            }
+            let k = gutters.partition_point(|&(x, _)| x < a.right());
+            if k < gutters.len() && gutters[k].1 <= b.x && !ctx.divided(a, b) {
+                crossed[k] = true;
+            }
         }
     }
+    crossed.into_iter().all(|v| v)
 }
 
 pub(crate) enum Node {
@@ -294,7 +320,6 @@ impl Segmenter<'_, '_> {
                     ink[i - 1].1 = ink[i - 1].1.max(ink[i].0);
                 }
             }
-            continuous_spaces(self.ctx, entries, &row.members, &mut ink);
             // An atom blocks every line it stands beside.
             let middle = (row.top + row.bottom) / 2.0;
             for &atom in &atoms {
@@ -526,6 +551,7 @@ impl Segmenter<'_, '_> {
             if gutters.is_empty() {
                 continue;
             }
+            let runs_through_text = cuts_observation(self.ctx, &entries, run, &gutters);
             let cuts: Vec<f32> = gutters.iter().map(|g| (g.0 + g.1) / 2.0).collect();
             let mut strips: Vec<Vec<Entry>> = vec![Vec::new(); cuts.len() + 1];
             for row in run {
@@ -567,7 +593,14 @@ impl Segmenter<'_, '_> {
             }
             let run_middle = (run[0].top + run[run.len() - 1].bottom) / 2.0;
             let narrowest = gutters.iter().map(|g| g.1 - g.0).fold(f32::MAX, f32::min);
-            match self.classify(&strips, narrowest, size) {
+            match self.classify(&strips, narrowest, size, runs_through_text) {
+                Kind::Columns
+                    if runs_through_text
+                        || (gutters.len() != cuts.len()
+                            && cuts_observation(self.ctx, &entries, run, &gutters)) =>
+                {
+                    continue;
+                }
                 Kind::Reject => continue,
                 kind @ (Kind::Columns | Kind::IndexColumns) => {
                     let (mut before, mut after) =
@@ -911,7 +944,13 @@ impl Segmenter<'_, '_> {
         }) && beside.len() >= 6 * strip.len()
     }
 
-    fn classify(&self, strips: &[Vec<Entry>], narrowest: f32, size: f32) -> Kind {
+    fn classify(
+        &self,
+        strips: &[Vec<Entry>],
+        narrowest: f32,
+        size: f32,
+        runs_through_text: bool,
+    ) -> Kind {
         let ctx = self.ctx;
         let mut lines: Vec<Vec<Line>> = Vec::with_capacity(strips.len());
         let mut atomic = Vec::with_capacity(strips.len());
@@ -1088,7 +1127,11 @@ impl Segmenter<'_, '_> {
                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
                     && self.expects(&table)
                 {
-                    if !ruled && !tabular && rule_ys.is_empty() && cuts_optical_prose(ctx, &table) {
+                    if !ruled
+                        && !tabular
+                        && rule_ys.is_empty()
+                        && cuts_optical_prose(ctx, &table, runs_through_text)
+                    {
                         return Kind::Reject;
                     }
                     return Kind::Table(table);
