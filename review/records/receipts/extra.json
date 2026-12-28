@@ -1,0 +1,13 @@
+{
+  "indices": {
+    "q2": "89df44a58ca46ea40f7fd2344958cdb55db98ebd297f4e9f33a84ef570595414",
+    "q3": "10d584ff6195b73cf2bf00549a34094418a2dee179c1db8c9e40abece253bf02"
+  },
+  "script": "f1aa5e40ad555f4707c4a6e0c5a740b2dff6379ec60e2ddaa1e86fb1cd8c8363",
+  "stats": {
+    "matched_amounts": 24,
+    "matched_rows": 8,
+    "unqualified_refused": 8,
+    "verified_sums": 12
+  }
+}
