@@ -1028,6 +1028,7 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    math_ext: bool,
     runs: Vec<(u32, f32, f32)>,
 }
 
@@ -1389,7 +1390,7 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
-                if rect.h <= 1.5 && rect.w >= 4.0 {
+                if rect.h <= 1.8 && rect.w >= 2.8 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
                 }
@@ -2096,23 +2097,59 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let mut fraction_end = 0;
         let mut shifted = None;
+        let mut unicode_math_ext: HashMap<String, bool> = HashMap::new();
+        for character in chars.iter() {
+            let fname = character.font_name();
+            if symbols::is_math_ext_font(&fname)
+                && let Some(ch) = character.unicode_char()
+                && (matches!(ch, '\u{fe00}'..='\u{fe0f}' | '\u{2200}'..='\u{23ff}')
+                    || matches!(ch, '⎛'..='⏐'))
+            {
+                unicode_math_ext.insert(fname, true);
+            }
+        }
         for character in chars.iter() {
             if character.index() < fraction_end {
                 continue;
             }
             let mut c = character.unicode_char().unwrap_or('\0');
+            let font_name = character.font_name();
+            let math_ext_font = symbols::is_math_ext_font(&font_name);
+            let variation_selector = matches!(c, '\u{fe00}'..='\u{fe0f}');
+            let next_is_vs = chars
+                .get(character.index() + 1)
+                .ok()
+                .and_then(|next| next.unicode_char())
+                .is_some_and(|nc| matches!(nc, '\u{fe00}'..='\u{fe0f}'));
+            let printed_glyph = || {
+                matches!(character.is_generated(), Ok(false))
+                    && !unpainted(&character)
+                    && character.tight_bounds().is_ok_and(|bounds| {
+                        let r = to_rect(bounds);
+                        r.finite() && r.w > 0.05 && r.h > 0.05
+                    })
+            };
+            // Only apply legacy OMX ASCII/control remapping when the glyph is
+            // not already Unicode-mapped (no variation selector, and for ASCII
+            // brackets/letters only when the font lacks a Unicode CMap).
+            let legacy_omx = math_ext_font
+                && !variation_selector
+                && !next_is_vs
+                && (c.is_control()
+                    || !unicode_math_ext.get(&font_name).copied().unwrap_or(false)
+                    || matches!(c, 'P' | 'Q' | 'R' | 'X' | 'Y' | 'Z' | 'H' | 'I' | 'p'..='t'));
+            if legacy_omx
+                && printed_glyph()
+                && let Some(known) = symbols::math_ext(&font_name, c)
+            {
+                c = known;
+            }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
             // printed but undecodable glyph so a local reread can address it.
             // U+0002 is PDFium's end-of-line hyphen marker.
             if (c.is_control() && c != '\u{2}') || c == char::REPLACEMENT_CHARACTER {
-                let printed = matches!(character.is_generated(), Ok(false))
-                    && !unpainted(&character)
-                    && character.tight_bounds().is_ok_and(|bounds| {
-                        let r = to_rect(bounds);
-                        r.finite() && r.w > 0.05 && r.h > 0.05
-                    });
-                if printed {
+                if printed_glyph() {
                     c = char::REPLACEMENT_CHARACTER;
                 } else if !c.is_whitespace() {
                     text_chars += 1;
@@ -2121,7 +2158,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 }
             }
             if symbols::private(c)
-                && let Some(known) = symbols::decoded(&character.font_name(), c)
+                && let Some(known) = symbols::decoded(&font_name, c)
             {
                 c = known;
             }
@@ -2175,6 +2212,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
+            if !variation_selector
+                && (math_ext_font || current.as_ref().is_some_and(|p| p.math_ext))
+            {
+                flush(&mut current, &mut words, line);
+            }
             if c == '⁄'
                 && let Some(p) = current.as_mut().filter(|p| !p.rotated)
                 && let Some((end, digits)) =
@@ -2210,7 +2252,17 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
-            if !studio && current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+            let stacked = |p: &Pending| {
+                !variation_selector
+                    && bbox.overlap_x(&p.bbox) > 0.0
+                    && bbox.overlap_y(&p.bbox) == 0.0
+                    && p.bbox.h >= 0.35 * p.size.max(1.0)
+                    && bbox.h >= 0.35 * size.max(1.0)
+            };
+            if current
+                .as_ref()
+                .is_some_and(|p| !p.rotated && ((!studio && elsewhere(p)) || stacked(p)))
+            {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
@@ -2327,6 +2379,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
+                        math_ext: math_ext_font,
                         runs: vec![(0, size, foot)],
                     });
                 }

@@ -117,9 +117,66 @@ pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
         .flatten()
 }
 
+/// True for TeX math-extension fonts (OMX encoding: CMEX10, LMMathExtension, etc.).
+pub(crate) fn is_math_ext_font(font: &str) -> bool {
+    let base = font
+        .rsplit_once('+')
+        .map_or(font, |(_, rest)| rest)
+        .to_ascii_lowercase();
+    base.starts_with("cmex")
+        || base.starts_with("lmmathextension")
+        || base.starts_with("euex")
+        || base.starts_with("txex")
+        || base.starts_with("pxex")
+}
+
+/// Decode legacy TeX OMX math-extension codepoints into Unicode math operators,
+/// radicals, and tall delimiters. Already-Unicode symbols pass through unchanged.
+pub(crate) fn math_ext(font: &str, c: char) -> Option<char> {
+    if !is_math_ext_font(font) {
+        return None;
+    }
+    let mapped = match c as u32 {
+        // Tall delimiters (\big, \Big, \bigg, \Bigg)
+        0x00 | 0x10 | 0x12 | 0x20 => '(',
+        0x01 | 0x11 | 0x13 | 0x21 => ')',
+        0x02 | 0x14 | 0x22 | 0x68 => '[',
+        0x03 | 0x15 | 0x23 | 0x69 => ']',
+        0x04 | 0x16 | 0x24 => '⌊',
+        0x05 | 0x17 | 0x25 => '⌋',
+        0x06 | 0x18 | 0x26 => '⌈',
+        0x07 | 0x19 | 0x27 => '⌉',
+        0x08 | 0x1a | 0x28 => '{',
+        0x09 | 0x1b | 0x29 => '}',
+        0x0a | 0x1c | 0x2a => '⟨',
+        0x0b | 0x1d | 0x2b => '⟩',
+        0x0c | 0x0d => '|',
+        0x0e | 0x1e | 0x2c => '/',
+        0x0f | 0x1f | 0x2d => '\\',
+        // Big operators (text and display sizes)
+        0x46 | 0x47 => '⊕',
+        0x48 | 0x49 => '∮',
+        0x4a | 0x4b => '⊙',
+        0x4c | 0x4d => '⊗',
+        0x4e | 0x56 => '⋁',
+        0x4f | 0x57 => '⋀',
+        0x50 | 0x58 => '∑',
+        0x51 | 0x59 => '∏',
+        0x52 | 0x5a => '∫',
+        0x53 | 0x5b => '⋃',
+        0x54 | 0x5c => '⋂',
+        0x55 | 0x5d => '⊎',
+        0x60 | 0x61 => '∐',
+        // Radical signs (increasing sizes)
+        0x70..=0x74 => '√',
+        _ => return None,
+    };
+    Some(mapped)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, decoded};
+    use super::{SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, decoded, math_ext};
 
     #[test]
     fn symbol_positions_follow_the_adobe_encoding() {
@@ -140,5 +197,22 @@ mod tests {
             );
         }
         assert_eq!(decoded("ArialMT", '\u{f057}'), None);
+    }
+
+    #[test]
+    fn math_extension_fonts_decode_operators_radicals_and_tall_fences() {
+        for (font, raw, expected) in [
+            ("ABCDEF+CMEX10", 'X', '∑'),
+            ("CMEX10", 'Z', '∫'),
+            ("LMMathExtension10-Regular", 'Y', '∏'),
+            ("CMEX10", 'p', '√'),
+            ("CMEX10", 'r', '√'),
+            ("CMEX10", '\u{12}', '('),
+            ("CMEX10", '\u{13}', ')'),
+        ] {
+            assert_eq!(math_ext(font, raw), Some(expected));
+        }
+        assert_eq!(math_ext("CMR10", 'X'), None);
+        assert_eq!(math_ext("CMEX10", '∑'), None);
     }
 }
