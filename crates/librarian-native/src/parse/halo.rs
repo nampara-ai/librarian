@@ -18,8 +18,6 @@ const COVERED: f32 = 0.5;
 /// Two different letters stand on each other when their boxes share this much of
 /// the area that both take up.
 const MIXED: f32 = 0.6;
-/// The letters of one glyph at most.
-const GLYPH: usize = 3;
 
 /// A character as it was painted.
 #[derive(Clone)]
@@ -81,29 +79,38 @@ impl Halo {
                     .find(|at| again(at, SAME))
             })?;
         let (old, word) = &self.painted[at];
-        // Two letters of one glyph, such as the ligature "ff", follow each other
-        // and are alike in everything.
-        let next = old.index + 1 == new.index && alike(&old.bbox, &new.bbox);
-        if next && ink(old.index) == ink(new.index) {
+        if self.glyph(at, new) && (old.index..new.index).all(|i| ink(i) == ink(new.index)) {
             return None;
         }
         self.next = Some(at + 1);
         Some(*word)
     }
 
+    /// The letters of one glyph, such as the ligature "ff" or a conjunct of
+    /// Bengali with two equal signs in it, follow each other and share one box.
+    fn glyph(&self, at: usize, new: &Copy) -> bool {
+        let since = &self.painted[at..];
+        let first = since[0].0.index;
+        first + since.len() == new.index
+            && since
+                .iter()
+                .zip(first..)
+                .all(|((letter, _), index)| letter.index == index && alike(&letter.bbox, &new.bbox))
+    }
+
     pub fn add(&mut self, copy: Copy, word: usize) {
-        let last = &self.painted[self.painted.len().saturating_sub(REACH)..];
-        let on = |old: &Copy| {
+        let from = self.painted.len().saturating_sub(REACH);
+        let on = |at: usize| {
+            let old = &self.painted[at].0;
             let shared = old.bbox.intersection_area(&copy.bbox);
-            let glyph = copy.index - old.index < GLYPH && alike(&old.bbox, &copy.bbox);
             old.text != copy.text
                 && plain(old.text)
                 && old.under == copy.under
                 && shared > 0.0
                 && shared >= MIXED * (old.bbox.area() + copy.bbox.area() - shared)
-                && !glyph
+                && !self.glyph(at, &copy)
         };
-        if plain(copy.text) && last.iter().any(|(old, _)| on(old)) {
+        if plain(copy.text) && (from..self.painted.len()).any(on) {
             self.mixed += 1;
         }
         self.painted.push((copy, word));
@@ -242,6 +249,18 @@ mod tests {
             }
         }
         assert_eq!(halo.mixed, 1);
+    }
+
+    #[test]
+    fn both_signs_of_a_conjunct_stay() {
+        // One glyph stands for five characters, two of them equal.
+        let glyph = |x: f32, ink: u8| ['ন', '্', 'ত', '্', 'র'].map(|c| (c, x, 0.0, ink));
+        let line = |ink: u8| [('ম', 0.0, 0.0, ink)].into_iter().chain(glyph(5.0, ink));
+        let once: Vec<_> = line(0).collect();
+        assert_eq!(read(&once), "মন্ত্র");
+        // Over its halo the word is still read once.
+        let twice: Vec<_> = line(255).chain(line(0)).collect();
+        assert_eq!(read(&twice), "মন্ত্র");
     }
 
     #[test]
