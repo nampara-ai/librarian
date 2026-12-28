@@ -1,0 +1,40 @@
+{
+  "all_spots": {
+    "empty": 1,
+    "exact": 0,
+    "negative": 13,
+    "negative_exact": 0,
+    "spots": 64
+  },
+  "dotted-2026-08-13_page1": {
+    "empty": 0,
+    "exact": 0,
+    "spots": 16
+  },
+  "laon-2026-08-13_page1": {
+    "empty": 1,
+    "exact": 0,
+    "negative": 8,
+    "negative_exact": 0,
+    "spots": 16
+  },
+  "monetary_and_rate_cells": {
+    "empty": 1,
+    "exact": 0,
+    "negative": 13,
+    "negative_exact": 0,
+    "spots": 48
+  },
+  "sd-2026-08-13_page1": {
+    "empty": 0,
+    "exact": 0,
+    "spots": 16
+  },
+  "tt-2026-08-11_page1": {
+    "empty": 0,
+    "exact": 0,
+    "negative": 5,
+    "negative_exact": 0,
+    "spots": 16
+  }
+}

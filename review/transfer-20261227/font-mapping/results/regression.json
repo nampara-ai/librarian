@@ -1,0 +1,50 @@
+{
+  "court": {
+    "documents": 8,
+    "pages": 74,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "finance": {
+    "documents": 8,
+    "pages": 142,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "official": {
+    "documents": 8,
+    "pages": 423,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "papers": {
+    "documents": 2,
+    "pages": 34,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "paired": {
+    "documents": 48,
+    "pages": 48,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "glyphs": {
+    "documents": 3,
+    "pages": 3,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  }
+}

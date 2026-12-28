@@ -1,0 +1,107 @@
+{
+  "fontbench": {
+    "documents": 165,
+    "pages": 165,
+    "markdown_changed": [
+      "dotted-2026-08-13_page1",
+      "laon-2026-08-13_page1",
+      "leibheier-2026-08-19_page1",
+      "sd-2026-08-13_page1",
+      "tt-2026-08-11_page1"
+    ],
+    "layout_changed": [
+      "dotted-2026-08-13_page1",
+      "laon-2026-08-13_page1",
+      "leibheier-2026-08-19_page1",
+      "sd-2026-08-13_page1",
+      "tt-2026-08-11_page1"
+    ],
+    "page_changes": [
+      [
+        "dotted-2026-08-13_page1",
+        1
+      ],
+      [
+        "laon-2026-08-13_page1",
+        1
+      ],
+      [
+        "leibheier-2026-08-19_page1",
+        1
+      ],
+      [
+        "sd-2026-08-13_page1",
+        1
+      ],
+      [
+        "tt-2026-08-11_page1",
+        1
+      ]
+    ],
+    "reread_words": 0
+  },
+  "court": {
+    "documents": 8,
+    "pages": 74,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "official": {
+    "documents": 8,
+    "pages": 423,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "finance": {
+    "documents": 8,
+    "pages": 142,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "papers": {
+    "documents": 2,
+    "pages": 34,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "paired": {
+    "documents": 48,
+    "pages": 48,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "glyphs": {
+    "documents": 3,
+    "pages": 3,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "realsingle": {
+    "documents": 10,
+    "pages": 10,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "fontblind": {
+    "documents": 10,
+    "pages": 411,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  }
+}

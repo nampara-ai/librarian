@@ -1,0 +1,502 @@
+[
+  {
+    "code": 0,
+    "count": 8,
+    "group": "court",
+    "maxrss_KiB": 57944,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 17.35
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "finance",
+    "maxrss_KiB": 83328,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 29.449
+  },
+  {
+    "code": 0,
+    "count": 165,
+    "group": "fontbench",
+    "maxrss_KiB": 75008,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 50.452
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "fontblind",
+    "maxrss_KiB": 145204,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 22.005
+  },
+  {
+    "code": 0,
+    "count": 1,
+    "group": "fontdisjoint",
+    "maxrss_KiB": 47592,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 1.59
+  },
+  {
+    "code": 0,
+    "count": 78,
+    "group": "fontpairs",
+    "maxrss_KiB": 43132,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 4.205
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 53456,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 0.996
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "glyphs",
+    "maxrss_KiB": 42792,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 1.701
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "official",
+    "maxrss_KiB": 142024,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 61.417
+  },
+  {
+    "code": 0,
+    "count": 48,
+    "group": "paired",
+    "maxrss_KiB": 83428,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 6.194
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "papers",
+    "maxrss_KiB": 83328,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 13.58
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realconflict",
+    "maxrss_KiB": 47244,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 1.207
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realpaired",
+    "maxrss_KiB": 83456,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 0.86
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "realsingle",
+    "maxrss_KiB": 71248,
+    "mode": "fast",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 1.973
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 593692,
+    "mode": "select",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 109.276
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "realocr",
+    "maxrss_KiB": 584164,
+    "mode": "select",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 14.577
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 1369464,
+    "mode": "standard",
+    "rev": "fixed",
+    "sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+    "wall": 228.375
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "court",
+    "maxrss_KiB": 66172,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 12.168
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "finance",
+    "maxrss_KiB": 86036,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 18.771
+  },
+  {
+    "code": 0,
+    "count": 165,
+    "group": "fontbench",
+    "maxrss_KiB": 78524,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 30.562
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "fontblind",
+    "maxrss_KiB": 148644,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 32.356
+  },
+  {
+    "code": 0,
+    "count": 1,
+    "group": "fontdisjoint",
+    "maxrss_KiB": 52736,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 0.759
+  },
+  {
+    "code": 0,
+    "count": 78,
+    "group": "fontpairs",
+    "maxrss_KiB": 48028,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 1.88
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "glyphs",
+    "maxrss_KiB": 83584,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 0.565
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "official",
+    "maxrss_KiB": 1203824,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 65.971
+  },
+  {
+    "code": 0,
+    "count": 48,
+    "group": "paired",
+    "maxrss_KiB": 83584,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 2.323
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "papers",
+    "maxrss_KiB": 83584,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 3.716
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realconflict",
+    "maxrss_KiB": 53540,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 0.346
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realpaired",
+    "maxrss_KiB": 83584,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 0.475
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "realsingle",
+    "maxrss_KiB": 76780,
+    "mode": "fast",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 2.038
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 1056284,
+    "mode": "select",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 41.419
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "realocr",
+    "maxrss_KiB": 606128,
+    "mode": "select",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 11.758
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 1765984,
+    "mode": "standard",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 105.3
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "realocr",
+    "maxrss_KiB": 1354276,
+    "mode": "standard",
+    "rev": "glyphmap",
+    "sha256": "2e35eb6a4cc4083a075864da0badd9e7f95aee66fda97eaf3e9c484366c7c437",
+    "wall": 44.878
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "court",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 3.25
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "finance",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 7.456
+  },
+  {
+    "code": 0,
+    "count": 165,
+    "group": "fontbench",
+    "maxrss_KiB": 76952,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 30.863
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "fontblind",
+    "maxrss_KiB": 148068,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 64.046
+  },
+  {
+    "code": 0,
+    "count": 1,
+    "group": "fontdisjoint",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 0.751
+  },
+  {
+    "code": 0,
+    "count": 78,
+    "group": "fontpairs",
+    "maxrss_KiB": 83712,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 3.61
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "glyphs",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 0.386
+  },
+  {
+    "code": 0,
+    "count": 8,
+    "group": "official",
+    "maxrss_KiB": 145924,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 36.459
+  },
+  {
+    "code": 0,
+    "count": 48,
+    "group": "paired",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 2.845
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "papers",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 4.996
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realconflict",
+    "maxrss_KiB": 83748,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 1.206
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "realpaired",
+    "maxrss_KiB": 83744,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 0.925
+  },
+  {
+    "code": 0,
+    "count": 10,
+    "group": "realsingle",
+    "maxrss_KiB": 83740,
+    "mode": "fast",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 2.375
+  },
+  {
+    "code": 0,
+    "count": 3,
+    "group": "fontsprobe",
+    "maxrss_KiB": 1007152,
+    "mode": "select",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 38.345
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "realocr",
+    "maxrss_KiB": 600308,
+    "mode": "select",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 17.934
+  },
+  {
+    "code": 0,
+    "count": 2,
+    "group": "realocr",
+    "maxrss_KiB": 1352916,
+    "mode": "standard",
+    "rev": "bounded",
+    "sha256": "6e04475bd9587799d49cb1ca30ca13078683d31af5dd37a5e1057da8d6300046",
+    "wall": 50.917
+  }
+]

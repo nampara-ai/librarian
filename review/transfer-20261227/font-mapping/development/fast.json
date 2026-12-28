@@ -1,0 +1,77 @@
+{
+  "con": {
+    "amount_at_source": 0,
+    "amount_visible": 0,
+    "amounts": 10,
+    "exact_table_row": 0,
+    "excluded": 0,
+    "name_at_source": 0,
+    "name_visible": 0,
+    "ocr_pages": 0,
+    "roles": {
+      "heading": 1,
+      "paragraph": 4,
+      "table": 1
+    },
+    "route": {
+      "ocr": 1
+    },
+    "row_at_source": 0,
+    "rows": 5,
+    "title_visible": 0,
+    "visible_origins": {
+      "native": 391
+    },
+    "words": 391
+  },
+  "fr": {
+    "amount_at_source": 0,
+    "amount_visible": 0,
+    "amounts": 22,
+    "exact_table_row": 0,
+    "excluded": 0,
+    "name_at_source": 0,
+    "name_visible": 0,
+    "ocr_pages": 0,
+    "roles": {
+      "heading": 4,
+      "paragraph": 12,
+      "table": 1
+    },
+    "route": {
+      "ocr": 1
+    },
+    "row_at_source": 0,
+    "rows": 11,
+    "title_visible": 0,
+    "visible_origins": {
+      "native": 428
+    },
+    "words": 428
+  },
+  "thd": {
+    "amount_at_source": 0,
+    "amount_visible": 3,
+    "amounts": 10,
+    "exact_table_row": 0,
+    "excluded": 0,
+    "name_at_source": 0,
+    "name_visible": 0,
+    "ocr_pages": 0,
+    "roles": {
+      "heading": 1,
+      "paragraph": 11,
+      "table": 4
+    },
+    "route": {
+      "ocr": 1
+    },
+    "row_at_source": 0,
+    "rows": 10,
+    "title_visible": 0,
+    "visible_origins": {
+      "native": 406
+    },
+    "words": 406
+  }
+}

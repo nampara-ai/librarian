@@ -1,0 +1,109 @@
+[
+  {
+    "id": "s050",
+    "original_page": 19,
+    "orig_rgb_144dpi_sha256": "1945d3ec1e72b32ea4bbecada89cde13aedda50bbc732f2b25e37c101cbef8dc",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s002",
+    "original_page": 1,
+    "orig_rgb_144dpi_sha256": "306c9553938db190605f68248652506c43b616b5172fee68ea5a28efa08702b3",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s012",
+    "original_page": 1,
+    "orig_rgb_144dpi_sha256": "ab373c857b36d41b6f1728aa5fd5016cdaf44ead95d53a612c7599bdf25ed06c",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s018",
+    "original_page": 1,
+    "orig_rgb_144dpi_sha256": "c7aa95eacea03ed12a3b09e809d3353abbb8df3c7a56a8b95f4e97dca4e78f3c",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s067",
+    "original_page": 3,
+    "orig_rgb_144dpi_sha256": "0293c45e0022639d813ede5e44f02b3f03a7374a53f17dd81ce3b7f3b6c8e2a5",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s037",
+    "original_page": 1,
+    "orig_rgb_144dpi_sha256": "482ad166143ae6a9436df0a0fb15a709ada7dd77747abb6e5861f47042d741e7",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s084",
+    "original_page": 9,
+    "orig_rgb_144dpi_sha256": "217adda8dae5ea7d9bd6ba1c22a1aef054a8c33261c995ad2bdfccfabac5447e",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true,
+    "removed": {
+      "383": {
+        "name": "WOALJZ+ArnoPro-Italic",
+        "ToUnicode": "6bf5dc53d0a2b70318d60cf4124e91f35294f6f942b95e450ef284fd82e3b79c"
+      }
+    },
+    "variant_rgb_identical": true
+  },
+  {
+    "id": "s128",
+    "original_page": 17,
+    "orig_rgb_144dpi_sha256": "19a96fb024e9e154c92154679aede0826981b6f7f9580c89118b302f8dc57d41",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true
+  },
+  {
+    "id": "s159",
+    "original_page": 1,
+    "orig_rgb_144dpi_sha256": "c58df4c997dfef97d85f3c06014c8a6e302b7b54e38ac8928dd9e681b9bc8697",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true,
+    "removed": {
+      "16": {
+        "name": "GETKRR+VerlagText-Bold",
+        "ToUnicode": "3d7b2507354167aa3f659fef114d512c54086ef48a8764496bfd01c5ee87ec50"
+      },
+      "21": {
+        "name": "QDXCBX+VerlagText-Light",
+        "ToUnicode": "599ceb0bc6fa7c6670a991002aeb614eca2e76b679d4a219b9473009b2354321"
+      },
+      "26": {
+        "name": "QDXCBX+VerlagText-Light",
+        "ToUnicode": "599ceb0bc6fa7c6670a991002aeb614eca2e76b679d4a219b9473009b2354321"
+      },
+      "36": {
+        "name": "GETKRR+VerlagText-Bold",
+        "ToUnicode": "3d7b2507354167aa3f659fef114d512c54086ef48a8764496bfd01c5ee87ec50"
+      }
+    },
+    "variant_rgb_identical": true
+  },
+  {
+    "id": "s164",
+    "original_page": 174,
+    "orig_rgb_144dpi_sha256": "1867596d07100f1c3d990e8a4164f384b46e1a235e00c5a4aade1d40d6d7592c",
+    "unchanged_fonts_and_cmaps": true,
+    "slice_rgb_identical": true,
+    "removed": {
+      "1467": {
+        "name": "VGPEKY+VoltaModernText-75Bold",
+        "ToUnicode": "56d60959126fca1dc07af8fff675662b0829183523ce26f9287d21da90abbf41"
+      },
+      "1469": {
+        "name": "GBJHIC+VoltaModernText-55Roman",
+        "ToUnicode": "7c9300aa95a364d8bd943f43a417def1dd2cb1fee2e1227d0078c81f5ea248bc"
+      }
+    },
+    "variant_rgb_identical": true
+  }
+]

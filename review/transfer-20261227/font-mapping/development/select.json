@@ -1,0 +1,83 @@
+{
+  "con": {
+    "amount_at_source": 10,
+    "amount_visible": 10,
+    "amounts": 10,
+    "exact_table_row": 5,
+    "excluded": 391,
+    "name_at_source": 5,
+    "name_visible": 5,
+    "ocr_pages": 1,
+    "roles": {
+      "hidden": 1,
+      "paragraph": 6,
+      "table": 1
+    },
+    "route": {
+      "review": 1
+    },
+    "row_at_source": 5,
+    "rows": 5,
+    "title_visible": 1,
+    "visible_origins": {
+      "ocr": 385
+    },
+    "words": 776
+  },
+  "fr": {
+    "amount_at_source": 21,
+    "amount_visible": 22,
+    "amounts": 22,
+    "exact_table_row": 0,
+    "excluded": 428,
+    "name_at_source": 6,
+    "name_visible": 11,
+    "ocr_pages": 1,
+    "roles": {
+      "footnote": 1,
+      "heading": 3,
+      "hidden": 1,
+      "list_item": 1,
+      "paragraph": 26,
+      "table": 1
+    },
+    "route": {
+      "review": 1
+    },
+    "row_at_source": 6,
+    "rows": 11,
+    "title_visible": 1,
+    "visible_origins": {
+      "ocr": 423
+    },
+    "words": 851
+  },
+  "thd": {
+    "amount_at_source": 10,
+    "amount_visible": 10,
+    "amounts": 10,
+    "exact_table_row": 0,
+    "excluded": 402,
+    "name_at_source": 10,
+    "name_visible": 10,
+    "ocr_pages": 1,
+    "roles": {
+      "footnote": 13,
+      "heading": 1,
+      "hidden": 1,
+      "list_item": 3,
+      "paragraph": 82
+    },
+    "route": {
+      "review": 1
+    },
+    "row_at_source": 10,
+    "rows": 10,
+    "title_visible": 1,
+    "visible_origins": {
+      "native": 4,
+      "ocr": 407
+    },
+    "words": 813
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "con": {
+    "file": "con-2026-08-14_page1.pdf",
+    "render": [1121,1450],
+    "columns": [102,809,908,1014],
+    "title": "Consolidated Balance Sheets",
+    "rows": [
+      [244,264,"Cash and cash equivalents","11,478,729","5,004,469"],
+      [264,284,"Short-term investments","5,945","5,396"],
+      [284,305,"Receivables and contract assets","14,985,073","13,664,847"],
+      [305,325,"Other current assets","2,430,942","2,183,069"],
+      [325,346,"Total current assets","28,900,689","20,857,781"]
+    ]
+  },
+  "fr": {
+    "file": "fr-2026-08-13_page1.pdf",
+    "render": [850,1100],
+    "columns": [103,525,644,762],
+    "title": "Financial Summary Q3 2024",
+    "rows": [
+      [167,187,"Revenue","2,858","1,989"],
+      [187,207,"Gross profit","478","261"],
+      [207,226,"Gross profit before depreciation and amortization","962","533"],
+      [226,246,"Profit (loss) from continuing operations before taxes","(759)","48"],
+      [246,266,"Adjusted EBITDA","986","417"],
+      [266,286,"Loss from continuing operations attributable to shareholders","(748)","(48)"],
+      [286,320,"Adjusted profit from continuing operations attributable to shareholders","314","85"],
+      [320,340,"Basic loss per share from continuing operations","(1.45)","(0.09)"],
+      [340,360,"Diluted loss per share from continuing operations","(1.45)","(0.09)"],
+      [360,380,"Adjusted basic earnings per share from continuing operations","0.61","0.16"],
+      [380,400,"Adjusted diluted earnings per share from continuing operations","0.60","0.16"]
+    ]
+  },
+  "thd": {
+    "file": "thd-2026-08-14_page1.pdf",
+    "render": [773,1000],
+    "columns": [61,200,262],
+    "title": "The Security and Technology Risk Leadership Committee",
+    "rows": [
+      [505,524,"Alabama","28"],
+      [524,543,"Alaska","7"],
+      [543,562,"Arizona","60"],
+      [562,580,"Arkansas","14"],
+      [580,599,"California","247"],
+      [599,618,"Colorado","46"],
+      [618,637,"Connecticut","30"],
+      [637,656,"Delaware","9"],
+      [656,675,"District of Columbia","1"],
+      [675,693,"Florida","163"]
+    ]
+  }
+}

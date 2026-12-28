@@ -1,0 +1,212 @@
+{
+  "bounded-fast": {
+    "all_words": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "visible": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "bounded-select": {
+    "all_words": {
+      "s050": {
+        "malformed": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "dev_3": {
+      "amount_at_source": 41,
+      "amounts": 42,
+      "exact_table_row": 5,
+      "name_at_source": 21,
+      "rows": 26,
+      "title_visible": 3
+    },
+    "visible": {
+      "s050": {
+        "exact": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "bounded-standard": {
+    "all_words": {
+      "s050": {
+        "malformed": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "visible": {
+      "s050": {
+        "exact": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "fixed-fast": {
+    "all_words": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "dev_3": {
+      "amount_at_source": 0,
+      "amounts": 42,
+      "exact_table_row": 0,
+      "name_at_source": 0,
+      "rows": 26,
+      "title_visible": 0
+    },
+    "visible": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "fixed-select": {
+    "all_words": {
+      "s050": {
+        "malformed": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "dev_3": {
+      "amount_at_source": 41,
+      "amounts": 42,
+      "exact_table_row": 5,
+      "name_at_source": 21,
+      "rows": 26,
+      "title_visible": 3
+    },
+    "visible": {
+      "s050": {
+        "exact": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "fixed-standard": {
+    "dev_3": {
+      "amount_at_source": 41,
+      "amounts": 42,
+      "exact_table_row": 21,
+      "name_at_source": 21,
+      "rows": 26,
+      "title_visible": 3
+    }
+  },
+  "glyphmap-fast": {
+    "all_words": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "visible": {
+      "s050": {
+        "unreadable": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "glyphmap-select": {
+    "all_words": {
+      "s050": {
+        "malformed": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "dev_3": {
+      "amount_at_source": 41,
+      "amounts": 42,
+      "exact_table_row": 5,
+      "name_at_source": 21,
+      "rows": 26,
+      "title_visible": 3
+    },
+    "visible": {
+      "s050": {
+        "exact": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  },
+  "glyphmap-standard": {
+    "all_words": {
+      "s050": {
+        "malformed": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    },
+    "dev_3": {
+      "amount_at_source": 41,
+      "amounts": 42,
+      "exact_table_row": 21,
+      "name_at_source": 21,
+      "rows": 26,
+      "title_visible": 3
+    },
+    "visible": {
+      "s050": {
+        "exact": 28
+      },
+      "s067": {
+        "exact": 14,
+        "malformed": 2
+      }
+    }
+  }
+}

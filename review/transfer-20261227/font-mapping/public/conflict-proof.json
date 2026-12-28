@@ -1,0 +1,68 @@
+[
+  {
+    "id": "c084",
+    "orig_sha256": "b76202e225e322f6851d08fdda0b5d81bc904f9a44a38a08046dd32690ebb6a7",
+    "sha256": "902fe55b110a675d8c121e9c0ba7c565b05c3acc2932d22ac7c7d425f35848ef",
+    "RGB_144dpi_sha256": "217adda8dae5ea7d9bd6ba1c22a1aef054a8c33261c995ad2bdfccfabac5447e",
+    "changes": {
+      "183": {
+        "font": "383",
+        "before": "6bf5dc53d0a2b70318d60cf4124e91f35294f6f942b95e450ef284fd82e3b79c",
+        "after": "f347ae6d83d86a081aa285bb2cae312685197ef11451fb8193faa1c2f7d5e9a8",
+        "changed": 10
+      }
+    }
+  },
+  {
+    "id": "c159",
+    "orig_sha256": "ac0409254d6d84c6bd34768c80cdaf65f9bfa2c46565c76b7882b89d044d4d8a",
+    "sha256": "d8c9a9e81a641ad9b90c55505a2a40ae2be88c82dd4f05e861c79d7991d28146",
+    "RGB_144dpi_sha256": "c58df4c997dfef97d85f3c06014c8a6e302b7b54e38ac8928dd9e681b9bc8697",
+    "changes": {
+      "19": {
+        "font": "16",
+        "before": "3d7b2507354167aa3f659fef114d512c54086ef48a8764496bfd01c5ee87ec50",
+        "after": "b427244e41f8b7e29e8c16615c6b2f2d3f95f9a1b9a377c117cf32ec7a57f388",
+        "changed": 19
+      },
+      "24": {
+        "font": "21",
+        "before": "599ceb0bc6fa7c6670a991002aeb614eca2e76b679d4a219b9473009b2354321",
+        "after": "93c316651d036ff7e2cb64bf7ca1598dbde8ab7a55deaeda06b665e31ffc46bc",
+        "changed": 20
+      },
+      "29": {
+        "font": "26",
+        "before": "599ceb0bc6fa7c6670a991002aeb614eca2e76b679d4a219b9473009b2354321",
+        "after": "93c316651d036ff7e2cb64bf7ca1598dbde8ab7a55deaeda06b665e31ffc46bc",
+        "changed": 20
+      },
+      "39": {
+        "font": "36",
+        "before": "3d7b2507354167aa3f659fef114d512c54086ef48a8764496bfd01c5ee87ec50",
+        "after": "b427244e41f8b7e29e8c16615c6b2f2d3f95f9a1b9a377c117cf32ec7a57f388",
+        "changed": 19
+      }
+    }
+  },
+  {
+    "id": "c164",
+    "orig_sha256": "caa55d4627c2d2f67e08096a0d3395bc4ae2925ae9126541836b0185cb0bb8a4",
+    "sha256": "b83736ffcd00a5cf2f3d5220a12ef272dc576770756bf67dc9d4e7fc57ece9b5",
+    "RGB_144dpi_sha256": "1867596d07100f1c3d990e8a4164f384b46e1a235e00c5a4aade1d40d6d7592c",
+    "changes": {
+      "948": {
+        "font": "1467",
+        "before": "56d60959126fca1dc07af8fff675662b0829183523ce26f9287d21da90abbf41",
+        "after": "3513de5606350bf74bedc22b3b47098b8bc789d96b464560c74e8eeb084c16ff",
+        "changed": 20
+      },
+      "947": {
+        "font": "1469",
+        "before": "7c9300aa95a364d8bd943f43a417def1dd2cb1fee2e1227d0078c81f5ea248bc",
+        "after": "2652ff4cacf02639506f6ac54d815198c8914d7f4e68d42f074758d652b8c46c",
+        "changed": 20
+      }
+    }
+  }
+]
