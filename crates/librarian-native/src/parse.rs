@@ -652,7 +652,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+        let mut mined = mine_pdf(&pdf, Some(path), pass != RasterPass::Legacy)?;
         if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
@@ -1920,7 +1920,7 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false)
+    mine_pdf(pdf, None, false)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2010,11 +2010,338 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
     }
 }
 
-fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+/// Lazily reads the PDF's own `/ToUnicode` CMap streams for TeX math-extension
+/// fonts (`CMEX`, `LMMathExtension`, `EUEX`, `TXEX`, `PXEX`), including font
+/// dictionaries inside `/ObjStm` compressed object streams. A glyph is treated
+/// as raw legacy OMX only when its font's `/ToUnicode` CMap did not declare the
+/// extracted Unicode code point, making decoding independent of distant glyphs.
+struct OmxToUnicode {
+    path: Option<std::path::PathBuf>,
+    loaded: bool,
+    /// Map from lowercased font name (both full `BaseFont` and stripped of any
+    /// 6-letter subset prefix) to the set of Unicode code points declared as
+    /// outputs in its `/ToUnicode` CMap.
+    declared: HashMap<String, std::collections::HashSet<u32>>,
+}
+
+impl OmxToUnicode {
+    fn new(path: Option<&Path>) -> Self {
+        Self {
+            path: path.map(Path::to_path_buf),
+            loaded: false,
+            declared: HashMap::new(),
+        }
+    }
+
+    fn declares_unicode(&mut self, font_name: &str, ch: char) -> bool {
+        if !self.loaded {
+            self.loaded = true;
+            if let Some(path) = &self.path
+                && let Ok(meta) = std::fs::metadata(path)
+                && meta.len() <= 64 * 1024 * 1024
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                self.scan_pdf(&bytes);
+            }
+        }
+        let full = font_name.to_ascii_lowercase();
+        let stripped = font_name
+            .rsplit_once('+')
+            .map_or(full.as_str(), |(_, rest)| rest)
+            .to_ascii_lowercase();
+        let code = ch as u32;
+        if let Some(set) = self.declared.get(&full) {
+            return set.contains(&code);
+        }
+        if let Some(set) = self.declared.get(&stripped) {
+            return set.contains(&code);
+        }
+        false
+    }
+
+    fn scan_pdf(&mut self, data: &[u8]) {
+        use flate2::read::ZlibDecoder;
+        use std::io::Read;
+
+        // 1. Collect all top-level stream objects keyed by indirect object number.
+        let mut streams: HashMap<u32, (bool, Vec<u8>)> = HashMap::new();
+        let mut pos = 0usize;
+        while let Some(rel) = find_bytes(&data[pos..], b" obj") {
+            let obj_kw = pos + rel;
+            // Parse `<num> <gen> obj` immediately before ` obj`.
+            if let Some(obj_num) = parse_obj_num_before(data, obj_kw) {
+                let body_start = obj_kw + 4;
+                if let Some(end_rel) = find_bytes(&data[body_start..], b"endobj") {
+                    let body = &data[body_start..body_start + end_rel];
+                    if let Some(st_rel) = find_bytes(body, b"stream") {
+                        let dict = &body[..st_rel];
+                        let is_objstm = find_bytes(dict, b"/ObjStm").is_some();
+                        let flate = find_bytes(dict, b"/FlateDecode").is_some();
+                        let mut s_start = st_rel + 6;
+                        if body.get(s_start) == Some(&b'\r') {
+                            s_start += 1;
+                        }
+                        if body.get(s_start) == Some(&b'\n') {
+                            s_start += 1;
+                        }
+                        if let Some(es_rel) = find_bytes(&body[s_start..], b"endstream") {
+                            let mut raw = &body[s_start..s_start + es_rel];
+                            while raw.last().is_some_and(|b| matches!(b, b'\r' | b'\n')) {
+                                raw = &raw[..raw.len() - 1];
+                            }
+                            if flate {
+                                let mut dec = ZlibDecoder::new(raw).take(8 * 1024 * 1024);
+                                let mut out = Vec::new();
+                                if dec.read_to_end(&mut out).is_ok() {
+                                    streams.insert(obj_num, (is_objstm, out));
+                                }
+                            } else {
+                                streams.insert(obj_num, (is_objstm, raw.to_vec()));
+                            }
+                        }
+                    }
+                    pos = body_start + end_rel + 6;
+                    continue;
+                }
+            }
+            pos = obj_kw + 4;
+        }
+
+        // 2. Scan top-level PDF bytes and all decompressed `/ObjStm` streams
+        //    for font dictionaries whose `/BaseFont` is a math-extension font.
+        let mut chunks: Vec<&[u8]> = vec![data];
+        for (is_objstm, raw) in streams.values() {
+            if *is_objstm {
+                chunks.push(raw.as_slice());
+            }
+        }
+        for chunk in chunks {
+            let mut i = 0usize;
+            while let Some(rel) = find_bytes(&chunk[i..], b"/BaseFont") {
+                let bf_pos = i + rel;
+                let dict_start = find_dict_start(chunk, bf_pos);
+                let dict_end = find_dict_end(chunk, dict_start);
+                if let (Some(ds), Some(de)) = (dict_start, dict_end) {
+                    let dict = &chunk[ds..de];
+                    if (find_bytes(dict, b"/FontDescriptor").is_some()
+                        || find_bytes(dict, b"/Type /Font").is_some()
+                        || find_bytes(dict, b"/Type/Font").is_some())
+                        && let Some(name) = parse_pdf_name(&chunk[bf_pos + 9..de])
+                        && symbols::is_math_ext_font(&name)
+                    {
+                        let mut targets = std::collections::HashSet::new();
+                        if let Some(tu_obj) = parse_ref_after(dict, b"/ToUnicode")
+                            && let Some((_, cmap)) = streams.get(&tu_obj)
+                        {
+                            parse_cmap_targets(cmap, &mut targets);
+                        }
+                        let full = name.to_ascii_lowercase();
+                        let stripped = name
+                            .rsplit_once('+')
+                            .map_or(full.as_str(), |(_, r)| r)
+                            .to_ascii_lowercase();
+                        self.declared
+                            .entry(full)
+                            .or_default()
+                            .extend(targets.iter().copied());
+                        self.declared.entry(stripped).or_default().extend(targets);
+                    }
+                    i = de.max(bf_pos + 9);
+                } else {
+                    i = bf_pos + 9;
+                }
+            }
+        }
+    }
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn parse_obj_num_before(data: &[u8], obj_kw: usize) -> Option<u32> {
+    let before = &data[..obj_kw];
+    let mut end = before.len();
+    while end > 0 && before[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    let gen_end = end;
+    while end > 0 && before[end - 1].is_ascii_digit() {
+        end -= 1;
+    }
+    if end == gen_end {
+        return None;
+    }
+    while end > 0 && before[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    let num_end = end;
+    while end > 0 && before[end - 1].is_ascii_digit() {
+        end -= 1;
+    }
+    if end == num_end {
+        return None;
+    }
+    std::str::from_utf8(&before[end..num_end])
+        .ok()?
+        .parse()
+        .ok()
+}
+
+fn find_dict_start(data: &[u8], pos: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut i = pos;
+    let limit = pos.saturating_sub(2048);
+    while i >= limit + 2 {
+        i -= 1;
+        if data[i - 1] == b'>' && data[i] == b'>' {
+            depth += 1;
+            i -= 1;
+        } else if data[i - 1] == b'<' && data[i] == b'<' {
+            if depth == 0 {
+                return Some(i - 1);
+            }
+            depth -= 1;
+            i -= 1;
+        }
+    }
+    None
+}
+
+fn find_dict_end(data: &[u8], start: Option<usize>) -> Option<usize> {
+    let start = start?;
+    let mut depth = 0i32;
+    let mut i = start;
+    let limit = (start + 4096).min(data.len());
+    while i + 1 < limit {
+        if data[i] == b'<' && data[i + 1] == b'<' {
+            depth += 1;
+            i += 2;
+        } else if data[i] == b'>' && data[i + 1] == b'>' {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                return Some(i);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn parse_pdf_name(slice: &[u8]) -> Option<String> {
+    let mut i = 0;
+    while i < slice.len() && slice[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if slice.get(i) != Some(&b'/') {
+        return None;
+    }
+    i += 1;
+    let start = i;
+    while i < slice.len()
+        && !slice[i].is_ascii_whitespace()
+        && !matches!(slice[i], b'/' | b'<' | b'>' | b'[' | b']' | b'(' | b')')
+    {
+        i += 1;
+    }
+    std::str::from_utf8(&slice[start..i])
+        .ok()
+        .map(str::to_owned)
+}
+
+fn parse_ref_after(dict: &[u8], key: &[u8]) -> Option<u32> {
+    let rel = find_bytes(dict, key)?;
+    let mut i = rel + key.len();
+    while i < dict.len() && dict[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let start = i;
+    while i < dict.len() && dict[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return None;
+    }
+    std::str::from_utf8(&dict[start..i]).ok()?.parse().ok()
+}
+
+fn parse_hex_token(s: &str) -> Option<(u32, &str)> {
+    let open = s.find('<')?;
+    let rest = &s[open + 1..];
+    let close = rest.find('>')?;
+    let hex = rest[..close].trim();
+    if hex.is_empty() {
+        return None;
+    }
+    // For multi-UTF-16BE outputs (e.g. `<005BFE03>`), record the primary code unit.
+    let head = if hex.len() >= 4 { &hex[..4] } else { hex };
+    let val = u32::from_str_radix(head, 16).ok()?;
+    Some((val, &rest[close + 1..]))
+}
+
+fn parse_cmap_targets(cmap: &[u8], targets: &mut std::collections::HashSet<u32>) {
+    let txt = String::from_utf8_lossy(cmap);
+    let mut rest = txt.as_ref();
+    while let Some(pos) = rest.find("beginbfchar") {
+        let after = &rest[pos + 11..];
+        let Some(end) = after.find("endbfchar") else {
+            break;
+        };
+        let mut block = &after[..end];
+        while let Some((_, after_src)) = parse_hex_token(block) {
+            if let Some((dst, after_dst)) = parse_hex_token(after_src) {
+                targets.insert(dst);
+                block = after_dst;
+            } else {
+                break;
+            }
+        }
+        rest = &after[end + 9..];
+    }
+    let mut rest = txt.as_ref();
+    while let Some(pos) = rest.find("beginbfrange") {
+        let after = &rest[pos + 12..];
+        let Some(end) = after.find("endbfrange") else {
+            break;
+        };
+        let mut block = &after[..end];
+        while let Some((lo, after_lo)) = parse_hex_token(block) {
+            let Some((hi, after_hi)) = parse_hex_token(after_lo) else {
+                break;
+            };
+            let trimmed = after_hi.trim_start();
+            if let Some(arr_rest) = trimmed.strip_prefix('[') {
+                let Some(arr_end) = arr_rest.find(']') else {
+                    break;
+                };
+                let mut inner = &arr_rest[..arr_end];
+                while let Some((dst, next)) = parse_hex_token(inner) {
+                    targets.insert(dst);
+                    inner = next;
+                }
+                block = &arr_rest[arr_end + 1..];
+            } else if let Some((dst, after_dst)) = parse_hex_token(trimmed) {
+                let count = hi.saturating_sub(lo).min(511);
+                for k in 0..=count {
+                    targets.insert(dst.saturating_add(k));
+                }
+                block = after_dst;
+            } else {
+                break;
+            }
+        }
+        rest = &after[end + 10..];
+    }
+}
+
+fn mine_pdf(pdf: &PdfDocument<'_>, source: Option<&Path>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
+    let mut omx_cmap = OmxToUnicode::new(source);
     for index in 0..pdf.pages().len() {
         let Ok(mut page) = pdf.pages().get(index) else {
             pages.push(unopened(pdf, index));
@@ -2068,13 +2395,41 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     bounds: p.cell,
                     first: p.first_index,
                 });
-                if !studio && p.runs.len() > 1 && !p.rotated {
+                let superscript_start = raised_digits(&p, &chars, display);
+                let scripts = if !studio {
+                    p.scripts()
+                } else if superscript_start.is_none() && p.runs.len() > 1 && !p.rotated {
+                    let candidate = p.scripts();
+                    let keep = !candidate.is_empty()
+                        && candidate.iter().all(|run| {
+                            let base = &p.text[..run.start as usize];
+                            let tail = &p.text[run.start as usize..run.end as usize];
+                            let ordinal = !run.lowered
+                                && !base.is_empty()
+                                && base.chars().all(|c| c.is_ascii_digit())
+                                && matches!(
+                                    tail,
+                                    "st" | "nd" | "rd" | "th" | "ST" | "ND" | "RD" | "TH"
+                                );
+                            !ordinal
+                                && (run.lowered
+                                    || base.chars().count() <= 1
+                                    || tail.chars().any(|c| {
+                                        matches!(c, '+' | '-' | '−' | '/' | '=' | ',' | '(' | ')')
+                                    })
+                                    || base.chars().all(|c| c.is_ascii_digit()))
+                        });
+                    if keep { candidate } else { Vec::new() }
+                } else {
+                    Vec::new()
+                };
+                if (!studio || !scripts.is_empty()) && p.runs.len() > 1 && !p.rotated {
                     (p.size, p.baseline) = p.base();
                 }
                 words.push(Word {
                     ink_font: None,
-                    superscript_start: raised_digits(&p, &chars, display),
-                    scripts: if studio { Vec::new() } else { p.scripts() },
+                    superscript_start,
+                    scripts,
                     marks: Marks::default(),
                     text: p.text,
                     excluded: None,
@@ -2097,30 +2452,15 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let mut fraction_end = 0;
         let mut shifted = None;
-        let mut unicode_math_ext: HashMap<String, bool> = HashMap::new();
-        for character in chars.iter() {
-            let fname = character.font_name();
-            if symbols::is_math_ext_font(&fname)
-                && let Some(ch) = character.unicode_char()
-                && (matches!(ch, '\u{fe00}'..='\u{fe0f}' | '\u{2200}'..='\u{23ff}')
-                    || matches!(ch, '⎛'..='⏐'))
-            {
-                unicode_math_ext.insert(fname, true);
-            }
-        }
         for character in chars.iter() {
             if character.index() < fraction_end {
                 continue;
             }
-            let mut c = character.unicode_char().unwrap_or('\0');
+            let raw_char = character.unicode_char();
+            let mut c = raw_char.unwrap_or('\0');
             let font_name = character.font_name();
             let math_ext_font = symbols::is_math_ext_font(&font_name);
             let variation_selector = matches!(c, '\u{fe00}'..='\u{fe0f}');
-            let next_is_vs = chars
-                .get(character.index() + 1)
-                .ok()
-                .and_then(|next| next.unicode_char())
-                .is_some_and(|nc| matches!(nc, '\u{fe00}'..='\u{fe0f}'));
             let printed_glyph = || {
                 matches!(character.is_generated(), Ok(false))
                     && !unpainted(&character)
@@ -2129,15 +2469,15 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         r.finite() && r.w > 0.05 && r.h > 0.05
                     })
             };
-            // Only apply legacy OMX ASCII/control remapping when the glyph is
-            // not already Unicode-mapped (no variation selector, and for ASCII
-            // brackets/letters only when the font lacks a Unicode CMap).
+            // Decode legacy TeX OMX glyphs ONLY when PDFium returned a real
+            // character (distinguishing an unavailable character from slot 0)
+            // and the font's own `/ToUnicode` CMap did not declare that Unicode
+            // output (so a ToUnicode-mapped `[` stays `[` regardless of what
+            // other glyphs appear on the page).
             let legacy_omx = math_ext_font
+                && raw_char.is_some()
                 && !variation_selector
-                && !next_is_vs
-                && (c.is_control()
-                    || !unicode_math_ext.get(&font_name).copied().unwrap_or(false)
-                    || matches!(c, 'P' | 'Q' | 'R' | 'X' | 'Y' | 'Z' | 'H' | 'I' | 'p'..='t'));
+                && (c.is_control() || !omx_cmap.declares_unicode(&font_name, c));
             if legacy_omx
                 && printed_glyph()
                 && let Some(known) = symbols::math_ext(&font_name, c)
@@ -2212,8 +2552,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
+            let standalone_math = math_ext_font || c == '√';
             if !variation_selector
-                && (math_ext_font || current.as_ref().is_some_and(|p| p.math_ext))
+                && (standalone_math || current.as_ref().is_some_and(|p| p.math_ext))
             {
                 flush(&mut current, &mut words, line);
             }
@@ -2379,7 +2720,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
-                        math_ext: math_ext_font,
+                        math_ext: standalone_math,
                         runs: vec![(0, size, foot)],
                     });
                 }

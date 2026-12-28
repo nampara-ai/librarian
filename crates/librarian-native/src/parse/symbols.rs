@@ -90,16 +90,26 @@ const WINGDINGS: &[(u32, char)] = &[
     (0xfe, '☑'),
 ];
 
+/// Adobe Glyph List 1.2 Corporate Use Area (U+F8EB..=U+F8FE) extensible
+/// delimiter pieces emitted by legacy PostScript/Mac Symbol fonts.
+const SYMBOL_PUA_EXT: &str = "⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪⎮⎞⎟⎠⎤⎥⎦⎫⎬⎭";
+
 pub(crate) fn private(c: char) -> bool {
-    matches!(c, '\u{f020}'..='\u{f0ff}')
+    matches!(c, '\u{f020}'..='\u{f0ff}' | '\u{f8eb}'..='\u{f8fe}')
 }
 
 pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
     if !private(c) {
         return None;
     }
-    let code = c as u32 - 0xf000;
     let name = font.to_ascii_lowercase();
+    if ('\u{f8eb}'..='\u{f8fe}').contains(&c) {
+        return name
+            .contains("symbol")
+            .then(|| SYMBOL_PUA_EXT.chars().nth((c as u32 - 0xf8eb) as usize))
+            .flatten();
+    }
+    let code = c as u32 - 0xf000;
     if name.contains("wingdings") {
         return WINGDINGS
             .iter()
@@ -171,6 +181,9 @@ pub(crate) fn math_ext(font: &str, c: char) -> Option<char> {
         0x60 | 0x61 => '∐',
         // Radical signs (increasing sizes)
         0x70..=0x74 => '√',
+        // Horizontal brace tips (cmex10: 0x7a/0x7b down tips, 0x7c/0x7d up tips)
+        0x7a | 0x7b => '⏟',
+        0x7c | 0x7d => '⏞',
         _ => return None,
     };
     Some(mapped)
@@ -217,6 +230,12 @@ mod tests {
             ("CMEX10", 'r', '√'),
             ("CMEX10", '\u{12}', '('),
             ("CMEX10", '\u{13}', ')'),
+            ("CMEX10", '"', '['),
+            ("CMEX10", '#', ']'),
+            ("CMEX10", 'z', '⏟'),
+            ("CMEX10", '{', '⏟'),
+            ("CMEX10", '|', '⏞'),
+            ("CMEX10", '}', '⏞'),
         ] {
             assert_eq!(math_ext(font, raw), Some(expected));
         }
