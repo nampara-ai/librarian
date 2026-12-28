@@ -1,0 +1,135 @@
+{
+  "lock": "f621191e9dda4f29637d22fdc44c09da81b6a5ce59c69cc58407c6f70eb59d19",
+  "sources": {
+    "w000": {
+      "cuts": [
+        325,
+        418,
+        486
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 104,
+      "sha256": "95376bf48d00e4d0c5d0e50d728bc388b3c100ed43649988641a2f5d135521e9",
+      "url": "https://s203.q4cdn.com/873173963/files/doc_financials/2025/ar/v2/2025-Annual-Report.pdf",
+      "y": [
+        166,
+        633
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w001": {
+      "cuts": [
+        354,
+        435,
+        505
+      ],
+      "file": "f02.pdf",
+      "joins": {
+        "16": 3
+      },
+      "page": 72,
+      "sha256": "6a8e0d3c1caa3992c39e08e0582de9e346221e8a962495051829a109189e180f",
+      "url": "https://s2.q4cdn.com/714858690/files/doc_financials/2025/q4/Q4-JWH-12_31_2025-10-K-FINAL-FILED.pdf",
+      "y": [
+        105,
+        678
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w002": {
+      "cuts": [
+        347,
+        402,
+        462
+      ],
+      "file": "f11.pdf",
+      "joins": {},
+      "page": 52,
+      "sha256": "98e602ccaff1c794d09c129a798b0bceca0c8147e9c651ec0dfe4fd9f328c7ea",
+      "url": "https://s202.q4cdn.com/173635405/files/doc_financials/2025/ar/2025-Annual-Report-FINAL.pdf",
+      "y": [
+        137,
+        731
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w003": {
+      "cuts": [
+        327,
+        440,
+        508
+      ],
+      "file": "f17.pdf",
+      "joins": {
+        "23": 2
+      },
+      "page": 83,
+      "sha256": "7364e322852a98b14b4b8db9fba7f62acca3b1a4d3bb7f4b71650fde19c1b429",
+      "url": "https://s21.q4cdn.com/997934001/files/doc_financials/2025/q4/4820e49a-816f-4921-b395-ff786a2a0eee.pdf",
+      "y": [
+        160,
+        766
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w004": {
+      "cuts": [
+        369,
+        435,
+        505
+      ],
+      "file": "f24.pdf",
+      "joins": {},
+      "page": 51,
+      "sha256": "12519f423cf72aca543212b70119b010efae1a226d5488004159c02ec74c3bc7",
+      "url": "https://s22.q4cdn.com/253594569/files/doc_downloads/2025/12/Deere-Company-2025-10-K.pdf",
+      "y": [
+        98,
+        649
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w005": {
+      "cuts": [
+        355,
+        448,
+        522
+      ],
+      "file": "f27.pdf",
+      "joins": {},
+      "page": 54,
+      "sha256": "48b054a712b57026b23362b739d57359130f24818e0dd47db9e6e3eb6ac71888",
+      "url": "https://s27.q4cdn.com/308865545/files/doc_financials/2025/q4/bccfb682-d6d4-4127-a13e-405c4764a844.pdf",
+      "y": [
+        124,
+        514
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
