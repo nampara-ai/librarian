@@ -11,6 +11,10 @@ const SAME: f32 = 0.05;
 /// one is a repetition too when it is the letter that followed there and stands
 /// this near to it, as a share of the size of the type.
 const NEXT: f32 = 0.02;
+/// A copy covers this share of the first one at least. PDFium cuts the box of a
+/// glyph that stands for several letters, such as "LL" or "ppen", into one part
+/// for each, and gives all of them the origin of the glyph.
+const COVERED: f32 = 0.5;
 
 /// A character as it was painted.
 #[derive(Clone)]
@@ -38,7 +42,9 @@ impl Halo {
     pub fn first(&mut self, new: &Copy, ink: impl Fn(usize) -> Option<[u8; 3]>) -> Option<usize> {
         let again = |at: &usize, apart: f32| {
             self.painted.get(*at).is_some_and(|(old, _)| {
+                let least = old.bbox.area().min(new.bbox.area());
                 old.text == new.text
+                    && old.bbox.intersection_area(&new.bbox) >= COVERED * least
                     && (old.origin.0 - new.origin.0).abs() < apart
                     && (old.origin.1 - new.origin.1).abs() < apart
             })
@@ -135,6 +141,40 @@ mod tests {
         // A dense row of dots is not a repetition.
         let dots = [('.', 0.0, 0.0, 0), ('.', 0.09, 0.0, 0), ('.', 0.18, 0.0, 0)];
         assert_eq!(read(&dots), "...");
+    }
+
+    #[test]
+    fn letters_of_one_glyph_stay() {
+        // Origin and the part of the box that PDFium gives to each letter.
+        let glyphs = [
+            ('A', 0.0, 0.0, 10.0),
+            ('p', 11.0, 11.0, 8.0),
+            ('p', 11.0, 19.0, 8.0),
+            ('e', 11.0, 27.0, 8.0),
+            ('n', 11.0, 35.0, 8.0),
+        ];
+        let read = |halo: &mut Halo, from: usize| -> String {
+            let letters = glyphs.iter().enumerate();
+            let left = letters.filter(|&(at, &(text, origin, x, w))| {
+                let copy = Copy {
+                    text,
+                    index: from + at,
+                    origin: (origin, 20.0),
+                    size: 16.0,
+                    bbox: Rect::new(x, 9.0, w, 11.0),
+                };
+                let first = halo.first(&copy, |_| Some([0; 3])).is_none();
+                if first {
+                    halo.add(copy, 0);
+                }
+                first
+            });
+            left.map(|(_, glyph)| glyph.0).collect()
+        };
+        let mut halo = Halo::default();
+        assert_eq!(read(&mut halo, 0), "Appen");
+        // The same text painted again is still a repetition.
+        assert_eq!(read(&mut halo, 5), "");
     }
 
     #[test]
