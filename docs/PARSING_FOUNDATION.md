@@ -52,6 +52,10 @@ After prose and contents, focused OCR uses the remaining crop allowance for susp
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. A failed import can return `librarian.failure.v1` without a path or diagnostic. Preserve the exit status. Check the project before retrying after a stop or a write error.
 
+Local likelihood cleanup checks the model and scorer before consulting saved decisions, even when every comparison has already been cached. Choose regular files for both. A symbolic link as the final path component is rejected. A changed input during comparison stops publication.
+
+Local likelihood scores are saved under the project lock after the scorer exits cleanly and the project revision is checked. A validated fresh skip retires its matching saved result. Once a comparison finishes, Ctrl+C allows a five-second grace period for the scorer to close and save progress. Use the default cache mode to reuse completed decisions. If a refresh fails or times out, older entries can remain. Retry with `--fresh` to recompute them.
+
 `studio check-held PROJECT --edition EDITION --manual-only` checks unmarked manual questions within that edition. Its `librarian.manual_optical.v1` report uses the original question numbers and the same controls as the default report for held readings. Multiword changes, ambiguous boxes and protected pages cannot confirm a reading. The check treats a scan as ambiguous when it covers more than a quarter of another word’s width and at least half the shorter box’s height. A difference with `matches_alternative` supports only the indicated occurrence. The check leaves every question unchanged. Numbers still require a human decision.
 
 In `studio review`, press `r` to browse repeated changes in the current filter. Select a pair, then a location. Each location keeps its question number, context and review state. Use the arrow keys to move between matches, `p` to save the source page and `m` to return to the filter. Opening the list does not select an edit.
