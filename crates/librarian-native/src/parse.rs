@@ -2445,6 +2445,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             height,
             words,
             images: drawn.images,
+            index_letters: vec![],
             raster_regions: vec![],
             list_markers: vec![],
             markers_checked: false,

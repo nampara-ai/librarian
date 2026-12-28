@@ -154,6 +154,13 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     parse_tsv(&text)
 }
 
+pub(crate) fn tesseract_letter(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
+    let language = resolved_tesseract_language(language)?;
+    let mut args = tsv_args(&language).to_vec();
+    args.extend(["--psm", "10", "--dpi", "300"]);
+    parse_tsv(&invoke(image, &args, 30)?)
+}
+
 fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
     let mut child = tesseract_command()
         .arg(image)

@@ -67,6 +67,8 @@ enum Mode {
     All,
     /// Use local OCR on unread image regions likely to need it. Some may remain unread.
     Selective,
+    /// Check isolated alphabetical dividers in recognized scanned indexes.
+    Dividers,
     /// Infer layout with installed structure models. No OCR.
     Structure,
 }
@@ -79,12 +81,16 @@ impl From<Mode> for RereadMode {
             Mode::All => Self::All,
             Mode::Selective => Self::Selective,
             Mode::Structure => Self::Structure,
+            Mode::Dividers => Self::Dividers,
         }
     }
 }
 
 pub(super) fn supports_cache(mode: RereadMode) -> bool {
-    !matches!(mode, RereadMode::Selective | RereadMode::Structure)
+    !matches!(
+        mode,
+        RereadMode::Selective | RereadMode::Structure | RereadMode::Dividers
+    )
 }
 
 #[derive(Args)]
@@ -106,8 +112,8 @@ pub struct Reread {
         conflicts_with = "plan_only"
     )]
     output: Option<PathBuf>,
-    /// Choose what to refine. Selective and structure skip sensitive and
-    /// protected pages and run without a cache. Omit --fresh for both.
+    /// Choose what to refine. Selective, dividers and structure skip sensitive
+    /// and protected pages. All three run without a cache. Omit --fresh.
     #[arg(long, value_enum, default_value = "focused")]
     mode: Mode,
     /// Local OCR engine. Omit --reader for structure.
@@ -146,7 +152,7 @@ impl Reread {
         } else {
             anyhow::ensure!(
                 !self.cache.fresh,
-                "--fresh cannot be used with --mode selective or --mode structure. Both run without a cache"
+                "--fresh cannot be used with --mode selective, --mode structure or --mode dividers. All three run without a cache"
             );
             CacheMode::Off
         };
