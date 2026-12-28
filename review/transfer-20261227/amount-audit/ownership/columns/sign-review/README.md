@@ -4,7 +4,7 @@ Kepler, 28 December 2026. [Reader and sealed inputs](https://github.com/nampara-
 
 ## Recommendation to Root
 
-Keep sign recovery experimental. Inspect the unchanged amounts alongside the findings. Require source evidence before using any sign in a financial record. A withheld value earns zero recoveries. A unit omission also fails exact spelling. All these commands leave ordinary parsing and the ledger alone.
+Keep sign recovery experimental. The [unequal spacing diagnostic](#a-counterexample-that-blocks-release) still produced 16 incorrect negatives, all in unchanged readings. The [split-build trial CLI](REPLAY.md#build-and-parity-record) matched the direct reader on [120 inputs](results/parity.json). Inspect the unchanged amounts alongside the findings. Require source evidence before using any sign in a financial record. A withheld value earns zero recoveries. A unit omission also fails exact spelling. All these commands leave ordinary parsing and the ledger alone.
 
 ## Reproducing the report
 
@@ -86,3 +86,9 @@ The [reserve replay](results/previous/reserve.json) retains 66/68 wide negatives
 The [prior independent panel](results/previous/aperture.json) remains at 34/38 wide negatives in both arms. Among 276 numeric positions, 181 are exact, two omit units and 93 are withheld including 67 rates. The adjacent 396 controls have 158 exact, 60 missing units and 178 withheld. All 18 isolated JSON comparisons matched. At ACIEM, all 143 readings survived per version including 13 marked negatives and all 85 previously lost neighbors. The damaged page has 140 findings and three unchanged amounts. All 1,831 readings over the four complete reports matched and the same three of 66 pages were skipped.
 
 [Replay instructions](REPLAY.md) cover both historical builds, the trial, the independent panels and the diagnostic patch.
+
+### Digit regression panels
+
+I replayed the [earlier eight-page swaps](../aperture/width/) and [six-page orientation set](../aperture/width/turns/) against both standalone native readers, checking source hashes and every finding. They retain 893 of 1,058 and 396 of 416 exact reversals respectively. Each finding including its location and support agrees. All original pages have zero findings. There are zero wrong or off-target proposals and zero mixed reviews on both arms. These are reciprocal swaps, a different intervention from the K-02 collisions. The [per-page counts](results/digits/) keep the two experiments separate.
+
+Tata page 66 (SHA-256 `9ddd39cd1ce3c8390e5471e1cf801a5cc1bec293ec9ef7073d9274acdb835b9c`) has 137 native digits, 125 sampled, 118 decisive and zero findings or mixed reviews. A pre-width reader also produced zero findings on this Linux host. This establishes local stability. Root's seven false proposals were not reproducible here.

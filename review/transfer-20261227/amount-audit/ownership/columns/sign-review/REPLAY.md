@@ -54,3 +54,15 @@ cmp results/public/first-stops.json "$WORK/stops.json"
 ```
 
 The instrumented output must match the frozen JSON on each page. Source indices join the rejected groups to labeled digits. A group can overlap more than one digit. The final tag combines panel completeness, nonunique claim and unresolved glyph rejection. The support tag covers the independent ink check. The trace is limited to the original numeric slots with no reading. All logs and reports stay local.
+
+## Digit regressions
+
+Use the [width instructions](../aperture/width/) and [orientation instructions](../aperture/width/turns/) to rebuild the two sets and verify both input hashes. Use the default native digit command for every original and swapped single-page file. Under each of OLD_JSON and NEW_JSON, store the reports from tip and trial respectively in original/ID.json and swapped/ID.json. Run `python -B controls/reciprocal.py TRUTH SWAPPED OLD_JSON NEW_JSON` using the corresponding truth.json path and swapped PDF directory. Compare the output with reserve-reciprocal.json and angles-reciprocal.json in results/digits. Each review array lists the original and swapped page records in that order.
+
+## Build and parity record
+
+I built the two historical Linux CLIs with rustc using matching native and CLI sources and cached dependency libraries. All three readers were also compiled directly from the Rust witness modules with the same PDFium library. The trial's full native compilation was killed repeatedly under memory pressure. For the trial command I compiled the unmodified 30c9ebf CLI with a split native library. It reexports the built 8e79d65 native code and supplies the 30c9ebf witness module at its original parse path, with the unchanged display, geometry and visibility helpers. Every native source difference from 8e79d65 is in that module tree or its imported ruled grid. This exercises the CLI and command dispatch. A standard full Cargo build and a macOS run remain outstanding.
+
+* Both historical CLIs matched their direct Rust runs on every supplied PDF after JSON decoding. Each CLI also matched both derived score files.
+* The split trial CLI matched the direct trial on 120 input files. These comprise 52 supplied files, 22 paired challenge files, 24 spacing files, 15 new isolated files including five altered copies, five altered reserve files and both ACIEM files. These are comparisons of implementations on identical inputs. The filenames count repeated variants.
+* The wider full-report inventories came from the direct native audit functions. The two trial CLI digit regression score files also match the earlier orientation-fixed score files byte for byte. All 36 focused Rust tests passed. The isolated witness Clippy run was clean and the touched witness modules passed rustfmt.
