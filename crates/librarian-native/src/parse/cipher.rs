@@ -530,6 +530,11 @@ impl Cipher {
         }
     }
 
+    /// The embedded font of a character. Fonts can share a name.
+    pub fn face_at(&self, index: usize) -> Option<usize> {
+        Some((*self.page.get(index)?)?.0)
+    }
+
     /// The text of a drawn character, where the font is known to say better.
     pub fn at(&self, index: usize) -> Option<Better<'_>> {
         let (face, id) = (*self.page.get(index)?)?;

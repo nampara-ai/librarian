@@ -164,6 +164,19 @@ pub fn measure(character: &PdfPageTextChar<'_>) -> Option<Face> {
     )
 }
 
+/// Whether two fonts of the same name can be parts of one typeface.
+pub fn alike(one: &Option<Face>, two: &Option<Face>) -> bool {
+    let (Some(one), Some(two)) = (one, two) else {
+        return true;
+    };
+    let near = |a: f32, b: f32, part: f32| (a - b).abs() <= part * a.max(b);
+    one.leaning == two.leaning
+        && match (one.stem, two.stem) {
+            (Some(a), Some(b)) => near(a, b, 0.12),
+            _ => near(one.stroke, two.stroke, 0.2),
+        }
+}
+
 pub fn judge(fonts: &mut [Font], faces: &[Option<Face>], usage: &[usize]) {
     let main = (0..fonts.len())
         .filter(|i| faces[*i].is_some() && !fonts[*i].mono)

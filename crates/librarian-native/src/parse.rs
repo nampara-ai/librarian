@@ -2563,16 +2563,27 @@ fn mine_with(
                         weight.map(|w| std::mem::discriminant(&w)),
                     )
                 });
-                let key = (character.font_name(), slanted, traced, look);
+                // Different fonts of a file can share one name.
+                let own = cipher.face_at(character.index());
+                let key = ((character.font_name(), slanted, traced, look), own);
                 match font_index.get(&key) {
                     Some(id) => *id,
                     None => {
+                        let face = (!studio).then(|| face::measure(character)).flatten();
+                        let known = font_index.iter().filter(|((other, _), id)| {
+                            *other == key.0 && face::alike(&faces[**id as usize], &face)
+                        });
+                        let twin = known.map(|(_, id)| *id).min();
+                        if let Some(id) = twin {
+                            font_index.insert(key, id);
+                            return id;
+                        }
                         let id = fonts.len() as u32;
-                        let mut font = font_flags(&key.0, character);
+                        let mut font = font_flags(&key.0.0, character);
                         font.italic |= slanted;
                         font.bold |= traced;
                         fonts.push(font);
-                        faces.push((!studio).then(|| face::measure(character)).flatten());
+                        faces.push(face);
                         font_index.insert(key, id);
                         id
                     }
