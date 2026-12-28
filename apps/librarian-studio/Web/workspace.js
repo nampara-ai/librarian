@@ -191,13 +191,13 @@
     },
     heldReaders:setup.heldReaders,
     paddleAssets:setup.paddleAssets,
-    checkHeld:async (sheet,reader)=>{
+    checkHeld:async (sheet,reader,scope)=>{
       if (busy() || selecting || blocked || !project?.attached || sheet!==plan) return null;
       const before=pin();
       jobsBusy=true; paint();
       try {
-        const evidence=await setup.checkHeld(sheet,reader);
-        if (!sameTarget(before) || sheet!==plan) throw new Error('Refresh the review before using these results.');
+        const evidence=await setup.checkHeld(sheet,reader,scope);
+        if (blocked || !sameTarget(before) || sheet!==plan) throw new Error('Refresh the review before using these results.');
         return evidence;
       } finally { jobsBusy=false; paint(); }
     },
@@ -291,7 +291,7 @@
     }
     const inspecting=details && !comparing();
     inspector.busy(frozen||blocked,inspecting);
-    review.busy(frozen||blocked);
+    review.busy(frozen||blocked,blocked);
     paper.busy(frozen||blocked);
     status();
     if (!open) return;

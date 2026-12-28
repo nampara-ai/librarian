@@ -95,7 +95,9 @@ In `studio check-held` reports, a `no_distinct_match` result can carry a `reason
 
 The standalone scorer accepts candidates of up to 256 model tokens, including context. Longer inputs go to review without truncation. Replacing the scorer or its weights causes a fresh comparison on the next run.
 
-Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf. Inspect the print before deciding.
+On an attached edition, open **Held for review** for model preferences that need inspection. Choose **Manual checks** for unmarked questions the edition reserved for a person. **Human assessment** also lists items outside these two checks. Numbers and ambiguous readings still need a person to compare the print. Checking one group preserves the other group’s evidence until the sheet changes.
+
+Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf. Inspect the print before deciding.
 
 Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
 

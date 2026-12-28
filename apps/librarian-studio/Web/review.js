@@ -26,7 +26,7 @@
   }
   const filters = new Map([
     ['questions', 'All questions'], ['open', 'Open'], ['recommend', 'Recommendations'],
-    ['held', 'Held for review'], ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
+    ['held', 'Held for review'], ['manual', 'Manual checks'], ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
     ['uninspected', 'To inspect'], ['unresolved', 'Unresolved'], ['unaligned', 'Unaligned'], ['settled', 'Already present']
   ]);
 
@@ -70,7 +70,16 @@
     let plan, attached, groups, filter, start, selected, target, listeners;
     let manualRows = [];
     // One receipt per actual reader on this sheet. A null reader means no eligible pages.
-    const heldEvidence = new Map();
+    const optical = {held: new Map(), manual: new Map()};
+    function clearOptical() {
+      optical.held.clear();
+      optical.manual.clear();
+    }
+    function scopeFor(q, origin) {
+      if (q.review === true && origin?.kind === 'manual') return 'manual';
+      if (origin?.held === 'recommend' || origin?.held === 'keep') return 'held';
+      return null;
+    }
     const inspections = new Map(); // Keyed by row object, independent of display order.
     let inspectionWarning = '';
     let blocked = false, pending = false, spent = false, generation = 0;
@@ -104,7 +113,7 @@
 
     // Keep the previous sheet only for matching choices when show installs a fresh one.
     function suspend(message, {retry, detach, focus = false} = {}) {
-      heldEvidence.clear();
+      clearOptical();
       generation++;
       releaseLocation();
       pending = spent = false;
@@ -114,7 +123,7 @@
     }
 
     function invalidate() {
-      heldEvidence.clear();
+      clearOptical();
       generation++;
       recovery = null;
       returnTo = null;
@@ -181,9 +190,8 @@
         groups.get('questions').push(i);
         groups.get(plan.marks[i] ?? 'open').push(i);
         if (decision === 'recommend') groups.get('recommend').push(i);
-        if (plan.marks[i] === null && (origin?.held === 'recommend' || origin?.held === 'keep')) {
-          groups.get('held').push(i);
-        }
+        const scope = scopeFor(q, origin);
+        if (plan.marks[i] === null && scope) groups.get(scope).push(i);
         if (q.review || decision === 'review') groups.get('human').push(i);
       });
       groups.set('settled', plan.settled.map((_, i) => i));
@@ -270,7 +278,7 @@
           start = list.scrollTop = 0;
         }
       }
-      if (!same || (!attached && (filter === 'recommend' || filter === 'held'))) {
+      if (!same || (!attached && (filter === 'recommend' || filter === 'held' || filter === 'manual'))) {
         filter = groups.get('open').length ? 'open' :
           groups.get('uninspected').length ? 'uninspected' :
           groups.get('later').length ? 'later' :
@@ -287,8 +295,12 @@
     }
 
     function locked() { return blocked || pending || spent; }
-    function busy(value) {
-      if (blocked === Boolean(value)) return;
+    function busy(value, uncertain = false) {
+      // A failed save or refresh can leave the sheet visible but unconfirmed.
+      // Ordinary tasks also freeze the desk. Keep the last checks in that case.
+      const discard = uncertain && (optical.held.size || optical.manual.size);
+      if (discard) clearOptical();
+      if (!discard && blocked === Boolean(value)) return;
       blocked = Boolean(value);
       if (plan || recovery) render();
     }
@@ -312,16 +324,17 @@
     }
 
     async function checkHeld(reader) {
-      if (locked() || filter !== 'held' || !attached || !groups.get('held').length) return;
-      const token = generation, sheet = plan, ids = groups.get('held');
-      heldEvidence.delete(reader);
-      heldEvidence.delete(null);
+      const scope = filter;
+      if (locked() || !attached || !Object.hasOwn(optical, scope) || !groups.get(scope).length) return;
+      const token = generation, sheet = plan, ids = groups.get(scope), results = optical[scope];
+      results.delete(reader);
+      results.delete(null);
       pending = true;
       render();
       try {
-        const report = await api.checkHeld(sheet, reader);
+        const report = await api.checkHeld(sheet, reader, scope);
         if (!report || token !== generation || sheet !== plan) return;
-        const same = report.source_blake3 === sheet.source_blake3 &&
+        const same = report.scope === scope && report.source_blake3 === sheet.source_blake3 &&
           report.revision === sheet.revision && report.plan_id === sheet.plan_id &&
           report.mark_revision === sheet.mark_revision && Array.isArray(report.pages) &&
           report.reader === (report.pages.length ? reader : null) &&
@@ -332,11 +345,11 @@
           return row?.page === q.page && (!paired ||
             (q.words?.length === 1 && row.original === q.words[0]));
         })) throw new Error('The print check no longer matches this review. Refresh the project.');
-        if (report.reader === null) heldEvidence.clear();
-        heldEvidence.set(report.reader, report);
+        if (report.reader === null) results.clear();
+        results.set(report.reader, report);
       } catch (error) {
         if (token === generation) {
-          heldEvidence.clear();
+          clearOptical();
           api.error(error);
         }
       } finally {
@@ -413,8 +426,9 @@
         counter.append(node('strong', '', groups.get(key).length), ' ' + filters.get(key));
         summary.append(counter);
       }
-      const hasHolds = filter === 'held' && groups.get('held').length > 0;
-      const hint = hasHolds ? 'Check held words in PDF · On this Mac' :
+      const canCheck = attached && Object.hasOwn(optical, filter) && groups.get(filter).length > 0;
+      const reading = filter === 'manual' ? 'manual readings' : 'held words';
+      const hint = canCheck ? `Check ${reading} in PDF · On this Mac` :
         filter === 'settled' ? 'These readings are already in the text.' :
         rows() === manualRows ? '' :
         groups.get(filter).length === 0 ? '' :
@@ -441,7 +455,7 @@
       }
       head.append(select);
       if (hint) head.append(node('div', 'rv-note', hint));
-      if (hasHolds) {
+      if (canCheck) {
         const actions = node('div', 'rv-readers');
         const result = node('div', 'rv-note');
         result.id = 'heldReadStatus';
@@ -449,11 +463,11 @@
         for (const [reader, name] of api.heldReaders) {
           const read = button(name, () => checkHeld(reader), 'rv-filter rv-read');
           read.dataset.reader = reader;
-          read.setAttribute('aria-label', `Check held words in PDF with ${name} on this Mac`);
+          read.setAttribute('aria-label', `Check ${reading} in PDF with ${name} on this Mac`);
           read.setAttribute('aria-describedby', result.id);
           actions.append(read);
         }
-        for (const report of heldEvidence.values()) {
+        for (const report of optical[filter].values()) {
           const n = report.pages.length;
           result.append(node('div', '', n ? `${api.heldReaders.get(report.reader)} · ${n} ${n === 1 ? 'page' : 'pages'} read` :
             'No eligible pages. No OCR ran.'));
@@ -688,7 +702,8 @@
         } else if (hint) {
           tags.append(node('span', 'rv-link', `At cleanup: ${hint}`));
         }
-        for (const report of heldEvidence.values()) {
+        const scope = scopeFor(q, origin);
+        for (const report of scope ? optical[scope].values() : []) {
           const evidence = report.questions[i + 1];
           if (!evidence) continue;
           const text = node('span', 'rv-note rv-finding');
