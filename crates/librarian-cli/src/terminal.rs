@@ -216,6 +216,10 @@ n  Clean documents with AI
    checks each section until it confirms it. The editorial pipeline
    reads every page as an image. Setup selects the pipeline.
 
+   PDF jobs stop for redaction annotations or incomplete annotation
+   checks, including on resume. Inspect the original in a private Studio
+   project. Painted covers can escape this check.
+
 e  Extract to the library
    Import supported files, including photos and PDFs, with extraction only
    selected. The result can be searched and exported without a provider.

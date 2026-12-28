@@ -54,6 +54,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
+    ///
+    /// Use --json for per-project wall times in stages_ms, from setup to publication.
     Rip(studio::Rip),
     /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
@@ -105,6 +107,10 @@ enum Command {
         action: ConfigCommand,
     },
     /// Choose source/destination, queue files, and process them sequentially.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Clean {
         /// Source file or folder. Omit on a terminal to choose it in the browser.
         source: Option<PathBuf>,
@@ -136,6 +142,10 @@ enum Command {
         queue_only: bool,
     },
     /// Process queued files, resuming committed work after an interruption.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Run {
         /// Show no progress display and print no per-job result lines.
         #[arg(long)]
@@ -253,6 +263,10 @@ enum Command {
         id: i64,
     },
     /// Render the source and run local OCR only; no paid calls or document export.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Prepare {
         /// Source file, or a folder whose files are each prepared.
         source: PathBuf,

@@ -112,9 +112,3 @@ pub fn exclude(page: &mut PageInput, words: &[usize]) {
         page.words[*index].excluded = Some(Exclusion::Undecodable);
     }
 }
-
-pub fn restore(page: &mut PageInput, words: &[usize]) {
-    for index in words {
-        page.words[*index].excluded = None;
-    }
-}
