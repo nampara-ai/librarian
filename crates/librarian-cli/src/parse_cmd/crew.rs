@@ -9,7 +9,11 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 use worker::{Job, Known, Order, Reply, Settings, Spread};
@@ -51,6 +55,14 @@ struct Held {
     layout: Option<PathBuf>,
 }
 
+// Keep the first reason through process exit. A later sample may be empty
+// and buffered replies can arrive after the watchdog has stopped the child.
+enum Fault {
+    Memory(u64),
+    Stalled(u64),
+    Reader(String),
+}
+
 struct Worker {
     id: usize,
     child: Child,
@@ -59,7 +71,9 @@ struct Worker {
     heard: Instant,
     drawing: bool,
     limit: u64,
-    fault: Option<String>,
+    isolated: bool,
+    fault: Option<Fault>,
+    queued: Arc<AtomicUsize>,
     size: u64,
 }
 
@@ -86,6 +100,7 @@ struct Trouble {
     losses: Vec<String>,
     reduced: bool,
     alone: bool,
+    retried: bool,
 }
 
 struct Finished {
@@ -196,7 +211,9 @@ pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
 
 fn spread(request: &Request<'_>, items: &[Item], room: u64, crowd: usize) -> Spread {
     let threads = (cores() / crowd).max(1);
-    let spare = (room / crowd as u64).saturating_sub(need(request, items));
+    let spare = request
+        .ceiling(room / crowd as u64)
+        .saturating_sub(need(request, items));
     Spread {
         threads,
         hands: threads.min(1 + (spare / GIB) as usize),
@@ -268,12 +285,17 @@ impl<'a> Crew<'a> {
         };
         line.push(b'\n');
         for worker in &mut self.workers {
-            worker.limit = worker.limit.max(self.room / crowd as u64);
+            if worker.isolated || worker.fault.is_some() {
+                continue;
+            }
+            worker.limit = worker
+                .limit
+                .max(self.request.ceiling(self.room / crowd as u64));
             let _ = worker.input.write_all(&line);
         }
     }
 
-    fn hire(&mut self, limit: u64) -> Result<()> {
+    fn hire(&mut self, limit: u64, isolated: bool) -> Result<()> {
         let mut command = Command::new(std::env::current_exe()?);
         command
             .arg(worker::ARG)
@@ -308,6 +330,8 @@ impl<'a> Crew<'a> {
         let id = self.next;
         self.next += 1;
         let send = self.send.clone();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let waiting = Arc::clone(&queued);
         std::thread::Builder::new()
             .name("parse-replies".into())
             .spawn(move || {
@@ -316,6 +340,7 @@ impl<'a> Crew<'a> {
                     let Ok(reply) = serde_json::from_slice(&line) else {
                         continue;
                     };
+                    waiting.fetch_add(1, Ordering::Release);
                     if send.send(Event::Reply(id, reply)).is_err() {
                         return;
                     }
@@ -330,10 +355,21 @@ impl<'a> Crew<'a> {
             heard: Instant::now(),
             drawing: false,
             limit,
+            isolated,
+            queued,
             fault: None,
             size: 0,
         };
-        let mut line = serde_json::to_vec(&self.settings)?;
+        let mut line = if isolated {
+            let mut settings = self.settings.clone();
+            settings.spread = Spread {
+                threads: 1,
+                hands: 1,
+            };
+            serde_json::to_vec(&settings)?
+        } else {
+            serde_json::to_vec(&self.settings)?
+        };
         line.push(b'\n');
         let _ = worker.input.write_all(&line);
         self.workers.push(worker);
@@ -401,21 +437,18 @@ impl<'a> Crew<'a> {
                 continue;
             }
             if worker.size > worker.limit {
-                worker.fault = Some(format!(
-                    "it needed more than {:.1} GB of memory",
-                    worker.limit as f64 / GIB as f64
-                ));
-            } else if worker.heard.elapsed() > patience {
-                worker.fault = Some(format!(
-                    "it made no progress for {} seconds",
-                    patience.as_secs()
-                ));
-            }
-            if worker.drawing && worker.heard.elapsed() > patience.min(drawing) {
-                worker.fault = Some(format!(
+                worker.fault = Some(Fault::Memory(worker.limit));
+            } else if worker.queued.load(Ordering::Acquire) != 0 {
+                // The coordinator can be busy publishing another file or
+                // waiting for stdout. Queued progress is reader activity.
+                continue;
+            } else if worker.drawing && worker.heard.elapsed() > patience.min(drawing) {
+                worker.fault = Some(Fault::Reader(format!(
                     "a page took more than {} seconds to draw",
                     patience.min(drawing).as_secs()
-                ));
+                )));
+            } else if worker.heard.elapsed() > patience {
+                worker.fault = Some(Fault::Stalled(patience.as_secs()));
             }
             if worker.fault.is_some() {
                 end(&mut worker.child);
@@ -423,10 +456,19 @@ impl<'a> Crew<'a> {
         }
     }
 
-    fn lost(&mut self, item: usize, fault: String, memory: bool) -> Result<bool, String> {
+    fn lost(&mut self, item: usize, fault: Fault) -> Result<bool, String> {
         let heavy = parse::drawn(&self.items[item].source)
             && (self.request.ocr.is_some() || self.request.structure.is_some());
-        let slow = fault.starts_with("it made no progress");
+        let memory = matches!(fault, Fault::Memory(_));
+        let slow = matches!(fault, Fault::Stalled(_));
+        let fault = match fault {
+            Fault::Memory(bytes) => format!(
+                "it exceeded the sampled worker memory threshold of {} MiB",
+                bytes >> 20
+            ),
+            Fault::Stalled(seconds) => format!("it made no progress for {seconds} seconds"),
+            Fault::Reader(message) => message,
+        };
         let trouble = self.trouble.entry(item).or_default();
         let repeated = trouble.losses.contains(&fault);
         trouble.losses.push(fault);
@@ -434,12 +476,15 @@ impl<'a> Crew<'a> {
             trouble.alone = true;
             return Ok(true);
         }
-        if !repeated && !slow && !memory && !trouble.reduced {
-            return Ok(false);
+        // A changing crash message cannot buy an unbounded number of retries.
+        if !repeated && !slow && !memory && !trouble.reduced && !trouble.retried {
+            trouble.retried = true;
+            return Ok(trouble.alone);
         }
         if heavy && !trouble.reduced {
             trouble.reduced = true;
-            return Ok(trouble.alone);
+            trouble.alone = true;
+            return Ok(true);
         }
         let mut reasons = trouble.losses.clone();
         reasons.dedup();
@@ -592,8 +637,16 @@ impl<'a> Crew<'a> {
         let workers = self.crowd;
         let mut queue = Queue::new(self.items);
         let mut outcome = Vec::new();
-        let limit = (self.room / workers as u64).max(2 * GIB);
-        let pause = Duration::from_millis(if cfg!(target_os = "linux") { 250 } else { 1500 });
+        let limit = self
+            .request
+            .ceiling((self.room / workers as u64).max(2 * GIB));
+        let pause = Duration::from_millis(
+            if cfg!(target_os = "linux") || self.request.worker_memory.is_some() {
+                250
+            } else {
+                1500
+            },
+        );
         let mut looked = Instant::now();
         let mut heard = Heard::default();
         let status = 'run: loop {
@@ -670,19 +723,25 @@ impl<'a> Crew<'a> {
             let Some(item) = queue.next(workers) else {
                 return Ok(());
             };
-            let wanted = if single { self.room.max(limit) } else { limit };
-            if single {
-                self.workers.retain(|worker| worker.limit == wanted);
-            }
+            let wanted = if single {
+                // All normal jobs are finished. Release their model pools
+                // before retrying, even if a warm worker had the same limit.
+                self.workers.clear();
+                self.request.ceiling(self.room.max(limit))
+            } else {
+                limit
+            };
             if !std::mem::replace(&mut queue.given[item], true) {
                 queue.started += 1;
                 progress(&self.told(queue, item));
             }
-            let free = |w: &Worker| w.held.is_none() && w.fault.is_none() && w.limit == wanted;
+            let free = |w: &Worker| {
+                !w.isolated && w.held.is_none() && w.fault.is_none() && w.limit == wanted
+            };
             let at = match self.workers.iter().position(free) {
                 Some(at) => at,
                 None => {
-                    self.hire(wanted)?;
+                    self.hire(wanted, single)?;
                     self.workers.len() - 1
                 }
             };
@@ -715,6 +774,10 @@ impl<'a> Crew<'a> {
         let Some(at) = self.workers.iter().position(|worker| worker.id == id) else {
             return Ok(());
         };
+        self.workers[at].queued.fetch_sub(1, Ordering::AcqRel);
+        if self.workers[at].fault.is_some() {
+            return Ok(());
+        }
         self.workers[at].heard = Instant::now();
         self.workers[at].drawing = matches!(reply, Reply::Drawing);
         match reply {
@@ -737,7 +800,7 @@ impl<'a> Crew<'a> {
                 }
             }
             Reply::Unable(error) => bail!("{error}"),
-            Reply::Broken(error) => self.workers[at].fault = Some(error),
+            Reply::Broken(error) => self.workers[at].fault = Some(Fault::Reader(error)),
             Reply::Failed(error) => {
                 if let Some(held) = self.workers[at].held.take() {
                     heard.done.push((held.item, Err(error)));
@@ -779,19 +842,20 @@ impl<'a> Crew<'a> {
         let mut worker = self.workers.swap_remove(at);
         end(&mut worker.child);
         let status = worker.child.wait()?;
-        let full = worker.size > worker.limit;
         let fault = worker
             .fault
             .take()
-            .unwrap_or_else(|| format!("it ended with {status}"));
-        if !self.heard {
+            .unwrap_or_else(|| Fault::Reader(format!("it ended with {status}")));
+        if !self.heard
+            && let Fault::Reader(message) = &fault
+        {
             self.early += 1;
             if self.early >= 3 {
-                bail!("The parse worker cannot run on this computer: {fault}");
+                bail!("The parse worker cannot run on this computer: {message}");
             }
         }
         if let Some(held) = worker.held.take() {
-            match self.lost(held.item, fault, full) {
+            match self.lost(held.item, fault) {
                 Ok(true) => queue.alone.push_back(held.item),
                 Ok(false) => queue.again.push_back(held.item),
                 Err(error) => heard.done.push((held.item, Err(error))),
