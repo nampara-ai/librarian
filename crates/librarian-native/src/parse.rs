@@ -2384,8 +2384,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         added
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
-        let overlays = studio.then(|| pdf_overlays(&page, display, width));
-        if let Some(survey) = &overlays {
+        let overlays = if studio || !page.annotations().is_empty() {
+            Some(pdf_overlays(&page, display, width))
+        } else {
+            None
+        };
+        if studio && let Some(survey) = &overlays {
             // Annotation rectangles are only candidates. Require the actual
             // page pixels to be uniform before excluding a covered word.
             let mut covers = drawn.fills.clone();

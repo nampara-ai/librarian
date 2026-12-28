@@ -30,20 +30,46 @@ pub(super) fn retain(
             .iter()
             .any(|e| e.role == Role::Picture && !full_page(e.bbox));
         let mut rendered = None;
-        for mut figure in super::illustrations::reading_figures(
+        let reading = super::illustrations::reading_figures(
             page,
             elements,
             doc.stats.body_font_size,
             &mut next,
-        ) {
-            if rendered.is_none() {
-                rendered = Some(render_page(&pdf.pages().get((n - 1) as i32)?, page.width)?);
-            }
+        );
+        let uncached_pictures = elements
+            .iter()
+            .filter(|e| e.role == Role::Picture)
+            .filter(|e| {
+                !(full_page(e.bbox) && !has_native && has_prose && (!has_caption || has_detail))
+            })
+            .filter_map(|e| clipped(e.bbox, page.width, page.height))
+            .filter(|rect| {
+                !page
+                    .raster_regions
+                    .iter()
+                    .any(|r| r.bbox == *rect && r.asset.is_some())
+            })
+            .count();
+        let single_crop_page = reading.len() + uncached_pictures == 1;
+        for mut figure in reading {
             let picture = &mut figure.parts[0];
-            if let Some(crop) = rendered
-                .as_ref()
-                .and_then(|image| crop_region(image, page.width, page.height, picture.bbox))
-            {
+            let crop = if single_crop_page {
+                let source = pdf.pages().get((n - 1) as i32)?;
+                try_render_crop(&source, page.width, page.height, picture.bbox).or_else(|| {
+                    rendered = render_page(&source, page.width).ok();
+                    rendered
+                        .as_ref()
+                        .and_then(|image| crop_region(image, page.width, page.height, picture.bbox))
+                })
+            } else {
+                if rendered.is_none() {
+                    rendered = Some(render_page(&pdf.pages().get((n - 1) as i32)?, page.width)?);
+                }
+                rendered
+                    .as_ref()
+                    .and_then(|image| crop_region(image, page.width, page.height, picture.bbox))
+            };
+            if let Some(crop) = crop {
                 picture.image_asset = Some(save(&crop)?);
                 doc.reading_figures.push(figure);
             }
@@ -66,13 +92,23 @@ pub(super) fn retain(
                 e.image_asset = Some(asset.clone());
                 continue;
             }
-            if rendered.is_none() {
-                rendered = Some(render_page(&pdf.pages().get((n - 1) as i32)?, page.width)?);
-            }
-            if let Some(crop) = rendered
-                .as_ref()
-                .and_then(|image| crop_region(image, page.width, page.height, rect))
-            {
+            let crop = if single_crop_page {
+                let source = pdf.pages().get((n - 1) as i32)?;
+                try_render_crop(&source, page.width, page.height, rect).or_else(|| {
+                    rendered = render_page(&source, page.width).ok();
+                    rendered
+                        .as_ref()
+                        .and_then(|image| crop_region(image, page.width, page.height, rect))
+                })
+            } else {
+                if rendered.is_none() {
+                    rendered = Some(render_page(&pdf.pages().get((n - 1) as i32)?, page.width)?);
+                }
+                rendered
+                    .as_ref()
+                    .and_then(|image| crop_region(image, page.width, page.height, rect))
+            };
+            if let Some(crop) = crop {
                 e.image_asset = Some(save(&crop)?);
             }
         }

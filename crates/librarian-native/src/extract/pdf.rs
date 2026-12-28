@@ -351,6 +351,11 @@ fn composed_figures(
         }
     }
 
+    if merged.len() == 1
+        && let Some(crop) = crate::parse::try_render_crop(page, width, height, merged[0])
+    {
+        return Ok(vec![crop]);
+    }
     let rendered = crate::parse::render_page(page, width)?;
     let mut crops = Vec::with_capacity(merged.len());
     for rect in merged {
