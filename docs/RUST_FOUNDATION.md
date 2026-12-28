@@ -915,6 +915,17 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
 | --- | --- |
 | `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |
 | `parse SOURCE -o FOLDER` | Parse a document, or every document in a folder, and write `NAME.md` and `NAME.layout.json` |
+| `records NAME.layout.json [--expect-layout HASH] [--source PATH]` | Print private table records as JSON. The optional hash checks the exact layout bytes against the receipt's lowercase `layout_blake3` |
+| `records NAME.layout.json --check-bands [--expect-layout HASH]` | Compare sparse ledgers in a PDF parsed with `--words` against printed column lines and word positions |
+| `records --schema` | Print the JSON Schema for the records report |
+
+The local records reader accepts a completed parse layout of up to 128 MiB. It retains original table cells and supplies tentative header paths, row roles, signed decimals and checks of some printed totals. The reader can recognize years with short footnote markers under stacked labels. Repeated measure labels under periods can supply a final heading level. A column of closing parentheses can complete adjacent signed values. The report flags inferred column extensions for review. Locate a cell by layout digest, page, element ID and zero-based row and column. Verify the printed source and units before using a figure. No automatic correction takes place. An empty review list conveys no guarantee. Treat the output as sensitive source material.
+
+Pass `--source` to compare the original file bytes with the source digest declared in the layout. The CLI reads the file once and sets `source_verified` only on a match. A mismatch stops the command. Combine this with the trusted layout digest to bind both inputs. Check transcription and table structure separately. The portable action accepts layout text alone and leaves `source_verified` false.
+
+The portable JSON API accepts schema version 1 and an action with `type` set to `table_records`. Supply the complete layout as the string `layout_json` and optionally the expected digest as `expect_layout`. Use the exact text including the final newline. Set `check_bands` to true to request independent checks for sparse ledgers. When supported, `band.links` associates label, header and amount word indices. Inspect unpaired words and any disagreement with the original cells. The ordinary request size limit also applies. The result uses the same `librarian-records-v1` format. A failed projection returns `invalid_layout`.
+
+The following options apply to `parse`.
 
 | Option | Meaning |
 | --- | --- |
@@ -947,6 +958,10 @@ Ctrl+C finishes the files in hand and returns status 1, even during the final fi
 A repeated parse without the record reuses matching outputs and completes a missing member of the Markdown/layout pair. One unreadable file does not stop a folder. With `-o` and `--json`, each result prints as one JSON line after its group is recorded. The `reader` field identifies the selected local OCR engine, or is null. The order can differ from folder order. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed or the run was stopped. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first PDF is parsed. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+
+**Measures beside year series.** Under a Year heading, a bold series name and an italic measure in parentheses can occupy several rows in the first column. For consecutive years, `records` can link each data row to those printed rows in `section_rows`. The table then carries `inferred_period_section` for review. Read the linked cells in order. The original cells retain any footnote.
+
+Under a right-aligned heading, a row label followed by at least two distinct years can identify a header even without a spanning cell. For this inference, each printed year must carry a single letter in parentheses. Two numeric body rows must follow within the next 16 rows. The column path retains the printed note.
 
 **Consecutive statements.** Some financial statements share column positions across consecutive tables. Librarian can separate them when the page shows a new set of headings between rows of amounts. It also checks for short underlines that cross wider tables and for titles or notes inside a detected grid. If part of a stacked heading has lost its row boundary, the reader uses an intact group of matching labels and the positions of the amounts below. The words in the repaired heading come from the original group. Check the split and the heading paths against the page before using a figure.
 
