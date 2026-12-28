@@ -1028,6 +1028,8 @@ Recovery under a shared units exception requires distinct, consecutive year colu
 
 **Printed heading groups.** When the same sequence of distinct labels repeats, a centered heading can name each whole group. The reader checks whether the printed words fit one title and keeps separate years apart. It can also separate a pair of names printed above aligned amounts and percentages. Inspect the resulting `columns[].path` and follow `header_cells` back to the print.
 
+**Letters beside measurements.** A printed result can share one tall cell with a letter annotation beside several separate rows of descriptive text. The reader checks the actual drawn boundaries and the spanning column heading before treating repeated number and letter pairs as one cell. A new value on a later line prevents that merge. The original word references stay in the cell. Printed column labels in shaded bands stay above the first section. If the sheet also prints one record number and a series of amounts with units in the adjacent frame, the number can span that record and each amount stays with its unit. Border geometry, the placement of every word and consistent headings must support these parts independently.
+
 **Separate schedules.** If one inferred region covers two distinct ruled tables with text between them, the reader can restore both grids together. The intervening note remains outside both. Narrow repeated underlines in one value column can otherwise join unrelated schedules. Inspect the source page for ambiguous layouts.
 
 **Raised references.** A small parenthesized reference printed just above and to the right of a short table label stays after its label. The cell retains both original word references for inspection.
