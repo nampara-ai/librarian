@@ -52,6 +52,8 @@ After prose and contents, focused OCR uses the remaining crop allowance for susp
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. A failed import can return `librarian.failure.v1` without a path or diagnostic. Preserve the exit status. Check the project before retrying after a stop or a write error.
 
+A whole-page OCR retry for damaged PDF text works on a private copy of the page. If the retry falls short, it leaves the existing words, conflict links and rules intact. A skipped duplicate cannot serve as a replacement word. Fresh parses use a new checkpoint revision.
+
 On modelled tables, Librarian checks whether the proposed cell edges clip assigned words. A shared divider can move into the gap between words on opposite sides. A spanning cell constrains only its exterior edges. Conflicting word extents or a detached word leave the affected divider in place. This adjustment leaves drawn grids, table text, word assignments, spans and header roles unchanged. Use the linked words to inspect a cell whose boundary remains uncertain.
 
 Studio preserves the printed hyphen in Transcript when a list item ends partway through a word at a column break. Reading can join the item to its single unedited continuation on the same page. The joined range links to both blocks. Filtering out the continuation leaves the printed mark visible.
