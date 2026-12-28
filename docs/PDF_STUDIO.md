@@ -240,6 +240,10 @@ Studio can add one picture of the visible form fields and nearby labels without 
 
 Studio can exclude a word as `covered` when a fill or visible markup or redaction rectangle encloses the whole word and the rendered pixels are nearly uniform. Hidden words also require a dark surface. Partial covers and uneven backgrounds can escape this check. Excluded words remain in the source evidence. Check the PDF, extracted text and images for confidential material before sharing any project or edition.
 
+**Text beneath a painted label.** Removing one PDF text object in memory can leave the visible page unchanged. Studio checks bounded windows where one or more later filled paths enclose an earlier visible text object. When a single closed four-sided clip puts the paint entirely outside the text and its inspection margin, Studio skips that comparison. Touching or uncertain bounds still get checked. It compares pixels with and without each object and requires evidence that removing the enclosing fills reveals ink from that text. If confirmed, Studio keeps the original evidence in the private project. The page’s `covered_text` binds each affected PDF object to its original word slots, including words that span objects. Studio marks those words as covered and requires review even when a later caption interrupts a solid fill. Direct parsing and the PDF job preflight stop on a confirmed run. An incomplete direct-object check can also stop import. Reimport older projects if their source slots cannot be checked. An unfinished PDF extraction requires the same layout, configuration and reader on resume. After extraction is complete, installing or removing an OCR engine does not change the saved reader identity. The source check still runs. The check covers direct page objects. A partial overlap, a nested form, bitmap, invisible text layer or complex clipping can still hide information. These checks cannot certify redaction.
+
+**Inspecting retained PDFs.** The library checks the retained digest on the open file used for PDF inspection and rechecks the file and path before reusing extraction work. A changed source stops the job. A narrow filled path can still cover a full text object. The reader now considers positive-width and positive-height fills even below one point. Page rendering and short comparison windows have limits. Inspect the original for partial covers, complex artwork, hidden text and changes to forms. Studio checks for a stop request again just before publishing an import or a reread.
+
 ## Gather more optical evidence
 
 ```sh
@@ -302,7 +306,7 @@ The plan gives the `parent` revision, `mode` and `protected` pages. Execution re
 
 With `--progress`, `phase` is `reread` and `page` is the current PDF page. `done` and `total` count OCR regions for Selective and eligible pages for Structure.
 
-If either mode finds no work, the desk returns without saving. CLI execution saves a child with unchanged readings and loads no engines. The saving record gives zero for `done` and `total`.
+If either mode finds no work, the desk returns without saving. CLI execution saves a child with unchanged readings and loads no OCR engine. Saving a child still uses PDFium to inspect retained PDF text on every page, including pages outside the plan. A scan that replaces an entire page discards that page’s old readings. The saving record gives zero for `done` and `total`.
 
 When reading finishes, the next progress record carries `step` set to `saving` and omits `page`. Reconstruction, history replay and publication can still fail. Studio checks cancellation again at the publication boundary. Wait for the final exit status before opening the result.
 

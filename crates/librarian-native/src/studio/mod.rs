@@ -463,7 +463,7 @@ impl Import<'_> {
         storage::seal(&dir, "raw.md", raw.as_bytes(), true)?;
         check_stop(stop)?;
         // Publication owns the outcome from here, including any parent sync error.
-        storage::finish(dir, self.output)?;
+        storage::finish_checked(dir, self.output, || check_stop(stop))?;
         *batch = next;
         stages.publish = clock.lap();
         Ok(Report {

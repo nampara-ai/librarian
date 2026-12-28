@@ -448,6 +448,30 @@ pub fn read_hashed_json<T: serde::de::DeserializeOwned>(
     Ok((item, input.1.finalize()))
 }
 
+pub(crate) fn open_regular(path: &Path) -> Result<File> {
+    anyhow::ensure!(
+        path.symlink_metadata()
+            .with_context(|| format!("Cannot inspect {}", path.display()))?
+            .is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    anyhow::ensure!(
+        file.metadata()?.is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    Ok(file)
+}
+
 pub fn file_digest(path: &Path) -> Result<String> {
     stream_digest(&mut File::open(path)?)
 }

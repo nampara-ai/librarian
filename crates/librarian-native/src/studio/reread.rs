@@ -370,8 +370,14 @@ impl Project {
                 .iter()
                 .filter(|job| !job.marker_probes.is_empty())
                 .count();
-        // An unchanged child requires neither PDFium nor a reader.
-        if total > 0 {
+        let embedded = |word: &Word| matches!(word.origin, Origin::Native | Origin::OcrLayer);
+        let selected: BTreeSet<_> = work
+            .pages
+            .iter()
+            .map(|job| job.page)
+            .chain(work.structure_pages.iter().copied())
+            .collect();
+        if total > 0 || map.input.pages.iter().any(|p| p.words.iter().any(embedded)) {
             let input = &mut map.input;
             let path = parse::pdfium_engine(root)?;
             let pdfium = parse::pdfium(root, Some(&path))?;
@@ -382,27 +388,35 @@ impl Project {
                 "The page count changed"
             );
             check()?;
-            if mode.is_refinement() {
-                // A project from an earlier importer may not have marked
-                // obscured words. Reconstruction can promote excluded words
-                // and hidden alternatives. Check them before any reader starts.
-                let embedded =
-                    |word: &Word| matches!(word.origin, Origin::Native | Origin::OcrLayer);
-                for n in work
-                    .pages
-                    .iter()
-                    .map(|job| job.page)
-                    .chain(work.structure_pages.iter().copied())
-                {
-                    check()?;
-                    let page = &input.pages[n as usize - 1];
-                    if page.words.iter().any(embedded) {
-                        let source = pdf
-                            .pages()
-                            .get((n - 1).try_into()?)
-                            .map_err(|_| JobIssue::RefinementCheck(n))?;
-                        parse::check_overpaint(&source, page, |_, w| embedded(w))
-                            .map_err(|_| JobIssue::RefinementCheck(n))?;
+            // Every child writes the complete transcript, including pages
+            // outside the requested plan. Refresh checks on retained text.
+            // A pixel replacement discards the old readings on that sheet.
+            for page in &input.pages {
+                check()?;
+                let n = page.number;
+                if mode == RereadMode::Scan && selected.contains(&n) {
+                    continue;
+                }
+                let promote = mode.is_refinement() && selected.contains(&n);
+                let eligible =
+                    |word: &Word| embedded(word) && (promote || !word.lacks_visible_support());
+                if page.words.iter().any(eligible) {
+                    let source = pdf
+                        .pages()
+                        .get((n - 1).try_into()?)
+                        .map_err(|_| JobIssue::RefinementCheck(n))?;
+                    if let Err(error) =
+                        parse::check_overpaint(&source, page, |_, w| eligible(w), &mut check)
+                    {
+                        // Leave a caller's stop request distinguishable from an unreadable source.
+                        check()?;
+                        if matches!(
+                            error.downcast_ref::<JobIssue>(),
+                            Some(JobIssue::Cancelled(_))
+                        ) {
+                            return Err(error);
+                        }
+                        return Err(JobIssue::RefinementCheck(n).into());
                     }
                 }
             }
@@ -423,7 +437,7 @@ impl Project {
                 progress(total, total, last)?;
                 pages_rendered = structure_pages.len();
                 rebuild.extend(structure_pages.iter().copied());
-            } else {
+            } else if total > 0 {
                 let original_fonts = input.fonts.len();
                 let font = parse::ocr_font(&mut input.fonts);
                 let mut done = 0;
@@ -667,7 +681,7 @@ impl Project {
             check()?;
             progress(total, total, 0)?;
             check()?;
-            storage::finish(dir, output)
+            storage::finish_checked(dir, output, check)
         })?;
         Ok(report)
     }

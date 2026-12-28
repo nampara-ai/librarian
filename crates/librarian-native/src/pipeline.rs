@@ -233,13 +233,36 @@ async fn process(
     // Guard both fresh and retained work. Checking in the extractor alone
     // would miss completed extractions and the editorial observation replay.
     if format == "pdf" {
-        library.progress(job, "checking PDF annotations", 0, 0)?;
+        library.progress(job, "checking PDF annotations and covers", 0, 0)?;
         let input = library.root.join("originals").join(&original);
+        use crate::export::{checked_stream_digest, file_version, open_regular};
+        use std::io::Seek;
+
+        // The retained digest authorizes reuse only after inspection of
+        // the same bytes. Hash and read through a single open file. A new
+        // path lookup after PDFium closes checks for a replacement.
+        let mut file = open_regular(&input)?;
+        let before = file_version(&mut file)?;
+        let actual = checked_stream_digest(&mut file, || {
+            anyhow::ensure!(!stop.load(Ordering::Relaxed), "Processing stopped");
+            Ok(())
+        })?;
+        anyhow::ensure!(
+            actual == digest,
+            "The retained PDF changed before inspection"
+        );
+        file.rewind()?;
         let engine = crate::parse::pdfium(library.engine_root(), None)?;
         let pdf = engine
-            .load_pdf_from_file(&input, None)
+            .load_pdf_from_reader(file.try_clone()?, None)
             .context("Cannot open PDF (encrypted documents require an unencrypted copy)")?;
         crate::parse::check_source_annotations(&pdf, || checkpoint(library, job, stop))?;
+        drop(pdf);
+        anyhow::ensure!(
+            before == file_version(&mut file)?
+                && before == file_version(&mut open_regular(&input)?)?,
+            "The retained PDF changed during inspection"
+        );
     }
     let positioned = extract::uses_layout(&config, &format);
     let mut local_reader = if positioned {
@@ -251,14 +274,17 @@ async fn process(
     } else {
         None
     };
-    let profile = if positioned {
+    let layout_profile = |reader: &str| {
         format!(
-            "layout-v10/{}/{}/{}",
-            config.processing.ocr,
-            config.processing.ocr_language,
+            "layout-v12/{}/{}/{}",
+            config.processing.ocr, config.processing.ocr_language, reader
+        )
+    };
+    let profile = if positioned {
+        layout_profile(
             local_reader
                 .as_ref()
-                .map_or("unavailable", |reader| reader.name())
+                .map_or("unavailable", |reader| reader.name()),
         )
     } else if matches!(format.as_str(), "html" | "xhtml" | "htm") {
         "extract-html-v4".into()
@@ -271,21 +297,52 @@ async fn process(
     } else {
         extract::EXTRACT_VERSION.into()
     };
-    let extraction_key = blake3::hash(&serde_json::to_vec(&(
-        profile,
-        &config.processing.pipeline,
-        &format,
-        config.processing.chunk_bytes,
-        config.processing.render_width,
-        config.processing.remove_page_furniture,
-        if matches!(format.as_str(), "html" | "htm" | "xhtml") {
-            job
-        } else {
-            0
-        },
-    ))?)
-    .to_hex()
-    .to_string();
+    let key_for = |profile: &str| -> Result<String> {
+        Ok(blake3::hash(&serde_json::to_vec(&(
+            profile,
+            &config.processing.pipeline,
+            &format,
+            config.processing.chunk_bytes,
+            config.processing.render_width,
+            config.processing.remove_page_furniture,
+            if matches!(format.as_str(), "html" | "htm" | "xhtml") {
+                job
+            } else {
+                0
+            },
+        ))?)
+        .to_hex()
+        .to_string())
+    };
+    let mut extraction_key = key_for(&profile)?;
+    if format == "pdf"
+        && positioned
+        && let Some(id) = &state.document
+    {
+        let (stored, complete):(String,bool)=library.db.query_row(
+            "SELECT extraction_key,extraction_complete FROM documents WHERE id=? AND digest=? AND format='pdf'",params![id,digest],
+            |row|Ok((row.get(0)?,row.get(1)?)))?;
+        // A completed extraction has no more reader work. Installing a
+        // preferred engine must not strand it or relabel its provenance.
+        // Only match keys from this exact layout and job configuration.
+        if stored != extraction_key && complete {
+            let possible: &[&str] = match config.processing.ocr.as_str() {
+                "paddle" => &["the bundled OCR engine", "Tesseract", "unavailable"],
+                "tesseract" => &["Tesseract", "unavailable"],
+                _ => &["unavailable"],
+            };
+            for reader in possible {
+                if key_for(&layout_profile(reader))? == stored {
+                    extraction_key = stored.clone();
+                    break;
+                }
+            }
+        }
+        anyhow::ensure!(
+            stored == extraction_key,
+            "This job used a different PDF extraction profile. Start a new import to refresh its cover checks and layout."
+        );
+    }
     let document = state.document.clone().unwrap_or_else(|| {
         blake3::hash(format!("{digest}:{extraction_key}").as_bytes())
             .to_hex()

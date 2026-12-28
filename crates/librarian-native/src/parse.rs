@@ -13,6 +13,7 @@ mod ink;
 mod leftward;
 mod level;
 mod operators;
+mod paint;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
@@ -656,7 +657,16 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+        // Mining precedes OCR and may itself need several renderings.
+        // Keep the progress counter at zero until a page is complete.
+        let mut last = Instant::now();
+        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, &mut || {
+            if last.elapsed().as_millis() >= 100 {
+                progress(0, pages)?;
+                last = Instant::now();
+            }
+            Ok(())
+        })?;
         if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
@@ -1019,6 +1029,7 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 struct Pending {
     text: String,
     first_index: usize,
+    end_index: usize,
     small_digit_end: Option<usize>,
     bbox: Rect,
     /// Right edge of the last glyph's advance box.
@@ -1384,7 +1395,7 @@ fn walk<'a>(
                 drawn.paths += 1;
                 let stroked = path.is_stroked().unwrap_or(false);
                 let filled = !matches!(path.fill_mode(), Ok(PdfPathFillMode::None) | Err(_));
-                if drawn.saw_text && filled && rect.w > 1. && rect.h > 1. {
+                if drawn.saw_text && filled && rect.w > 0. && rect.h > 0. {
                     drawn.overpaint.push(rect);
                 }
                 if drawn.only_overpaint {
@@ -1669,21 +1680,37 @@ fn covered_slots(
     if fills.is_empty() || width <= 0. || height <= 0. {
         return Ok(Vec::new());
     }
-    let boxes: Vec<_> = fills
+    let mut boxes: Vec<_> = fills
         .iter()
-        .filter(|r| r.finite() && r.h > 1. && r.w > 1.)
+        .filter(|r| r.finite() && r.h > 0. && r.w > 0.)
         .collect();
-    let covered: Vec<_> = words
+    if words.len().saturating_mul(boxes.len()) > 16_000_000 {
+        // A filled path can contribute the same rectangle both as
+        // background and as later paint. Charge each distinct area once.
+        boxes.sort_unstable_by_key(|b| [b.x, b.y, b.w, b.h].map(f32::to_bits));
+        boxes.dedup_by_key(|b| [b.x, b.y, b.w, b.h].map(f32::to_bits));
+    }
+    // Count only boxes we may actually test. Most private OCR words
+    // can be out of scope on a page retained in a child project.
+    let readings = words
         .iter()
         .enumerate()
+        .filter(|(i, w)| w.bbox.area() > 0. && eligible(*i, w));
+    if words.len().saturating_mul(boxes.len()) > 16_000_000 {
+        anyhow::ensure!(
+            readings.clone().count().saturating_mul(boxes.len()) <= 16_000_000,
+            "Cover check exceeded the geometry budget"
+        );
+    }
+    let covered: Vec<_> = readings
         .filter_map(|(i, w)| {
             let r = w.bbox;
-            (eligible(i, w)
-                && r.area() > 0.
-                && boxes.iter().any(|b| {
+            boxes
+                .iter()
+                .any(|b| {
                     b.x <= r.x && b.y <= r.y && b.right() >= r.right() && b.bottom() >= r.bottom()
-                }))
-            .then_some(i)
+                })
+                .then_some(i)
         })
         .collect();
     if covered.is_empty() {
@@ -1703,6 +1730,7 @@ fn covered_slots(
     );
     use image::GenericImageView;
     let mut blocked = Vec::new();
+    let mut budget = 32_000_000u64;
     for i in covered {
         let word = &words[i];
         let r = word.bbox;
@@ -1715,6 +1743,9 @@ fn covered_slots(
         if right <= x || bottom <= y || u64::from(right - x) * u64::from(bottom - y) < 12 {
             continue;
         }
+        budget = budget
+            .checked_sub(u64::from(right - x) * u64::from(bottom - y))
+            .context("Cover check exceeded the pixel budget")?;
         let sample = preview.get_pixel(x, y).0;
         let uniform = (y..bottom).all(|v| {
             (x..right).all(|u| {
@@ -1738,14 +1769,16 @@ pub(crate) fn check_overpaint(
     page: &PdfPage<'_>,
     input: &PageInput,
     eligible: impl Fn(usize, &Word) -> bool,
+    mut check: impl FnMut() -> Result<()>,
 ) -> Result<()> {
-    overpaint_candidates(page, input, eligible).map(|_| ())
+    overpaint_candidates(page, input, eligible, &mut check).map(|_| ())
 }
 
 pub(crate) fn overpaint_candidates(
     page: &PdfPage<'_>,
     input: &PageInput,
     eligible: impl Fn(usize, &Word) -> bool,
+    check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Vec<Rect>> {
     let (width, height, display) = page_geometry(page);
     let mut drawn = Drawn {
@@ -1760,10 +1793,12 @@ pub(crate) fn overpaint_candidates(
         &mut drawn,
         0,
     );
-    if drawn.overpaint.is_empty() {
+    let direct = paint::inspect(page, display, check)?;
+    if drawn.overpaint.is_empty() && direct.is_empty() {
         return Ok(drawn.overpaint);
     }
     if (input.width, input.height) != (width, height)
+        || (!direct.is_empty() && input.pdf_to_view.is_none())
         || input
             .pdf_to_view
             .is_some_and(|stored| stored != display.matrix())
@@ -1779,9 +1814,9 @@ pub(crate) fn overpaint_candidates(
         height,
         &input.words,
         &drawn.overpaint,
-        eligible,
+        &eligible,
     )?;
-    if !hidden.is_empty() {
+    if !hidden.is_empty() || direct.iter().any(|r| r.unaccounted(input, &eligible)) {
         bail!(
             "Page {} contains a reading obscured by a later fill. Inspect the PDF and import it into a new project before using this reading.",
             input.number
@@ -1924,7 +1959,7 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false)
+    mine_pdf(pdf, false, &mut || Ok(()))
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2014,14 +2049,24 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
     }
 }
 
-fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+fn mine_pdf(
+    pdf: &PdfDocument<'_>,
+    studio: bool,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
+        check()?;
         let Ok(mut page) = pdf.pages().get(index) else {
+            anyhow::ensure!(
+                studio,
+                "Cannot inspect annotations on page {}",
+                index as u32 + 1
+            );
             pages.push(unopened(pdf, index));
             continue;
         };
@@ -2036,7 +2081,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let mut own = usize::MAX;
         let number = index as u32 + 1;
         if !studio {
-            form = forms::survey(&page, display, number)?;
+            form = forms::survey(&page, display, number, check)?;
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2058,6 +2103,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let mut words = Vec::new();
         let mut cells: Vec<spacing::Cell> = Vec::new();
+        let mut ranges = Vec::new();
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
@@ -2069,6 +2115,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
+                if studio {
+                    ranges.push(p.first_index..p.end_index);
+                }
                 cells.push(spacing::Cell {
                     bounds: p.cell,
                     first: p.first_index,
@@ -2204,6 +2253,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     read_stacked_fraction(p, &chars, &character, bbox, &to_rect)
             {
                 consumed_until = end;
+                p.end_index = end;
                 text_chars += digits;
                 // The slash sits on the normal text baseline. A standalone
                 // fraction otherwise inherits the small, raised numerator.
@@ -2314,6 +2364,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         p.font = font_of(&character);
                     }
                     p.text.push(glyph);
+                    p.end_index = consumed_until.max(character.index() + 1);
                     p.cell_right = cell_right;
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
@@ -2341,6 +2392,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     current = Some(Pending {
                         text: glyph.to_string(),
                         first_index: character.index(),
+                        end_index: consumed_until.max(character.index() + 1),
                         small_digit_end: None,
                         bbox,
                         cell_right,
@@ -2411,8 +2463,16 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         added
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
-        let overlays = studio.then(|| pdf_overlays(&page, display, width));
-        if let Some(survey) = &overlays {
+        let mut covered_text = Vec::new();
+        let mut overlays = studio.then(|| pdf_overlays(&page, display, width));
+        if let Some(survey) = &mut overlays {
+            let mut remaining = 2_000_000;
+            for run in paint::inspect(&page, display, check)? {
+                let evidence = run.exclude(&page, &chars, &mut words, &ranges, &mut remaining)?;
+                survey.complete &= !evidence.slots.is_empty();
+                covered_text.push(evidence);
+            }
+            covered_text.sort_by_key(|r| r.object);
             // Annotation rectangles are only candidates. Require the actual
             // page pixels to be uniform before excluding a covered word.
             let mut covers = drawn.fills.clone();
@@ -2446,6 +2506,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             words,
             images: drawn.images,
             index_letters: vec![],
+            covered_text,
             raster_regions: vec![],
             list_markers: vec![],
             markers_checked: false,
