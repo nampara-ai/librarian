@@ -19,7 +19,7 @@ pub enum Vouch {
 
 /// Whether an outline has as many parts and holes as a character. Asked only of
 /// those that keep their form in nearly every typeface.
-fn formed(c: char, form: Form) -> Option<bool> {
+pub(super) fn formed(c: char, form: Form) -> Option<bool> {
     let mut letter = None;
     let mut accent = None;
     for part in c.nfd() {

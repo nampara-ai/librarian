@@ -2398,6 +2398,8 @@ fn mine_with(
                 c = text.next().unwrap_or(c);
                 tail = text.as_str();
                 mend = better.into();
+            } else if cipher.blank(character.index()) {
+                c = ' ';
             } else if !studio && c.is_whitespace() && cipher.hides(character.index()) {
                 c = char::REPLACEMENT_CHARACTER;
             }

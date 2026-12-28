@@ -1,6 +1,7 @@
 //! Fonts whose text layer does not say what is drawn. Every glyph is known by
 //! its exact extent, which finds it again in the font program of the file. A
 //! font that contradicts the text layer is read by its own names and tables.
+mod order;
 pub(super) mod program;
 mod sketch;
 mod witness;
@@ -116,6 +117,8 @@ enum Trust {
     Exceptions,
     /// The text layer is wrong throughout.
     Whole,
+    /// Neither the text layer nor the font says what is drawn.
+    Nothing,
 }
 
 /// The character that is drawn, where the text layer has another one.
@@ -176,6 +179,8 @@ pub struct Cipher {
     bullets: std::cell::RefCell<HashMap<(usize, u32), Option<char>>>,
     /// The font that was looked up last.
     open: Option<usize>,
+    /// The places on the page with the number of the blank for a character.
+    blanks: HashMap<usize, usize>,
 }
 
 fn identity(name: &str, data: &[u8]) -> [u8; 32] {
@@ -337,6 +342,12 @@ impl Typeface {
 
     fn reading(&self, id: u32, index: usize) -> Option<Better<'_>> {
         let trust = self.trusted?;
+        if trust == Trust::Nothing {
+            return Some(Better {
+                text: UNREAD,
+                certainty: 0.0,
+            });
+        }
         let seen = &self.sightings[id as usize];
         if seen.several {
             let shown = self.apart.get(&index);
@@ -369,8 +380,13 @@ impl Typeface {
         if !std::mem::take(&mut self.fresh) || self.healthy {
             return;
         }
+        if self.numbered() && self.nameless() {
+            self.count();
+        }
         if self.trusted.is_some() {
-            self.confirm(ink, others);
+            if self.trusted != Some(Trust::Nothing) {
+                self.confirm(ink, others);
+            }
             return;
         }
         let count = |wanted: fn(&Finding) -> bool| {
@@ -412,6 +428,59 @@ impl Typeface {
         });
     }
 
+    /// Whether the text layer has the numbers of the glyphs for characters.
+    fn numbered(&self) -> bool {
+        let own = |seen: &&Sighting| {
+            let number = u16::try_from(u32::from(seen.claim));
+            number.is_ok_and(|number| seen.places.contains(&number))
+        };
+        let count = self.sightings.iter().filter(own).count();
+        count >= PROVEN && count * 10 >= self.sightings.len() * 9
+    }
+
+    fn nameless(&self) -> bool {
+        let glyphs = self.program.iter().flat_map(|program| &program.glyphs);
+        glyphs.map(|glyph| &glyph.texts).all(Vec::is_empty)
+    }
+
+    /// Read a font that has no names by the order of its glyphs.
+    fn count(&mut self) {
+        let Some(program) = &self.program else {
+            return;
+        };
+        let number = |seen: &Sighting| {
+            let own = u16::try_from(u32::from(seen.claim)).ok()?;
+            seen.places.contains(&own).then_some(own)
+        };
+        let places: Vec<u16> = self.sightings.iter().filter_map(number).collect();
+        let sketches = sketches(&self.data, &places);
+        let seen = places.iter().zip(sketches).filter_map(|(place, sketch)| {
+            let cage = program.glyph(*place)?.cage;
+            Some(order::Numbered {
+                number: u32::from(*place),
+                form: sketch?.form(cage),
+                cage,
+            })
+        });
+        let seen: Vec<order::Numbered> = seen.collect();
+        self.trusted = None;
+        if !order::garbled(&seen) {
+            return;
+        }
+        let orders = order::fitting(&seen);
+        self.trusted = Some(match orders.is_empty() {
+            true => Trust::Nothing,
+            false => Trust::Whole,
+        });
+        for seen in &mut self.sightings {
+            let text = order::read(&orders, u32::from(seen.claim));
+            if let (Some(own), Some(text)) = (number(seen), text) {
+                seen.finding = Finding::Refuted(text.to_string().into());
+                seen.places = vec![own];
+            }
+        }
+    }
+
     // Signs or codes that the font itself calls digits and letters. Where both readings
     // are written in letters, the font program alone does not decide.
     fn improved(&self) -> bool {
@@ -434,6 +503,9 @@ impl Typeface {
             .filter(|s| s.finding != Finding::Sound);
         let coded = wrong.clone().filter(|s| astray(s.claim)).count();
         let numbered = coded >= 3 && coded * 5 >= wrong.count();
+        if total > 0 && self.numbered() {
+            return true;
+        }
         total > 0 && (numbered || signs * 10 >= total * 9) && spelled * 10 >= total * 9
     }
 
@@ -518,6 +590,7 @@ impl Cipher {
         self.here.clear();
         self.page.clear();
         self.pictures.clear();
+        self.blanks.clear();
         self.pause();
         let drawn: Vec<_> = chars
             .iter()
@@ -590,6 +663,12 @@ impl Cipher {
         self.faces[face].reading(id, index)
     }
 
+    /// Whether the file has a blank here by the number of its glyph.
+    pub fn blank(&self, index: usize) -> bool {
+        let face = self.blanks.get(&index).map(|face| &self.faces[*face]);
+        face.is_some_and(|face| face.trusted == Some(Trust::Whole) && face.nameless())
+    }
+
     /// Whether a blank is drawn as large as a letter or as a stroke at the height of
     /// a minus sign, and the font does not say as what. Other small ink can be a dot
     /// that leads to a page number.
@@ -658,6 +737,9 @@ impl Cipher {
             self.pause();
         }
         self.faces[at].program.as_ref()?;
+        if claim == order::BLANK {
+            self.blanks.insert(character.index(), at);
+        }
         let cage = measured(character)?;
         if !inked(cage) {
             self.pause();
