@@ -508,10 +508,10 @@ fn a_page_header_becomes_a_heading_unless_it_runs_over_the_pages() {
 #[test]
 fn a_caption_across_the_columns_is_no_label_of_the_picture() {
     let caption = |y: f32| {
-        let mut words: Vec<Word> = (0..12)
+        let mut words: Vec<Word> = (0..10)
             .map(|k| Word {
-                text: "東京の空は青く晴れて人が多い".into(),
-                bbox: Rect::new(500.0 - 20.0 * k as f32, 60.0, 10.0, 140.0),
+                text: "東京の空は青く晴れて人が多い".repeat(4),
+                bbox: Rect::new(500.0 - 20.0 * k as f32, 60.0, 10.0, 560.0),
                 size: 10.0,
                 quarter_turns: 1,
                 rotated: true,

@@ -38,6 +38,8 @@ struct Cover {
     ink: [u8; 3],
     before: usize,
     seen: bool,
+    /// The number of things painted on the page up to and with this box.
+    painted: usize,
 }
 
 struct Text {
@@ -200,8 +202,25 @@ impl Sheet {
     }
 
     fn pixels(&self, area: &Rect) -> Vec<[u8; 3]> {
+        self.within(area, 1.0)
+    }
+
+    /// The part of a word that lies on a box. The ink of a narrow letter such as
+    /// "n" stands at the edges of its box, so only the edge of the cover is left
+    /// out.
+    fn on(&self, word: &Rect, cover: &Rect) -> Vec<[u8; 3]> {
+        let (x, y) = (1.0 / self.across, 1.0 / self.down);
+        let (right, bottom) = (cover.right() - x, cover.bottom() - y);
+        let inner = Rect::from_edges(cover.x + x, cover.y + y, right, bottom);
+        self.within(&shared(word, &inner), 0.0)
+    }
+
+    fn within(&self, area: &Rect, margin: f32) -> Vec<[u8; 3]> {
         let cut = |low: f32, high: f32, scale: f32, limit: u32| {
-            let (low, high) = ((low * scale).ceil() + 1.0, (high * scale).floor() - 1.0);
+            let (low, high) = (
+                (low * scale).ceil() + margin,
+                (high * scale).floor() - margin,
+            );
             (low.max(0.0) as u32)..(high.max(0.0) as u32).min(limit)
         };
         let columns = cut(area.x, area.right(), self.across, self.image.width());
@@ -270,6 +289,7 @@ impl Covers {
                     ink,
                     before: usize::MAX,
                     seen: true,
+                    painted: usize::MAX,
                 });
             }
         }
@@ -472,7 +492,7 @@ impl Covers {
         chain.push(own);
         let boxes = corners(path, display, chain);
         chain.pop();
-        let before = self.texts.len();
+        let (before, painted) = (self.texts.len(), self.grounds.len());
         let boxes = boxes.into_iter().filter(|rect| dark || holds(rect));
         let covers: Vec<Cover> = boxes
             .map(|rect| Cover {
@@ -480,6 +500,7 @@ impl Covers {
                 ink,
                 before,
                 seen: false,
+                painted,
             })
             .collect();
         self.boxes.extend(covers);
@@ -667,9 +688,15 @@ impl Covers {
             let over = visible.iter().map(|b| b.intersection_area(&word.bbox));
             let replaced = over.sum::<f32>() >= REPLACED * word.bbox.area();
             let hides = || {
-                let pixels = sheet.as_ref()?.pixels(&shared(&word.bbox, &cover.rect));
+                let pixels = sheet.as_ref()?.on(&word.bbox, &cover.rect);
                 if let Some(ink) = uniform(&pixels) {
-                    return Some(!word.hidden || ink.iter().all(|part| *part <= DARK));
+                    // A box that a clipping path cuts off is not seen. Then the
+                    // even colour is that of the paper.
+                    let later = self.grounds.get(cover.painted..).unwrap_or_default();
+                    let painted = || later.iter().any(|(area, _)| meets(area, &word.bbox));
+                    let hides = alike(&ink, &cover.ink) || painted();
+                    let dark = ink.iter().all(|part| *part <= DARK);
+                    return Some(hides && (!word.hidden || dark));
                 }
                 let same = pixels.iter().filter(|p| alike(p, &cover.ink)).count();
                 Some(!word.hidden && replaced && same as f32 >= SHOWN * pixels.len() as f32)

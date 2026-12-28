@@ -2718,16 +2718,7 @@ fn mine_with(
             {
                 tabular_digits.push(reading);
             }
-            if current
-                .as_ref()
-                .is_some_and(|p| p.hidden == hidden && p.beneath != under)
-            {
-                severed.push(words.len() + 1);
-            }
-            if current
-                .as_ref()
-                .is_some_and(|p| p.hidden != hidden || p.beneath != under)
-            {
+            if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
             if c == '⁄'
@@ -2783,6 +2774,13 @@ fn mine_with(
                 if gap > 0.1 {
                     flush(&mut current, &mut words, line);
                 }
+            }
+            // A word that lies partly under a box is cut there. The end of a line
+            // and a gap have been looked for before, so that the two parts belong
+            // to one word.
+            if current.as_ref().is_some_and(|p| p.beneath != under) {
+                severed.push(words.len() + 1);
+                flush(&mut current, &mut words, line);
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = if soft || marker { '-' } else { c };
