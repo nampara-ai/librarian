@@ -1,0 +1,90 @@
+{
+  "acquisition": [
+    "instance_dots9/41",
+    "instance_dotrep9/39"
+  ],
+  "label_boxes": "9d5e8a0f8bf9c788bbe949d88480a2d85cf34a68f9a3e0fc0366ebd451d0ae62",
+  "queries": [
+    {
+      "absent": "t1",
+      "label": "Distributions from equity method affiliates",
+      "present": "t0",
+      "row": 27
+    },
+    {
+      "absent": "t0",
+      "label": "Affiliated receivables and payables",
+      "present": "t1",
+      "row": 8
+    }
+  ],
+  "sources": {
+    "t0": {
+      "cuts": [
+        419,
+        472,
+        524
+      ],
+      "entity": "Dominion Energy, Inc.",
+      "joins": {},
+      "page": 73,
+      "sha256": "b4702809a8977e997618703b350e663a6d90d038a5030e2e047894d0f166844f",
+      "unit": "millions",
+      "url": "https://s2.q4cdn.com/510812146/files/doc_downloads/2026/2025-Combined-Form-10-K-FINAL-FILED.pdf",
+      "y": [
+        98,
+        637
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t1": {
+      "cuts": [
+        391,
+        456,
+        517
+      ],
+      "entity": "Virginia Electric and Power Company",
+      "joins": {},
+      "page": 81,
+      "sha256": "b4702809a8977e997618703b350e663a6d90d038a5030e2e047894d0f166844f",
+      "unit": "millions",
+      "url": "https://s2.q4cdn.com/510812146/files/doc_downloads/2026/2025-Combined-Form-10-K-FINAL-FILED.pdf",
+      "y": [
+        98,
+        546
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t2": {
+      "cuts": [
+        353,
+        425,
+        495
+      ],
+      "entity": "Sila Realty Trust, Inc.",
+      "joins": {},
+      "page": 63,
+      "sha256": "1b479355c0c4177599e380847e5a30ca3729b42b614e0ca4b46df775403474d9",
+      "unit": "thousands",
+      "url": "https://s202.q4cdn.com/720262527/files/doc_financials/2024/ar/2024-Annual-Report-Digital-Upload-with-Hyperlinks-Final.pdf",
+      "y": [
+        124,
+        629
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  },
+  "truth": "47b57d3f8544a8ed428fa2490635ce1bba24f8634535650faf998c4aac21deb9"
+}
