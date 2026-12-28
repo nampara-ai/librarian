@@ -147,3 +147,113 @@ e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-sa
 
 # Example field name in an archived Rust documentation comment, sec3_l7_tolerance.
 84e4e6d01f2993b8a3fa7c35727041d774cb983c:review/frontier/wip/schema.patch:generic-api-key:20695
+
+# Benchmark label-file SHA-256 digests in historical arbitration receipts. Verified against the named scorer at each commit.
+# tools/bench/arb_adverse/score.py, key.json digest LOCK
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:145
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:217
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:73
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:164
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:236
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:92
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:153
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:225
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:81
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:149
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:221
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:77
+# tools/bench/forensics_audit/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:80
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:122
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:169
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:77
+# tools/bench/forensics_blind/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:102
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:160
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:218
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:149
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:207
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:91
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:144
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:202
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:86
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:146
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:204
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:88
+# tools/bench/forensics_confirmation/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:100
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:161
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:222
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:150
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:211
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:89
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:145
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:206
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:84
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:147
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:208
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:86
+# tools/bench/forensic_counter/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:80
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:122
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:169
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:77
+# tools/bench/arb_interventions/score.py, key.json digest LOCK
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:201
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:306
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:96
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:190
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:295
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:85
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:185
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:290
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:80
+# tools/bench/arb_lastmarks/score.py, key.json digest LOCK
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:174
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:253
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:95
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:163
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:242
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:84
+# tools/bench/forensics_safety/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:80
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:122
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:169
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:77
+# tools/bench/forensics_sign_check/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:139
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:186
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:92
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:128
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:175
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:81
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:123
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:170
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:76
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:125
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:172
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:78
