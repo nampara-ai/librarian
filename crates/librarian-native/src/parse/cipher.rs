@@ -3,6 +3,7 @@
 //! font that contradicts the text layer is read by its own names and tables.
 mod order;
 pub(super) mod program;
+mod signs;
 mod sketch;
 mod witness;
 mod wording;
@@ -287,6 +288,14 @@ impl Typeface {
         if texts.any(|text| akin(claim, text)) {
             return Finding::Sound;
         }
+        // What is no bare code comes from someone who knew the glyph.
+        let bare = u32::from(claim) < 0x100
+            || matches!(claim, '\u{fb00}'..='\u{fb06}')
+            || astray(claim)
+            || drawn.iter().any(|glyph| glyph.coined == Some(claim));
+        if !bare && !drawn.is_empty() && drawn.iter().all(|glyph| glyph.own) {
+            return Finding::Sound;
+        }
         let places: Vec<u16> = drawn.iter().map(|glyph| glyph.place).collect();
         let names = self.names(&places);
         let mut named = names.iter().flatten();
@@ -304,7 +313,9 @@ impl Typeface {
             .is_some_and(|p| p.named(claim).is_some());
         // Blanks also stand for the dots that lead to a page number.
         let hidden = claim == ' ' && text.contains(char::is_alphanumeric);
-        let refuted = owned || astray(claim) || claim == HYPHEN || hidden || coded(claim, text);
+        let own = drawn.iter().any(|glyph| glyph.own);
+        let refuted =
+            own || owned || astray(claim) || claim == HYPHEN || hidden || coded(claim, text);
         if named.any(|other| !same(other)) {
             return Finding::Torn(refuted);
         }
@@ -415,8 +426,18 @@ impl Typeface {
             _ => false,
         });
         let against = wrong - coded.count();
+        let named = |seen: &&Sighting| {
+            let replaced = matches!(seen.finding, Finding::Refuted(_) | Finding::Torn(true));
+            replaced && self.own(seen)
+        };
+        let blind = wrong > 0 && self.sightings.iter().filter(named).count() == wrong;
         if refuted > 0 && sound >= PROVEN.max(2 * against) {
             self.trusted = Some(Trust::Exceptions);
+        } else if blind {
+            self.trusted = Some(match sound {
+                0 => Trust::Whole,
+                _ => Trust::Exceptions,
+            });
         } else if wrong > 0 && wrong >= 2 * sound && self.improved() {
             self.trusted = Some(Trust::Whole);
         }
@@ -439,6 +460,13 @@ impl Typeface {
             let replaced = matches!(seen.finding, Finding::Refuted(_) | Finding::Doubted(_));
             replaced && !astray(seen.claim)
         });
+    }
+
+    /// Whether the name of a glyph is one that the file cannot know.
+    fn own(&self, seen: &Sighting) -> bool {
+        let program = self.program.as_ref();
+        let mut glyphs = seen.places.iter().filter_map(|at| program?.glyph(*at));
+        glyphs.any(|glyph| glyph.own)
     }
 
     /// Whether the text layer has the numbers of the glyphs for characters.
@@ -770,7 +798,7 @@ impl Cipher {
         let key = identity(&name, &data);
         let face = *self.known.entry(key).or_insert_with(|| {
             mend(&mut data);
-            let program = Program::read(&data);
+            let program = Program::read(&data, &name);
             self.faces.push(Typeface {
                 program,
                 pictures: Set::of(&name),

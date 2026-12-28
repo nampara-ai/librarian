@@ -57,7 +57,7 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
-use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::char::{compose, is_combining_mark};
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct Timing {
@@ -1112,6 +1112,20 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
 }
 
 /// Whether a digit stands next to a character, with or without blanks between.
+/// Whether a stroke is drawn over the next character and not over the one before.
+fn strikes_next(chars: &PdfPageTextChars<'_>, index: usize) -> bool {
+    let sides = |at: usize| {
+        let bounds = chars.get(at).ok()?.tight_bounds().ok()?;
+        Some((bounds.left().value, bounds.right().value))
+    };
+    let Some((left, right)) = sides(index) else {
+        return false;
+    };
+    let middle = (left + right) / 2.0;
+    let over = |at: usize| sides(at).is_some_and(|(left, right)| left < middle && middle < right);
+    over(index + 1) && !index.checked_sub(1).is_some_and(over)
+}
+
 fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     const REACH: usize = 3;
     let read = |at: usize| chars.get(at).ok()?.unicode_char();
@@ -2373,6 +2387,7 @@ fn mine_with(
             false => HashMap::new(),
         };
         let mut after_accent = false;
+        let mut struck = false;
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
@@ -2432,6 +2447,24 @@ fn mine_with(
                     accent = Some(*bounds);
                 }
                 None => {}
+            }
+            // TeX strikes a sign out before it draws it, and sets the foot of `↦`
+            // before its arrow.
+            if c == '\u{338}' && strikes_next(&chars, character.index()) {
+                text_chars += 1;
+                struck = true;
+                continue;
+            }
+            if struck && !c.is_whitespace() {
+                struck = false;
+                match compose(c, '\u{338}') {
+                    Some(whole) => c = whole,
+                    None => tail = "\u{338}",
+                }
+            }
+            if c == '→' && current.as_ref().is_some_and(|p| p.text.ends_with('↦')) {
+                text_chars += 1;
+                continue;
             }
             // Mac OS gave the code of the old currency sign to the euro sign. PDF
             // files from there still name the old sign and draw the new one.

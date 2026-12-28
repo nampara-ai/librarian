@@ -204,7 +204,7 @@ impl Typeface {
             }
             // The boxes of characters from a replacement text are made up, and may
             // equal that of any glyph. Only the page itself then tells.
-            let usable = !astray(seen.claim) && (seen.claim != ' ' || looked);
+            let usable = !astray(seen.claim) && !glyph.own && (seen.claim != ' ' || looked);
             if self.trusted == Some(Trust::Exceptions) && usable && view.is_none() {
                 return Some(Vouch::Unproven);
             }
@@ -213,7 +213,7 @@ impl Typeface {
         // that it agrees with, and for the letters that it has itself.
         let verdict = match self.trusted == Some(Trust::Exceptions) {
             true if !replaced => verdict.or(Some(true)),
-            true if plausible(seen.claim, text) => verdict.or(Some(false)),
+            true if !glyph.own && plausible(seen.claim, text) => verdict.or(Some(false)),
             _ => verdict,
         };
         verdict.map(|good| if good { Vouch::For } else { Vouch::Against })
@@ -283,7 +283,9 @@ impl Typeface {
                 seen.finding = Finding::Silent;
             }
         }
-        match agreed * 2 > asked {
+        // Of a name that the file cannot know, only a contradiction would count.
+        let own = self.sightings.iter().any(|seen| self.own(seen));
+        match agreed * 2 > asked || (asked == 0 && own) {
             true => Vouch::For,
             false => Vouch::Neither,
         }

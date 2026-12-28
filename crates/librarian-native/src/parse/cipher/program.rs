@@ -1,5 +1,5 @@
 //! What the font program embedded in a PDF file says about its own glyphs.
-use super::{super::outlines::Outlines, sketch::Sketch};
+use super::{super::outlines::Outlines, signs, sketch::Sketch};
 use std::{collections::HashMap, ops::Range, sync::LazyLock};
 use ttf_parser::{GlyphId, OutlineBuilder};
 use unicode_normalization::UnicodeNormalization;
@@ -28,6 +28,10 @@ pub struct Glyph {
     whole: bool,
     /// The readings of the font's name and character table, the preferred one first.
     pub texts: Vec<String>,
+    /// The name is in no public list, so that no text layer can come from it.
+    pub own: bool,
+    /// The character that a program made up from the number in such a name.
+    pub coined: Option<char>,
 }
 
 pub struct Program {
@@ -246,7 +250,7 @@ pub fn mend(data: &mut [u8]) {
 }
 
 impl Program {
-    pub fn read(data: &[u8]) -> Option<Self> {
+    pub fn read(data: &[u8], title: &str) -> Option<Self> {
         let font = Outlines::of(data)?;
         let em = font.em();
         let codes = match &font {
@@ -258,11 +262,17 @@ impl Program {
             let mut extent = Extent::new();
             let whole = font.draw(place, &mut extent);
             if let Some(cage) = extent.cage(em) {
+                let own = font.name(place).and_then(|name| signs::read(name, title));
                 glyphs.push(Glyph {
                     place,
                     cage,
                     whole,
-                    texts: readings(font.name(place), codes.get(&place)),
+                    own: own.is_some(),
+                    coined: font.name(place).and_then(signs::coined),
+                    texts: match own {
+                        Some(text) => vec![text],
+                        None => readings(font.name(place), codes.get(&place)),
+                    },
                 });
             }
         }
