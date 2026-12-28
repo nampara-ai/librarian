@@ -753,6 +753,50 @@ fn shaded_and_framed_cells_form_a_grid() {
 }
 
 #[test]
+fn a_doubled_word_costs_one_page_its_lines_and_not_the_file() {
+    let pages: Vec<_> = (1..=2)
+        .map(|number| {
+            let mut input = page(
+                number,
+                (0..9)
+                    .map(|i| {
+                        let (x, y) = (110. + 100. * (i % 3) as f32, 113. + 20. * (i / 3) as f32);
+                        word("Entry", x, y, 10.)
+                    })
+                    .collect(),
+            );
+            for i in 0..4 {
+                let step = i as f32;
+                input
+                    .rules
+                    .push(Rect::new(100., 100. + 20. * step, 300., 0.));
+                input
+                    .rules
+                    .push(Rect::new(100. + 100. * step, 100., 0., 60.));
+            }
+            input
+        })
+        .collect();
+    let input = DocumentInput {
+        format: "test".into(),
+        fonts: vec![Font::default()],
+        pages,
+        ..Default::default()
+    };
+    let mut document = reconstruct(&input);
+    assert!(document.stats.accounted() && document.stats.simplified_pages.is_empty());
+    let cells = &mut document.elements[0].cells;
+    let word = cells[0].words[0];
+    cells[1].words.push(word);
+    let document = super::reconstruct::simplified(&input, document);
+    assert!(document.stats.accounted());
+    assert_eq!(document.stats.simplified_pages, [1]);
+    assert_eq!(document.routing[0].tier, Tier::Review);
+    let second = document.elements.iter().find(|e| e.page == 2).unwrap();
+    assert_eq!(second.evidence, Evidence::Ruling);
+}
+
+#[test]
 fn a_group_can_take_two_separate_bands_on_one_line() {
     use super::finder::Sheet;
     use super::text::{Ctx, DocStats};

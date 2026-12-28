@@ -53,6 +53,8 @@ def main():
         if done.returncode == 0:
             try:
                 summary = json.loads(err.strip().splitlines()[-1])
+                if summary.get("simplified_pages"):
+                    return path, "accounting failure", 0, 0.0, "repaired on pages " + str(summary["simplified_pages"])
                 return path, "parsed", summary["pages"], summary["timing_ms"]["total"], ""
             except (ValueError, KeyError, IndexError):
                 return path, "parsed without summary", 0, 0.0, err[-200:]

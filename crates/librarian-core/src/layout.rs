@@ -869,6 +869,10 @@ pub struct Stats {
     pub hyphens_kept: u32,
     pub roles: std::collections::BTreeMap<String, u32>,
     pub tiers: std::collections::BTreeMap<String, u32>,
+    /// Pages laid out from their words alone because the first layout lost
+    /// or doubled a word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub simplified_pages: Vec<u32>,
 }
 
 impl Stats {

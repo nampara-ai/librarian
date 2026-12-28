@@ -407,6 +407,7 @@ impl Bench {
             pages: stats.pages,
             ocr_pages: parsed.ocr_pages.len() as u32,
             structure_pages: parsed.structure_pages.len() as u32,
+            simplified_pages: parsed.document.stats.simplified_pages.clone(),
             words: stats.words,
             elements: stats.elements,
             roles: stats.roles.clone(),

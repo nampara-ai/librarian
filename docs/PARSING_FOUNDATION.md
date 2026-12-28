@@ -244,6 +244,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 | `pages`, `words`, `elements` | Counts |
 | `ocr_pages` | Count of pages read by local OCR |
 | `structure_pages` | Count of pages read by the page structure models |
+| `simplified_pages` | Numbers of the pages laid out from their words alone because the accounting of section 6 failed at first |
 | `roles` | Count of elements by role |
 | `routing` | Count of pages by tier. See section 5 |
 | `hyphens` | Line-end hyphens `joined` and `kept` |
@@ -628,6 +629,7 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `ocr` | A character of such a font has several glyphs of the same extent and could not be decided | "some characters of a restored font could not be told apart" |
 | `review` | The PDF holds embedded or attached files that were not saved. The first page carries the reason | "the file holds N other file(s), which are not read" |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
+| `review` | A word was lost or doubled in the first layout of the page (section 6) | "the word accounting failed with the lines and shading of this page; it was laid out from its words alone" |
 | `deterministic` | None of the above | "native text layer reconstructed deterministically", or "the page is blank" |
 
 **Short pages.** A page with fewer than 16 letters and digits can be a scan, or it can be a slip sheet, a page number or a blank page. The command `parse` draws such a page at low resolution, unless an image region is already reported or the text holds no more letters and digits than other signs. It compares each pixel with its neighbors. Edges inside the boxes of the words, along ruled lines and along the borders of filled boxes at least 36 points long are explained. If fewer than 40 edge pixels remain, the text explains the page. Otherwise the area of the remaining marks is recorded as a region that has not been read, and with `--ocr` that region is read. A drawing that takes more than 30 seconds is stopped, and the page is then reported as having no usable text layer.
@@ -636,7 +638,7 @@ The first applicable text-layer reason is recorded. The parser adds image and ta
 
 ## 6. Accounting
 
-For a PDF, after reconstruction the parser verifies that every word of the file, and every word read by local OCR, belongs to exactly one element, and that the count of non-space characters in the elements, plus the hyphens removed at line ends, equals the count in the file. If either check fails the parser writes nothing for that file and reports the counts. The parser's automated tests assert this check, and every measurement run of section 7 exercises it.
+For a PDF, after reconstruction the parser verifies that every word of the file, and every word read by local OCR, belongs to exactly one element, and that the count of non-space characters in the elements, plus the hyphens removed at line ends, equals the count in the file. If either check fails, the pages concerned are laid out once more from their words alone, without lines, shading, tags, charts and model regions. They get the tier `review`, and `stats` lists them under `simplified_pages`. If the counts still differ, the parser writes nothing for that file and reports them. The sweep of section 7.4 counts both cases as failures. The parser's automated tests assert this check, and every measurement run of section 7 exercises it.
 
 ## 7. Measurements
 
