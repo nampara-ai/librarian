@@ -1,0 +1,34 @@
+{
+  "checks": {
+    "above_pages": 1,
+    "below_pages": 2,
+    "carry": 6,
+    "closing": 9,
+    "embedded_quantities": 3,
+    "movement": 9,
+    "subtotals": 27
+  },
+  "counts": {
+    "t0": {
+      "amounts": 127,
+      "dash": 23,
+      "detached": 62,
+      "negative": 62,
+      "rows": 50
+    },
+    "t1": {
+      "amounts": 110,
+      "dash": 10,
+      "detached": 49,
+      "negative": 49,
+      "rows": 40
+    },
+    "t2": {
+      "amounts": 97,
+      "dash": 8,
+      "detached": 0,
+      "negative": 43,
+      "rows": 35
+    }
+  }
+}
