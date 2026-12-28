@@ -13,3 +13,10 @@ Private SHA-256 reference digests at enrollment
     court    5f47f35eed24f620a288dc2f1018e774c3c9d66b9abca2a3940916c568e2ed2c
     official 57a9c24f7759a849910e4556362c2d930d6a56d980c7d601ef2576ed08f72532
     paired   8578c6a3a57bcf3bbc9d2c3b7a899d707adcaa74352cb0673c50e1444429aab0
+
+Additional enrollments, same rules, locked before reading the corresponding predictions
+
+    papers   4347fec28288aa4d65a9eec36f87c3b755356a0f807ec9b54285a081e0c179c9
+    finance  1acd50c7f6b5c4900cc39718a2c0d0ef5d332e3f397b299d7a27db110633cffa
+
+The financial sample adds eight separate financial issuers including an image-only statement. The six scientific pages use 47 visually transcribed rows. Require selected numbers in sequence, including repeats and signed changes. Ignore unselected fields between them. Treat proportions and their parenthesized percentages as one cell where printed together. For batch tables take the unique token count in the second column as the identifier.
