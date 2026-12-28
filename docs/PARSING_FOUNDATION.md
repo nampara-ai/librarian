@@ -490,7 +490,7 @@ Some mathematical fonts store `=`, `+`, `(`, `)` and `[` as `¼`, `þ`, `ð`, `�
 
 The second stage applies the following steps. Most thresholds are proportions of a quantity measured on the document, such as its body type size or its line pitch, or of the page. A few are fixed lengths in points or fixed counts: for example, an image smaller than 14 points on a side is ignored, and a rule is at most 1.5 points thick. No threshold refers to a particular test document.
 
-Some decisions are made by decision trees that were fitted to pages marked by people. They are part of the program, in `crates/librarian-core/src/layout/trees/`, and take 1.0 MB. Each takes 30 to 128 measured properties, such as gaps, alignment, type size, weight, neighbours and rules, and returns a value between 0 and 1. They compare and add numbers and use no model runtime, so the same page gives the same result on every run. They are not used for text read by OCR, nor on a page read by the page structure models of section 4.3, where the models decide.
+Some decisions are made by decision trees that were fitted to pages marked by people. They are part of the program, in `crates/librarian-core/src/layout/trees/`, and take 1.0 MB. Each takes 30 to 128 measured properties, such as gaps, alignment, type size, weight, neighbours and rules, and returns a value between 0 and 1. They compare and add numbers and use no model runtime, so the same page gives the same result on every run. They are not used on a page where more than half of the words were read by OCR or that carries hidden text of an earlier OCR, nor on a page read by the page structure models of section 4.3, where the models decide.
 
 | Decision | Fitted to |
 | --- | --- |

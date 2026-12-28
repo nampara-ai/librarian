@@ -720,7 +720,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
-    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
+    // A few words read in a logo or a chart do not make the page a scan.
+    let read = page
+        .words
+        .iter()
+        .filter(|w| w.origin == Origin::Ocr)
+        .count();
+    let learned = page.regions.is_none() && !ocr_layer && 2 * read <= page.words.len();
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
         .as_ref()
