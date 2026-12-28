@@ -115,6 +115,31 @@ class Probes(unittest.TestCase):
             if row["label"] == "Interest":
                 self.assertIsNone(row["values"][0])
 
+    def test_fallback_border_decides(self):
+        from recheck import audit
+
+        for x, expected in [(188, ["-24", "16"]), (215, ["24", "-16"]), (199, [None, None])]:
+            page, native = fixture()
+            base, _ = election.choose(page, [], native, Counter())
+            original = deepcopy(base)
+            page["words"].append(dict(text="-", bbox=dict(x=x, y=95, w=4, h=9), size=10))
+            result, changed = audit(page, base, Counter())
+            self.assertTrue(changed)
+            self.assertEqual(result[0]["rows"][2]["values"], expected)
+            self.assertEqual(base, original)
+
+    def test_no_divider_holds_floating_sign(self):
+        from recheck import audit
+
+        page, native = fixture()
+        base, _ = election.choose(page, [], native, Counter())
+        page["rules"] = []
+        page["words"].append(dict(text="-", bbox=dict(x=122, y=95, w=4, h=9), size=10))
+        result, changed = audit(page, base, Counter())
+        self.assertTrue(changed)
+        self.assertIsNone(result[0]["rows"][2]["values"][0])
+        self.assertIn("ambiguous_sign", result[0]["review"])
+
     def test_held_sign(self):
         p, native = fixture()
         previous, _ = election.choose(p, [], native, Counter())

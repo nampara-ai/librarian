@@ -4,11 +4,45 @@ from collections import defaultdict
 from decimal import Decimal
 from itertools import pairwise
 
+import fragments
 import mirror
+import recheck
 from evidence import boxes, bridge, p, period_paths, positions
 from safety import check_rows, marker_proof, prior_holds
 
 reader = bridge.reader
+
+
+def centered(record, stub, values, body, which, ls, lookup):
+    # A wrapped two-line label may straddle a single centered row of
+    # figures. Require ownership of the entire rectangle and both stub
+    # baselines. Currency and parentheses may never leak from a neighbor.
+    from statistics import median
+
+    label = [lookup[i] for i in stub]
+    em = median(w.em for w in body)
+    y = median(w.y for w in body)
+    if max(w.y for w in body) - min(w.y for w in body) > 0.6 * em:
+        return None
+    if min(w.y for w in label) >= y or max(w.y for w in label) <= y:
+        return None
+    if max(abs(w.y - y) for w in label) > em or max(w.r for w in label) >= min(
+        w.left for w in body
+    ):
+        return None
+    if not any(c.isalpha() for w in label for c in w.t) or any(w.t.endswith(":") for w in label):
+        return None
+    lines = {which[w.i] for w in label + body}
+    if max(lines) - min(lines) > 2:
+        return None
+    observed = [w for i in range(min(lines), max(lines) + 1) for w in ls[i]]
+    if set(p.ids(observed)) != set(p.ids(label + body)):
+        return None
+    if p.ids(sorted(body, key=lambda w: w.left)) != p.ids(body):
+        return None
+    if any(w.t.translate(p.NEG) in ("-", "+", "(", ")", *p.CURRENCY) for w in label):
+        return None
+    return max(lines), label, values, record
 
 
 def decode(record, cols, lookup, which, ls):
@@ -38,6 +72,12 @@ def decode(record, cols, lookup, which, ls):
         if raw.translate(p.NEG) == "+":
             return None
         parsed = p.parse(raw)
+        # Preserve an explicitly currency-labelled empty slot without
+        # converting the printed dash to a number.
+        if len(marks) == 2 and marks[1].t in ("\u2013", "\u2014"):
+            parsed = (None, None)
+        if len(marks) == 1 and raw in ("(D)", "(S)", "(NA)"):
+            parsed = (None, None)
         if not parsed:
             return None
         value, fmt = parsed
@@ -45,10 +85,12 @@ def decode(record, cols, lookup, which, ls):
             return None
         lines.update(which[i] for i in ids)
         values.append(p.Entry(marks, value, fmt))
-    if len(lines) != 1 or not any(v and v.amount is not None for v in values):
+    if not any(v and v.amount is not None for v in values):
         return None
-    line = lines.pop()
     body = [w for v in values if v for w in v.tokens]
+    if len(lines) != 1:
+        return centered(record, stub, values, body, which, ls, lookup)
+    line = lines.pop()
     # No additional number, punctuation or mark can sit in the interval
     # and escape because the native path assigned it to a different cell.
     baseline = [w for w in ls[line] if w.i not in record.get("margins", ())]
@@ -298,7 +340,7 @@ def choose(page, base, native, stats):
     lookup = {w.i: w for row in ls for w in row}
     current = base[:]
     changed = False
-    for n in native:
+    for n in fragments.sections(native, lookup):
         item = proposal(page, n, ls, which, lookup, stats)
         if not item:
             continue
@@ -337,7 +379,8 @@ def choose(page, base, native, stats):
             current.append(item)
         changed = True
         stats[item["election"]["route"]] += 1
-    return current, changed
+    current, restored = fragments.annual(page, current, native, ls, which, lookup, stats)
+    return current, changed or restored
 
 
 def decide(doc, native, base, stats):
@@ -356,6 +399,8 @@ def decide(doc, native, base, stats):
             continue
         new[i], changed = choose(page, originals[i], bypage[i], stats)
         modified |= changed
+        new[i], adjusted = recheck.audit(page, new[i], stats)
+        modified |= adjusted
     if not modified:
         return base
     # Preserve the input artifact for independent comparison. Recompute

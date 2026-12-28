@@ -11,7 +11,9 @@ from pathlib import Path
 
 import election
 import evidence
+import fragments
 import mirror
+import recheck
 import safety
 
 bridge = evidence.bridge
@@ -32,6 +34,8 @@ def pins(binary):
         bridge.periods,
         election,
         safety,
+        recheck,
+        fragments,
         mirror,
         evidence,
     )

@@ -5,7 +5,51 @@ from itertools import pairwise
 from evidence import p
 
 
+def realign(t, lookup):
+    """Use actual independent margin headings when spanning header text
+    contaminated the outer cells. A merged number and stub are separable
+    only at a recurring margin with an identical opposite row number."""
+    cols = sorted(t["columns"], key=lambda c: c["col"])
+    if len(cols) < 5:
+        return t
+    headers = [r for r in t["records"] if r["role"] == "header"]
+    if not headers:
+        return t
+    refs = {i for r in headers for c in r["cells"] for i in c.get("words", []) if i in lookup}
+    if not refs:
+        return t
+    outer = sorted([lookup[i] for i in refs], key=lambda w: w.x)
+    a, b = outer[0], outer[-1]
+    if (
+        a.t != b.t
+        or a.t.casefold() not in ("line", "row", "number", "no.", "#")
+        or abs(a.y - b.y) > 0.5 * a.em
+    ):
+        return t
+    data = []
+    for r in t["records"]:
+        if r["role"] == "header":
+            continue
+        cells = {c["col"]: c for c in r["cells"]}
+        left_id, stub_id = cols[0]["col"], cols[1]["col"]
+        words = [i for j in (left_id, stub_id) for i in cells.get(j, {}).get("words", [])]
+        if not words or any(i not in lookup for i in words):
+            return t
+        first = lookup[words[0]]
+        if first.t.isascii() and first.t.isdigit() and abs(first.x - a.x) < 1.5 * a.em:
+            cells[left_id] = dict(col=left_id, words=words[:1])
+            cells[stub_id] = dict(col=stub_id, words=words[1:])
+        data.append(dict(r, cells=list(cells.values())))
+    cells = []
+    for k, w in ((0, a), (-1, b)):
+        j = cols[k]["col"]
+        cells.append(dict(col=j, words=[w.i]))
+        cols[k] = dict(cols[k], path=[w.t], header_cells=[[-1, j]])
+    return dict(t, columns=cols, records=[dict(row=-1, role="header", cells=cells), *data])
+
+
 def paired(t, lookup):
+    t = realign(t, lookup)
     cols = sorted(t["columns"], key=lambda c: c["col"])
     if len(cols) < 5:
         return None
