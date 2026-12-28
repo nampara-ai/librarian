@@ -1,0 +1,254 @@
+{
+  "integrity": {
+    "dp": {
+      "guarded": {
+        "complete_paths": true,
+        "elapsed_s": 3.527412670002377,
+        "executable": null,
+        "layout_set": "d20b2fbed2ec5a0e732097f8b6f309eac766a9de05e24be37842f398a2454ba2",
+        "output_set": "479092d6e5dbba291a32c7e1fa83a3ca2ab666177604d1cce79104d64fa12bd8",
+        "python_cpu_s": 3.4888172440000003,
+        "reader_s": 1.1067164759806474,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_scope_ambiguous": 1,
+          "arithmetic_subtotal_ambiguous": 5,
+          "documents": 200,
+          "figures": 432,
+          "limits": 0,
+          "pages": 200,
+          "tables": 16,
+          "withheld_figures": 140,
+          "withheld_tables": 5,
+          "words": 572
+        }
+      },
+      "unguarded": {
+        "elapsed_s": 0.8980529210020904,
+        "executable": null,
+        "layout_set": "d20b2fbed2ec5a0e732097f8b6f309eac766a9de05e24be37842f398a2454ba2",
+        "output_set": "0f8cdf49661ac7d91687f5d4ead29e0b500da325e8d674fdb522804d33d13789",
+        "python_cpu_s": 0.8969739489999999,
+        "reader_s": 0.3352141969517106,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "7acff446827bce73d3a76050dfd6d3b57bd72750a30a652dc15e83083ef35e8e",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_scope_ambiguous": 6,
+          "arithmetic_subtotal_ambiguous": 5,
+          "documents": 200,
+          "figures": 572,
+          "limits": 0,
+          "pages": 200,
+          "tables": 21,
+          "words": 572
+        }
+      }
+    },
+    "parse_table": {
+      "guarded": {
+        "complete_paths": true,
+        "elapsed_s": 14.111476002006384,
+        "executable": null,
+        "layout_set": "ad13448678abe4c7b63e86dca30e1a8a9d1fa7e75558508d8067ba6a58bd2d51",
+        "output_set": "fafd5b581a908830b394da4bcb96209d25fdc863f6dc53855700114e7e616143",
+        "python_cpu_s": 13.975950517,
+        "reader_s": 6.016155504970811,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_row_total_ambiguous": 40,
+          "arithmetic_scope_ambiguous": 73,
+          "arithmetic_subtotal_ambiguous": 110,
+          "arithmetic_subtotal_match": 12,
+          "documents": 503,
+          "figures": 18843,
+          "limits": 0,
+          "pages": 503,
+          "tables": 203,
+          "withheld_figures": 3583,
+          "withheld_tables": 87,
+          "words": 23072
+        }
+      },
+      "unguarded": {
+        "elapsed_s": 5.232910154998535,
+        "executable": null,
+        "layout_set": "ad13448678abe4c7b63e86dca30e1a8a9d1fa7e75558508d8067ba6a58bd2d51",
+        "output_set": "2c1969df90b4b31ee16226eaeb9d0572b0ffba22087487c18c36fd7a22a8edea",
+        "python_cpu_s": 5.204572868,
+        "reader_s": 2.370242547011003,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "7acff446827bce73d3a76050dfd6d3b57bd72750a30a652dc15e83083ef35e8e",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_row_total_ambiguous": 40,
+          "arithmetic_scope_ambiguous": 160,
+          "arithmetic_subtotal_ambiguous": 110,
+          "arithmetic_subtotal_match": 12,
+          "documents": 503,
+          "figures": 22426,
+          "limits": 0,
+          "pages": 503,
+          "tables": 290,
+          "words": 23072
+        }
+      }
+    },
+    "parse_text": {
+      "guarded": {
+        "complete_paths": true,
+        "elapsed_s": 9.627957190001325,
+        "executable": null,
+        "layout_set": "6d60158c1b381db2477b257797193cd6f7bbd54e2ba961b62c9d74018a7062d9",
+        "output_set": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+        "python_cpu_s": 9.621437929999999,
+        "reader_s": 2.6061709700443316,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_scope_ambiguous": 2,
+          "documents": 507,
+          "figures": 18,
+          "limits": 0,
+          "pages": 509,
+          "tables": 2,
+          "withheld_figures": 145,
+          "withheld_tables": 6,
+          "words": 163
+        }
+      },
+      "unguarded": {
+        "elapsed_s": 4.036748746002559,
+        "executable": null,
+        "layout_set": "6d60158c1b381db2477b257797193cd6f7bbd54e2ba961b62c9d74018a7062d9",
+        "output_set": "f0ca9531f8a2105f3f447e30619737ba9fbc63a2398249918344513d58cce94b",
+        "python_cpu_s": 4.014558678,
+        "reader_s": 1.4380344299497665,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "7acff446827bce73d3a76050dfd6d3b57bd72750a30a652dc15e83083ef35e8e",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_scope_ambiguous": 8,
+          "documents": 507,
+          "figures": 163,
+          "limits": 0,
+          "pages": 509,
+          "tables": 8,
+          "words": 163
+        }
+      }
+    }
+  },
+  "treasury": [
+    {
+      "peak_kib_children_cumulative": 21892,
+      "stats": {
+        "complete_paths": false,
+        "elapsed_s": 0.6270662130045821,
+        "executable": null,
+        "layout_set": "724ba7a757944f0ed9daf782defffb8466b4fc3f78f5e1b747a1c840b9bad414",
+        "output_set": "b484c82757827ff206ef77a218deb85cba54b3afd73a14fba5b756dcef0c2515",
+        "python_cpu_s": 0.627091528,
+        "reader_s": 0.3501213429917698,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_subtotal_ambiguous": 708,
+          "arithmetic_subtotal_match": 147,
+          "documents": 30,
+          "figures": 5536,
+          "limits": 0,
+          "pages": 30,
+          "tables": 27,
+          "words": 5536
+        }
+      },
+      "wall_s_including_startup": 0.8426115249967552
+    },
+    {
+      "peak_kib_children_cumulative": 21892,
+      "stats": {
+        "complete_paths": false,
+        "elapsed_s": 0.7554135829996085,
+        "executable": null,
+        "layout_set": "724ba7a757944f0ed9daf782defffb8466b4fc3f78f5e1b747a1c840b9bad414",
+        "output_set": "b484c82757827ff206ef77a218deb85cba54b3afd73a14fba5b756dcef0c2515",
+        "python_cpu_s": 0.755425024,
+        "reader_s": 0.38143400403350824,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_subtotal_ambiguous": 708,
+          "arithmetic_subtotal_match": 147,
+          "documents": 30,
+          "figures": 5536,
+          "limits": 0,
+          "pages": 30,
+          "tables": 27,
+          "words": 5536
+        }
+      },
+      "wall_s_including_startup": 0.9516581739953835
+    },
+    {
+      "peak_kib_children_cumulative": 21892,
+      "stats": {
+        "complete_paths": false,
+        "elapsed_s": 1.6140710530016804,
+        "executable": null,
+        "layout_set": "724ba7a757944f0ed9daf782defffb8466b4fc3f78f5e1b747a1c840b9bad414",
+        "output_set": "b484c82757827ff206ef77a218deb85cba54b3afd73a14fba5b756dcef0c2515",
+        "python_cpu_s": 1.602819077,
+        "reader_s": 0.891622279988951,
+        "tools": {
+          "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+          "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+          "reader.py": "8677cedf81e300aa9d5568682b44d51e39e847810171fd91cef269b5074370a4",
+          "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+        },
+        "totals": {
+          "arithmetic_subtotal_ambiguous": 708,
+          "arithmetic_subtotal_match": 147,
+          "documents": 30,
+          "figures": 5536,
+          "limits": 0,
+          "pages": 30,
+          "tables": 27,
+          "words": 5536
+        }
+      },
+      "wall_s_including_startup": 2.0646515939952224
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "audit": {
+    "branch": 510,
+    "first": 657,
+    "guarded": 657,
+    "peer": 676,
+    "replay": 657
+  },
+  "bank": {
+    "branch": 17,
+    "first": 136,
+    "guarded": 153,
+    "peer": 34,
+    "replay": 153
+  },
+  "blind": {
+    "branch": 2376,
+    "first": 1836,
+    "guarded": 2448,
+    "peer": 2376,
+    "replay": 2448
+  },
+  "canada": {
+    "branch": 1862,
+    "first": 1874,
+    "guarded": 1928,
+    "peer": 1799,
+    "replay": 1928
+  },
+  "confirmation": {
+    "branch": 641,
+    "first": 980,
+    "guarded": 1456,
+    "peer": 823,
+    "replay": 1456
+  },
+  "reserve": {
+    "branch": 201,
+    "first": 5621,
+    "guarded": 5621,
+    "peer": 550,
+    "replay": 5621
+  },
+  "safety": {
+    "branch": 321,
+    "first": 316,
+    "guarded": 316,
+    "peer": 391,
+    "replay": 316
+  },
+  "signcheck": {
+    "branch": 1153,
+    "first": 1463,
+    "guarded": 1620,
+    "peer": 1444,
+    "replay": 1632
+  },
+  "signs": {
+    "branch": 2172,
+    "first": 2094,
+    "guarded": 2268,
+    "peer": 2232,
+    "replay": 2268
+  },
+  "treasury": {
+    "branch": 663,
+    "first": 2293,
+    "guarded": 4588,
+    "peer": 592,
+    "replay": 4588
+  }
+}
