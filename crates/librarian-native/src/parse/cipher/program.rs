@@ -1,5 +1,5 @@
 //! What the font program embedded in a PDF file says about its own glyphs.
-use super::{super::outlines::Outlines, signs, sketch::Sketch};
+use super::{super::outlines::Outlines, cambria, signs, sketch::Sketch};
 use std::{collections::HashMap, ops::Range, sync::LazyLock};
 use ttf_parser::{GlyphId, OutlineBuilder};
 use unicode_normalization::UnicodeNormalization;
@@ -36,6 +36,8 @@ pub struct Glyph {
 
 pub struct Program {
     pub glyphs: Vec<Glyph>,
+    /// The numbers of the glyphs are known to tell their characters.
+    pub known: bool,
 }
 
 fn usable(c: char) -> bool {
@@ -257,12 +259,14 @@ impl Program {
             Outlines::Table(face) => table(data, face),
             _ => HashMap::new(),
         };
+        let known = matches!(font, Outlines::Table(_)) && cambria::numbered(title, font.len());
         let mut glyphs = Vec::new();
         for place in 0..font.len().min(MOST_GLYPHS) {
             let mut extent = Extent::new();
             let whole = font.draw(place, &mut extent);
             if let Some(cage) = extent.cage(em) {
                 let own = font.name(place).and_then(|name| signs::read(name, title));
+                let number = known.then(|| cambria::read(place)).flatten();
                 glyphs.push(Glyph {
                     place,
                     cage,
@@ -271,12 +275,18 @@ impl Program {
                     coined: font.name(place).and_then(signs::coined),
                     texts: match own {
                         Some(text) => vec![text],
-                        None => readings(font.name(place), codes.get(&place)),
+                        None => {
+                            let mut texts = readings(font.name(place), codes.get(&place));
+                            if let Some(c) = number {
+                                texts.insert(0, c.into());
+                            }
+                            texts
+                        }
                     },
                 });
             }
         }
-        (!glyphs.is_empty()).then_some(Self { glyphs })
+        (!glyphs.is_empty()).then_some(Self { glyphs, known })
     }
 
     /// The glyphs whose outline has the measured extent, the nearest first. An
@@ -365,7 +375,17 @@ fn plain(c: char) -> char {
 }
 
 /// PDFium turns brackets around in text that runs from right to left.
-const BRACKETS: [&str; 6] = ["()", "[]", "{}", "<>", "«»", "‹›"];
+const BRACKETS: [&str; 8] = ["()", "[]", "{}", "<>", "≤≥", "≪≫", "«»", "‹›"];
+
+/// The sign that stands for a comparison in a line that runs the other way.
+pub fn mirrored(sign: char) -> Option<char> {
+    const PAIRS: [(char, char); 3] = [('<', '>'), ('≤', '≥'), ('≪', '≫')];
+    PAIRS.iter().find_map(|(one, other)| match sign {
+        _ if sign == *one => Some(*other),
+        _ if sign == *other => Some(*one),
+        _ => None,
+    })
+}
 
 /// Whether a claimed character is a fair transcription of the glyph's text.
 pub fn akin(claim: char, text: &str) -> bool {

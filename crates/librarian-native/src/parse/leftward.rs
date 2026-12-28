@@ -1,4 +1,4 @@
-use super::{Display, spacing::Cell};
+use super::{Display, cipher::program::mirrored, spacing::Cell};
 use librarian_core::layout::{
     Rect, Word,
     bidi::{self, Kind},
@@ -26,12 +26,15 @@ type Key = [u32; 4];
 
 pub struct Mark {
     pub text: char,
+    /// A sign of comparison as it is drawn.
+    pub sign: Option<char>,
     pub index: usize,
     pub word: usize,
 }
 
 struct Glyph {
     text: char,
+    sign: Option<char>,
     index: usize,
     word: usize,
     size: f32,
@@ -373,6 +376,7 @@ fn gather(
         }
         glyphs.push(Glyph {
             text: mark.text,
+            sign: mark.sign,
             index: mark.index,
             word: mark.word,
             size,
@@ -737,7 +741,12 @@ impl Page<'_> {
                 {
                     text.push('\u{200c}');
                 }
-                word.push((line[step.at].text.clone(), step.at, step.turned));
+                let text = match self.glyphs[line[step.at].lead].sign {
+                    Some(sign) if step.turned => mirrored(sign).unwrap_or(sign).to_string(),
+                    Some(sign) => sign.to_string(),
+                    None => line[step.at].text.clone(),
+                };
+                word.push((text, step.at, step.turned));
             }
         }
         turned(&mut words, leftward);

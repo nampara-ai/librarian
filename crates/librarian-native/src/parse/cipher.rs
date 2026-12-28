@@ -1,6 +1,7 @@
 //! Fonts whose text layer does not say what is drawn. Every glyph is known by
 //! its exact extent, which finds it again in the font program of the file. A
 //! font that contradicts the text layer is read by its own names and tables.
+mod cambria;
 mod order;
 pub(super) mod program;
 mod signs;
@@ -11,6 +12,7 @@ mod wording;
 pub use sketch::SIDE;
 
 use super::decoding::lost;
+use super::supplementary;
 use super::symbols::Set;
 use librarian_core::{
     layout::{Restoration, Restored},
@@ -19,6 +21,7 @@ use librarian_core::{
 use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, PdfPageTextChars, ToPdfFontToken};
 use program::{Cage, Program, akin, mend, sketches};
 use std::{collections::HashMap, rc::Rc};
+use unicode_normalization::UnicodeNormalization;
 use witness::Vouch;
 
 /// Draws a part of the page and gives the darkness of its cells. They are turned
@@ -313,7 +316,7 @@ impl Typeface {
             .is_some_and(|p| p.named(claim).is_some());
         // Blanks also stand for the dots that lead to a page number.
         let hidden = claim == ' ' && text.contains(char::is_alphanumeric);
-        let own = drawn.iter().any(|glyph| glyph.own);
+        let own = drawn.iter().any(|glyph| glyph.own) || self.known();
         let refuted =
             own || owned || astray(claim) || claim == HYPHEN || hidden || coded(claim, text);
         if named.any(|other| !same(other)) {
@@ -336,7 +339,13 @@ impl Typeface {
             .map(|place| glyph(place)?.texts.first().cloned())
             .collect();
         let named: Vec<usize> = (0..names.len()).filter(|at| names[*at].is_some()).collect();
-        if named.is_empty() || named.len() == names.len() {
+        // In formulas, a Greek capital that looks like a Latin one is the Latin one.
+        let latin = |name: &Option<String>| {
+            let name = name.as_ref().filter(|_| self.known());
+            name.is_some_and(|name| name.nfkc().all(|c| c.is_ascii_alphabetic()))
+        };
+        let twins = names.iter().any(latin) && !names.iter().all(latin);
+        if named.is_empty() || named.len() == names.len() && !twins {
             return names;
         }
         let area = places.first().and_then(glyph);
@@ -352,6 +361,11 @@ impl Typeface {
                     |other: &&usize| sketch::likeness(&drawings[at], &drawings[**other]) > SAME;
                 if names[at].is_none() {
                     names[at] = named.iter().find(same).and_then(|at| names[*at].clone());
+                } else if twins && !latin(&names[at]) {
+                    let twin = named.iter().filter(|at| latin(&names[**at])).find(same);
+                    if let Some(twin) = twin {
+                        names[at] = names[*twin].clone();
+                    }
                 }
             }
         }
@@ -402,6 +416,22 @@ impl Typeface {
     /// Decide on what the text layer and the font program make of the same passage.
     fn judge(&mut self, ink: Ink<'_>, others: &[Typeface]) {
         if !std::mem::take(&mut self.fresh) || self.healthy {
+            return;
+        }
+        if self.known() {
+            let trusted = self.program.as_ref().is_some_and(|program| {
+                let places = self
+                    .sightings
+                    .iter()
+                    .filter_map(|seen| match seen.places[..] {
+                        [place] => Some(place),
+                        _ => None,
+                    });
+                let seen = self.formed(program, &places.collect::<Vec<_>>());
+                order::borne(&seen, |number| cambria::read(u16::try_from(number).ok()?))
+            });
+            self.trusted = trusted.then_some(Trust::Whole);
+            self.untie(ink);
             return;
         }
         if self.numbered() && self.nameless() {
@@ -479,6 +509,25 @@ impl Typeface {
         count >= PROVEN && count * 10 >= self.sightings.len() * 9
     }
 
+    /// Whether the numbers of its glyphs tell the characters of the font.
+    fn known(&self) -> bool {
+        self.program.as_ref().is_some_and(|program| program.known)
+    }
+
+    /// The drawings of glyphs.
+    fn formed(&self, program: &Program, places: &[u16]) -> Vec<order::Numbered> {
+        let sketches = sketches(&self.data, places);
+        let seen = places.iter().zip(sketches).filter_map(|(place, sketch)| {
+            let cage = program.glyph(*place)?.cage;
+            Some(order::Numbered {
+                number: u32::from(*place),
+                form: sketch?.form(cage),
+                cage,
+            })
+        });
+        seen.collect()
+    }
+
     fn nameless(&self) -> bool {
         let glyphs = self.program.iter().flat_map(|program| &program.glyphs);
         glyphs.map(|glyph| &glyph.texts).all(Vec::is_empty)
@@ -494,16 +543,7 @@ impl Typeface {
             seen.places.contains(&own).then_some(own)
         };
         let places: Vec<u16> = self.sightings.iter().filter_map(number).collect();
-        let sketches = sketches(&self.data, &places);
-        let seen = places.iter().zip(sketches).filter_map(|(place, sketch)| {
-            let cage = program.glyph(*place)?.cage;
-            Some(order::Numbered {
-                number: u32::from(*place),
-                form: sketch?.form(cage),
-                cage,
-            })
-        });
-        let seen: Vec<order::Numbered> = seen.collect();
+        let seen = self.formed(program, &places);
         self.trusted = None;
         if !order::garbled(&seen) {
             return;
@@ -642,9 +682,23 @@ impl Cipher {
                 (character, bounds.filter(|r| r[2] > r[0] && r[3] > r[1]))
             })
             .collect();
+        let unit = |at: usize| {
+            drawn
+                .get(at)
+                .map(|(character, _)| character.unicode_value())
+        };
         for (at, (character, bounds)) in drawn.iter().enumerate() {
-            let claim = character.unicode_char().unwrap_or('\0');
-            let beside = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
+            // Letters of formulas take two units, and some files have them twice.
+            let halves = |at: usize| supplementary::pair(unit(at)?, unit(at + 1)?);
+            let half = drawn.get(at + 1).is_some_and(|(_, next)| next == bounds);
+            let whole = halves(at).filter(|_| half);
+            let claim = whole.or(character.unicode_char()).unwrap_or('\0');
+            let after = match whole {
+                Some(_) if halves(at + 2) == whole => at + 4,
+                Some(_) => at + 2,
+                None => at + 1,
+            };
+            let beside = [at.checked_sub(1), Some(after)].into_iter().flatten();
             let mut beside = beside.filter_map(|at| drawn.get(at)?.1);
             // One glyph can stand for several characters, each of them a part of its
             // text. A blank alone replaces the text of a drawing.
@@ -719,6 +773,19 @@ impl Cipher {
     /// The embedded font of a character. Fonts can share a name.
     pub fn face_at(&self, index: usize) -> Option<usize> {
         Some((*self.page.get(index)?)?.0)
+    }
+
+    /// The sign that the font has for a glyph, if it looks the other way in a line
+    /// that runs from right to left. The character of the page may be the turned one.
+    pub fn sign(&self, index: usize, c: char) -> Option<char> {
+        let (face, id) = (*self.page.get(index)?)?;
+        let face = &self.faces[face];
+        let [place] = face.sightings.get(id as usize)?.places[..] else {
+            return None;
+        };
+        let sign = program::single(face.program.as_ref()?.glyph(place)?.texts.first()?)?;
+        let turned = program::mirrored(sign)?;
+        (c == sign || c == turned).then_some(sign)
     }
 
     /// The picture or the Greek letter that a font such as Wingdings draws for a
@@ -824,7 +891,10 @@ impl Cipher {
         if self.last != Some(at) {
             self.pause();
         }
-        self.faces[at].program.as_ref()?;
+        let program = self.faces[at].program.as_ref()?;
+        if claim > '\u{ffff}' && !program.known {
+            return None;
+        }
         if claim == order::BLANK {
             self.blanks.insert(character.index(), at);
         }

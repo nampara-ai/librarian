@@ -2,7 +2,7 @@
 //! UTF-16 units. Its text indices still count both units.
 use pdfium_render::prelude::{PdfPageTextChar, PdfPageTextChars};
 
-fn pair(high: u32, low: u32) -> Option<char> {
+pub(super) fn pair(high: u32, low: u32) -> Option<char> {
     if !(0xd800..=0xdbff).contains(&high) || !(0xdc00..=0xdfff).contains(&low) {
         return None;
     }

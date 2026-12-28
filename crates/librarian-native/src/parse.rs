@@ -2523,6 +2523,7 @@ fn mine_with(
                 if !studio {
                     marks.push(leftward::Mark {
                         text: c,
+                        sign: None,
                         index: character.index(),
                         word: 0,
                     });
@@ -2614,6 +2615,7 @@ fn mine_with(
             if !studio {
                 marks.push(leftward::Mark {
                     text: glyph,
+                    sign: cipher.sign(character.index(), glyph),
                     index: character.index(),
                     word: words.len(),
                 });

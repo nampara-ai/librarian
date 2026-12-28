@@ -1,6 +1,7 @@
 //! Files that have only the numbers of the glyphs for a text. Many fonts put the
 //! first glyphs in the same order, which then tells the characters.
 use super::{PROVEN, program::Cage, sketch::Form, witness::formed};
+use unicode_normalization::UnicodeNormalization;
 
 /// The first glyph with a character, which is the blank.
 const FIRST: u32 = 3;
@@ -63,6 +64,12 @@ fn weigh(seen: &[Numbered], read: impl Fn(u32) -> Option<char>) -> (usize, usize
     verdicts.fold((0, 0), |(asked, wrong), good| {
         (asked + 1, wrong + usize::from(!good))
     })
+}
+
+/// Whether the drawings are those of the characters that a font has for them.
+pub fn borne(seen: &[Numbered], read: impl Fn(u32) -> Option<char>) -> bool {
+    let (asked, wrong) = weigh(seen, |number| read(number)?.to_string().nfkc().next());
+    wrong * 5 <= asked
 }
 
 /// Whether the numbers themselves are no characters of the text.
