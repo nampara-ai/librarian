@@ -1395,9 +1395,13 @@ fn assemble_bands(
             continue;
         }
         let course = &plan.courses[at];
-        let inks: Vec<(f32, f32)> = course
-            .parts
+        // Labels set beside each other at slightly different heights.
+        let close =
+            |other: &Course| (other.baseline - course.baseline).abs() < headings::CLOSE * plan.size;
+        let inks: Vec<(f32, f32)> = plan.courses[..head]
             .iter()
+            .filter(|c| close(c))
+            .flat_map(|c| &c.parts)
             .map(|p| (p.bbox.x, p.bbox.right()))
             .collect();
         let mut line: Vec<headings::Label> = Vec::with_capacity(course.parts.len());
@@ -1432,7 +1436,8 @@ fn assemble_bands(
             }
             None => vec![Names::Open; line.len()],
         };
-        goes_on[at] = headings::goes_on(&names);
+        let level = plan.courses[at + 1..head].first().is_some_and(close);
+        goes_on[at] = level || headings::goes_on(&names);
         for (label, name) in line.iter_mut().zip(names) {
             let wide = reach(ctx, &label.ink, plan.size, &inks, &plan.tracks);
             label.span = match name {

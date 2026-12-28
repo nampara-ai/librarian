@@ -5,6 +5,8 @@ use super::Rect;
 
 /// How far apart the lines of one heading stand at most, in type sizes.
 const PITCH: f32 = 1.3;
+/// Lines nearer to each other than this are one row, in type sizes.
+pub(super) const CLOSE: f32 = 0.8;
 /// How far from the middle of its columns a label may stand, in type sizes.
 const OFF: f32 = 0.8;
 
