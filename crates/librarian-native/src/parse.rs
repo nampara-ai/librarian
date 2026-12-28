@@ -525,7 +525,7 @@ pub fn readable(path: &Path) -> bool {
 
 /// Pages of a parse without an OCR engine on which an engine would have read
 /// something, one-based. The choice of regions is that of `parse_file_with_routing`.
-pub fn unread(input: &DocumentInput, selective: bool) -> Vec<u32> {
+pub fn wanting(input: &DocumentInput, selective: bool) -> Vec<u32> {
     let wanted = |page: &&PageInput| {
         let places = raster::placements(page, false, true).into_iter();
         let places: Vec<(Rect, bool)> = places

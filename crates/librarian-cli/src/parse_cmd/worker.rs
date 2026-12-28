@@ -388,7 +388,7 @@ impl Bench {
         )?;
         let engine = matches!(self.reader, Some(Some(_))) && !job.reduced;
         let unread = if self.settings.ocr.is_some() && parse::drawn(source) && !engine {
-            parse::unread(&parsed.input, self.settings.selective)
+            parse::wanting(&parsed.input, self.settings.selective)
         } else {
             Vec::new()
         };
