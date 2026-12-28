@@ -1,0 +1,76 @@
+{
+  "label_boxes": "f1cfec6ba650288dbd5e90fe6bedc3cea690e689e583a710d616c1346ac06769",
+  "queries": [],
+  "sources": {
+    "w0": {
+      "cuts": [
+        319,
+        402,
+        482
+      ],
+      "entity": "Clarivate PLC",
+      "joins": {},
+      "page": 42,
+      "sha256": "3282375d0a621ab9f1c0f15b78757d965c5d8d1d42e656c9ca502e19af2e2b5b",
+      "unit": "millions",
+      "url": "https://s25.q4cdn.com/545999524/files/doc_downloads/2026/02/Clarivate-2025-10-K-As-Filed.pdf",
+      "y": [
+        108,
+        695
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w1": {
+      "cuts": [
+        340,
+        416,
+        494
+      ],
+      "entity": "LCI Industries",
+      "joins": {
+        "28": 2,
+        "39": 2
+      },
+      "page": 42,
+      "sha256": "32546c18f034c6f4228af337be0afae5d119aa8c78e760a830e39fe274972618",
+      "unit": "thousands",
+      "url": "https://s24.q4cdn.com/983662463/files/doc_financials/annual/LCII-12-31-2025-10K-FINAL.pdf",
+      "y": [
+        117,
+        719
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w2": {
+      "cuts": [
+        390,
+        449,
+        498
+      ],
+      "entity": "Merchants Bancorp",
+      "joins": {},
+      "page": 135,
+      "sha256": "a28edba1b993129ca5797c1fb81ef19e6564c21967f3c4665acf397b29e328da",
+      "unit": "thousands",
+      "url": "https://s2.q4cdn.com/179412928/files/doc_financials/2026/Ar/Merchants-Bancorp-2025-Annual-Report.pdf",
+      "y": [
+        149,
+        470
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "9308cdb5c76bcdea39ae3c363d1a5addfd8cc1aa2d5a0deeeee84e3c7885a374"
+}

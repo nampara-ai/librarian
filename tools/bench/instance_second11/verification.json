@@ -1,0 +1,29 @@
+{
+  "checks": {
+    "carry": 6,
+    "closing": 9,
+    "fx_adjustments": 6,
+    "movement": 9,
+    "subtotals": 27
+  },
+  "counts": {
+    "w0": {
+      "amounts": 99,
+      "dash": 9,
+      "negative": 48,
+      "rows": 36
+    },
+    "w1": {
+      "amounts": 89,
+      "dash": 19,
+      "negative": 41,
+      "rows": 36
+    },
+    "w2": {
+      "amounts": 48,
+      "dash": 21,
+      "negative": 22,
+      "rows": 23
+    }
+  }
+}

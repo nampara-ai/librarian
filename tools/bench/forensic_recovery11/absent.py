@@ -81,6 +81,15 @@ def stub_at(n, stub, paper, edges, claimed):
     following = paper.lines[n + 1] if n + 1 < len(paper.lines) else []
     if not stub:
         if prior and adjacent(prior, line[0], prior[0].left, margin, paper, claimed):
+            # Amounts can be vertically centered against a two-line stub.
+            if (
+                following
+                and adjacent(following, line[0], prior[0].left, margin, paper, claimed)
+                and following[0].t[:1].islower()
+                and prior[-1].r > margin - pitch
+                and following[0].y - prior[0].y <= 1.5 * prior[0].em
+            ):
+                return prior + following
             return prior
         return []
     if prior and adjacent(prior, stub[0], stub[0].left, margin, paper, claimed):
@@ -111,7 +120,21 @@ def locate(table, rows, paper, words, claimed, stop):
     if not header:
         return
     anchors = {paper.which[i] for row in rows for c in row["cells"] for i in c["words"]}
-    for n in range(max(header) + 1, stop):
+    yield from explore(paper, words, claimed, edges, max(header) + 1, stop, anchors)
+
+
+def explore(paper, words, claimed, edges, start, stop, anchors):
+    # Enclose a lone figure with two other numeric baselines, even when
+    # the neighboring row was lost in the same proposal.
+    def strong(n):
+        if n in anchors:
+            return True
+        if not start <= n < stop:
+            return False
+        split = cash.parts(paper.lines[n], edges)
+        return bool(split and sum(bool(g) for g, _, _ in split[1]) >= 2)
+
+    for n in range(start, stop):
         line = paper.lines[n]
         if not line or any(
             w.i in claimed or paper.words[w.i].get("origin") != "native" for w in line
@@ -122,7 +145,7 @@ def locate(table, rows, paper, words, claimed, stop):
             continue
         stub, cells = split
         marked = [group for group, _, _ in cells if group]
-        if len(marked) < 2 and not (n - 1 in anchors and n + 1 in anchors):
+        if len(marked) < 2 and not (strong(n - 1) and strong(n + 1)):
             continue
         # An amount alongside printed dashes is evidence of a row. A dash
         # remains unvalued. An independent year run can open a new schedule.
@@ -135,6 +158,57 @@ def locate(table, rows, paper, words, claimed, stop):
         if not any(c.isalpha() for c in name) or DATE.search(name):
             continue
         yield census.key(name), p.ids(label), marked
+
+
+def orphaned(paper, words, claimed, known):
+    """Discover a lost grid without relying on any projected rows from it."""
+    runs = []
+    for n, line in enumerate(paper.lines):
+        yrs = [w for w in line if YEAR.fullmatch(w.t)]
+        if not 2 <= len(yrs) <= 8:
+            continue
+        if any(paper.words[w.i].get("origin") != "native" for w in yrs):
+            continue
+        if (
+            len({int(b.t) - int(a.t) for a, b in pairwise(yrs)}) != 1
+            or abs(int(yrs[1].t) - int(yrs[0].t)) != 1
+        ):
+            continue
+        step = min(b.x - a.x for a, b in pairwise(yrs))
+        if step < 3 * median(w.em for w in yrs):
+            continue
+        if any(w.i in claimed for w in yrs):
+            continue
+        runs.append((n, yrs, step))
+    for j, (n, yrs, step) in enumerate(runs):
+        if any(w.i in known for w in yrs):
+            continue
+        end = runs[j + 1][0] if j + 1 < len(runs) else len(paper.lines)
+        # Rebuild right edges from native digit positions. Each lane
+        # requires independent samples in the annual region.
+        groups = [[] for _ in yrs]
+        for line in paper.lines[n + 1 : end]:
+            if any(w.i in claimed for w in line):
+                continue
+            for w in line:
+                if w.x < yrs[0].x - step / 2 or not any(c.isdigit() for c in w.t):
+                    continue
+                value = p.parse(w.t) or (p.parse(w.t + ")") if w.t.startswith("(") else None)
+                if not value or value[0] is None or value[1] == "percent":
+                    continue
+                k = min(range(len(yrs)), key=lambda i: abs(w.x - yrs[i].x))
+                if abs(w.x - yrs[k].x) < step / 2:
+                    groups[k].append(w)
+        if min(map(len, groups)) < 2:
+            continue
+        edges = [median(w.r for w in group) for group in groups]
+        if min(b - a for a, b in pairwise(edges)) < 3 * median(w.em for w in yrs):
+            continue
+        found = list(explore(paper, words, claimed, edges, n + 1, end, set()))
+        # Several distinct aligned rows are needed. An index or prose
+        # paragraph can also contain a list of years.
+        if len({name for name, _, marks in found if len(marks) >= 2}) >= 3:
+            yield from found
 
 
 def scan(paper, rows, tables):
@@ -152,14 +226,14 @@ def scan(paper, rows, tables):
         line_ids = [paper.which[i] for col in meta["header_word_ids"] for g in col for i in g]
         if line_ids:
             starts[key] = min(line_ids)
+    known = {i for key in starts for col in tables[key]["header_word_ids"] for g in col for i in g}
+    yield from orphaned(paper, words, claimed, known)
     for key, start in starts.items():
         stop = min((v for v in starts.values() if v > start), default=len(paper.lines))
         yield from locate(tables[key], by_table[key], paper, words, claimed, stop)
 
 
 def audit(doc, idx, stats):
-    if not idx["rows"]:
-        return idx
     by_page = defaultdict(list)
     for r in idx["rows"]:
         by_page[r["page"]].append(r)
@@ -168,7 +242,9 @@ def audit(doc, idx, stats):
     additions = []
     for pg in doc["pages"]:
         number = pg["number"]
-        if number not in by_page or len(pg["words"]) > p.MAX_WORDS:
+        if len(pg["words"]) > p.MAX_WORDS or (
+            number not in by_page and sum(bool(YEAR.fullmatch(w["text"])) for w in pg["words"]) < 2
+        ):
             continue
         for name, ids, marks in scan(cash.custody.Paper(pg), by_page[number], idx["tables"]):
             if (number, tuple(ids)) in seen:

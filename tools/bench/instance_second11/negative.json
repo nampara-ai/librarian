@@ -1,0 +1,23 @@
+{
+  "controls": {
+    "n0": {
+      "financial_rows": 0,
+      "kind": "index",
+      "page": 72,
+      "printed_year_triples": 4,
+      "raster_sha256": "c1a38b96392c6f5af00526287f1144bfb434886df629f2d30d66d1f1c2cd0066",
+      "source_blake3": "50aa2aaf59aa2bfd2b1be2abe7649330bf6c22bbb572bed473bc326fd82439a5",
+      "word_hash": "3e71709508fb5cbf05bf814b166b67fce485bfdc9a2143bef603190d85017908"
+    },
+    "n1": {
+      "financial_rows": 0,
+      "kind": "prose",
+      "page": 87,
+      "printed_year_triples": 1,
+      "raster_sha256": "a77c8d2b11f636f6659c7ca00072cbb8b7dfdd53ab5b0614ffe1624d6d9da549",
+      "source_blake3": "1d3d00497e318875c3899152dd909b8f4ba99c59e9e29d5116b57b01a313485b",
+      "word_hash": "3744843cd6a630be4a2eadb9070f992cc5b9dcfc1a2eae83001cae0d9d90ccee"
+    }
+  },
+  "original_sha256": "a28edba1b993129ca5797c1fb81ef19e6564c21967f3c4665acf397b29e328da"
+}
