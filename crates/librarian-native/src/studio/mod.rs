@@ -223,12 +223,39 @@ pub struct Report {
     pub optical_workers: u8,
     pub reader: Option<Engine>,
     pub parser: parse::Timing,
+    pub stages_ms: ImportStages,
     pub elapsed_ms: u128,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("Import cancelled before publication")]
 pub struct ImportCancelled;
+
+/// Consecutive wall times for a published project. Differences of elapsed
+/// milestones make the integer values add up even for sub-millisecond work.
+#[derive(Default, Serialize)]
+pub struct ImportStages {
+    pub setup: u128,
+    pub snapshot: u128,
+    pub parse: u128,
+    pub project: u128,
+    pub validate: u128,
+    pub initialize: u128,
+    pub transcript: u128,
+    pub publish: u128,
+}
+
+struct ImportClock {
+    start: Instant,
+    elapsed_ms: u128,
+}
+
+impl ImportClock {
+    fn lap(&mut self) -> u128 {
+        let now = self.start.elapsed().as_millis().max(self.elapsed_ms);
+        now - std::mem::replace(&mut self.elapsed_ms, now)
+    }
+}
 
 struct PreparedImport {
     dir: tempfile::TempDir,
@@ -237,7 +264,8 @@ struct PreparedImport {
     reader: Option<Engine>,
     optical_workers: u8,
     parser: parse::Timing,
-    start: Instant,
+    clock: ImportClock,
+    stages: ImportStages,
     next: ImportBatch,
 }
 
@@ -305,12 +333,17 @@ impl Import<'_> {
         let check = || check_stop(stop);
         check()?;
         ensure!(parse::supported(self.source), "Choose a PDF file");
-        let start = Instant::now();
+        let mut clock = ImportClock {
+            start: Instant::now(),
+            elapsed_ms: 0,
+        };
         let pdfium = parse::pdfium(self.library, self.pdfium)?;
         check()?;
         let dir = storage::stage(self.output)?;
         check()?;
+        let setup = clock.lap();
         let (bytes, blake3) = storage::copy_source(self.source, &dir)?;
+        let snapshot_ms = clock.lap();
         check()?;
         let snapshot = dir.path().join("source.pdf");
         let pixels_only = self.ocr == Recognize::Scan;
@@ -365,6 +398,7 @@ impl Import<'_> {
             .context("Expected a source filename")?
             .to_string_lossy()
             .into_owned();
+        let parse_ms = clock.lap();
         let map = studio::project(
             Source {
                 name,
@@ -375,8 +409,17 @@ impl Import<'_> {
             parsed.document,
         );
         check()?;
+        let project = clock.lap();
         storage::validate(&map)?;
         check()?;
+        let stages = ImportStages {
+            setup,
+            snapshot: snapshot_ms,
+            parse: parse_ms,
+            project,
+            validate: clock.lap(),
+            ..ImportStages::default()
+        };
         Ok(PreparedImport {
             dir,
             map,
@@ -384,7 +427,8 @@ impl Import<'_> {
             reader: used,
             optical_workers,
             parser: parsed.timing,
-            start,
+            clock,
+            stages,
             next,
         })
     }
@@ -403,19 +447,23 @@ impl Import<'_> {
             reader,
             optical_workers,
             parser,
-            start,
+            mut clock,
+            mut stages,
             next,
         } = self.prepare(batch, stop, scan_workers, progress)?;
         let version = storage::initialize(&dir, &map)?;
+        stages.initialize = clock.lap();
         check_stop(stop)?;
         storage::check_readings(&map)?;
         let raw = studio::markdown(&map, Edition::Transcript, |_| None);
+        stages.transcript = clock.lap();
         fs::create_dir(dir.path().join("assets"))?;
         storage::seal(&dir, "raw.md", raw.as_bytes(), true)?;
         check_stop(stop)?;
         // Publication owns the outcome from here, including any parent sync error.
         storage::finish(dir, self.output)?;
         *batch = next;
+        stages.publish = clock.lap();
         Ok(Report {
             project: self.output.to_owned(),
             version,
@@ -429,7 +477,8 @@ impl Import<'_> {
             optical_workers,
             pixels_only: self.ocr == Recognize::Scan,
             parser,
-            elapsed_ms: start.elapsed().as_millis(),
+            stages_ms: stages,
+            elapsed_ms: clock.elapsed_ms,
         })
     }
 
