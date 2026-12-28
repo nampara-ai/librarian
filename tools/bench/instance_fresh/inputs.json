@@ -1,0 +1,224 @@
+{
+  "label_lock": "e1eedb7410130adb13f12ddf90133673dc0594cc98987d92ee40a4ca8d985eeb",
+  "lock": "73548df573aa1d654c578ee1851902292b0aa3f8523268fe4572597ab7112623",
+  "sources": {
+    "r000": {
+      "cuts": [
+        396,
+        454.7,
+        508.7
+      ],
+      "file": "f00.pdf",
+      "joins": {
+        "30": 2
+      },
+      "page": 133,
+      "sha256": "03b1e248ae8388d0b24e0c65925e298b2bc8f0b7ee72115f89ffacafdf170368",
+      "url": "https://s2.q4cdn.com/753234398/files/doc_downloads/2026/03/2025-Ally-Annual-Report.pdf",
+      "y": [
+        101,
+        572
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r001": {
+      "cuts": [
+        379.4,
+        450.6,
+        512.8
+      ],
+      "file": "f01.pdf",
+      "joins": {
+        "43": 2
+      },
+      "page": 65,
+      "sha256": "6f07e94338022ad962ed9816df4e3781f56fad72ffae5abe91bc4bf0da3a61eb",
+      "url": "https://s204.q4cdn.com/176394273/files/doc_financials/2025/ar/2025_Annual_Report_DIGITAL-01282026.pdf",
+      "y": [
+        73,
+        598
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r002": {
+      "cuts": [
+        377.2,
+        450.2,
+        505.7
+      ],
+      "file": "f02.pdf",
+      "joins": {},
+      "page": 82,
+      "sha256": "2e822bc26cd9a1e8d64c3ebcf808dba0341f4ffbcb1b5b053d6d5e7ec9fbd562",
+      "url": "https://s205.q4cdn.com/546844750/files/doc_financials/2025/q4/TFSL-FY25-SEPT-10K-FINAL-Clean.pdf",
+      "y": [
+        97,
+        714
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r003": {
+      "cuts": [
+        354.0,
+        424.6,
+        491.0
+      ],
+      "file": "f03.pdf",
+      "joins": {},
+      "page": 77,
+      "sha256": "ee919db6257c4842a8fbf84ed1be3d0dba214150d9373d1e7199008ade087959",
+      "url": "https://s203.q4cdn.com/110803960/files/doc_downloads/2026/05/454589_LGC-Flagstar-PROOF-FINAL_PM.pdf",
+      "y": [
+        107,
+        699
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r004": {
+      "cuts": [
+        429.2,
+        479.7,
+        528.4
+      ],
+      "file": "f04.pdf",
+      "joins": {
+        "39": 2
+      },
+      "page": 70,
+      "sha256": "8600cddb7bb6da77c5a1d879eb884b2928873cb2340faa2d119c761c52515818",
+      "url": "https://s205.q4cdn.com/618704162/files/doc_financials/2025/q4/AMP-2025-Form-10K.pdf",
+      "y": [
+        113,
+        669
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r005": {
+      "cuts": [
+        303.5,
+        438.2,
+        518.1
+      ],
+      "file": "f06.pdf",
+      "joins": {},
+      "page": 51,
+      "sha256": "72e0ed6c8119b294669077e4150e5f1992f7055002d8c9ff1dee2ff03d9e99a8",
+      "url": "https://s201.q4cdn.com/209924174/files/doc_financials/2025/q4/240cc0dc-023c-4b2a-a64b-e9299233775e.pdf",
+      "y": [
+        148,
+        548
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r006": {
+      "cuts": [
+        309.5,
+        432.3,
+        508.1
+      ],
+      "file": "f08.pdf",
+      "joins": {},
+      "page": 59,
+      "sha256": "24582febd1c6ac67340ac58629957b879f9702b5830b3fee744fa50a3409e667",
+      "url": "https://s1.q4cdn.com/276295446/files/doc_financials/2025/Otter-Tail-Corporation-2025-Annual-Report.pdf",
+      "y": [
+        121,
+        618
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r007": {
+      "cuts": [
+        364.2,
+        444.9,
+        501.9
+      ],
+      "file": "f09.pdf",
+      "joins": {
+        "41": 2
+      },
+      "page": 80,
+      "sha256": "216fb3a1029b5fc61c199345685fe9b6ebedfd78655e37856d6bb32cf9e9fa97",
+      "url": "https://s25.q4cdn.com/396928235/files/doc_financials/2025/q4/2025-10-K-FINAL.pdf",
+      "y": [
+        124,
+        655
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r008": {
+      "cuts": [
+        313.1,
+        431,
+        511
+      ],
+      "file": "f11.pdf",
+      "joins": {},
+      "page": 49,
+      "sha256": "5d1e91c34ce47bd36afbbb0a7b80e96f95d9f6f0fc2ccbab3da57e235d318e66",
+      "url": "https://s203.q4cdn.com/483587180/files/doc_financials/2025/ar/TSN-FY25-10K.pdf",
+      "y": [
+        131,
+        619
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "r009": {
+      "cuts": [
+        345.4,
+        421.0,
+        487.7
+      ],
+      "file": "f12.pdf",
+      "joins": {},
+      "page": 49,
+      "sha256": "ffcc6658bb141dbfc9a70c918f4f15d171f0434cec5d2c60481b9fab893b9941",
+      "url": "https://s21.q4cdn.com/596588259/files/doc_financials/2024/ar/Collateral_AR_2024_HighRes.pdf",
+      "y": [
+        146,
+        688
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  }
+}

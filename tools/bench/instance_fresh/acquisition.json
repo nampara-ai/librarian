@@ -1,0 +1,78 @@
+[
+  {
+    "url": "https://s2.q4cdn.com/753234398/files/doc_downloads/2026/03/2025-Ally-Annual-Report.pdf",
+    "file": "f00.pdf",
+    "id": "r000",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s204.q4cdn.com/176394273/files/doc_financials/2025/ar/2025_Annual_Report_DIGITAL-01282026.pdf",
+    "file": "f01.pdf",
+    "id": "r001",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s205.q4cdn.com/546844750/files/doc_financials/2025/q4/TFSL-FY25-SEPT-10K-FINAL-Clean.pdf",
+    "file": "f02.pdf",
+    "id": "r002",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s203.q4cdn.com/110803960/files/doc_downloads/2026/05/454589_LGC-Flagstar-PROOF-FINAL_PM.pdf",
+    "file": "f03.pdf",
+    "id": "r003",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s205.q4cdn.com/618704162/files/doc_financials/2025/q4/AMP-2025-Form-10K.pdf",
+    "file": "f04.pdf",
+    "id": "r004",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s2.q4cdn.com/462548525/files/doc_financials/2025/ar/DVN-2025-10-K-Annual-Report.pdf",
+    "file": "f05.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s201.q4cdn.com/209924174/files/doc_financials/2025/q4/240cc0dc-023c-4b2a-a64b-e9299233775e.pdf",
+    "file": "f06.pdf",
+    "id": "r005",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s203.q4cdn.com/782025361/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "file": "f07.pdf",
+    "outcome": "unreadable native text",
+    "sha256": "dd4c3c9af7bd8c93734162b10716e676d42847d83fa9f78cddc8f5071f599f9b"
+  },
+  {
+    "url": "https://s1.q4cdn.com/276295446/files/doc_financials/2025/Otter-Tail-Corporation-2025-Annual-Report.pdf",
+    "file": "f08.pdf",
+    "id": "r006",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s25.q4cdn.com/396928235/files/doc_financials/2025/q4/2025-10-K-FINAL.pdf",
+    "file": "f09.pdf",
+    "id": "r007",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s2.q4cdn.com/890585342/files/doc_financials/2024/ar/annual-report-2024/downloads/pdf/2024-annual-report.pdf",
+    "file": "f10.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s203.q4cdn.com/483587180/files/doc_financials/2025/ar/TSN-FY25-10K.pdf",
+    "file": "f11.pdf",
+    "id": "r008",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s21.q4cdn.com/596588259/files/doc_financials/2024/ar/Collateral_AR_2024_HighRes.pdf",
+    "file": "f12.pdf",
+    "id": "r009",
+    "outcome": "included"
+  }
+]
