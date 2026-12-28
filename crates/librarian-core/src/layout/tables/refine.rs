@@ -160,13 +160,25 @@ pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
                 }
             }
         }
-        if stacked == 0 || (stacked == 1 && members.len() > 2) {
+        // Every column holds an entry on every line.
+        let even = lines.len() >= 3
+            && members.len() >= 2
+            && members.len() as u32 == table.cols
+            && members.iter().all(|index| {
+                let words = &table.cells[*index].words;
+                let mut held: Vec<usize> =
+                    words.iter().map(|id| nearest(&lines, level(ctx, *id))).collect();
+                held.sort_unstable();
+                held.dedup();
+                held.len() == lines.len()
+            });
+        if !even && (stacked == 0 || (stacked == 1 && members.len() > 2)) {
             continue;
         }
         let marks: Vec<f32> = lines
             .iter()
             .zip(&votes)
-            .filter(|(_, votes)| **votes * 2 >= stacked)
+            .filter(|(_, votes)| even || **votes * 2 >= stacked)
             .map(|(line, _)| *line)
             .collect();
         let extra = marks.len().saturating_sub(1) as u32;

@@ -641,7 +641,8 @@ fn stacked(page: &PageInput, hs: &[Stroke], vs: &[Stroke]) -> bool {
             let held = whole.iter().filter(|l| l.2.contains(&col)).count();
             held >= 2 && held == whole.len()
         });
-        multiple += usize::from(numbered && whole.len() >= 2);
+        let level = whole.len() >= 3 && whole.len() == lines.len();
+        multiple += usize::from(numbered && whole.len() >= 2 || level);
     }
     multiple > 0 && 3 * multiple >= busy
 }
