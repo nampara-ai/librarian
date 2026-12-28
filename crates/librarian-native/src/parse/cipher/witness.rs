@@ -62,6 +62,13 @@ pub(super) fn formed(c: char, form: Form) -> Option<bool> {
     })
 }
 
+/// Whether a glyph is a digit of the Arabic scripts. Such fonts give it the code of
+/// the European digit as well, whose holes it does not have.
+fn eastern(texts: &[String]) -> bool {
+    let digit = |c| matches!(c, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}');
+    texts.iter().any(|text| single(text).is_some_and(digit))
+}
+
 /// Whether an outline shows the letters of a ligature: it stands on the line, is as
 /// high as a letter and has one stroke for each of them.
 fn joined(text: &str, sketch: &sketch::Sketch, cage: Cage) -> Option<bool> {
@@ -174,7 +181,9 @@ impl Typeface {
             }
         };
         if let Some(c) = single(text) {
-            hear(formed(c, sketch.form(glyph.cage)));
+            if !eastern(&glyph.texts) {
+                hear(formed(c, sketch.form(glyph.cage)));
+            }
             hear(borne(others, glyph.cage, &cells, c));
         } else {
             hear(joined(text, &sketch, glyph.cage));
@@ -187,7 +196,9 @@ impl Typeface {
             let Some(sketch) = sketches(&self.data, &[claimed.place]).pop()? else {
                 return Some(Vouch::Against);
             };
-            if formed(seen.claim, sketch.form(claimed.cage)) == Some(false) {
+            if !eastern(&claimed.texts)
+                && formed(seen.claim, sketch.form(claimed.cage)) == Some(false)
+            {
                 hear(Some(false));
             }
             outlines.push(sketch.raster(grown(glyph.cage)));
@@ -294,7 +305,7 @@ impl Typeface {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, exchanged, formed, joined, sketch::Sketch};
+    use super::{Form, eastern, exchanged, formed, joined, sketch::Sketch};
     use ttf_parser::OutlineBuilder;
 
     #[test]
@@ -307,6 +318,12 @@ mod tests {
         assert_eq!(formed('ä', form(2, 1)), Some(false));
         assert_eq!(formed('¼', form(2, 0)), Some(false));
         assert_eq!(formed('g', form(1, 2)), None);
+    }
+
+    #[test]
+    fn an_eastern_digit_need_not_have_the_holes_of_the_european_one() {
+        let texts = |set: &str| set.chars().map(String::from).collect::<Vec<_>>();
+        assert!(eastern(&texts("0٠۰")) && !eastern(&texts("0O")));
     }
 
     #[test]
