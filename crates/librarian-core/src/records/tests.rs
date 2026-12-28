@@ -191,3 +191,48 @@ fn stack_requires_independent_periods_and_numeric_body() {
     v["document"]["elements"][0]["cells"][5]["text"] = json!("(212)");
     assert_eq!(read(&v).header_rows, 0);
 }
+
+#[test]
+fn a_units_cell_a_printed_dash_and_a_lone_label_keep_the_amounts_beside_them() {
+    let rows = [
+        ["", "Revenue", "Expense"],
+        ["", "(in millions)", ""],
+        ["Regions", "", ""],
+        ["North", "$ —", "(3.1)"],
+        ["South", "12", "7"],
+    ];
+    let mut v = fixture(&rows);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    // The units are one cell under both headings.
+    cells.remove(5);
+    cells[4]["colspan"] = json!(2);
+    for c in &mut cells[3..5] {
+        c["header"] = json!(true);
+    }
+    let table = read(&v);
+    assert_eq!(table.columns[2].path, ["Expense", "(in millions)"]);
+    let amounts = |r: usize| {
+        let figures = json!(table.records[r].figures);
+        let figures = figures.as_array().unwrap().iter();
+        figures
+            .map(|f| (f["col"].clone(), f["decimal"].clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(amounts(3), [(json!(2), json!("-3.10"))]);
+    assert_eq!(
+        amounts(4),
+        [(json!(1), json!("12.00")), (json!(2), json!("7.00"))]
+    );
+    assert!(table.review.contains("inferred_section"));
+    assert_eq!(table.records[3].section_rows, [2]);
+    // The second half of a label printed on two lines is no section.
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells[8]["text"] = json!("and north");
+    let table = read(&v);
+    assert!(!table.review.contains("inferred_section"));
+    assert!(table.records[3].section_rows.is_empty());
+}

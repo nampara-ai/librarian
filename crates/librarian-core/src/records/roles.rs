@@ -561,6 +561,46 @@ fn measurement_sections(rows: &mut [Row], depth: usize, periods: &[bool]) -> boo
     changed
 }
 
+// A label alone on its row without bold type or a colon. It heads a section
+// when the next printed row is a row of data with a name of its own. A name
+// that begins in lower case, or a label that stops in the middle, is one
+// label printed on two lines.
+fn plain_sections(rows: &[Row], width: u32) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut above: Option<usize> = None;
+    for (i, row) in rows.iter().enumerate() {
+        match classify(row, width) {
+            Kind::Blank => continue,
+            Kind::Unresolved if written(row).count() == 1 => {
+                above = written(row)
+                    .next()
+                    .filter(|c| is_label(c) && ends(c))
+                    .map(|_| i);
+                continue;
+            }
+            Kind::Data
+                if written(row).next().is_some_and(|c| {
+                    is_label(c) && !c.text.trim().starts_with(char::is_lowercase)
+                }) && written(row).any(|c| c.col > 0 && number(&c.text)) =>
+            {
+                found.extend(above);
+            }
+            _ => {}
+        }
+        above = None;
+    }
+    found
+}
+
+fn ends(label: &Cell) -> bool {
+    let text = label.text.trim();
+    let open = |a, b| text.matches(a).count() > text.matches(b).count();
+    !title(text)
+        && !text.ends_with([',', ';', '-', '–', '—', '&', '/'])
+        && !open('(', ')')
+        && !open('[', ']')
+}
+
 pub(super) fn interpret(
     rows: &mut [Row],
     width: u32,
@@ -577,10 +617,16 @@ pub(super) fn interpret(
         _ => {}
     }
     let periods = calendar_labels(rows, depth, width);
+    let sections = plain_sections(&rows[depth..], width);
+    if !sections.is_empty() {
+        review.insert("inferred_section".into());
+    }
     let mut section = None;
     for (i, r) in rows.iter_mut().enumerate() {
         r.role = if i < depth {
             Kind::Header
+        } else if sections.contains(&(i - depth)) {
+            Kind::Section
         } else {
             classify(r, width)
         };

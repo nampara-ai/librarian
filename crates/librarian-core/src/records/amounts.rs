@@ -171,29 +171,41 @@ fn leaf_owners(columns: &[Column]) -> Vec<Option<[u32; 2]>> {
                 && group[0].path.last().is_some_and(|s| !s.trim().is_empty())
                 && group.iter().all(|c| &c.header_cells == path)
         });
-        // A single units cell can qualify several distinct headings
-        // immediately above it. Only accept a complete row of individual
-        // physical headings above this cell. In particular do not infer a
-        // divider across an incomplete group or join numbers across it.
+        // A single cell below several distinct headings, such as a line of
+        // units, qualifies each of them. Require a printed heading above
+        // every column of this cell. A column owns the heading that covers it
+        // alone; the columns under a shared one stay unowned. In particular do
+        // not infer a divider across a gap or join numbers across it.
         if owner.is_none()
             && group.len() > 1
-            && group[0].path.last().is_some_and(|text| unit(text))
+            && group[0]
+                .path
+                .last()
+                .is_some_and(|text| !text.trim().is_empty())
             && let Some((&bottom, above)) = path.split_last()
             && leaves.contains(&bottom)
             && let Some(&[row, _]) = above.last()
             && row + 1 == bottom[0]
-            && group.iter().all(|c| {
-                c.inferred_cells.is_empty()
-                    && c.header_cells
-                        .split_last()
-                        .is_some_and(|(_, parents)| parents.last() == Some(&[row, c.col]))
-                    && columns
-                        .get(c.col as usize + 1)
-                        .is_none_or(|next| !next.header_cells.contains(&[row, c.col]))
-            })
+            && group.iter().all(|c| c.inferred_cells.is_empty())
         {
-            result.extend(group.iter().map(|c| Some([row, c.col])));
-            continue;
+            // The heading printed over a column in the row above the cell.
+            let over = |c: &Column| {
+                let (_, parents) = c.header_cells.split_last()?;
+                parents.last().copied().filter(|h| h[0] == row)
+            };
+            let complete = group.iter().all(|c| over(c).is_some());
+            let owns = |c: &Column| {
+                over(c).filter(|h| {
+                    h[1] == c.col
+                        && columns
+                            .get(c.col as usize + 1)
+                            .is_none_or(|next| !next.header_cells.contains(h))
+                })
+            };
+            if complete {
+                result.extend(group.iter().map(owns));
+                continue;
+            }
         }
         result.resize(result.len() + group.len(), owner);
     }
@@ -227,6 +239,15 @@ pub(super) fn sign_at_edge(label: &str) -> bool {
     )
 }
 
+// "$ —" or "— %" is how a statement prints that there is no amount.
+fn nothing(text: &str) -> bool {
+    let rest = text
+        .strip_prefix(['$', '€', '£', '¥'])
+        .or_else(|| text.strip_suffix('%'))
+        .map(str::trim);
+    matches!(rest, Some("-" | "−" | "–" | "—"))
+}
+
 // Currency and balanced accounting parentheses can occupy adjacent cells.
 // A detached minus can equally be a placeholder for a different field.
 fn values(
@@ -256,6 +277,7 @@ fn values(
         let mut sign = false;
         let mut fragment = false;
         let mut last = None;
+        let mut nil = false;
         for c in group {
             let text = c.text.trim();
             if text.is_empty() {
@@ -268,10 +290,19 @@ fn values(
                 *ambiguous = true;
                 return (vec![], false);
             }
+            if nothing(text) {
+                complete = false;
+                nil = true;
+                valid &= number.is_none() && buffer.is_empty();
+                continue;
+            }
             let no_letters = !text.chars().any(char::is_alphabetic);
             let digits = no_letters && text.bytes().any(|b| b.is_ascii_digit());
+            // An amount that is complete in its cell has nothing to give to
+            // a neighbor, whatever its heading.
+            let whole = digits && amount(text.strip_suffix('%').unwrap_or(text)).is_some();
             let minus = text.contains(['-', '−']);
-            sign |= no_letters && (minus || text.contains(['(', ')']));
+            sign |= no_letters && !whole && (minus || text.contains(['(', ')']));
             fragment |=
                 no_letters && !digits && text.contains(['(', ')', '$', '£', '€', '¥', '%', '+']);
             if (digits && number.replace(c.col).is_some())
@@ -280,6 +311,7 @@ fn values(
                 // can be separate. amount() still checks their placement.
                 || (!digits && !text.chars().all(|c| matches!(c,'(' | ')' | '$' | '€' | '£' | '¥' | '%')))
                 || !valid
+                || nil
                 || !plain(c)
                 || last.is_some_and(|k| k != c.col)
                 || text.len() > 40
