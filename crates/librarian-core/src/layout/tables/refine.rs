@@ -718,6 +718,15 @@ fn continued_labels(ctx: &Ctx, table: &TableNode) -> bool {
         let a = ctx.word(up.words[0]);
         let b = ctx.word(down.words[0]);
         let size = a.size.min(b.size);
+        // OCR may infer a different weight for adjacent text. For
+        // native type a weight change argues against a wrapped label.
+        if a.origin == crate::layout::Origin::Native
+            && b.origin == crate::layout::Origin::Native
+            && let Some((top, bottom)) = ctx.font(up.words[0]).zip(ctx.font(down.words[0]))
+            && top.bold != bottom.bold
+        {
+            return false;
+        }
         if [a, b].iter().any(|w| {
             w.hidden
                 || w.reread
@@ -744,12 +753,13 @@ fn continued_labels(ctx: &Ctx, table: &TableNode) -> bool {
         let count = table
             .cells
             .iter()
-            .filter(|c| c.row == row && c.col > 0 && !c.words.is_empty())
+            .filter(|c| c.row == row && !c.words.is_empty())
             .filter(|c| {
+                // Wrapped stubs can begin a record above its amounts.
                 for id in &c.words {
                     body_y = body_y.min(ctx.word(*id).bbox.y);
                 }
-                amount(&content(ctx, &c.words))
+                c.col > 0 && amount(&content(ctx, &c.words))
             })
             .count();
         if count * 2 < n {

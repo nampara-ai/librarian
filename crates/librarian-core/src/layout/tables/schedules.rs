@@ -4,6 +4,7 @@
 use super::super::{
     Origin, RegionKind,
     geom::{median, merge_intervals, union_all},
+    text::word_baseline,
 };
 use super::{Ctx, Rect, TableCell, TableNode};
 
@@ -100,6 +101,17 @@ fn paired(
     let build = |section: &[Rect], words: &[Vec<u32>]| -> Option<TableNode> {
         let mut cells = Vec::new();
         for (row, (band, ids)) in section.iter().zip(words).enumerate() {
+            // A background can cover multiple records. This path only
+            // supports one aligned numeric line per body strip.
+            if row >= 2 {
+                let base = word_baseline(ctx.word(*ids.first()?));
+                if ids
+                    .iter()
+                    .any(|&id| (word_baseline(ctx.word(id)) - base).abs() > 0.5 * em)
+                {
+                    return None;
+                }
+            }
             let start = cells.len();
             let count = if row == 0 { 2 } else { cols };
             for c in 0..count {
@@ -135,6 +147,25 @@ fn paired(
                     continue;
                 }
                 if cell.words.is_empty() {
+                    return None;
+                }
+                // One wide value must not bridge an otherwise clear
+                // gutter and collapse two independent columns.
+                if cell.col > 0
+                    && row > 0
+                    && merge_intervals(
+                        cell.words
+                            .iter()
+                            .map(|&id| {
+                                let b = ctx.word(id).bbox;
+                                (b.x, b.right())
+                            })
+                            .collect(),
+                        0.8 * em,
+                    )
+                    .len()
+                        != 1
+                {
                     return None;
                 }
                 let bounds = union_all(cell.words.iter().map(|&id| ctx.word(id).bbox));
@@ -232,6 +263,29 @@ pub(in crate::layout) fn panels(ctx: &Ctx, available: &[bool]) -> Vec<(Rect, [Ta
                 .images
                 .iter()
                 .any(|img| img.intersection_area(&area) > 0.0)
+        {
+            continue;
+        }
+        // Every model box that the panel would displace must be fully
+        // accounted for. A pair at the top of a larger table is unsafe.
+        let displaced: Vec<_> = regions
+            .iter()
+            .filter(|r| {
+                let overlap = r.bbox.intersection_area(&area);
+                (r.tabular() && overlap > 0.5 * area.area().min(r.bbox.area()))
+                    || (r.kind == RegionKind::Picture && overlap > 0.5 * r.bbox.area())
+            })
+            .collect();
+        if displaced.len() > 8
+            || displaced.iter().any(|r| {
+                page.words
+                    .iter()
+                    .any(|w| r.bbox.contains_center(&w.bbox) && !area.contains_center(&w.bbox))
+                    || page
+                        .images
+                        .iter()
+                        .any(|b| b.intersection_area(&r.bbox) > 0.0)
+            })
         {
             continue;
         }
