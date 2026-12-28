@@ -1,0 +1,84 @@
+{
+  "inputs": {
+    "manifest.json": "73ea165fa31dbe1b7844409350819ddc828a6cbb989c5c737f939840687ea5e3",
+    "truth.json": "06bc7001d6db8b3f8e5c5b7f912473bfabc902e5b6d308c13335c028b939a931",
+    "controls.json": "b3936a008ab3839dbe523f7430d431cd79ee9e9d6f9b199a01b121ecffc5b212"
+  },
+  "pymupdf": "1.26.6",
+  "pypdfium2": "5.13.0",
+  "pdfium": "153.0.7999.0",
+  "pages": [
+    {
+      "id": "r009",
+      "page": 7,
+      "labels": 120,
+      "controls": 0,
+      "original_sha256": "d749d040f5c82428b3fff06593678813147229b3db8933868ee53e27b1d6bb5e",
+      "contents_sha256": "4c4204d7723a842a9c1b052768cc6156974def69fabe2bff58ffe1cf53d5f420",
+      "mupdf_rgb144_sha256": "7bc4fd2a1e7b928303a754b4f82f0e65f80294674d983af2c33213db1a5bf45f",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "cecf8241d72afca1fd788a3ebca14de67b5b3d037e14ae7092f346e840474f5d"
+    },
+    {
+      "id": "r024",
+      "page": 5,
+      "labels": 76,
+      "controls": 3,
+      "original_sha256": "b78517e708100162a3476db00ad6399160b148aa0b8454c4a597c733d9ad1812",
+      "contents_sha256": "9ecc824d03aa1a2794f5adb8d414641269256331783412d042a976340838ed46",
+      "mupdf_rgb144_sha256": "8c1a98ce74cde0cb2d75c22f02d5773520c7ba9eeb2335c6e98e6d8196eb71bf",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "72f950691a476146cdbbef4223b9a83ef9534bf5586d8e4c439480cecea16101"
+    },
+    {
+      "id": "r043",
+      "page": 20,
+      "labels": 52,
+      "controls": 0,
+      "original_sha256": "d534cdc2f5a8a628d65d6544a4af90ef498312becf5e350af91a5935bfcc406e",
+      "contents_sha256": "06252c34a1affbd1ce0c935ea80ca91e4584f2b4d403346e72afc794e719d04e",
+      "mupdf_rgb144_sha256": "896db06e653e1cc64a03f9e47f7652d6588a5a3e8f1f0a057427ba907bce8f61",
+      "size": [
+        1224,
+        1584
+      ],
+      "pdfium_bbox": [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      "height_flipped_to_local_delta": [
+        -0.0,
+        0.0
+      ],
+      "pdfium_rgb144_sha256": "5eb183f847f6a8a2fc217602a957e8d5dfbcb1af46ed1076f32eb40d7e06e113"
+    }
+  ]
+}

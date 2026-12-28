@@ -982,6 +982,9 @@ fn assemble(
     owners: &[Option<Owner>],
 ) -> Option<Amount> {
     let body = &row.pieces[pos];
+    if grid::crossed(row, pos) {
+        return None;
+    }
     let mut first = pos;
     let mut last = pos;
     let mut ownership = "unsigned";
@@ -1311,6 +1314,7 @@ pub(super) fn read(
                 && !matches!(g.raw, '\u{2013}' | '\u{2014}')
         })
         .map(|g| Glyph {
+            padded: g.padded,
             index: g.index,
             raw: g.raw,
             digit: g.digit,
@@ -1412,6 +1416,7 @@ mod tests {
         let mut row = Line {
             glyphs: (0..3)
                 .map(|index| Glyph {
+                    padded: false,
                     index,
                     raw: '-',
                     digit: None,
@@ -1584,6 +1589,7 @@ mod tests {
                 let count = if kind == Kind::Body { 2 } else { 1 };
                 for _ in 0..count {
                     glyphs.push(Glyph {
+                        padded: false,
                         index: glyphs.len(),
                         raw: ch,
                         digit: ch.is_ascii_digit().then_some(ch),
@@ -1641,6 +1647,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(index, p)| Glyph {
+                    padded: false,
                     index,
                     raw: if index == 0 { '£' } else { '4' },
                     digit: (index == 1).then_some('4'),
@@ -1692,6 +1699,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(index, p)| Glyph {
+                    padded: false,
                     index,
                     raw: if index == 0 { '-' } else { '5' },
                     digit: (index == 1).then_some('5'),
@@ -1727,6 +1735,7 @@ mod tests {
             .chars()
             .enumerate()
             .map(|(index, raw)| Glyph {
+                padded: false,
                 index,
                 raw,
                 digit: raw.is_ascii_digit().then_some(raw),

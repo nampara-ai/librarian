@@ -43,12 +43,20 @@ struct Change {
 }
 
 struct Glyph {
+    // Explicit source space immediately following this glyph.
+    padded: bool,
     index: usize,
     bbox: Rect,
     baseline: f32,
     em: f32,
     raw: char,
     digit: Option<char>,
+}
+
+fn isolated_padding(object: &str, raw: char) -> bool {
+    object
+        .strip_prefix(raw)
+        .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b == b' '))
 }
 
 impl Glyph {
@@ -476,13 +484,30 @@ fn inspect_page(
             return Ok(Vec::new());
         }
     }
-    let mut glyphs = Vec::new();
+    let mut glyphs: Vec<Glyph> = Vec::new();
+    // PDFium may reload the text page when reading an individual object.
+    // Bound this optional probe even on a pathological page.
+    let mut probes = 0;
     for c in chars.iter() {
         if !matches!(c.is_generated(), Ok(false))
             || unpainted(&c)
             || !c.angle_degrees().is_ok_and(|a| horizontal_text(a, cells))
         {
             continue;
+        }
+        if cells
+            && probes < 64
+            && let Some(prev) = glyphs.last_mut()
+            && prev.bbox.w >= 1.75 * prev.bbox.h
+            && c.unicode_char() == Some(' ')
+            && prev.index + 1 == c.index()
+        {
+            // A space inside a whole row or attached to a following
+            // amount says nothing about who owns the intervening dash.
+            probes += 1;
+            prev.padded = c
+                .text_object()
+                .is_ok_and(|t| isolated_padding(&t.text(), prev.raw));
         }
         let (Ok(b), Ok((ox, oy))) = (c.tight_bounds(), c.origin()) else {
             continue;
@@ -523,6 +548,7 @@ fn inspect_page(
             .copied()
             .or_else(|| raw.is_ascii_digit().then_some(raw));
         glyphs.push(Glyph {
+            padded: false,
             index,
             bbox,
             baseline,
@@ -699,6 +725,7 @@ mod tests {
     #[test]
     fn italic_overlap_is_contiguous_and_spaced_currency_is_separate() {
         let glyph = |index, x, raw: char| Glyph {
+            padded: false,
             index,
             raw,
             em: 12.,
@@ -725,6 +752,7 @@ mod tests {
             sy: 1.,
         };
         let mut g = Glyph {
+            padded: false,
             index: 0,
             bbox: Rect::new(2., 14., 6., 1.),
             raw: 'Q',

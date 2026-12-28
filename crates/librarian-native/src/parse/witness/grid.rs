@@ -246,6 +246,80 @@ fn registered(row: &Line, near: &[Line], i: usize) -> bool {
     signed >= 2 && plain >= 1
 }
 
+// A description may intrude into the printed amount in text-layer
+// coordinates. When the apparent intervening word precedes the mark
+// in source order, the word cannot certify an unsigned reading.
+pub(super) fn crossed(row: &Line, pos: usize) -> bool {
+    if pos < 2
+        || row.pieces[pos - 1].kind != Kind::Other
+        || !minus(row, pos - 2)
+        || row.rules[pos - 2..pos].iter().any(Option::is_some)
+    {
+        return false;
+    }
+    let mark = &row.glyphs[row.pieces[pos - 2].start];
+    let word = &row.pieces[pos - 1];
+    let first = &row.glyphs[row.pieces[pos].start];
+    (1..=2).contains(&first.index.saturating_sub(mark.index))
+        && row.glyphs[word.start..word.end]
+            .iter()
+            .all(|g| g.index < mark.index)
+}
+
+// PDFium may generate a space from a geometric gap. Count an actual
+// space in the source only, followed immediately by a contiguous value.
+fn padded(row: &Line, i: usize) -> bool {
+    if !prefix(row, i) {
+        return false;
+    }
+    let b = &row.pieces[i + 1];
+    let body = &row.glyphs[b.start..b.end];
+    let m = &row.glyphs[row.pieces[i].start];
+    m.padded
+        && body.len() >= 3
+        && m.index + 2 == body[0].index
+        && (m.em - body[0].em).abs() <= 0.1 * b.cap
+        && body.windows(2).all(|w| w[1].index == w[0].index + 1)
+}
+
+fn padded_column(row: &Line, near: &[Line], i: usize) -> bool {
+    if !padded(row, i) {
+        return false;
+    }
+    let x = row.pieces[i].bbox.cx();
+    let end = row.pieces[i + 1].bbox.right();
+    let cap = row.pieces[i + 1].cap;
+    let mut prev = f32::NEG_INFINITY;
+    let (mut signed, mut plain) = (0, 0);
+    for peer in near {
+        if (peer.baseline - row.baseline).abs() < cap || peer.baseline - prev < cap {
+            continue;
+        }
+        let Some(j) = at(peer, end, cap) else {
+            continue;
+        };
+        if peer.pieces.iter().any(|p| match p.kind {
+            Kind::Body => p.bbox.x < x + 0.5 * cap && p.bbox.right() > x - 0.5 * cap,
+            Kind::Mark('+') => (p.bbox.cx() - x).abs() < cap,
+            _ => false,
+        }) {
+            return false;
+        }
+        if !number(peer, j) {
+            continue;
+        }
+        if j > 0 && padded(peer, j - 1) && (peer.pieces[j - 1].bbox.cx() - x).abs() < 0.5 * cap {
+            signed += 1;
+        } else if j == 0 || peer.pieces[j - 1].bbox.right() < x - cap {
+            plain += 1;
+        } else {
+            continue;
+        }
+        prev = peer.baseline;
+    }
+    signed >= 1 && plain >= 2
+}
+
 pub(super) fn resolve(row: &Line, near: &[Line], owners: &mut [Option<Owner>]) {
     for i in 0..row.pieces.len() {
         if !matches!(owners[i], Some(Owner::Unresolved)) || !minus(row, i) {
@@ -263,6 +337,8 @@ pub(super) fn resolve(row: &Line, near: &[Line], owners: &mut [Option<Owner>]) {
             owners[i] = Some(Owner::Assigned(i + 1, "parallel"));
         } else if reversed_column(row, near, i) {
             owners[i] = Some(Owner::Assigned(i + 1, "reversed"));
+        } else if padded_column(row, near, i) {
+            owners[i] = Some(Owner::Assigned(i + 1, "padded"));
         }
     }
 }
@@ -290,6 +366,7 @@ mod tests {
                 let bbox = Rect::new(x + dx, y - 10., w, if s == "-" { 2. } else { 10. });
                 for ch in s.chars() {
                     row.glyphs.push(Glyph {
+                        padded: false,
                         index: row.glyphs.len(),
                         bbox,
                         baseline: y,
@@ -362,5 +439,50 @@ mod tests {
         assert!(reversed_column(&row, &peers, 0));
         peers[0].glyphs[0].index = 0;
         assert!(!reversed_column(&row, &peers, 0));
+    }
+
+    #[test]
+    fn explicit_padding_must_belong_to_the_isolated_mark() {
+        assert!(isolated_padding("V  ", 'V'));
+        assert!(isolated_padding("- ", '-'));
+        for object in ["-", " - ", "- 45", "item - ", "4 - 5", "V ", "-\t"] {
+            assert!(!isolated_padding(object, '-'));
+        }
+        fn sign_row(y: f32) -> Line {
+            let mut r = baseline(y, true);
+            r.glyphs[0].padded = true;
+            for g in &mut r.glyphs[1..] {
+                g.index += 1;
+            }
+            r
+        }
+        let mut row = sign_row(100.);
+        let mut peers = [sign_row(20.), baseline(40., false), baseline(60., false)];
+        assert!(padded_column(&row, &peers, 0));
+        peers[0].glyphs[0].padded = false;
+        assert!(!padded_column(&row, &peers, 0));
+        peers[0].glyphs[0].padded = true;
+        row.glyphs[2].index += 1;
+        assert!(!padded_column(&row, &peers, 0));
+        row.glyphs[2].index -= 1;
+        row.rules[0] = Some((55., 56.));
+        assert!(!padded_column(&row, &peers, 0));
+    }
+
+    #[test]
+    fn earlier_text_interleaved_with_a_sign_cannot_license_unsigned_digits() {
+        let mut row = baseline(100., true);
+        row.pieces[1].kind = Kind::Other;
+        row.pieces[2].kind = Kind::Body;
+        row.glyphs[0].index = 5;
+        for g in &mut row.glyphs[1..6] {
+            g.index -= 1;
+        }
+        assert!(crossed(&row, 2));
+        row.rules[1] = Some((118., 119.));
+        assert!(!crossed(&row, 2));
+        row.rules[1] = None;
+        row.glyphs[0].index = 0;
+        assert!(!crossed(&row, 2));
     }
 }

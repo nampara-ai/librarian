@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "id": "r009",
+      "url": "https://discover.trinitydc.edu/financial-faqs/wp-content/uploads/sites/85/2021/08/06-16-RPT-Trinity-College-Final.pdf",
+      "host": "discover.trinitydc.edu",
+      "sha256": "ade23a3d33b801363a8adfdb04f0bc6db8ce8f9438a441cd11c01def63338b72",
+      "pages": 33,
+      "size": 702082,
+      "label_page": 7
+    },
+    {
+      "id": "r024",
+      "url": "https://www.lions2s2.org/pdffiles/District%202S2%20Financials%2007-01-2024%20to%2006-30-2025.pdf",
+      "host": "lions2s2.org",
+      "sha256": "df39e64d3e865a63bc7bc459cdd70b0a0da0f77a2c5dbbd30dfa81218f41c6e5",
+      "pages": 20,
+      "size": 348364,
+      "label_page": 5
+    },
+    {
+      "id": "r043",
+      "url": "https://catch.org/wp-content/uploads/2025/06/FY-2024-Audited-Financial-Statements-CATCH.pdf",
+      "host": "catch.org",
+      "sha256": "fecdeebbedab1c5e26ceaefb6784324b8bbf2d685c300bd4f732abfcceb06fb0",
+      "pages": 22,
+      "size": 336436,
+      "label_page": 20
+    }
+  ]
+}
