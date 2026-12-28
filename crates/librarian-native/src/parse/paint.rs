@@ -237,38 +237,61 @@ fn confirmed(
     let h = (bottom - y) as i32;
     ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), limit());
     let pixels = (w as usize) * (h as usize);
-    let config = PdfRenderConfig::new()
-        .set_fixed_size(w, h)
-        .clip(0, 0, w, h)
-        .render_form_data(false)
-        .limit_render_image_cache_size(true)
-        .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
-    let mut view = || -> Result<blake3::Hash> {
-        check()?;
-        *remaining = remaining.checked_sub(pixels).with_context(limit)?;
-        let bitmap = page.render_with_config(&config)?;
+    enum Ink {
+        Visible,
+        Covered,
+        Uncertain,
+    }
+    let mut inspect = |background| -> Result<Ink> {
+        let config = PdfRenderConfig::new()
+            .set_clear_color(background)
+            .set_fixed_size(w, h)
+            .clip(0, 0, w, h)
+            .render_form_data(false)
+            .limit_render_image_cache_size(true)
+            .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
+        let mut view = || -> Result<blake3::Hash> {
+            check()?;
+            *remaining = remaining.checked_sub(pixels).with_context(limit)?;
+            let bitmap = page.render_with_config(&config)?;
+            ensure!(
+                bitmap.width() == w && bitmap.height() == h,
+                "Unexpected cover preview size"
+            );
+            Ok(blake3::hash(&bitmap.as_raw_bytes()))
+        };
+        let original = view()?;
+        let unchanged = without(page, &[run.object], &mut view)? == original;
+        let hidden = unchanged
+            && without(page, &run.fills, || {
+                let uncovered = view()?;
+                Ok(uncovered != original && without(page, &[run.object], &mut view)? != uncovered)
+            })?;
         ensure!(
-            bitmap.width() == w && bitmap.height() == h,
-            "Unexpected cover preview size"
+            view()? == original,
+            "The inspection view did not return to its original pixels"
         );
-        Ok(blake3::hash(&bitmap.as_raw_bytes()))
+        Ok(if !unchanged {
+            Ink::Visible
+        } else if hidden {
+            Ink::Covered
+        } else {
+            Ink::Uncertain
+        })
     };
-    let original = view()?;
-    let unchanged = without(page, &[run.object], &mut view)? == original;
-    let hidden = unchanged
-        && without(page, &run.fills, || {
-            let uncovered = view()?;
-            Ok(uncovered != original && without(page, &[run.object], &mut view)? != uncovered)
-        })?;
+    match inspect(PdfColor::WHITE)? {
+        Ink::Visible => return Ok(false),
+        Ink::Covered => return Ok(true),
+        Ink::Uncertain => {}
+    }
+    // Uncovering white text on unpainted paper still shows white. A
+    // contrasting backing can confirm a hold, never clear one. Both
+    // inspections draw from the same per-page pixel budget.
     ensure!(
-        view()? == original,
-        "The inspection view did not return to its original pixels"
-    );
-    ensure!(
-        !unchanged || hidden,
+        matches!(inspect(PdfColor::BLACK)?, Ink::Covered),
         "The covered text check was inconclusive. Inspect this PDF privately."
     );
-    Ok(hidden)
+    Ok(true)
 }
 
 // Only direct page objects are paired here. Nested and partial covers
