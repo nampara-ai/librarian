@@ -1351,16 +1351,25 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
 
     // 3. Whitespace segmentation of everything else.
-    let free: Vec<u32> = (0..total as u32)
+    let mut free: Vec<u32> = (0..total as u32)
         .filter(|id| available[*id as usize])
         .collect();
+    // The regions of the layout model name the head and the foot themselves.
+    let [head, foot] = [false, true].map(|foot| {
+        if paned {
+            Vec::new()
+        } else {
+            super::margin::row(ctx, &free, &atoms, foot)
+        }
+    });
+    free.retain(|id| !head.contains(id) && !foot.contains(id));
     let horizontal: Vec<Rect> = page
         .rules
         .iter()
         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
         .copied()
         .collect();
-    let nodes = if paned {
+    let mut nodes = if paned {
         super::panes::arrange(ctx, &panes, &free, atoms, &horizontal)
     } else {
         segment(
@@ -1371,6 +1380,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             learned.then_some(expected.as_slice()),
         )
     };
+    super::margin::place(ctx, &mut nodes, head, false);
+    super::margin::place(ctx, &mut nodes, foot, true);
 
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
@@ -1471,7 +1482,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     if !numbering.is_empty() {
         let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));
         let mut e = element(number, Role::Footer, bounds);
-        e.text = plain(ctx, &numbering);
+        let numbers: Vec<&str> = numbering.iter().map(|id| &*ctx.word(*id).text).collect();
+        e.text = numbers.join("\n");
         e.words = numbering;
         elements.push(e);
         flows.push(u32::MAX);

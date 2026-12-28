@@ -1,7 +1,11 @@
 //! What the font program embedded in a PDF file says about its own glyphs.
-use super::sketch::Sketch;
+use super::{
+    super::{outlines::Outlines, symbols},
+    cambria, signs,
+    sketch::Sketch,
+};
 use std::{collections::HashMap, ops::Range, sync::LazyLock};
-use ttf_parser::{GlyphId, OutlineBuilder, cff};
+use ttf_parser::{GlyphId, OutlineBuilder};
 use unicode_normalization::UnicodeNormalization;
 
 /// Left, bottom, right and top of a glyph in parts of its type size.
@@ -28,10 +32,16 @@ pub struct Glyph {
     whole: bool,
     /// The readings of the font's name and character table, the preferred one first.
     pub texts: Vec<String>,
+    /// The name is in no public list, so that no text layer can come from it.
+    pub own: bool,
+    /// The character that a program made up from the number in such a name.
+    pub coined: Option<char>,
 }
 
 pub struct Program {
     pub glyphs: Vec<Glyph>,
+    /// The numbers of the glyphs are known to tell their characters.
+    pub known: bool,
 }
 
 fn usable(c: char) -> bool {
@@ -132,7 +142,8 @@ fn table(data: &[u8], face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
     let tables = tables.flat_map(|cmap| cmap.subtables.into_iter());
     for table in tables.filter(|t| t.is_unicode()) {
         table.codepoints(|code| {
-            let Some(c) = char::from_u32(code).filter(|c| usable(*c)) else {
+            let sound = |c: &char| usable(*c) || symbols::thai(*c).is_some();
+            let Some(c) = char::from_u32(code).filter(sound) else {
                 return;
             };
             if let Some(GlyphId(id)) = table.glyph_index(code) {
@@ -142,6 +153,17 @@ fn table(data: &[u8], face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
                 }
             }
         });
+    }
+    // Icons have the same private codes.
+    let thai = found
+        .values()
+        .flatten()
+        .any(|c| ('\u{e01}'..='\u{e5b}').contains(c));
+    for known in found.values_mut() {
+        known.retain(|c| thai || symbols::thai(*c).is_none());
+        for c in known.iter_mut() {
+            *c = symbols::thai(*c).unwrap_or(*c);
+        }
     }
     found
 }
@@ -246,42 +268,41 @@ pub fn mend(data: &mut [u8]) {
 }
 
 impl Program {
-    pub fn read(data: &[u8]) -> Option<Self> {
+    pub fn read(data: &[u8], title: &str) -> Option<Self> {
+        let font = Outlines::of(data)?;
+        let em = font.em();
+        let codes = match &font {
+            Outlines::Table(face) => table(data, face),
+            _ => HashMap::new(),
+        };
+        let known = matches!(font, Outlines::Table(_)) && cambria::numbered(title, font.len());
         let mut glyphs = Vec::new();
-        if let Ok(face) = ttf_parser::Face::parse(data, 0) {
-            let em = f32::from(face.units_per_em());
-            let codes = table(data, &face);
-            for id in 0..face.number_of_glyphs().min(MOST_GLYPHS) {
-                let mut extent = Extent::new();
-                let whole = face.outline_glyph(GlyphId(id), &mut extent).is_some();
-                if let Some(cage) = extent.cage(em) {
-                    let texts = readings(face.glyph_name(GlyphId(id)), codes.get(&id));
-                    glyphs.push(Glyph {
-                        place: id,
-                        cage,
-                        whole,
-                        texts,
-                    });
-                }
-            }
-        } else {
-            let table = cff::Table::parse(data)?;
-            let em = 1.0 / table.matrix().sx.abs().max(1e-6);
-            for id in 0..table.number_of_glyphs().min(MOST_GLYPHS) {
-                let mut extent = Extent::new();
-                let whole = table.outline(GlyphId(id), &mut extent).is_ok();
-                if let Some(cage) = extent.cage(em) {
-                    let texts = readings(table.glyph_name(GlyphId(id)), None);
-                    glyphs.push(Glyph {
-                        place: id,
-                        cage,
-                        whole,
-                        texts,
-                    });
-                }
+        for place in 0..font.len().min(MOST_GLYPHS) {
+            let mut extent = Extent::new();
+            let whole = font.draw(place, &mut extent);
+            if let Some(cage) = extent.cage(em) {
+                let own = font.name(place).and_then(|name| signs::read(name, title));
+                let number = known.then(|| cambria::read(place)).flatten();
+                glyphs.push(Glyph {
+                    place,
+                    cage,
+                    whole,
+                    own: own.is_some(),
+                    coined: font.name(place).and_then(signs::coined),
+                    texts: match own {
+                        Some(text) => vec![text],
+                        None => {
+                            let mut texts = readings(font.name(place), codes.get(&place));
+                            if let Some(c) = number {
+                                texts.insert(0, c.into());
+                            }
+                            texts
+                        }
+                    },
+                });
             }
         }
-        (!glyphs.is_empty()).then_some(Self { glyphs })
+        (!glyphs.is_empty()).then_some(Self { glyphs, known })
     }
 
     /// The glyphs whose outline has the measured extent, the nearest first. An
@@ -315,25 +336,14 @@ impl Program {
 
 /// The outlines of glyphs.
 pub fn sketches(data: &[u8], places: &[u16]) -> Vec<Option<Sketch>> {
-    if let Ok(face) = ttf_parser::Face::parse(data, 0) {
-        let em = f32::from(face.units_per_em());
-        let draw = |place: &u16| {
-            let id = GlyphId(*place);
-            let mut sketch = Sketch::new(em);
-            face.outline_glyph(id, &mut sketch).map(|_| sketch)
-        };
-        places.iter().map(draw).collect()
-    } else if let Some(table) = cff::Table::parse(data) {
-        let em = 1.0 / table.matrix().sx.abs().max(1e-6);
-        let draw = |place: &u16| {
-            let id = GlyphId(*place);
-            let mut sketch = Sketch::new(em);
-            table.outline(id, &mut sketch).ok().map(|_| sketch)
-        };
-        places.iter().map(draw).collect()
-    } else {
-        Vec::new()
-    }
+    let Some(font) = Outlines::of(data) else {
+        return Vec::new();
+    };
+    let draw = |place: &u16| {
+        let mut sketch = Sketch::new(font.em());
+        font.draw(*place, &mut sketch).then_some(sketch)
+    };
+    places.iter().map(draw).collect()
 }
 
 pub fn single(text: &str) -> Option<char> {
@@ -381,7 +391,17 @@ fn plain(c: char) -> char {
 }
 
 /// PDFium turns brackets around in text that runs from right to left.
-const BRACKETS: [&str; 6] = ["()", "[]", "{}", "<>", "«»", "‹›"];
+const BRACKETS: [&str; 8] = ["()", "[]", "{}", "<>", "≤≥", "≪≫", "«»", "‹›"];
+
+/// The sign that stands for a comparison in a line that runs the other way.
+pub fn mirrored(sign: char) -> Option<char> {
+    const PAIRS: [(char, char); 3] = [('<', '>'), ('≤', '≥'), ('≪', '≫')];
+    PAIRS.iter().find_map(|(one, other)| match sign {
+        _ if sign == *one => Some(*other),
+        _ if sign == *other => Some(*one),
+        _ => None,
+    })
+}
 
 /// Whether a claimed character is a fair transcription of the glyph's text.
 pub fn akin(claim: char, text: &str) -> bool {

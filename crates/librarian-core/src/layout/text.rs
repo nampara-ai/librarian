@@ -124,6 +124,42 @@ pub(crate) fn solid(left: &str, right: &str) -> bool {
     }
 }
 
+/// Whether a line ends inside a term: with a slash or a dash directly after a
+/// letter or digit, or with a hyphen after a digit. Lines from right to left are
+/// left alone, because their numbers run the other way.
+fn runs_on(left: &str, right: &str) -> bool {
+    let leftward = |c: char| matches!(c, '\u{590}'..='\u{8ff}');
+    let mut ends = left.chars().rev();
+    let sign = ends.next();
+    let Some(before) = ends.next().filter(|c| c.is_alphanumeric()) else {
+        return false;
+    };
+    let inner = match sign {
+        Some('/' | '–' | '—') => true,
+        Some(sign) => hyphen_char(sign) && before.is_numeric(),
+        None => false,
+    };
+    inner
+        && right.starts_with(char::is_alphanumeric)
+        && !left.contains(leftward)
+        && !right.contains(leftward)
+}
+
+#[test]
+fn a_term_goes_on_after_a_sign_at_the_line_end() {
+    for (left, right) in [("4/22/", "2025"), ("1939–", "1945"), ("555-", "0142")] {
+        assert!(runs_on(left, right), "{left} {right}");
+    }
+    for (left, right) in [
+        ("/", "or"),
+        ("and/", "(or"),
+        ("–", "then"),
+        ("ב21-", "בינואר"),
+    ] {
+        assert!(!runs_on(left, right), "{left} {right}");
+    }
+}
+
 /// A word that ends with a hyphen directly after a letter.
 pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
     let mut chars = text.chars().rev();
@@ -461,7 +497,7 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
     // Symbol and dingbat fonts map their bullets into the private-use area.
     let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}');
-    let marker_end = if symbol || "•◦▪▫‣⁃●○■□–—-*·➢►▶✓✔❖◆◇➤☐☑☒".contains(first)
+    let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒".contains(first)
     {
         first.len_utf8()
     } else {
@@ -683,6 +719,15 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     }
 }
 
+/// Whether a word begins with the raised number of a note and goes on with the
+/// note itself. The mass number of an isotope stands before one or two letters.
+fn opens_a_note(text: &str, first: Script, end: usize) -> bool {
+    let (mark, rest) = text.split_at(end);
+    first == Script::Raised
+        && !mark.contains(char::is_alphabetic)
+        && rest.chars().take_while(|c| c.is_alphabetic()).count() > 2
+}
+
 fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, Script)> {
     let end = word.text.len();
     if whole != Script::Level || word.scripts.is_empty() {
@@ -731,6 +776,51 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }
 
+#[test]
+fn a_raised_number_before_a_note_is_no_part_of_its_first_word() {
+    assert!(opens_a_note("1Department", Script::Raised, 1));
+    assert!(!opens_a_note("18F-FDG", Script::Raised, 2));
+    assert!(!opens_a_note("1Department", Script::Level, 1));
+}
+
+/// First parts that English sets off with a hyphen before a word of its own.
+const PREFIXES: [&str; 10] = [
+    "anti", "co", "ex", "mid", "multi", "non", "post", "pre", "self", "semi",
+];
+
+/// Whether no program that divides words at line ends could have set the hyphen.
+fn compound(left: &str, right: &str, english: bool) -> bool {
+    let (head, tail) = (core_token(left), core_token(right));
+    let last = head.rsplit(hyphen_char).next().unwrap_or(&head);
+    // Capitals do not turn into small letters inside a word, as in `PCR-based`.
+    let stem = left.trim_end_matches(hyphen_char);
+    if stem.ends_with(char::is_uppercase) || last.chars().nth(1).is_none() {
+        return true;
+    }
+    // Malay repeats words, also within a longer one.
+    let ends = tail.char_indices().map(|(at, c)| at + c.len_utf8());
+    let repeated = ends.skip(3).any(|end| last.ends_with(&tail[..end]));
+    if repeated || (last == tail && tail.chars().nth(2).is_some()) {
+        return true;
+    }
+    let next = tail.split(hyphen_char).next().unwrap_or(&tail);
+    let inner = head.len() > last.len() && (last.len() < 3 || recognized(last));
+    english && recognized(next) && (inner || PREFIXES.contains(&last))
+}
+
+#[test]
+fn a_hyphen_that_no_program_sets_stays_at_the_line_end() {
+    for (left, right) in [("PCR-", "based"), ("e-", "mail"), ("masing-", "masing")] {
+        assert!(compound(left, right, false), "{left}{right}");
+    }
+    for (left, right) in [("agent-to-", "agent"), ("non-", "gas")] {
+        assert!(compound(left, right, true), "{left}{right}");
+    }
+    for (left, right) in [("mass-pro-", "duced"), ("Hobo-", "ken"), ("enter-", "tain")] {
+        assert!(!compound(left, right, true), "{left}{right}");
+    }
+}
+
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
 /// a compound, `false` removes it as a typesetter's word break.
 pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
@@ -765,7 +855,7 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
             return true;
         }
     }
-    !stats.hyphenating
+    !stats.hyphenating || compound(left, right, stats.english)
 }
 
 fn english_evidence(vocab: &HashSet<String>) -> usize {
@@ -966,7 +1056,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             out.text.truncate(cut);
                             out.hyphens_removed += 1;
                         }
-                    } else if !solid(&left.text, &word.text) {
+                    } else if !solid(&left.text, &word.text) && !runs_on(&left.text, &word.text) {
                         separator = " ";
                     }
                 }
@@ -991,6 +1081,9 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 next.script = script;
                 if run.as_ref().is_none_or(|(s, _)| *s != next) {
                     close(&mut run, out.text.len(), &mut out.spans);
+                    if word_index == 0 && opens_a_note(&word.text, first.1, range.start) {
+                        out.text.push(' ');
+                    }
                     run = Some((next, out.text.len() as u32));
                 }
                 out.text.push_str(&word.text[range]);

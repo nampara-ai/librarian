@@ -19,7 +19,7 @@ pub enum Vouch {
 
 /// Whether an outline has as many parts and holes as a character. Asked only of
 /// those that keep their form in nearly every typeface.
-fn formed(c: char, form: Form) -> Option<bool> {
+pub(super) fn formed(c: char, form: Form) -> Option<bool> {
     let mut letter = None;
     let mut accent = None;
     for part in c.nfd() {
@@ -59,6 +59,24 @@ fn formed(c: char, form: Form) -> Option<bool> {
         '÷' | '…' => form == (3, 0),
         '¼' | '½' | '¾' => form.0 >= 3,
         _ => return None,
+    })
+}
+
+/// Whether a glyph is a digit of the Arabic scripts. Such fonts give it the code of
+/// the European digit as well, whose holes it does not have.
+fn eastern(texts: &[String]) -> bool {
+    let digit = |c| matches!(c, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}');
+    texts.iter().any(|text| single(text).is_some_and(digit))
+}
+
+/// Whether an outline shows the letters of a ligature: it stands on the line, is as
+/// high as a letter and has one stroke for each of them.
+fn joined(text: &str, sketch: &sketch::Sketch, cage: Cage) -> Option<bool> {
+    let slim = |c| matches!(c, 'f' | 'i' | 'j' | 'l' | 't');
+    let letters = text.chars().filter(|c| slim(*c)).count();
+    (letters > 1 && letters == text.chars().count()).then(|| {
+        let [_, low, _, high] = cage;
+        (-0.35..0.1).contains(&low) && high > 0.5 && sketch.strokes(cage) == letters
     })
 }
 
@@ -163,8 +181,12 @@ impl Typeface {
             }
         };
         if let Some(c) = single(text) {
-            hear(formed(c, sketch.form(glyph.cage)));
+            if !eastern(&glyph.texts) {
+                hear(formed(c, sketch.form(glyph.cage)));
+            }
             hear(borne(others, glyph.cage, &cells, c));
+        } else {
+            hear(joined(text, &sketch, glyph.cage));
         }
         let mut outlines = vec![cells];
         // The font has its own drawing of the claimed character. It must be sound
@@ -174,7 +196,9 @@ impl Typeface {
             let Some(sketch) = sketches(&self.data, &[claimed.place]).pop()? else {
                 return Some(Vouch::Against);
             };
-            if formed(seen.claim, sketch.form(claimed.cage)) == Some(false) {
+            if !eastern(&claimed.texts)
+                && formed(seen.claim, sketch.form(claimed.cage)) == Some(false)
+            {
                 hear(Some(false));
             }
             outlines.push(sketch.raster(grown(glyph.cage)));
@@ -191,7 +215,7 @@ impl Typeface {
             }
             // The boxes of characters from a replacement text are made up, and may
             // equal that of any glyph. Only the page itself then tells.
-            let usable = !astray(seen.claim) && (seen.claim != ' ' || looked);
+            let usable = !astray(seen.claim) && !glyph.own && (seen.claim != ' ' || looked);
             if self.trusted == Some(Trust::Exceptions) && usable && view.is_none() {
                 return Some(Vouch::Unproven);
             }
@@ -200,7 +224,7 @@ impl Typeface {
         // that it agrees with, and for the letters that it has itself.
         let verdict = match self.trusted == Some(Trust::Exceptions) {
             true if !replaced => verdict.or(Some(true)),
-            true if plausible(seen.claim, text) => verdict.or(Some(false)),
+            true if !glyph.own && plausible(seen.claim, text) => verdict.or(Some(false)),
             _ => verdict,
         };
         verdict.map(|good| if good { Vouch::For } else { Vouch::Against })
@@ -265,11 +289,14 @@ impl Typeface {
             if let Some(text) = named {
                 seen.finding = Finding::Refuted(text.into());
                 seen.vouched = Some(Vouch::For);
+                seen.several = false;
             } else if unproven {
                 seen.finding = Finding::Silent;
             }
         }
-        match agreed * 2 > asked {
+        // Of a name that the file cannot know, only a contradiction would count.
+        let own = self.sightings.iter().any(|seen| self.own(seen));
+        match agreed * 2 > asked || (asked == 0 && own) {
             true => Vouch::For,
             false => Vouch::Neither,
         }
@@ -278,7 +305,8 @@ impl Typeface {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, exchanged, formed};
+    use super::{Form, eastern, exchanged, formed, joined, sketch::Sketch};
+    use ttf_parser::OutlineBuilder;
 
     #[test]
     fn a_letter_without_its_dot_is_no_letter() {
@@ -290,6 +318,28 @@ mod tests {
         assert_eq!(formed('ä', form(2, 1)), Some(false));
         assert_eq!(formed('¼', form(2, 0)), Some(false));
         assert_eq!(formed('g', form(1, 2)), None);
+    }
+
+    #[test]
+    fn an_eastern_digit_need_not_have_the_holes_of_the_european_one() {
+        let texts = |set: &str| set.chars().map(String::from).collect::<Vec<_>>();
+        assert!(eastern(&texts("0٠۰")) && !eastern(&texts("0O")));
+    }
+
+    #[test]
+    fn a_ligature_has_a_stroke_for_each_letter() {
+        let mut two = Sketch::new(1.0);
+        for left in [0.1, 0.4] {
+            two.move_to(left, 0.0);
+            two.line_to(left + 0.1, 0.0);
+            two.line_to(left + 0.1, 0.7);
+            two.line_to(left, 0.7);
+            two.close();
+        }
+        let cage = [0.1, 0.0, 0.5, 0.7];
+        assert_eq!(joined("ff", &two, cage), Some(true));
+        assert_eq!(joined("ffi", &two, cage), Some(false));
+        assert_eq!(joined("st", &two, cage), None);
     }
 
     #[test]

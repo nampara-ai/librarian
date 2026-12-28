@@ -10,10 +10,12 @@ mod facsimile;
 mod forms;
 mod frames;
 mod illustrations;
+mod indic;
 mod ink;
 mod leftward;
 mod level;
 mod operators;
+mod outlines;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
@@ -29,6 +31,7 @@ mod standby;
 mod supplementary;
 pub(crate) mod symbols;
 mod transcript;
+mod type1;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
@@ -54,6 +57,7 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+use unicode_normalization::char::{compose, is_combining_mark};
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct Timing {
@@ -1155,6 +1159,20 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
 }
 
 /// Whether a digit stands next to a character, with or without blanks between.
+/// Whether a stroke is drawn over the next character and not over the one before.
+fn strikes_next(chars: &PdfPageTextChars<'_>, index: usize) -> bool {
+    let sides = |at: usize| {
+        let bounds = chars.get(at).ok()?.tight_bounds().ok()?;
+        Some((bounds.left().value, bounds.right().value))
+    };
+    let Some((left, right)) = sides(index) else {
+        return false;
+    };
+    let middle = (left + right) / 2.0;
+    let over = |at: usize| sides(at).is_some_and(|(left, right)| left < middle && middle < right);
+    over(index + 1) && !index.checked_sub(1).is_some_and(over)
+}
+
 fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     const REACH: usize = 3;
     let read = |at: usize| chars.get(at).ok()?.unicode_char();
@@ -2390,6 +2408,8 @@ fn mine_with(
             });
         }
         let mut current: Option<Pending> = None;
+        // The gaps between letters without a blank, with the line of each.
+        let mut gaps: Vec<(u32, f32)> = Vec::new();
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
                 cells.push(spacing::Cell {
@@ -2433,8 +2453,11 @@ fn mine_with(
                 });
             }
         };
-        let mut signs = chars.iter().filter_map(|c| c.unicode_char());
-        let accents = match !studio && signs.any(accents::spacing) {
+        let some = |wanted: fn(char) -> bool| {
+            let mut signs = chars.iter().filter_map(|c| c.unicode_char());
+            !studio && signs.any(wanted)
+        };
+        let accents = match some(accents::mark) {
             true => accents::joined(chars.iter().map(|c| {
                 let bounds = c.tight_bounds().ok().map(&to_rect);
                 let read = match cipher.at(c.index()) {
@@ -2446,7 +2469,19 @@ fn mine_with(
             })),
             false => HashMap::new(),
         };
+        let spoken = match some(indic::leads) {
+            true => indic::spoken(chars.iter().map(|c| indic::Glyph {
+                index: c.index(),
+                text: match cipher.at(c.index()) {
+                    Some(better) => better.text.into(),
+                    None => c.unicode_char().into_iter().collect(),
+                },
+                bounds: c.tight_bounds().ok().map(&to_rect),
+            })),
+            false => HashMap::new(),
+        };
         let mut after_accent = false;
+        let mut struck = false;
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
@@ -2472,6 +2507,19 @@ fn mine_with(
                 c = text.next().unwrap_or(c);
                 tail = text.as_str();
                 mend = better.into();
+            } else if cipher.blank(character.index()) {
+                c = ' ';
+            } else if !studio && c.is_whitespace() && cipher.hides(character.index()) {
+                c = char::REPLACEMENT_CHARACTER;
+            }
+            if let Some(text) = spoken.get(&character.index()) {
+                let mut text = text.chars();
+                let Some(first) = text.next() else {
+                    // It is read behind the letter that is drawn after it.
+                    text_chars += 1;
+                    continue;
+                };
+                (c, tail) = (first, text.as_str());
             }
             // A generated blank behind such an accent only shows that it was
             // drawn out of turn.
@@ -2494,10 +2542,31 @@ fn mine_with(
                 }
                 None => {}
             }
+            // TeX strikes a sign out before it draws it, and sets the foot of `↦`
+            // before its arrow.
+            if c == '\u{338}' && strikes_next(&chars, character.index()) {
+                text_chars += 1;
+                struck = true;
+                continue;
+            }
+            if struck && !c.is_whitespace() {
+                struck = false;
+                match compose(c, '\u{338}') {
+                    Some(whole) => c = whole,
+                    None => tail = "\u{338}",
+                }
+            }
+            if c == '→' && current.as_ref().is_some_and(|p| p.text.ends_with('↦')) {
+                text_chars += 1;
+                continue;
+            }
             // Mac OS gave the code of the old currency sign to the euro sign. PDF
             // files from there still name the old sign and draw the new one.
             if c == '¤' && beside_number(&chars, character.index()) {
                 c = '€';
+            }
+            if let Some(picture) = cipher.picture(character.index(), c) {
+                c = picture;
             }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
@@ -2518,7 +2587,7 @@ fn mine_with(
                     continue;
                 }
             }
-            if symbols::private(c)
+            if ('\u{e000}'..='\u{f8ff}').contains(&c)
                 && let Some(known) = symbols::decoded(&character.font_name(), c)
             {
                 c = known;
@@ -2548,6 +2617,7 @@ fn mine_with(
                 if !studio {
                     marks.push(leftward::Mark {
                         text: c,
+                        sign: None,
                         index: character.index(),
                         word: 0,
                     });
@@ -2619,10 +2689,16 @@ fn mine_with(
             let cell = character.loose_bounds().map(&to_rect).ok();
             if let (Some(p), Some(cell)) = (current.as_ref(), cell.as_ref())
                 && !p.rotated
-                && cell.x - p.cell_right > 0.1 * size.max(1.0)
                 && cell.overlap_y(&p.bbox) > 0.0
             {
-                flush(&mut current, &mut words, line);
+                let gap = (cell.x - p.cell_right) / size.max(1.0);
+                // The dots that lead to a number stand apart in any type.
+                if c.is_alphabetic() && p.text.ends_with(char::is_alphabetic) {
+                    gaps.push((line, gap));
+                }
+                if gap > 0.1 {
+                    flush(&mut current, &mut words, line);
+                }
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = if soft || marker { '-' } else { c };
@@ -2633,6 +2709,7 @@ fn mine_with(
             if !studio {
                 marks.push(leftward::Mark {
                     text: glyph,
+                    sign: cipher.sign(character.index(), glyph),
                     index: character.index(),
                     word: words.len(),
                 });
@@ -2655,16 +2732,27 @@ fn mine_with(
                         weight.map(|w| std::mem::discriminant(&w)),
                     )
                 });
-                let key = (character.font_name(), slanted, traced, look);
+                // Different fonts of a file can share one name.
+                let own = cipher.face_at(character.index());
+                let key = ((character.font_name(), slanted, traced, look), own);
                 match font_index.get(&key) {
                     Some(id) => *id,
                     None => {
+                        let face = (!studio).then(|| face::measure(character)).flatten();
+                        let known = font_index.iter().filter(|((other, _), id)| {
+                            *other == key.0 && face::alike(&faces[**id as usize], &face)
+                        });
+                        let twin = known.map(|(_, id)| *id).min();
+                        if let Some(id) = twin {
+                            font_index.insert(key, id);
+                            return id;
+                        }
                         let id = fonts.len() as u32;
-                        let mut font = font_flags(&key.0, character);
+                        let mut font = font_flags(&key.0.0, character);
                         font.italic |= slanted;
                         font.bold |= traced;
                         fonts.push(font);
-                        faces.push((!studio).then(|| face::measure(character)).flatten());
+                        faces.push(face);
                         font_index.insert(key, id);
                         id
                     }
@@ -2687,9 +2775,11 @@ fn mine_with(
             }
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
-                // glyph describes it.
+                // letter or digit describes it, or the first behind a small number.
                 Some(p) => {
                     p.last = own.unwrap_or(p.last);
+                    let first = !p.text.contains(char::is_alphanumeric)
+                        || p.runs.iter().all(|run| run.1 <= 0.82 * size);
                     p.small_digit_end = (glyph.is_ascii_digit() && size <= 0.8 * p.size)
                         .then(|| character.index() + 1);
                     if p.runs.last().is_none_or(|(_, height, level)| {
@@ -2698,14 +2788,17 @@ fn mine_with(
                     }) {
                         p.runs.push((p.text.len() as u32, size, foot));
                     }
-                    if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
-                    {
+                    if !studio && glyph.is_alphanumeric() && first {
                         p.font = font_of(&character, &mut fonts);
                     }
                     p.text.push(glyph);
                     p.text.push_str(tail);
                     p.mend += mend;
-                    p.cell_right = cell_right;
+                    // A combining mark stands over the letter and does not end it.
+                    p.cell_right = match is_combining_mark(c) {
+                        true => p.cell_right.max(cell_right),
+                        false => cell_right,
+                    };
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
                     p.hyphen = soft;
@@ -2767,13 +2860,16 @@ fn mine_with(
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
-            spacing::mend(&mut words, &cells, |first| {
+            let typed = |first: usize| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
                     c.unicode_char().is_some_and(char::is_whitespace)
                         && matches!(c.is_generated(), Ok(false))
                 })
-            });
+            };
+            spacing::mend(&mut words, &mut cells, typed);
+            spacing::close(&mut words, &mut cells, &gaps, typed);
+            symbols::letter_bullets(&mut words, &fonts);
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {

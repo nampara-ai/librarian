@@ -53,6 +53,46 @@ impl Sketch {
         fill(edges, side, side)
     }
 
+    /// The bullet that the outline is: a filled disc or square above the line.
+    pub fn bullet(&self, cage: Cage) -> Option<char> {
+        let [left, low, right, high] = cage;
+        let (wide, tall) = (right - left, high - low);
+        if low < 0.1 || wide < 0.15 || (wide / tall - 1.0).abs() > 0.08 {
+            return None;
+        }
+        let cells = self.raster(cage);
+        let half = SIDE as f32 / 2.0;
+        let (mut disc, mut square) = (0.0, 0.0);
+        for (at, cell) in cells.iter().enumerate() {
+            let from = |step: usize| step as f32 + 0.5 - half;
+            let inside = half - from(at % SIDE).hypot(from(at / SIDE)) + 0.5;
+            disc += (cell - inside.clamp(0.0, 1.0)).abs();
+            square += 1.0 - cell;
+        }
+        let few = 0.03 * cells.len() as f32;
+        match () {
+            () if disc < few => Some('•'),
+            () if square < few => Some('▪'),
+            () => None,
+        }
+    }
+
+    /// How many strokes stand side by side in the lower half, above the feet.
+    pub fn strokes(&self, cage: Cage) -> usize {
+        const FINE: usize = 64;
+        let cells = self.filled(cage, FINE);
+        let rows = cells
+            .chunks_exact(FINE)
+            .skip(FINE * 11 / 20)
+            .take(FINE * 3 / 10);
+        let runs = rows.map(|row| row.chunk_by(|a, b| (*a > 0.4) == (*b > 0.4)));
+        let mut counts: Vec<usize> = runs
+            .map(|runs| runs.filter(|run| run[0] > 0.4).count())
+            .collect();
+        counts.sort_unstable();
+        counts[counts.len() / 2]
+    }
+
     /// The number of separate parts of the glyph and of the holes it encloses.
     pub fn form(&self, cage: Cage) -> Form {
         const FINE: usize = 64;
@@ -272,4 +312,24 @@ impl OutlineBuilder for Sketch {
             self.line(self.start);
         }
     }
+}
+
+#[test]
+fn a_disc_and_a_square_above_the_line_are_bullets() {
+    let drawn = |corners: usize, low: f32| {
+        let mut sketch = Sketch::new(1.0);
+        for at in 0..corners {
+            let turn = (at as f32 + 0.5) / corners as f32 * std::f32::consts::TAU;
+            let reach = 0.2 / (std::f32::consts::PI / corners as f32).cos();
+            let (x, y) = (0.2 + reach * turn.cos(), low + 0.2 + reach * turn.sin());
+            match at {
+                0 => sketch.move_to(x, y),
+                _ => sketch.line_to(x, y),
+            }
+        }
+        sketch.close();
+        sketch.bullet([0.0, low, 0.4, low + 0.4])
+    };
+    assert_eq!((drawn(48, 0.2), drawn(4, 0.2)), (Some('•'), Some('▪')));
+    assert_eq!((drawn(48, 0.0), drawn(8, 0.2)), (None, None));
 }

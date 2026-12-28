@@ -1697,3 +1697,20 @@ fn a_missing_partial_rule_preserves_values_in_each_record() {
         );
     });
 }
+
+#[test]
+fn the_foot_of_a_page_does_not_stand_between_its_columns() {
+    let mut words = Vec::new();
+    let prose = [
+        "the", "members", "of", "the", "board", "met", "twice", "and",
+    ];
+    for row in 0..40 {
+        let y = 90.0 + row as f32 * 12.0;
+        line(&mut words, &prose, 60.0, y, 10.0);
+        line(&mut words, &prose, 330.0, y, 10.0);
+    }
+    line(&mut words, &["2", "Annual", "Report"], 60.0, 750.0, 8.0);
+    let page = document(vec![page(1, words)]);
+    let last = page.elements.last().expect("the page has text");
+    assert_eq!(last.text, "2 Annual Report");
+}

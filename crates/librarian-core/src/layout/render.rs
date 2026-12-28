@@ -149,38 +149,49 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     let html = setting.html() || tags;
     let core_text = core;
     let core = setting.write(core);
-    let enclose = |text: String, tag: &str, mark: &str| {
-        if html {
-            format!("<{tag}>{text}</{tag}>")
-        } else {
-            format!("{mark}{text}{mark}")
-        }
-    };
     // A fixed-width face can still carry a deletion, a link or a script.
     // Put the code delimiters inside the marks so they remain effective.
     let raised = span.superscript && script_text(&core);
     let lowered = span.subscript && script_text(&core);
     let core = if span.code {
-        enclose(core, "code", "`")
+        enclosed(core, "code", "`", html)
     } else {
         core
     };
-    let mut piece = if raised {
+    let script = raised || lowered;
+    let piece = if raised {
         format!("<sup>{core}</sup>")
     } else if lowered {
         format!("<sub>{core}</sub>")
     } else {
         core
     };
-    if span.strikeout {
-        piece = enclose(piece, "s", "~~");
+    let piece = marked(span, piece, setting, html, script);
+    match span.link.as_ref() {
+        Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
+        Some(uri) => linked(&piece, core_text, uri, setting),
+        None => piece,
     }
-    if !raised && !lowered {
+}
+
+fn enclosed(text: String, tag: &str, mark: &str, html: bool) -> String {
+    if html {
+        format!("<{tag}>{text}</{tag}>")
+    } else {
+        format!("{mark}{text}{mark}")
+    }
+}
+
+fn marked(span: &Span, mut piece: String, setting: Setting, html: bool, script: bool) -> String {
+    if span.strikeout {
+        piece = enclosed(piece, "s", "~~", html);
+    }
+    if !script {
         if span.italic {
-            piece = enclose(piece, "i", "*");
+            piece = enclosed(piece, "i", "*", html);
         }
         if span.bold && setting != Setting::Heading {
-            piece = enclose(piece, "b", "**");
+            piece = enclosed(piece, "b", "**", html);
         }
     }
     if span.underline && span.link.is_none() {
@@ -189,11 +200,30 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     if span.highlight {
         piece = format!("<mark>{piece}</mark>");
     }
-    match span.link.as_ref() {
-        Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
-        Some(uri) => linked(&piece, core_text, uri, setting),
-        None => piece,
+    piece
+}
+
+/// How many spans are one marked phrase with raised or lowered parts inside.
+fn same_marks(text: &str, spans: &[Span]) -> usize {
+    let script = |span: &Span| span.superscript || span.subscript;
+    let marks = |span: &Span| {
+        let plain = span.link.is_none() && span.change.is_none() && !span.code;
+        let line = (span.underline, span.strikeout, span.highlight);
+        plain.then_some((span.bold, span.italic, line))
+    };
+    let whole = marks(&spans[0]).filter(|marks| *marks != Default::default());
+    if whole.is_none() || script(&spans[0]) {
+        return 1;
     }
+    let run = spans.windows(2).take_while(|pair| {
+        let gap = text.get(pair[0].end as usize..pair[1].start as usize);
+        marks(&pair[1]) == whole && gap.is_some_and(|gap| gap.trim().is_empty())
+    });
+    let run = 1 + run.count();
+    1 + spans[..run]
+        .iter()
+        .rposition(|span| !script(span))
+        .unwrap_or(0)
 }
 
 fn same_link(text: &str, spans: &[Span]) -> usize {
@@ -283,7 +313,8 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
             }
             continue;
         }
-        let joined = same_link(text, &spans[at..]);
+        let marks = same_marks(text, &spans[at..]);
+        let joined = same_link(text, &spans[at..]).max(marks);
         let last = &spans[at + joined - 1];
         at += joined;
         let (start, end) = (
@@ -320,14 +351,28 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                     linked(&dressed(whole, &inner, from, setting), core, uri, setting)
                 }
                 None => {
-                    let piece = wrapped(span, core, setting, false);
+                    let whole = |html: bool| {
+                        if marks == 1 {
+                            return wrapped(span, core, setting, html);
+                        }
+                        let inner: Vec<Span> = spans[at - marks..at]
+                            .iter()
+                            .map(|span| Span {
+                                start: span.start,
+                                end: span.end,
+                                superscript: span.superscript,
+                                subscript: span.subscript,
+                                ..Span::default()
+                            })
+                            .collect();
+                        let from = start + lead;
+                        let inner = dressed(&text[..from + core.len()], &inner, from, setting);
+                        marked(span, inner, setting, html, false)
+                    };
+                    let piece = whole(false);
                     let clash = piece.starts_with(['*', '~', '`'])
                         && piece.chars().next() == out.chars().last();
-                    if clash {
-                        wrapped(span, core, setting, true)
-                    } else {
-                        piece
-                    }
+                    if clash { whole(true) } else { piece }
                 }
             };
             out.push_str(&piece);
@@ -741,7 +786,7 @@ pub fn markdown_with_locations(
     let mut tight = false;
     let mut before: Option<&Element> = None;
     let mut skip_until = 0usize;
-    let mut nest: Vec<u8> = Vec::new();
+    let mut nest: Vec<Item> = Vec::new();
     let mut sequence = Vec::with_capacity(document.elements.len());
     let figures = if options.reading_edition {
         &document.reading_figures[..]
@@ -869,16 +914,14 @@ pub fn markdown_with_locations(
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
+        let mut indent = String::new();
         if element.role == Role::ListItem {
-            let level = element.level.unwrap_or(1);
-            while nest.last().is_some_and(|open| *open >= level) {
-                nest.pop();
-            }
-            nest.push(level);
+            let item = Item::after(&mut nest, element.level.unwrap_or(1), text);
+            indent = " ".repeat(nest.iter().map(Item::width).sum());
+            nest.push(item);
         } else {
             nest.clear();
         }
-        let indent = "  ".repeat(nest.len().saturating_sub(1));
         let piece = match element.role {
             Role::Title => format!("# {}", body(0).trim()),
             Role::Heading => format!(
@@ -895,7 +938,12 @@ pub fn markdown_with_locations(
                 } else {
                     list_marker(text).unwrap_or(0)
                 };
-                format!("{indent}- {}", body(from))
+                match nest.last().and_then(|item| item.label.as_ref()) {
+                    Some(label) => {
+                        format!("{indent}{label} {}", body(list_marker(text).unwrap_or(0)))
+                    }
+                    None => format!("{indent}- {}", body(from)),
+                }
             }
             Role::Code => format!("```\n{text}\n```"),
             Role::Table => table(element, options, |row, column, cell_index| {
@@ -975,8 +1023,11 @@ pub fn markdown_with_locations(
             _ => body(0),
         };
         let piece = match element.role {
-            Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
-            Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
+            Role::ListItem => {
+                let width = nest.last().map_or(2, Item::width);
+                piece.replace('\n', &format!("  \n{indent}{}", " ".repeat(width)))
+            }
+            Role::Paragraph | Role::Caption | Role::Footer => piece.replace('\n', "  \n"),
             _ => piece,
         };
         if joining {
@@ -1021,8 +1072,70 @@ pub fn markdown_with_locations(
     out
 }
 
+/// An open item of a list and the items it stands in.
+struct Item {
+    level: u8,
+    /// The printed number with its sign, when Markdown counts to the same number.
+    label: Option<String>,
+}
+
+impl Item {
+    /// The item that follows the open ones, which it closes down to its level.
+    fn after(open: &mut Vec<Item>, level: u8, text: &str) -> Self {
+        let mut last = None;
+        while open.last().is_some_and(|item| item.level >= level) {
+            last = open.pop().filter(|item| item.level == level);
+        }
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        let number = |label: &str| label[..label.len() - 1].parse::<u32>().ok();
+        let label = text.get(..digits + 1).filter(|label| {
+            let counted = last.as_ref().and_then(|item| item.label.as_deref());
+            digits > 0
+                && (digits == 1 || !label.starts_with('0'))
+                && label.ends_with(['.', ')'])
+                && list_marker(text).is_some()
+                && counted.is_none_or(|before| {
+                    before[before.len() - 1..] != label[digits..]
+                        || number(label) == number(before).map(|n| n + 1)
+                })
+        });
+        Self {
+            level,
+            label: label.map(str::to_owned),
+        }
+    }
+
+    /// How far the text of the item is set in.
+    fn width(&self) -> usize {
+        self.label.as_ref().map_or(2, |label| label.len() + 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_numbered_item_is_ordered_when_markdown_counts_to_its_number() {
+        let mut open = Vec::new();
+        let mut labels = Vec::new();
+        for (level, text) in [
+            (1, "3. Safety"),
+            (2, "a. Gloves"),
+            (1, "4. Storage"),
+            (1, "7. Disposal"),
+            (1, "8. Contact"),
+            (1, "2019. A year"),
+        ] {
+            let item = super::Item::after(&mut open, level, text);
+            labels.push(item.label.clone());
+            open.push(item);
+        }
+        let known = |label: &str| Some(label.to_owned());
+        assert_eq!(
+            labels,
+            [known("3."), None, known("4."), None, known("8."), None]
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -1068,6 +1181,31 @@ mod tests {
         ] {
             assert!(text.contains(kept), "{text}");
         }
+    }
+
+    #[test]
+    fn a_raised_part_does_not_end_the_marks_around_it() {
+        let span = |start, end, superscript| Span {
+            start,
+            end,
+            italic: true,
+            superscript,
+            ..Span::default()
+        };
+        let spans = [span(0, 2, false), span(2, 4, true), span(5, 13, false)];
+        assert_eq!(
+            dressed("(1st Request)", &spans, 0, Setting::Prose),
+            "*(1<sup>st</sup> Request)*"
+        );
+        assert_eq!(
+            dressed(
+                "word1 plain",
+                &[span(0, 4, false), span(4, 5, true)],
+                0,
+                Setting::Prose
+            ),
+            "*word*<sup>1</sup> plain"
+        );
     }
 
     #[test]
