@@ -80,12 +80,27 @@ fn beside(
             .flat_map(|c| c.words.iter().copied())
             .filter(|&id| within(ctx.word(id).bbox.cy()))
             .collect();
-        if words.is_empty() || words.iter().any(|&id| own[id as usize] || !free(id)) {
+        if words
+            .iter()
+            .any(|&id| own[id as usize] || !free(id) || ctx.word(id).rotated)
+            || words.is_empty()
+        {
             continue;
         }
         let ink = union_all(words.iter().map(|&id| ctx.word(id).bbox));
         let right = ink.x >= table.bbox.right() - 1.0;
         if !right && ink.right() > table.bbox.x + 1.0 {
+            continue;
+        }
+        // A picture or a wide gap between them: the text belongs elsewhere.
+        let gap = if right {
+            (table.bbox.right(), ink.x)
+        } else {
+            (ink.right(), table.bbox.x)
+        };
+        let between = Rect::from_edges(gap.0, ink.y, gap.1.max(gap.0), ink.bottom());
+        let pictured = ctx.page.images.iter().any(|r| r.intersection_area(&between) > 0.0);
+        if pictured || between.w > 0.5 * table.bbox.w {
             continue;
         }
         let mut rows: Vec<usize> = words.iter().map(|&id| row(ctx.word(id).bbox.cy())).collect();

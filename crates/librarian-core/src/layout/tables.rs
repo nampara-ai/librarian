@@ -264,9 +264,19 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
     if filled < 2 || cells.len() < 2 {
         return None;
     }
-    // A grid whose text sits in very few cells is chart scaffolding.
+    // A grid whose text sits in very few cells is chart scaffolding, unless
+    // that text names the rows or the columns: then it is a sheet to fill in.
     if cells.len() >= 12 && filled * 5 < cells.len() {
-        return None;
+        let named = |of: fn(&TableCell) -> u32, all: u32| {
+            (0..all).any(|line| {
+                let own: Vec<&TableCell> = cells.iter().filter(|c| of(c) == line).collect();
+                let named = own.iter().filter(|c| !c.words.is_empty()).count();
+                own.len() >= 3 && 5 * named >= 4 * own.len()
+            })
+        };
+        if grid.ambiguous || !(named(|c| c.row, grid.rows) || named(|c| c.col, grid.cols)) {
+            return None;
+        }
     }
     Some(TableNode {
         bbox: match extra_left {

@@ -959,7 +959,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 !(learned
                     && table.crowded(ctx)
                     && fields.iter().any(|field| {
-                        field.bbox.intersection_area(&grid.bbox) > 0.8 * grid.bbox.area()
+                        field.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
                     }))
             })
         {
