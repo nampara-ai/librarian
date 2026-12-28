@@ -283,6 +283,41 @@ The records of annual reports were compared with the annotations of FinTabNet.c,
 
 **Bare years as sections.** A row that holds only "2017" can head the rows below it. In the annual reports 262 amounts in 5 tables would gain from such a rule. Among 5,183 tables from web pages one such row exists, and it does head the rows below. Among 317 tables of our kept set four exist, and none of them does. The rule was left out.
 
+## Words read inside a picture, 2026-12-28
+
+A diagram whose words were read by OCR stood as loose lines in the running text, with its picture at the top of the page. On pages without the layout model such an image is now a picture that holds its words, unless it carries a table, dense text or type that the file prints over it (304a493).
+
+| Odd half of opendataloader-bench, 100 pages | Before | After |
+| --- | --- | --- |
+| Headings | 0.8866 | 0.8925 |
+| Reading order | 0.9279 | 0.9291 |
+| Tables | 0.9715 | 0.9715 |
+
+Five pages change and none loses. The benchmark did not show the fault of the first version: it also took printed type into the picture, on 13 of 95 web pages with images. That was seen only by reading pages outside the benchmark. With the check that removed it, 44 of the 95 pages change. Of ten that were read, nine are better and one is mixed.
+
+**Failed: three quarters read.** The check leaves an image alone if any word on it is printed type. Images that hold both kinds fall into two groups by the share of their ink that was read, so a limit of three quarters looked better. It moved no benchmark figure and changed four of the 95 web pages, two for the better and two for the worse: a report lost its title into the picture, and a page number became picture text. It was dropped.
+
+## Threads that wait, 2026-12-28
+
+ONNX Runtime keeps the threads of a model busy while they wait for work. Since bb2309a they sleep. Five scans and five native pages, OCR and all models, one worker, both programs by turns, order reversed in the second round, load 16 to 22 on four cores:
+
+| Per page | Round | Before | After |
+| --- | --- | --- | --- |
+| Processor time | 1 | 7.65 s | 5.28 s |
+| Processor time | 2 | 8.08 s | 5.10 s |
+| Wall time | 1 | 24.5 s | 31.0 s |
+| Wall time | 2 | 34.4 s | 18.5 s |
+
+A third less processor time, and the results are the same byte for byte. Wall time shows no clear difference, and an idle machine was not measured. The 8-bit layout model alone took 2.65 s of processor time per page before and 0.88 s after.
+
+## The page layout model: its cost and its two files, 2026-12-28
+
+Section 7.18 of `docs/PARSING_FOUNDATION.md` has the figures. In short:
+
+* **PP-DocLayoutV4 is slower than Heron**, by about 30 % of the structure stage. The cheap levers are used up. Threads sleep now. The input is fixed at 800 by 800 pixels in both published files. Treating denormal numbers as zero changes nothing, 0.90 s of processor time either way. An output that the parser never reads costs about 2 %. No single operator stands out. A profile by the clock seemed to show slow ones, but on a busy machine that only shows where the process waited.
+* **The 8-bit file loses a little.** On 428 pages of DocLayNet with regions marked by people: 0.0045 less F1 per page, standard error 0.0028. On the development half: 0.0051 less on `layout`, standard error 0.0029, and 0.0029 less on `layout2`, standard error 0.0025. All three point the same way, so a small loss is likely. It is not a shift that a limit could correct: the scores differ by chance around zero, and text turns into headings as often as headings into text. The file was kept by a rule set before the count was complete: go back if the loss reaches twice its standard error.
+* **The number of workers stays.** Ten scans with OCR and all models, five rounds: two workers were 0.7 to 1.5 times as fast as one, four workers 0.9 to 1.8 times. Four gained only while the machine was calmer. Peak memory 1.4, 2.2 and 3.2 GB.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
