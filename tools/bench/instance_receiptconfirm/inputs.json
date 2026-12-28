@@ -1,0 +1,118 @@
+{
+  "acquisition": "instance_dots9/acquisition.json",
+  "label_boxes": "b4040ae37b03985d58ad59417cb311b6b41e31f21617a0eaaa6edb4c3a76a81c",
+  "queries": [
+    {
+      "absent": "q3",
+      "label": "Dividends paid",
+      "present": "q2",
+      "row": 30
+    },
+    {
+      "absent": "q2",
+      "label": "Distributions paid",
+      "present": "q3",
+      "row": 30
+    }
+  ],
+  "selection": [
+    103,
+    61,
+    69
+  ],
+  "sources": {
+    "q0": {
+      "cuts": [
+        350,
+        427,
+        495
+      ],
+      "entity": "Columbia Banking System, Inc. and Subsidiaries",
+      "joins": {},
+      "page": 85,
+      "sha256": "3e2b076c38363c5b1977ed35160f00a65f9c7fb03ee37424728f08cf39c6d9a4",
+      "unit": "millions",
+      "url": "https://s26.q4cdn.com/577104185/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+      "y": [
+        87,
+        665
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "q1": {
+      "cuts": [
+        353,
+        434,
+        503
+      ],
+      "entity": "Benchmark Electronics, Inc. and Subsidiaries",
+      "joins": {},
+      "page": 51,
+      "sha256": "59a3117ac8c32350215d81d94e78a9b28b3d5abd85b05cbd0ace19a3dd6a61ae",
+      "unit": "thousands",
+      "url": "https://s203.q4cdn.com/219528228/files/doc_financials/2025/ar/Benchmark-2025-Annual-Report.pdf",
+      "y": [
+        103,
+        682
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "q2": {
+      "cuts": [
+        364,
+        444,
+        504
+      ],
+      "entity": "Medical Properties Trust, Inc. and Subsidiaries",
+      "joins": {
+        "50": 2
+      },
+      "page": 74,
+      "sha256": "e8028f8d566221ca1b5291b5563a61227cce4e7e38ab91c85412a905aba8128d",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/146646187/files/doc_financials/2025/ar/0000950170-25-030989.pdf",
+      "y": [
+        114,
+        483
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "q3": {
+      "cuts": [
+        364,
+        444,
+        504
+      ],
+      "entity": "MPT Operating Partnership, L.P. and Subsidiaries",
+      "joins": {
+        "50": 2
+      },
+      "page": 79,
+      "sha256": "e8028f8d566221ca1b5291b5563a61227cce4e7e38ab91c85412a905aba8128d",
+      "unit": "thousands",
+      "url": "https://s206.q4cdn.com/146646187/files/doc_financials/2025/ar/0000950170-25-030989.pdf",
+      "y": [
+        125,
+        495
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  },
+  "truth": "e675075e1f91b9e9a4cea553381483ab8bd8d88893e2e47459a4d4f40e42810f"
+}
