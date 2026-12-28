@@ -12,8 +12,27 @@ pub fn available() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
     let whole = line.split_whitespace().nth(1)?.parse::<u64>().ok()? * 1024;
-    let limit = number("/sys/fs/cgroup/memory.max")
-        .map(|most| most.saturating_sub(number("/sys/fs/cgroup/memory.current").unwrap_or(0)));
+    // The limits of a container, in the present and the earlier interface.
+    // Pages of files count as used although the kernel gives them up first.
+    let limit = [
+        ("memory.max", "memory.current", "memory.stat"),
+        (
+            "memory/memory.limit_in_bytes",
+            "memory/memory.usage_in_bytes",
+            "memory/memory.stat",
+        ),
+    ]
+    .into_iter()
+    .find_map(|(most, used, parts)| {
+        let place = |name: &str| format!("/sys/fs/cgroup/{name}");
+        let most = number(&place(most))?;
+        let parts = std::fs::read_to_string(place(parts)).unwrap_or_default();
+        let files = parts
+            .lines()
+            .find_map(|l| l.strip_prefix("inactive_file ")?.trim().parse().ok());
+        let used = number(&place(used)).unwrap_or(0);
+        Some(most.saturating_sub(used.saturating_sub(files.unwrap_or(0))))
+    });
     Some(limit.map_or(whole, |limit| whole.min(limit)))
 }
 

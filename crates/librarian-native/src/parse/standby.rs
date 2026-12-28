@@ -123,4 +123,8 @@ impl ReadRaster for Standby {
     fn glance(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
         self.reader()?.glance(image)
     }
+
+    fn rest(&mut self) {
+        self.started = None;
+    }
 }

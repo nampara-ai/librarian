@@ -1,10 +1,10 @@
 use anyhow::Result;
-use ort::environment::Environment;
+use ort::{environment::Environment, session::RunOptions};
 use std::{
     path::Path,
     sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
+        Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -12,6 +12,11 @@ static SHARED: Mutex<Option<Environment>> = Mutex::new(None);
 static THREADS: AtomicUsize = AtomicUsize::new(0);
 static HANDS: AtomicUsize = AtomicUsize::new(1);
 static BUSY: AtomicUsize = AtomicUsize::new(0);
+static LEAN: AtomicBool = AtomicBool::new(false);
+static ROOM: OnceLock<fn() -> Option<u64>> = OnceLock::new();
+
+/// What one more page reader takes with its models.
+const READER: u64 = 1 << 30;
 
 pub struct Busy;
 
@@ -39,7 +44,40 @@ pub fn limit_hands(count: usize) {
 }
 
 pub fn hands() -> usize {
+    if lean() {
+        return 1;
+    }
     HANDS.load(Ordering::Relaxed)
+}
+
+/// Work with one page reader and as little memory as possible.
+pub fn slim(on: bool) {
+    LEAN.store(on, Ordering::Relaxed);
+}
+
+pub fn lean() -> bool {
+    LEAN.load(Ordering::Relaxed)
+}
+
+/// How to learn the free memory of the machine.
+pub fn measure_room(room: fn() -> Option<u64>) {
+    let _ = ROOM.set(room);
+}
+
+/// Whether one more page reader fits. Other programs may have taken the memory
+/// that was free when the work was planned.
+pub fn roomy() -> bool {
+    ROOM.get()
+        .and_then(|room| room())
+        .is_none_or(|free| free > READER + READER / 4)
+}
+
+/// Options for one run of a model. It gives its working memory back at the
+/// end, because a page reader holds several models and runs one at a time.
+pub fn run_options() -> Result<RunOptions> {
+    let mut options = RunOptions::new()?;
+    options.set("memory.enable_memory_arena_shrinkage", "cpu:0")?;
+    Ok(options)
 }
 
 pub fn threads() -> usize {

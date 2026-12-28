@@ -190,6 +190,9 @@ pub(crate) trait ReadRaster {
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         self.read(image)
     }
+
+    /// Give back the memory of the models. The next picture loads them again.
+    fn rest(&mut self) {}
 }
 
 impl ReadRaster for Reader {
@@ -444,7 +447,7 @@ impl Modelled {
             let measured = measured_tables(document, page.number);
             Ok(Some((page, image, measured)))
         });
-        self.readers.share(
+        let done = self.readers.share(
             jobs,
             || {
                 let threads = inference::threads();
@@ -455,7 +458,11 @@ impl Modelled {
                 reader.read(&image, page, &measured)?;
                 Ok(page.number)
             },
-        )
+        );
+        if inference::lean() {
+            self.readers.clear();
+        }
+        done
     }
 }
 
@@ -741,7 +748,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut tilts: HashMap<usize, f32> = HashMap::new();
     let counts: Vec<usize> = input.pages.iter().map(|page| page.words.len()).collect();
     let read = if pass == RasterPass::Pixels {
-        let scanner = reader.context("Scan requires an OCR reader")?;
+        let scanner = reader
+            .as_deref_mut()
+            .context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         let legacy = pass == RasterPass::Legacy;
@@ -876,6 +885,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
+        if let Some(reader) = reader.filter(|_| inference::lean() || !inference::roomy()) {
+            reader.rest();
+        }
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = if modelled.vision.is_some() {
