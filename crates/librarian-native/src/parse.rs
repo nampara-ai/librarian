@@ -2691,6 +2691,7 @@ fn mine_with(
                 size,
                 bbox,
                 under,
+                moved: away.moved(),
             });
             let ink = |index: usize| {
                 let color = chars.get(index).ok()?.fill_color().ok()?;
@@ -3039,6 +3040,10 @@ fn mine_with(
                 words[i].excluded = Some(Exclusion::Covered);
             }
         }
+        let mut shapes = drawn.sketch.finish(studio);
+        if let Some(shapes) = &mut shapes {
+            shapes.retain(|shape| covers.shows(shape));
+        }
         let mut input = PageInput {
             tags,
             regions: None,
@@ -3058,7 +3063,7 @@ fn mine_with(
             tones: drawn.tones,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
-            shapes: drawn.sketch.finish(studio),
+            shapes,
             charts: Vec::new(),
             residue: None,
             frames: added.fills,

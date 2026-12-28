@@ -33,6 +33,9 @@ pub struct Copy {
     /// The box painted over it. A corrected text often stands on such a box, in
     /// the place of the old one. Its letters are new ones.
     pub under: Option<usize>,
+    /// Its text was moved while the letters are read. PDFium leaves out the
+    /// second of two equal letters in one place, unless only one was moved.
+    pub moved: bool,
 }
 
 #[derive(Default)]
@@ -92,10 +95,9 @@ impl Halo {
         let since = &self.painted[at..];
         let first = since[0].0.index;
         first + since.len() == new.index
-            && since
-                .iter()
-                .zip(first..)
-                .all(|((letter, _), index)| letter.index == index && alike(&letter.bbox, &new.bbox))
+            && since.iter().zip(first..).all(|((letter, _), index)| {
+                letter.index == index && letter.moved == new.moved && alike(&letter.bbox, &new.bbox)
+            })
     }
 
     pub fn add(&mut self, copy: Copy, word: usize) {
@@ -138,6 +140,7 @@ mod tests {
                     h: 6.0 + 2.0 * pen,
                 },
                 under: None,
+                moved: false,
             };
             if halo.first(&copy, |i| Some([painted[i].3; 3])).is_none() {
                 halo.add(copy, 0);
@@ -204,6 +207,7 @@ mod tests {
                     size: 16.0,
                     bbox: Rect::new(x, 9.0, w, 11.0),
                     under: None,
+                    moved: false,
                 };
                 let first = halo.first(&copy, |_| Some([0; 3])).is_none();
                 if first {
@@ -229,6 +233,7 @@ mod tests {
             size: 10.0,
             bbox: Rect::new(5.0 * (index % 4) as f32, 14.0, 4.0, 6.0),
             under,
+            moved: under.is_none(),
         };
         let mut halo = Halo::default();
         for (index, text) in "2019".chars().enumerate() {
@@ -273,5 +278,22 @@ mod tests {
             ('r', 15.0, 0.0, 0),
         ];
         assert_eq!(read(&text), "offer");
+    }
+
+    #[test]
+    fn a_letter_printed_again_in_another_text_is_no_ligature() {
+        let copy = |index: usize, moved| Copy {
+            text: 'f',
+            index,
+            origin: (5.0, 20.0),
+            size: 10.0,
+            bbox: Rect::new(5.0, 14.0, 4.0, 6.0),
+            under: None,
+            moved,
+        };
+        let mut halo = Halo::default();
+        halo.add(copy(0, false), 0);
+        assert_eq!(halo.first(&copy(1, true), |_| Some([0; 3])), Some(0));
+        assert_eq!(halo.first(&copy(1, false), |_| Some([0; 3])), None);
     }
 }

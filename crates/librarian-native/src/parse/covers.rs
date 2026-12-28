@@ -1,5 +1,6 @@
 use super::{Display, apply, blackout, leftward::Mark, spacing::Cell};
 use image::GenericImageView;
+use librarian_charts::{Frame, Shape};
 use librarian_core::layout::{BAR, Exclusion, MAX_ANNOTATION_SLOTS, Marks, Rect, Word};
 use pdfium_render::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -12,6 +13,12 @@ const WITHIN: f32 = 0.95;
 const HELD: f32 = 0.7;
 const ALIKE: u8 = 8;
 const SHOWN: f32 = 0.35;
+/// The ink of a letter takes up more than a tenth of its box. Where the colour of
+/// the cover leaves less than this, the rest is the edge of a neighbour.
+const CLEAR: f32 = 0.93;
+/// Fewer pixels prove nothing. A minus sign has hardly any, and a number that
+/// loses it still looks right.
+const ENOUGH: usize = 12;
 const PATHS: usize = 50_000;
 const CORNERS: u32 = 400;
 const DEPTH: usize = 8;
@@ -66,6 +73,10 @@ struct Shift {
 pub struct Away(Option<Shift>);
 
 impl Away {
+    pub fn moved(&self) -> bool {
+        self.0.is_some()
+    }
+
     pub fn back(&self, rect: Rect) -> Rect {
         match self.0 {
             Some(shift) => Rect::new(
@@ -93,6 +104,9 @@ pub struct Covers {
     texts: Vec<Text>,
     order: HashMap<[u32; 4], usize>,
     away: HashMap<[u32; 4], Shift>,
+    /// The boxes that hide words, and the page as it is seen.
+    hiding: Vec<Rect>,
+    sheet: Option<Sheet>,
     paths: usize,
 }
 
@@ -240,7 +254,19 @@ fn alike(a: &[u8; 3], b: &[u8; 3]) -> bool {
 
 fn uniform(pixels: &[[u8; 3]]) -> Option<[u8; 3]> {
     let first = *pixels.first()?;
-    (pixels.len() >= 12 && pixels.iter().all(|p| alike(p, &first))).then_some(first)
+    (pixels.len() >= ENOUGH && pixels.iter().all(|p| alike(p, &first))).then_some(first)
+}
+
+/// Whether a cover of this colour hides the word in a place of more than one
+/// colour. `replaced` says that another word that can be seen stands there.
+fn buried_by(ink: &[u8; 3], pixels: &[[u8; 3]], replaced: bool) -> bool {
+    let same = pixels.iter().filter(|p| alike(p, ink)).count() as f32;
+    let share = |least: f32| same >= least * pixels.len() as f32;
+    if replaced {
+        share(SHOWN)
+    } else {
+        pixels.len() >= ENOUGH && share(CLEAR)
+    }
 }
 
 impl Covers {
@@ -662,7 +688,7 @@ impl Covers {
     /// Sets aside the words that a box hides. Returns the number of those that
     /// can be seen although another text is printed on them.
     pub fn confirm(
-        &self,
+        &mut self,
         page: &PdfPage<'_>,
         width: f32,
         height: f32,
@@ -683,6 +709,7 @@ impl Covers {
             .map(|at| words[at].bbox)
             .collect();
         let mut mixed = 0;
+        let mut hiding: Vec<Rect> = Vec::new();
         for &(at, cover) in beneath {
             let (word, cover) = (&mut words[at], &self.boxes[cover]);
             let over = visible.iter().map(|b| b.intersection_area(&word.bbox));
@@ -698,13 +725,40 @@ impl Covers {
                     let dark = ink.iter().all(|part| *part <= DARK);
                     return Some(hides && (!word.hidden || dark));
                 }
-                let same = pixels.iter().filter(|p| alike(p, &cover.ink)).count();
-                Some(!word.hidden && replaced && same as f32 >= SHOWN * pixels.len() as f32)
+                Some(!word.hidden && buried_by(&cover.ink, &pixels, replaced))
             };
-            word.excluded = (cover.seen || hides() == Some(true)).then_some(Exclusion::Covered);
+            let hides = cover.seen || hides() == Some(true);
+            word.excluded = hides.then_some(Exclusion::Covered);
+            hiding.extend(hides.then_some(cover.rect));
             mixed += u32::from(word.excluded.is_none() && !word.hidden && replaced);
         }
+        self.sheet = sheet.filter(|_| !hiding.is_empty());
+        self.hiding = hiding;
         mixed
+    }
+
+    /// Whether a shape can be seen. Where words are hidden, a drawing is often
+    /// hidden with them, and a chart must not be read from it. No other shape is
+    /// asked for.
+    pub fn shows(&self, shape: &Shape) -> bool {
+        let dots = shape.runs.iter().flat_map(|run| &run.dots);
+        let Some(f) = Frame::around(dots.map(|d| (d.x, d.y))).filter(|_| !self.hiding.is_empty())
+        else {
+            return true;
+        };
+        let area = Rect::from_edges(f.x0, f.y0, f.x1, f.y1);
+        // An annotation lies over everything that is painted on the page.
+        let mut above = self.boxes.iter().filter(|cover| cover.seen);
+        if above.any(|cover| inside(&cover.rect, &area)) {
+            return false;
+        }
+        let near = self.hiding.iter().any(|cover| meets(cover, &area));
+        let Some(sheet) = self.sheet.as_ref().filter(|_| near) else {
+            return true;
+        };
+        let around = sheet.pixels(&area.grow(shape.width + 1.0));
+        let own = || [shape.fill, shape.stroke].into_iter().flatten();
+        uniform(&around).is_none_or(|ink| own().any(|part| alike(&part, &ink)))
     }
 }
 
@@ -865,6 +919,7 @@ pub fn repeated(words: &mut [Word]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use librarian_charts::{Dot, Run};
 
     fn word(text: &str, x: f32, w: f32) -> Word {
         Word {
@@ -887,6 +942,50 @@ mod tests {
         repeated(&mut words);
         let kept: Vec<bool> = words.iter().map(|word| word.excluded.is_none()).collect();
         assert_eq!(kept, [true, false, false, true, true]);
+    }
+
+    #[test]
+    fn a_place_with_few_pixels_does_not_hide_a_minus_sign() {
+        let (blue, black) = ([0, 0, 255], [0; 3]);
+        assert!(!buried_by(&blue, &[], false));
+        assert!(!buried_by(&blue, &[blue; 8], false));
+        let mut place = vec![blue; 60];
+        place.push(black);
+        assert!(buried_by(&blue, &place, false));
+        place.extend([black; 8]);
+        assert!(!buried_by(&blue, &place, false));
+        assert!(buried_by(&blue, &place, true));
+    }
+
+    #[test]
+    fn a_drawing_under_an_annotation_is_not_shown() {
+        let rect = Rect::new(20.0, 20.0, 100.0, 100.0);
+        let covers = Covers {
+            boxes: vec![Cover {
+                rect,
+                ink: [255; 3],
+                before: usize::MAX,
+                seen: true,
+                painted: usize::MAX,
+            }],
+            hiding: vec![rect],
+            ..Covers::default()
+        };
+        let slice = |x: f32| {
+            let corners = [(x, 40.0), (x + 30.0, 40.0), (x, 70.0)];
+            let dots = corners.map(|(x, y)| Dot { x, y, node: true });
+            Shape {
+                runs: vec![Run {
+                    dots: dots.to_vec(),
+                    closed: true,
+                }],
+                fill: Some([200, 90, 30]),
+                ..Shape::default()
+            }
+        };
+        assert!(!covers.shows(&slice(50.0)));
+        assert!(covers.shows(&slice(130.0)));
+        assert!(Covers::default().shows(&slice(50.0)));
     }
 
     #[test]
