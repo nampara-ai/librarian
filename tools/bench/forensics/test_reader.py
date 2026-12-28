@@ -74,6 +74,18 @@ class Evidence(unittest.TestCase):
         for raw in ("(12-)", "--12", "-12-", "7.23.4", "1,20", "0981-23"):
             self.assertIsNone(parse(raw))
 
+    def test_hold_paths_and_verify_separately(self):
+        for cols in [(), ("East", "East")]:
+            d = dict(pages=[page(1, DATA, columns=cols), page(2, DATA)])
+            z = project(d, complete_paths=True)
+            verified(d, z)
+            self.assertEqual([t["page"] for t in z["withheld"]], [1])
+            self.assertEqual([t["page"] for t in z["tables"]], [2])
+            self.assertTrue(all(c["kind"] != "repeat" for c in z["checks"]))
+            z["withheld"][0]["rows"][0]["values"][0] = "123456"
+            with self.assertRaises(ValueError):
+                verified(d, z)
+
     def test_scope(self):
         for p in ("USD thousands", ""):
             d = dict(pages=[page(1, DATA, p), page(2, DATA, p)])

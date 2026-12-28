@@ -94,7 +94,7 @@ def repeats(tables):
         yield dict(kind="repeat", status=status, cells=[c for _, c, _ in items])
 
 
-def project(doc):
+def project(doc, *, complete_paths=False):
     tables = []
     previous = None
     gaps = []
@@ -133,6 +133,13 @@ def project(doc):
                 t["reread_cells"] = sorted(marked)
         previous = batch[0] if len(batch) == 1 else None
         tables.extend(batch)
+    # Resolve the evidence inventory before comparing disclosures. No
+    # withheld cell can serve as corroboration for an exported assertion.
+    withheld = []
+    if complete_paths:
+        held_flags = {"incomplete_heading", "repeated_heading"}
+        withheld = [t for t in tables if held_flags.intersection(t["review"])]
+        tables = [t for t in tables if not held_flags.intersection(t["review"])]
     evidence = list(repeats(tables))
     for t in tables:
         if {
@@ -163,7 +170,10 @@ def project(doc):
     for t in tables:
         if t["id"] in conflicts:
             t["review"].append("disagreement")
-    return dict(tables=tables, checks=evidence, limits=gaps)
+    result = dict(tables=tables, checks=evidence, limits=gaps)
+    if complete_paths:
+        result.update(withheld=withheld, policy="unique_complete_column_paths")
+    return result
 
 
 def declared(report):
@@ -231,7 +241,7 @@ def verified(doc, out):
     if len(pages) != len(doc["pages"]):
         raise ValueError("Duplicate page")
     used = set()
-    for t in out["tables"]:
+    for t in out["tables"] + out.get("withheld", []):
         page = pages[t["page"]]
         if "header_word_ids" in t:
             bound(page, t["context_word_ids"])
@@ -323,7 +333,14 @@ def main():
     parser.add_argument(
         "--declared", type=Path, help="Compare default records via the given executable"
     )
+    parser.add_argument(
+        "--complete-paths",
+        action="store_true",
+        help="Keep tables with incomplete or repeated column paths in a separate review inventory",
+    )
     args = parser.parse_args()
+    if args.declared and args.complete_paths:
+        parser.error("Apply the path policy to experimental tables only")
     os.umask(0o077)
     args.out.mkdir(parents=True)
     digest = hashlib.sha256()
@@ -346,7 +363,7 @@ def main():
                 raise ValueError("Default report mismatch")
             result = declared(data)
         else:
-            result = project(doc)
+            result = project(doc, complete_paths=args.complete_paths)
         core += time.perf_counter() - start
         result.update(
             source_blake3=doc["source_blake3"],
@@ -364,6 +381,16 @@ def main():
                 v is not None for t in result["tables"] for r in t["rows"] for v in r["values"]
             ),
         )
+        if args.complete_paths:
+            totals.update(
+                withheld_tables=len(result["withheld"]),
+                withheld_figures=sum(
+                    v is not None
+                    for t in result["withheld"]
+                    for r in t["rows"]
+                    for v in r["values"]
+                ),
+            )
         totals.update(c["kind"] + "_" + c["status"] for c in result["checks"])
         encoded = (json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n").encode()
         (args.out / (name + ".json")).write_bytes(encoded)
@@ -373,6 +400,7 @@ def main():
     print(
         json.dumps(
             dict(
+                complete_paths=args.complete_paths,
                 executable=binary,
                 totals=totals,
                 layout_set=digest.hexdigest(),

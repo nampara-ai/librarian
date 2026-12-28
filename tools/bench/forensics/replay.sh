@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 
 usage() {
-    echo "Usage: bash replay.sh {reserve|bank|treasury|canada|blind|confirmation|signs|signcheck|audit} ROOT NEW_PATH EXE PDFIUM [PEER_BIN]" >&2
+    echo "Usage: bash replay.sh {reserve|bank|treasury|canada|blind|confirmation|signs|signcheck|audit|safety} ROOT NEW_PATH EXE PDFIUM [PEER_BIN]" >&2
     exit 2
 }
 
@@ -22,6 +22,7 @@ case "$suite" in
     confirmation) scorer="$bench/forensics_confirmation/score.py" ;;
     signs)        scorer="$bench/forensics_signs/signs.py" ;;
     signcheck)    scorer="$bench/forensics_sign_check/score.py" ;;
+    safety)       scorer="$bench/forensics_safety/score.py" ;;
     audit)        scorer="$bench/forensics_audit/score.py" ;;
     *) usage ;;
 esac
@@ -72,7 +73,13 @@ layouts="$out/layouts"
 "$exe" --library "$out/lib" parse "$pdfs" --plain --words --furniture --jobs 2 \
     --pdfium "$pdfium" --create-output -o "$layouts" --json > "$out/full.log"
 python -B "$reader" "$layouts" "$pdfs" "$out/base" --declared "$peer" > "$out/base.json"
-python -B "$reader" "$layouts" "$pdfs" "$out/test" > "$out/test.json"
+policy=()
+case "${COMPLETE_PATHS:-0}" in
+    0) ;;
+    1) policy=(--complete-paths) ;;
+    *) usage ;;
+esac
+python -B "$reader" "$layouts" "$pdfs" "$out/test" "${policy[@]}" > "$out/test.json"
 
 case "$suite" in
     reserve)
