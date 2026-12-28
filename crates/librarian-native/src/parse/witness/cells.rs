@@ -421,6 +421,62 @@ fn edge(
     })
 }
 
+// Trace both vertical strokes until the first transverse ruling. A tall
+// field can span several rows in the next column. Stop at a broken wall
+// so a lower table cannot supply the missing side of this one.
+fn trace(image: &Raster, field: Rect, above: bool, max_distance: f32) -> Option<Edge> {
+    let x0 = (field.x * image.sx) as usize;
+    let x1 = (field.right() * image.sx) as usize;
+    if x0 < 4 || x1 < x0.saturating_add(16) || x1 >= image.width.saturating_sub(4) {
+        return None;
+    }
+    let mut y = (if above { field.y } else { field.bottom() } * image.sy) as usize;
+    let start = y;
+    let range = (max_distance * image.sy).ceil() as usize;
+    let mut breaks = 0;
+    let tolerance = (2. * image.sy).ceil() as usize;
+    while y >= 3 && y < image.height.saturating_sub(3) && y.abs_diff(start) <= range {
+        let row = &image.pixels[y * image.stride..];
+        let vertical = |x: usize| row[x].saturating_add(45) < row[x - 4].min(row[x + 4]);
+        if vertical(x0) && vertical(x1) {
+            breaks = 0;
+        } else {
+            breaks += 1;
+            if breaks > tolerance {
+                break;
+            }
+        }
+        // Exclude the corners, where crossing strokes have no local contrast.
+        if transverse(image, y, x0 + 4, x1 - 3) {
+            return Some(Edge {
+                x: (y as f32 + 0.5) / image.sy,
+                method: "rule",
+                support: 1,
+            });
+        }
+        y = if above { y - 1 } else { y + 1 };
+    }
+    None
+}
+
+fn transverse(image: &Raster, y: usize, start: usize, end: usize) -> bool {
+    let mut misses = 0;
+    for x in start..end {
+        let sample = |r: usize| image.pixels[r * image.stride + x];
+        // A heavy line may be wider than the short sample interval.
+        let dark = sample(y).saturating_add(45);
+        if dark >= sample(y - 3).min(sample(y + 3))
+            && (y < 5 || y + 5 >= image.height || dark >= sample(y - 5).min(sample(y + 5)))
+        {
+            misses += 1;
+            if misses * 10 > end - start {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 // Search outward from the ink for horizontal rulings. On open forms use
 // half of the local interline space, bounded to avoid spanning blank rows.
 fn horizontal(
@@ -430,14 +486,16 @@ fn horizontal(
     bbox: Rect,
     cap: f32,
     above: bool,
+    ruled: bool,
 ) -> Edge {
     let limit = image.height as f32 / image.sy;
     let mut margin = 0.6 * cap;
     let mut search = 4.0 * cap;
+    let mut wall_limit = limit;
     let mut support = 0;
     let anchor = if above { bbox.y } else { bbox.bottom() };
     for line in near {
-        if std::ptr::eq(row, line) || (line.baseline - row.baseline).abs() > 4. * cap {
+        if std::ptr::eq(row, line) {
             continue;
         }
         for p in &line.pieces {
@@ -449,6 +507,11 @@ fn horizontal(
             } else {
                 p.bbox.y - anchor
             };
+            // A column may have vertical rails around many unruled
+            // rows. A competing amount ends the safe search interval.
+            if gap > 0. && p.kind == Kind::Body {
+                wall_limit = wall_limit.min(gap);
+            }
             if gap > 0. {
                 search = search.min(gap);
             }
@@ -458,23 +521,20 @@ fn horizontal(
             }
         }
     }
+    if ruled && let Some(edge) = trace(image, bbox, above, wall_limit) {
+        return edge;
+    }
     let x0 = (bbox.x * image.sx).ceil() as usize;
     let x1 = ((bbox.right() * image.sx) as usize).min(image.width);
     let center = (anchor * image.sy) as i32;
-    if x1 >= x0.saturating_add(8) {
+    if !ruled && x1 >= x0.saturating_add(8) {
         for step in 1..=(search * image.sy).ceil() as i32 {
             let y = if above { center - step } else { center + step };
             if y < 3 || y + 3 >= image.height as i32 {
                 break;
             }
             let y = y as usize;
-            let valid = (x0..x1)
-                .filter(|&x| {
-                    let sample = |r: usize| image.pixels[r * image.stride + x];
-                    sample(y).saturating_add(45) < sample(y - 3).min(sample(y + 3))
-                })
-                .count();
-            if valid * 10 >= 9 * (x1 - x0) {
+            if transverse(image, y, x0, x1) {
                 return Edge {
                     x: (y as f32 + 0.5) / image.sy,
                     method: "rule",
@@ -525,13 +585,31 @@ fn assemble(
                 } else {
                     &row.glyphs[p.start]
                 };
-                if !g.currency()
-                    && (gap(p, body) < 0.5 * body.cap
-                        || (p.end == p.start + 1
-                            && (detached(g, image, row.baseline, body.cap, j < pos)
-                                || (gap(p, body) < 4. * body.cap
-                                    && g.bbox.h < 0.9 * body.cap
-                                    && g.bbox.cy() < row.baseline))))
+                // A currency symbol can hide a sign immediately outside it.
+                // Do not offer a bare magnitude when the unit intervenes.
+                if g.currency() {
+                    let other = if j < pos {
+                        j.checked_sub(1)
+                    } else {
+                        Some(j + 1)
+                    };
+                    if let Some(k) = other.filter(|&k| k < row.pieces.len())
+                        && row.rules[j.min(k)].is_none()
+                    {
+                        let q = &row.pieces[k];
+                        let index = if k < j { q.end - 1 } else { q.start };
+                        if matches!(q.kind, Kind::Mark(_))
+                            || detached(&row.glyphs[index], image, row.baseline, body.cap, k < j)
+                        {
+                            return None;
+                        }
+                    }
+                } else if gap(p, body) < 0.5 * body.cap
+                    || (p.end == p.start + 1
+                        && (detached(g, image, row.baseline, body.cap, j < pos)
+                            || (gap(p, body) < 4. * body.cap
+                                && g.bbox.h < 0.9 * body.cap
+                                && g.bbox.cy() < row.baseline)))
                 {
                     return None;
                 }
@@ -611,13 +689,14 @@ fn assemble(
         return None;
     }
     // Require a transverse stroke to span the field between known rails.
-    let span = if left.method == "rule" && right.method == "rule" && right.x - left.x > 4. {
-        Rect::from_edges(left.x + 1., bbox.y, right.x - 1., bbox.bottom())
+    let ruled = left.method == "rule" && right.method == "rule" && right.x - left.x > 4.;
+    let span = if ruled {
+        Rect::from_edges(left.x, bbox.y, right.x, bbox.bottom())
     } else {
         bbox
     };
-    let top = horizontal(image, near, row, span, body.cap, true);
-    let bottom = horizontal(image, near, row, span, body.cap, false);
+    let top = horizontal(image, near, row, span, body.cap, true, ruled);
+    let bottom = horizontal(image, near, row, span, body.cap, false, ruled);
     let bounds = Rect::from_edges(left.x, top.x, right.x, bottom.x);
     Some(Amount {
         page,
@@ -638,11 +717,38 @@ fn assemble(
     })
 }
 
+// A wrapped sign may be alone on its baseline and therefore absent
+// from every digit line. Check the original painted glyphs before exposing
+// any reading from a closed cell. Extra ink can also be a note or another
+// value, so never move it onto the number by assumption.
+struct Center {
+    x: f32,
+    y: f32,
+    index: usize,
+}
+
+fn unclaimed(centers: &[Center], bounds: Rect, indices: &[usize]) -> bool {
+    let start = centers.partition_point(|c| c.y < bounds.y);
+    centers[start..]
+        .iter()
+        .take_while(|c| c.y < bounds.bottom())
+        .any(|c| c.x >= bounds.x && c.x < bounds.right() && !indices.contains(&c.index))
+}
+
 pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec<Amount> {
     if glyphs.len() > 20_000 {
         status.skipped = Some("cell_limit");
         return Vec::new();
     }
+    let mut centers: Vec<_> = glyphs
+        .iter()
+        .map(|g| Center {
+            x: g.bbox.cx(),
+            y: g.bbox.cy(),
+            index: g.index,
+        })
+        .collect();
+    centers.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
     let lines = rows(glyphs, image);
     if lines.iter().any(|l| l.pieces.len() > 512) {
         status.skipped = Some("row_limit");
@@ -669,6 +775,15 @@ pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec
                 status.withheld_boundaries += 1;
                 continue;
             };
+            if let Some(c) = &a.cell
+                && [c.left, c.right, c.top, c.bottom]
+                    .iter()
+                    .all(|e| e.method == "rule")
+                && unclaimed(&centers, c.bounds, &c.indices)
+            {
+                status.withheld_boundaries += 1;
+                continue;
+            }
             status.readable_runs += 1;
             if a.changes.is_empty() {
                 if let Some(items) = status.unchanged.as_mut() {
@@ -763,8 +878,79 @@ mod tests {
             baseline: 20.,
             em: 14.,
         };
-        let edge = horizontal(&img, &[], &row, Rect::new(42., 10., 26., 10.), 10., true);
+        let edge = horizontal(
+            &img,
+            &[],
+            &row,
+            Rect::new(42., 10., 26., 10.),
+            10.,
+            true,
+            false,
+        );
         assert_eq!(edge.method, "rule");
         assert_eq!(edge.x, 5.5);
+    }
+
+    #[test]
+    fn trace_follows_tall_walls_and_rejects_a_broken_enclosure() {
+        let mut img = Raster {
+            width: 80,
+            height: 180,
+            stride: 80,
+            pixels: vec![255; 80 * 180],
+            sx: 1.,
+            sy: 1.,
+        };
+        let field = Rect::new(10.5, 100., 60., 12.);
+        for y in 7..=170 {
+            for x in [10, 70] {
+                img.pixels[y * 80 + x] = 20;
+            }
+        }
+        for y in [7, 170] {
+            img.pixels[y * 80 + 10..y * 80 + 71].fill(20);
+        }
+        img.pixels[72 * 80 + 10..72 * 80 + 38].fill(20);
+        assert_eq!(trace(&img, field, true, 180.).unwrap().x, 7.5);
+        assert_eq!(trace(&img, field, false, 180.).unwrap().x, 170.5);
+        assert!(trace(&img, field, true, 20.).is_none());
+        for y in 40..65 {
+            img.pixels[y * 80 + 70] = 255;
+        }
+        assert!(trace(&img, field, true, 180.).is_none());
+    }
+
+    #[test]
+    fn an_isolated_line_still_owns_ink_inside_the_box() {
+        let bounds = Rect::new(20., 20., 60., 40.);
+        let centers = [
+            Center {
+                x: 74.,
+                y: 15.,
+                index: 5,
+            },
+            Center {
+                x: 74.,
+                y: 26.,
+                index: 6,
+            },
+            Center {
+                x: 18.,
+                y: 29.,
+                index: 7,
+            },
+            Center {
+                x: 61.,
+                y: 49.,
+                index: 8,
+            },
+            Center {
+                x: 74.,
+                y: 60.,
+                index: 9,
+            },
+        ];
+        assert!(unclaimed(&centers, bounds, &[8]));
+        assert!(!unclaimed(&centers, bounds, &[6, 8]));
     }
 }

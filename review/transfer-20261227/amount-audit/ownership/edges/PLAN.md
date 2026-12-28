@@ -1,0 +1,7 @@
+# Physical enclosure test
+
+Freeze the reader at cells.rs SHA-256 7638b16164f92002b67238b2751117b28ac346843506f5a92225909dcf3c8697 before measuring these PDFs. The first two panels are now development data. Keep their initial scores, record the visual correction to two labels, and retest the twelve known sign omissions separately. The currency and wrapped-sign guards were informed by those cases.
+
+Compare ordinary --amounts --cells from 5523da5 and the new build. Retain bcd14f0 --amounts as the original change-only comparison. Count every proposal and unchanged reading, require complete spelling and horizontal containment. Require all four edge coordinates within one PDF point and report both conditional and total coverage. Score all intact public target cells, including abstentions. On the generated set keep full, partially ruled and open cells separate. Report all seven mappings on every design, including dashes, with a second pass using --shifted. Use the earlier positional scorer and recheck source indices independently on generated cells. A correct reading alone gives no credit for any missing boundary.
+
+Preparers shared counts, geometry types and data formats before scoring. Preparation is independent of detector output. The intact public cells contain compact signs and unsigned controls. The synthetic geometry varies offsets and spans. These panels do not establish a recovery rate for wrapped signs, currency prefixes or open tables. No second try on these results will count as fresh.
