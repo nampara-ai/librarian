@@ -122,7 +122,8 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
         !request.fast && ready(assets::ALL),
         !request.fast && ready(assets::STRUCTURE),
     );
-    if !request.fast && !(ocr && structure) {
+    let complete = ocr && structure;
+    if !(request.fast || complete) {
         eprintln!(
             "Note: {} not installed. `librarian engines install --structure` adds them.",
             match (ocr, structure) {
@@ -292,9 +293,24 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
 /// for every list of records, and one with every value and its place.
 #[derive(Default)]
 struct Tables {
-    /// Per table: the columns in the order they were met, and the rows.
-    kept: BTreeMap<String, (Vec<String>, Vec<Map<String, Value>>)>,
+    kept: BTreeMap<String, Table>,
     places: Vec<[String; 15]>,
+}
+
+#[derive(Default)]
+struct Table {
+    /// In the order they were met.
+    columns: Vec<String>,
+    rows: Vec<Map<String, Value>>,
+}
+
+/// Which record is written: the list it stands in, its path in the data, and its
+/// number within the document. All are empty for the document itself.
+#[derive(Clone, Copy, Default)]
+struct Place<'a> {
+    list: &'a str,
+    path: &'a str,
+    number: &'a str,
 }
 
 /// One value as the text of a cell.
@@ -359,7 +375,7 @@ impl Tables {
             _ => return,
         };
         let mut row = Map::from_iter([("document".to_owned(), json!(document))]);
-        self.record(document, "", "", "", root, &mut row, &said);
+        self.record(document, Place::default(), root, &mut row, &said);
         self.row("documents", row);
     }
 
@@ -394,7 +410,12 @@ impl Tables {
                 ("document".to_owned(), json!(document)),
                 ("record".to_owned(), json!(number)),
             ]);
-            self.record(document, name, &here, &number, fields, &mut row, said);
+            let place = Place {
+                list: name,
+                path: &here,
+                number: &number,
+            };
+            self.record(document, place, fields, &mut row, said);
             let own: Vec<&&Found> = said
                 .range::<str, _>((Bound::Included(here.as_str()), Bound::Unbounded))
                 .take_while(|(p, _)| p.starts_with(&here))
@@ -414,15 +435,13 @@ impl Tables {
     fn record(
         &mut self,
         document: &str,
-        name: &str,
-        path: &str,
-        at: &str,
+        place: Place<'_>,
         fields: &Map<String, Value>,
         row: &mut Map<String, Value>,
         said: &BTreeMap<&str, &Found>,
     ) {
         let mut open: Vec<(String, String, &Map<String, Value>)> =
-            vec![(String::new(), path.to_owned(), fields)];
+            vec![(String::new(), place.path.to_owned(), fields)];
         while let Some((lead, path, fields)) = open.pop() {
             for (key, value) in fields {
                 let title = format!("{lead}{key}");
@@ -430,12 +449,12 @@ impl Tables {
                 match value {
                     Value::Object(inner) => open.push((format!("{title}."), here, inner)),
                     Value::Array(list) if list.iter().any(Value::is_object) => {
-                        let list_name = if name.is_empty() {
+                        let list_name = if place.list.is_empty() {
                             title
                         } else {
-                            format!("{name}.{title}")
+                            format!("{}.{title}", place.list)
                         };
-                        self.list(document, &list_name, &here, at, list, said);
+                        self.list(document, &list_name, &here, place.number, list, said);
                     }
                     other => {
                         row.insert(title, json!(plain(other)));
@@ -446,7 +465,7 @@ impl Tables {
     }
 
     fn row(&mut self, table: &str, row: Map<String, Value>) {
-        let (columns, rows) = self.kept.entry(table.to_owned()).or_default();
+        let Table { columns, rows } = self.kept.entry(table.to_owned()).or_default();
         for key in row.keys() {
             if !columns.contains(key) {
                 columns.push(key.clone());
@@ -461,7 +480,7 @@ impl Tables {
             ordered(shape, "", &mut order);
         }
         let mut written = Vec::new();
-        for (name, (columns, rows)) in &self.kept {
+        for (name, Table { columns, rows }) in &self.kept {
             let mut columns = columns.clone();
             let prefix = if name == "documents" || name == "records" {
                 String::new()

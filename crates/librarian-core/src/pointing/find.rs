@@ -181,7 +181,7 @@ impl Lens<'_> {
         let wanted = fields
             .iter()
             .map(|(field, path)| {
-                let field: &'a Field = *field;
+                let field: &'a Field = field;
                 let context: Vec<String> = path.iter().flat_map(|p| text::tokens(p)).collect();
                 let mut phrase = |s: &str, quoted: bool, names: &mut Vec<String>| {
                     let mut all: Vec<(usize, f32)> = Vec::new();
@@ -273,11 +273,11 @@ impl Lens<'_> {
             .iter()
             .map(|(f, path)| {
                 let mut name = text::tokens(&f.name);
-                let around = path
+                let mut around = path
                     .iter()
                     .rev()
                     .flat_map(|p| text::tokens(p).into_iter().next());
-                let party = match around.filter(|t| t != "address").next() {
+                let party = match around.find(|t| t != "address") {
                     Some(p) => p,
                     None if name.len() >= 2 => name.remove(0),
                     None => return None,
@@ -965,12 +965,14 @@ pub fn candidates(
                 site.likeness *= 0.6;
             }
         }
-        let taken = &taken[site.sheet];
-        for (place, region, distance) in regions(sheet, &site, taken, lens.wanted[f].block) {
+        let paper = Paper {
+            sheet,
+            taken: &taken[site.sheet],
+            comma,
+        };
+        for spot in regions(&paper, &site, lens.wanted[f].block) {
             let wanted = &lens.wanted[f];
-            out.extend(candidate(
-                f, wanted, sheet, &site, place, region, distance, taken, comma,
-            ));
+            out.extend(candidate(f, wanted, &paper, &site, spot));
         }
     }
     for (at, sheet) in sheets.iter().enumerate() {
@@ -982,17 +984,17 @@ pub fn candidates(
                 }
                 if let Some(site) = lens.boxed(f, at, sheet, pair, vocabulary) {
                     let free = vec![false; sheet.words.len()];
-                    out.extend(candidate(
-                        f,
-                        &lens.wanted[f],
+                    let paper = Paper {
                         sheet,
-                        &site,
-                        Place::Box,
-                        pair.value.clone(),
-                        0.,
-                        &free,
+                        taken: &free,
                         comma,
-                    ));
+                    };
+                    let spot = Spot {
+                        place: Place::Box,
+                        words: pair.value.clone(),
+                        distance: 0.,
+                    };
+                    out.extend(candidate(f, &lens.wanted[f], &paper, &site, spot));
                 }
             }
         }
@@ -1201,13 +1203,24 @@ fn units(word: &str) -> bool {
     UNITS.contains(&word.as_str())
 }
 
-fn regions(
-    sheet: &Sheet,
-    site: &Site,
-    taken: &[bool],
-    block: bool,
-) -> Vec<(Place, Vec<usize>, f32)> {
-    let mut out = Vec::new();
+/// A sheet as a caption is read on it: the words that belong to other captions,
+/// and whether the document writes decimals with a comma.
+struct Paper<'a> {
+    sheet: &'a Sheet,
+    taken: &'a [bool],
+    comma: bool,
+}
+
+/// The print at one place beside a caption, and its distance in sizes of the type.
+struct Spot {
+    place: Place,
+    words: Vec<usize>,
+    distance: f32,
+}
+
+fn regions(paper: &Paper<'_>, site: &Site, block: bool) -> Vec<Spot> {
+    let Paper { sheet, taken, .. } = *paper;
+    let mut out: Vec<Spot> = Vec::new();
     let last = *site.words.last().expect("a site holds words");
     let first = site.words[0];
     let segment = sheet.words[last].segment;
@@ -1217,10 +1230,7 @@ fn regions(
     });
     let clear = |from: usize, to: usize| -> Vec<usize> {
         let mut run = Vec::new();
-        for w in from..to {
-            if taken[w] {
-                break;
-            }
+        for w in (from..to).take_while(|&w| !taken[w]) {
             let word = &sheet.words[w];
             if run.is_empty()
                 && !word.text.chars().any(char::is_alphanumeric)
@@ -1246,7 +1256,11 @@ fn regions(
     let blocked =
         (last + 1..s.words.end).any(|w| sheet.words[w].text.chars().any(char::is_alphanumeric));
     if !rest.is_empty() {
-        out.push((Place::Inline, rest, 0.));
+        out.push(Spot {
+            place: Place::Inline,
+            words: rest,
+            distance: 0.,
+        });
     }
     // A remark after the caption belongs to it: Name (Last, First).
     if !blocked || site.runs_on {
@@ -1255,15 +1269,15 @@ fn regions(
             let next = &sheet.segments[segment + 1];
             let gap = (next.bbox.x - right(&s.bbox)) / s.size.max(4.);
             let run = clear(next.words.start, next.words.end);
-            out.push((
-                Place::Right,
-                if block {
+            out.push(Spot {
+                place: Place::Right,
+                words: if block {
                     lines_below(sheet, site, run, taken)
                 } else {
                     run
                 },
-                gap,
-            ));
+                distance: gap,
+            });
         }
         // Down to three lines below, the first run that shares the width.
         let mut l = s.line + 1;
@@ -1281,15 +1295,15 @@ fn regions(
                     if b.bbox.x < area.x - s.size * 3. {
                         run.retain(|&w| sheet.words[w].bbox.x >= area.x - s.size);
                     }
-                    out.push((
-                        Place::Below,
-                        if block {
+                    out.push(Spot {
+                        place: Place::Below,
+                        words: if block {
                             lines_below(sheet, site, run, taken)
                         } else {
                             run
                         },
-                        drop.max(0.),
-                    ));
+                        distance: drop.max(0.),
+                    });
                 }
                 break;
             }
@@ -1308,7 +1322,11 @@ fn regions(
             && number.text.contains(|c: char| c.is_ascii_digit())
             && !taken[first - 1]
         {
-            out.push((Place::Before, vec![first - 1], 0.));
+            out.push(Spot {
+                place: Place::Before,
+                words: vec![first - 1],
+                distance: 0.,
+            });
         }
     }
     // A tick box or a cross stands in front of its label.
@@ -1324,12 +1342,15 @@ fn regions(
         && sheet.segments[sheet.words[first - 1].segment].line
             == sheet.segments[sheet.words[first].segment].line
     {
-        out.push((Place::Before, vec![first - 1], 0.));
+        out.push(Spot {
+            place: Place::Before,
+            words: vec![first - 1],
+            distance: 0.,
+        });
     }
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The other answer of a printed pair, on the same line and close by.
 fn opposite(sheet: &Sheet, w: usize, said: bool) -> Option<usize> {
     let line = sheet.segments[sheet.words[w].segment].line;
@@ -1342,7 +1363,6 @@ fn opposite(sheet: &Sheet, w: usize, said: bool) -> Option<usize> {
     })
 }
 
-/// Whether a mark stands right before an answer.
 /// The answer printed after a box, when the word is a bare box: the Yes of ☐ Yes.
 fn named(sheet: &Sheet, w: usize) -> usize {
     let bare = !sheet.words[w].text.contains(char::is_alphabetic)
@@ -1360,6 +1380,7 @@ fn named(sheet: &Sheet, w: usize) -> usize {
     }
 }
 
+/// Whether a mark stands right before an answer.
 fn marked(sheet: &Sheet, w: usize) -> bool {
     w > 0 && {
         let (mark, word) = (&sheet.words[w - 1], &sheet.words[w]);
@@ -1373,14 +1394,20 @@ fn marked(sheet: &Sheet, w: usize) -> bool {
 fn candidate(
     field: usize,
     wanted: &Wanted<'_>,
-    sheet: &Sheet,
+    paper: &Paper<'_>,
     site: &Site,
-    place: Place,
-    region: Vec<usize>,
-    distance: f32,
-    taken: &[bool],
-    comma: bool,
+    spot: Spot,
 ) -> Option<Candidate> {
+    let Paper {
+        sheet,
+        taken,
+        comma,
+    } = *paper;
+    let Spot {
+        place,
+        words: region,
+        distance,
+    } = spot;
     let number = wanted.measured || wanted.sort == Sort::Amount;
     if place == Place::Before && wanted.sort != Sort::Mark && !number {
         return None;

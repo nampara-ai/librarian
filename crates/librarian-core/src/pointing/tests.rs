@@ -52,11 +52,13 @@ fn with(pages: Vec<PageInput>, shape: &Field) -> Report {
         &document,
         &[],
         "",
-        shape,
-        &Weights::default(),
-        CERTAIN,
-        false,
-        &[],
+        &Task {
+            shape,
+            chooser: &Weights::default(),
+            certain: CERTAIN,
+            record: false,
+            taught: &[],
+        },
     )
     .unwrap();
     let print = |p: &PageInput| (p.number, p.words.iter().map(|w| w.text.clone()).collect());
@@ -417,11 +419,13 @@ fn a_corrected_copy_of_a_form_shows_where_the_values_stand() {
         &document,
         &[],
         "",
-        &shape,
-        &Weights::default(),
-        CERTAIN,
-        false,
-        &taught,
+        &Task {
+            shape: &shape,
+            chooser: &Weights::default(),
+            certain: CERTAIN,
+            record: false,
+            taught: &taught,
+        },
     )
     .unwrap();
     assert_eq!(

@@ -432,7 +432,7 @@ fn fit<'a>(
     (if all == 0 { 0.5 } else { good / all as f32 }, all)
 }
 
-fn column<'a>(table: &'a Table, col: u32, from: u32) -> impl Iterator<Item = &'a str> {
+fn column(table: &Table, col: u32, from: u32) -> impl Iterator<Item = &str> {
     body(table, from)
         .filter_map(move |r| r.cells.iter().find(|c| c.col == col))
         .map(|c| c.text.as_str())
@@ -502,10 +502,9 @@ pub fn map(
         && columns.iter().flatten().next().is_none()
         && table.cols >= 2
         && table.header_rows > 0
+        && let Some(f) = (0..fields).find(|&f| lens.wanted[f].sort == Sort::Text)
     {
-        if let Some(f) = (0..fields).find(|&f| lens.wanted[f].sort == Sort::Text) {
-            columns[f] = Some((0, 0.55));
-        }
+        columns[f] = Some((0, 0.55));
     }
     let score: f32 = columns.iter().flatten().map(|c| c.1).sum();
     let upright = ((enough(&columns, fields) || (spread && score > 0.))

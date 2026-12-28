@@ -371,11 +371,13 @@ pub fn extract(
         &input.document,
         &forms.document.fields,
         &input.source_blake3,
-        shape,
-        chooser,
-        certain,
-        record,
-        taught,
+        &Task {
+            shape,
+            chooser,
+            certain,
+            record,
+            taught,
+        },
     )?;
     if let Some(places) = &input.places {
         flat::name(&mut report, places);
@@ -467,11 +469,13 @@ pub fn teach(
             &input.document,
             answers,
             "",
-            shape,
-            chooser,
-            CERTAIN,
-            false,
-            &[],
+            &Task {
+                shape,
+                chooser,
+                certain: CERTAIN,
+                record: false,
+                taught: &[],
+            },
         )?;
         slots.push(learn::slots(shape, &e.data, &page, &report));
         pages.push(page);
@@ -486,17 +490,32 @@ pub fn teach(
     Ok(taught.map(|(page, slots)| Taught { page, slots }).collect())
 }
 
+/// What is asked of a document, and how.
+pub struct Task<'a> {
+    pub shape: &'a Field,
+    pub chooser: &'a dyn Chooser,
+    /// Confidence below which a value is withheld.
+    pub certain: f32,
+    /// Keep every candidate and what each confidence rests on, for fitting.
+    pub record: bool,
+    /// Corrected documents, for the places where copies of a form hold values.
+    pub taught: &'a [Taught],
+}
+
 pub fn fill(
     input: &DocumentInput,
     document: &layout::Document,
     answers: &[Answer],
     source: &str,
-    shape: &Field,
-    chooser: &dyn Chooser,
-    certain: f32,
-    record: bool,
-    taught: &[Taught],
+    task: &Task<'_>,
 ) -> Result<Report, String> {
+    let Task {
+        shape,
+        chooser,
+        certain,
+        record,
+        taught,
+    } = *task;
     let (vocabulary, seen) = look(input, document, answers);
     let mut reader = Reader {
         sheets: seen.sheets,
@@ -541,6 +560,43 @@ pub fn fill(
         fields: reader.found,
         claims: reader.claims,
     })
+}
+
+/// The field that a cell is given to: its place in the record, and the path of
+/// that record in the data.
+#[derive(Clone, Copy)]
+struct Goal<'a> {
+    field: &'a Field,
+    at: &'a str,
+    path: &'a str,
+}
+
+/// A cell of a table, with the header that names it and how well it does so.
+#[derive(Clone)]
+struct Entry<'a> {
+    cell: &'a Cell,
+    table: &'a records::Table,
+    caption: String,
+    strength: f32,
+}
+
+/// The records of one list: their fields, the lists inside them, and what the
+/// captions of the region point to.
+struct Item<'a> {
+    item: &'a Field,
+    leaves: &'a Leaves<'a>,
+    inner: &'a Leaves<'a>,
+    candidates: &'a [Candidate],
+    path: &'a str,
+}
+
+/// What corrected copies of a form point to: one print, and how many say so.
+struct Pointed<'a> {
+    votes: usize,
+    seen: &'a twin::Seen,
+    words: Vec<usize>,
+    printed: String,
+    meaning: Option<Value>,
 }
 
 impl Reader<'_> {
@@ -820,7 +876,7 @@ impl Reader<'_> {
             let Some(all) = by.get(at) else { continue };
             // What each copy points to: the words, their print and their meaning.
             let sort = value::expected(field);
-            let mut said: Vec<(usize, &twin::Seen, Vec<usize>, String, Option<Value>)> = Vec::new();
+            let mut said: Vec<Pointed<'_>> = Vec::new();
             for seen in all {
                 let sheet = &self.sheets[seen.sheet];
                 let print: Vec<&str> = seen
@@ -836,17 +892,30 @@ impl Reader<'_> {
                 let printed = trimmed(&print[part.clone()].join(" ")).to_owned();
                 let meaning = value::meaning(field, &printed, &self.habits);
                 let words = seen.words[part].to_vec();
-                match said.iter_mut().find(|s| s.3 == printed) {
-                    Some(s) => s.0 += 1,
-                    None => said.push((1, seen, words, printed, meaning)),
+                match said.iter_mut().find(|s| s.printed == printed) {
+                    Some(s) => s.votes += 1,
+                    None => said.push(Pointed {
+                        votes: 1,
+                        seen,
+                        words,
+                        printed,
+                        meaning,
+                    }),
                 }
             }
             let best = said.into_iter().max_by(|a, b| {
-                (a.0, a.1.sure)
-                    .partial_cmp(&(b.0, b.1.sure))
+                (a.votes, a.seen.sure)
+                    .partial_cmp(&(b.votes, b.seen.sure))
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            let Some((votes, seen, words, printed, meaning)) = best else {
+            let Some(Pointed {
+                votes,
+                seen,
+                words,
+                printed,
+                meaning,
+            }) = best
+            else {
                 continue;
             };
             // Print that does not read as the field asks proves nothing, and so
@@ -983,7 +1052,7 @@ impl Reader<'_> {
                     && top.is_none_or(|t| (self.at(e.page), e.bbox.y) < t)
             };
             let title = if nearest {
-                self.titles.iter().filter(inside).next_back()
+                self.titles.iter().rfind(inside)
             } else {
                 self.titles
                     .iter()
@@ -1097,7 +1166,8 @@ impl Reader<'_> {
                     let f = &self.found[o];
                     f.page == Some(sheet.number) && f.words.iter().any(|w| index.contains(w))
                 });
-                if !slot.is_null() && !(part_of && part == post::Part::Whole) {
+                let gives_way = part_of && part == post::Part::Whole;
+                if !(slot.is_null() || gives_way) {
                     continue;
                 }
                 let say = |line: &Vec<usize>| {
@@ -1284,13 +1354,20 @@ impl Reader<'_> {
         let candidates = self.gather(&leaves);
         let least = 2.max(leaves.len().div_ceil(4));
         let (full, blocks) = self.blocks(&leaves, &candidates, region);
+        let kind = Item {
+            item,
+            leaves: &leaves,
+            inner: &inner,
+            candidates: &candidates,
+            path,
+        };
         // Captions that come again and again divide the document into records.
         let repeated = blocks.len() >= 2 && full >= 3.;
         if holds_records && !repeated {
             let regions = self.sections(&inner, region);
             if !regions.is_empty() {
                 for region in regions {
-                    self.record(item, &leaves, &inner, &candidates, path, out, region, 0);
+                    self.record(&kind, out, region, 0);
                 }
                 return;
             }
@@ -1313,12 +1390,12 @@ impl Reader<'_> {
             said = self.found.split_off(split);
         }
         for region in blocks {
-            self.record(item, &leaves, &inner, &candidates, path, out, region, least);
+            self.record(&kind, out, region, least);
         }
         if brief.is_empty() {
             // A single record printed as captions and values.
             if out.is_empty() {
-                self.record(item, &leaves, &inner, &candidates, path, out, region, least);
+                self.record(&kind, out, region, least);
             }
             return;
         }
@@ -1392,18 +1469,14 @@ impl Reader<'_> {
     }
 
     /// One record of a region, kept when it holds enough values.
-    #[allow(clippy::too_many_arguments)]
-    fn record(
-        &mut self,
-        item: &Field,
-        leaves: &Leaves<'_>,
-        inner: &Leaves<'_>,
-        candidates: &[Candidate],
-        path: &str,
-        out: &mut Vec<Value>,
-        region: Region,
-        least: usize,
-    ) {
+    fn record(&mut self, kind: &Item<'_>, out: &mut Vec<Value>, region: Region, least: usize) {
+        let Item {
+            item,
+            leaves,
+            inner,
+            candidates,
+            path,
+        } = *kind;
         let mut record = skeleton(item);
         let before = self.found.len();
         let at = format!("{path}/{}", out.len());
@@ -1670,13 +1743,17 @@ impl Reader<'_> {
                             .unwrap_or_default();
                         any += usize::from(self.give(
                             k >= plain.len(),
-                            field,
-                            at,
-                            cell,
-                            table,
-                            caption,
-                            strength,
-                            &format!("{path}/{}", out.len()),
+                            Goal {
+                                field,
+                                at,
+                                path: &format!("{path}/{}", out.len()),
+                            },
+                            Entry {
+                                cell,
+                                table,
+                                caption,
+                                strength,
+                            },
                             &mut record,
                             &mut fresh,
                         ));
@@ -1727,13 +1804,17 @@ impl Reader<'_> {
                                 let title = table.columns[col as usize].path.join(" / ");
                                 self.give(
                                     k >= plain.len(),
-                                    field,
-                                    at,
-                                    cell,
-                                    table,
-                                    title,
-                                    strength,
-                                    &here,
+                                    Goal {
+                                        field,
+                                        at,
+                                        path: &here,
+                                    },
+                                    Entry {
+                                        cell,
+                                        table,
+                                        caption: title,
+                                        strength,
+                                    },
                                     last,
                                     &mut fresh,
                                 );
@@ -1775,13 +1856,17 @@ impl Reader<'_> {
                         seen.push(cell.col);
                         any += usize::from(self.give(
                             k >= plain.len(),
-                            field,
-                            at,
-                            cell,
-                            table,
-                            title(col),
-                            strength,
-                            &here,
+                            Goal {
+                                field,
+                                at,
+                                path: &here,
+                            },
+                            Entry {
+                                cell,
+                                table,
+                                caption: title(col),
+                                strength,
+                            },
                             &mut record,
                             &mut fresh,
                         ));
@@ -1798,13 +1883,17 @@ impl Reader<'_> {
                         let mut value = Value::Null;
                         if let Some(cell) = cell {
                             any += usize::from(self.put(
-                                single,
-                                "",
-                                cell,
-                                table,
-                                title(col),
-                                0.7,
-                                &format!("{here}{at}/{}", values.len()),
+                                Goal {
+                                    field: single,
+                                    at: "",
+                                    path: &format!("{here}{at}/{}", values.len()),
+                                },
+                                Entry {
+                                    cell,
+                                    table,
+                                    caption: title(col),
+                                    strength: 0.7,
+                                },
                                 &mut value,
                                 &mut fresh,
                             ));
@@ -1825,13 +1914,17 @@ impl Reader<'_> {
                     if let Some(((field, _, at), _)) = own {
                         let none = String::new();
                         self.put(
-                            field,
-                            at,
-                            cell,
-                            table,
-                            none,
-                            0.7,
-                            &here,
+                            Goal {
+                                field,
+                                at,
+                                path: &here,
+                            },
+                            Entry {
+                                cell,
+                                table,
+                                caption: none,
+                                strength: 0.7,
+                            },
                             &mut record,
                             &mut fresh,
                         );
@@ -1851,13 +1944,17 @@ impl Reader<'_> {
                             .any(|t| matches!(t.as_str(), "section" | "category" | "group"));
                         if mapped.is_none() && asks {
                             self.put(
-                                field,
-                                at,
-                                &above,
-                                table,
-                                String::new(),
-                                0.6,
-                                &here,
+                                Goal {
+                                    field,
+                                    at,
+                                    path: &here,
+                                },
+                                Entry {
+                                    cell: &above,
+                                    table,
+                                    caption: String::new(),
+                                    strength: 0.6,
+                                },
                                 &mut record,
                                 &mut fresh,
                             );
@@ -1884,13 +1981,17 @@ impl Reader<'_> {
                         let before = fresh.len();
                         let (field, _, at) = &leaves[x.value];
                         let given = self.put(
-                            field,
-                            at,
-                            cell,
-                            table,
-                            title(col),
-                            0.8,
-                            &there,
+                            Goal {
+                                field,
+                                at,
+                                path: &there,
+                            },
+                            Entry {
+                                cell,
+                                table,
+                                caption: title(col),
+                                strength: 0.8,
+                            },
                             &mut one,
                             &mut fresh,
                         );
@@ -1901,7 +2002,19 @@ impl Reader<'_> {
                         let (field, _, at) = &leaves[x.head];
                         let none = String::new();
                         self.put(
-                            field, at, head, table, none, 0.8, &there, &mut one, &mut fresh,
+                            Goal {
+                                field,
+                                at,
+                                path: &there,
+                            },
+                            Entry {
+                                cell: head,
+                                table,
+                                caption: none,
+                                strength: 0.8,
+                            },
+                            &mut one,
+                            &mut fresh,
                         );
                         fresh.extend(own.iter().map(|f| Found {
                             path: format!("{there}{}", &f.path[here.len()..]),
@@ -2100,8 +2213,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Write one cell into a record. True when it held a value of the field.
-    #[allow(clippy::too_many_arguments)]
     /// The words among some that make up a print. All of them when one is missing.
     fn saying(&self, page: u32, words: &[u32], print: &str) -> Vec<u32> {
         let all = &self.pages[self.at(page)].words;
@@ -2122,21 +2233,16 @@ impl Reader<'_> {
     fn give(
         &self,
         many: bool,
-        field: &Field,
-        at: &str,
-        cell: &Cell,
-        table: &records::Table,
-        caption: String,
-        strength: f32,
-        path: &str,
+        goal: Goal<'_>,
+        entry: Entry<'_>,
         record: &mut Value,
         said: &mut Vec<Found>,
     ) -> bool {
         if !many {
-            return self.put(
-                field, at, cell, table, caption, strength, path, record, said,
-            );
+            return self.put(goal, entry, record, said);
         }
+        let Goal { field, at, path } = goal;
+        let Entry { cell, table, .. } = entry;
         let parts: Vec<&str> = cell.text.split_whitespace().collect();
         let digits = |p: &&str| p.chars().any(|c| c.is_ascii_digit());
         let apart = parts.len() > 1
@@ -2169,10 +2275,17 @@ impl Reader<'_> {
                 .map_or(0, Vec::len);
             let here = format!("{path}{at}/{held}");
             let mut one = Value::Null;
-            let title = caption.clone();
-            if self.put(
-                field, "", cell, table, title, strength, &here, &mut one, said,
-            ) && let Some(Value::Array(list)) = record.pointer_mut(at)
+            let goal = Goal {
+                at: "",
+                path: &here,
+                ..goal
+            };
+            let entry = Entry {
+                cell,
+                ..entry.clone()
+            };
+            if self.put(goal, entry, &mut one, said)
+                && let Some(Value::Array(list)) = record.pointer_mut(at)
             {
                 list.push(one);
                 any = true;
@@ -2181,18 +2294,21 @@ impl Reader<'_> {
         any
     }
 
+    /// Write one cell into a record. True when it held a value of the field.
     fn put(
         &self,
-        field: &Field,
-        at: &str,
-        cell: &Cell,
-        table: &records::Table,
-        caption: String,
-        strength: f32,
-        path: &str,
+        goal: Goal<'_>,
+        entry: Entry<'_>,
         record: &mut Value,
         said: &mut Vec<Found>,
     ) -> bool {
+        let Goal { field, at, path } = goal;
+        let Entry {
+            cell,
+            table,
+            caption,
+            strength,
+        } = entry;
         let mut printed = trimmed(&cell.text);
         let mut words = cell.words.clone();
         // Source: Autotrader in the column Source.
@@ -2363,11 +2479,11 @@ impl Reader<'_> {
                 .grids
                 .iter()
                 .find(|g| !g.aligned && region.holds(self.at(g.table.page), &g.bbox));
-            let named = beside || grid.is_some_and(|g| rows::names_rows(g));
+            let named = beside || grid.is_some_and(rows::names_rows);
             for column in grid
                 .iter()
                 .flat_map(|g| &g.table.columns)
-                .filter(|c| !c.path.is_empty() && !(named && c.col == 0))
+                .filter(|c| !(c.path.is_empty() || named && c.col == 0))
                 .filter(|c| grid.is_none_or(|g| rows::holds(&g.table, g.table.header_rows, c.col)))
             {
                 let table = &grid.expect("a column has a table").table;
@@ -2410,13 +2526,17 @@ impl Reader<'_> {
             for cell in rows::body(table, map.from).filter_map(|r| rows::cell(r, col)) {
                 let mut value = Value::Null;
                 if self.put(
-                    &one,
-                    "",
-                    cell,
-                    table,
-                    table.columns[col as usize].path.join(" / "),
-                    strength,
-                    &format!("{path}/{}", out.len()),
+                    Goal {
+                        field: &one,
+                        at: "",
+                        path: &format!("{path}/{}", out.len()),
+                    },
+                    Entry {
+                        cell,
+                        table,
+                        caption: table.columns[col as usize].path.join(" / "),
+                        strength,
+                    },
                     &mut value,
                     &mut fresh,
                 ) {
