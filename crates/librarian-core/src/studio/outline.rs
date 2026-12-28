@@ -451,10 +451,19 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
                 && ((directory && directory_heading(rows, i))
                     || (!directory
                         && i == 0
+                        && (e.role == Role::Heading
+                            || scan_page
+                            || e.origin != Origin::Native
+                            || e.font_size >= body.size * 1.15)
                         && margins.get(&key(s)).is_none_or(|pages| pages.len() < 2)
                         && separated_opening(page, rows)))
             {
-                result.entry(e.order).or_insert(1);
+                let level = if e.role == Role::Heading && !scan_page && e.origin == Origin::Native {
+                    e.level.unwrap_or(1).clamp(1, 6)
+                } else {
+                    1
+                };
+                result.entry(e.order).or_insert(level);
                 continue;
             }
             let marker = section(s);
@@ -492,7 +501,10 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
                         Section::Decimal(depth) if depth > 1 => Some(depth),
                         _ => None,
                     });
-                    let level = explicit.or(e.level).unwrap_or(1).clamp(1, 6);
+                    // Respect the calibrated whole-document hierarchy level from the parser;
+                    // overriding with raw decimal depth collapses 1.1 into a sibling of 1. when
+                    // a document title or part shifts chapters down by one or more levels.
+                    let level = e.level.or(explicit).unwrap_or(1).clamp(1, 6);
                     result.entry(e.order).or_insert(level);
                 }
                 continue;
@@ -769,7 +781,8 @@ fn rank_scans(rows: Vec<Candidate>, chapters: bool, result: &mut BTreeMap<u32, u
 // Native styles without explicit levels can still use finer size bands.
 fn rank(mut rows: Vec<Candidate>, chapters: bool, result: &mut BTreeMap<u32, u8>) {
     rows.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
-    let mut level = 1 + u8::from(chapters);
+    let existing_min = result.values().copied().min();
+    let mut level = (1 + u8::from(chapters)).max(existing_min.map_or(1, |m| (m + 1).min(6)));
     let mut rest = rows.as_slice();
     while let Some(first) = rest.first() {
         let count = rest.partition_point(|r| r.ratio * 1.12 >= first.ratio);
