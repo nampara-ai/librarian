@@ -1349,7 +1349,7 @@ The presets record each provider's published endpoint. The measurements of secti
 | `srt`, `vtt` | One unit per subtitle cue |
 | `html`, `htm`, `xhtml` | Headings, paragraphs, lists, tables, images, figures and mathematics, at most 32 MiB |
 | `png`, `jpg`, `jpeg`, `bmp`, `webp` | One page image |
-| `tif`, `tiff`, `gif` | One page image per frame |
+| `tif`, `tiff`, `gif` | One page image per frame; TIFF frames apply their `XResolution`/`YResolution` aspect ratio and decode stripped or tiled LZW |
 
 Any other extension is refused when the job runs, and the original is kept. Text must be UTF-8.
 

@@ -97,7 +97,7 @@ Open **Held for review** on an attached edition. Choose **macOS Vision** or **Pa
 
 Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
 
-The HTML and office parsers keep the description of a small status icon, omit decorative marks, and route unlabelled inline HTML diagrams to `vision`.
+The HTML and office parsers keep the description of a small status icon, omit decorative marks, and route unlabelled inline HTML diagrams to `vision`. TIFF files with tiled LZW compression are read, and pages stored with two different resolutions get their true shape.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
