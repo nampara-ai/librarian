@@ -2,11 +2,52 @@
 //! Use the independently located question block and drawn cell edges
 //! only where they agree with the actual column labels and visible text.
 use super::super::{
-    Origin, Rect, RegionKind,
+    Origin, PageInput, Rect, RegionKind,
     geom::union_all,
     lattice::{Grid, closed_cells},
 };
 use super::{Ctx, TableCell, TableNode};
+
+// Use the same evidence at grid separation and at final layout. A
+// standalone two-column prediction is not by itself permission to
+// flatten OCR or cells with explicit word assignments.
+pub(in crate::layout) fn question(page: &PageInput, key: &[u32], value: &[u32]) -> bool {
+    let Some((&last, rest)) = key.split_last() else {
+        return false;
+    };
+    if value.is_empty() {
+        return false;
+    }
+    let word = |id: u32| &page.words[id as usize];
+    let label = |id: u32| word(id).text.trim_end().ends_with(['?', ':']);
+    let a = word(key[0]);
+    let b = word(value[0]);
+    label(last)
+        && !rest.iter().copied().any(label)
+        && key
+            .iter()
+            .any(|&id| word(id).text.chars().any(char::is_alphabetic))
+        && key.iter().all(|&id| word(id).bbox.right() <= b.bbox.x)
+        && key.iter().chain(value).all(|&id| {
+            let w = word(id);
+            w.origin == Origin::Native
+                && !w.rotated
+                && !w.reread
+                && !w.hidden
+                && !w.leftward
+                && w.excluded.is_none()
+                && (w.bbox.cy() - a.bbox.cy()).abs() <= 0.5 * a.size
+        })
+}
+
+pub(in crate::layout) fn field_region(page: &PageInput, all: &Rect) -> bool {
+    all.area() > 0.0
+        && page.regions.iter().flatten().any(|r| {
+            r.kind == RegionKind::KeyValueRegion
+                && r.bbox.grow(2.0).intersection_area(all) > 0.98 * all.area()
+                && r.bbox.area() < 1.25 * all.area()
+        })
+}
 
 fn questions(ctx: &Ctx, t: &TableNode) -> Option<Vec<TableCell>> {
     let mut out = Vec::new();
@@ -21,14 +62,9 @@ fn questions(ctx: &Ctx, t: &TableNode) -> Option<Vec<TableCell>> {
             || value.col != 1
             || key.colspan != 1
             || value.colspan != 1
-            || !ctx.word(*key.words.last()?).text.ends_with(['?', ':'])
+            || !question(ctx.page, &key.words, &value.words)
             || key.row as usize != out.len() / 2
         {
-            return None;
-        }
-        let a = ctx.word(key.words[0]);
-        let b = ctx.word(value.words[0]);
-        if (a.bbox.cy() - b.bbox.cy()).abs() > 0.5 * a.size || b.bbox.x <= a.bbox.right() {
             return None;
         }
         for c in [key, value] {
@@ -42,13 +78,7 @@ fn questions(ctx: &Ctx, t: &TableNode) -> Option<Vec<TableCell>> {
             .flat_map(|c| c.words.iter())
             .map(|id| ctx.word(*id).bbox),
     );
-    if out.len() < 4
-        || !ctx.page.regions.iter().flatten().any(|r| {
-            r.kind == RegionKind::KeyValueRegion
-                && r.bbox.grow(2.0).intersection_area(&all) > 0.98 * all.area()
-                && r.bbox.area() < 1.25 * all.area()
-        })
-    {
+    if out.len() < 4 || !field_region(ctx.page, &all) {
         return None;
     }
     Some(out)
@@ -71,11 +101,14 @@ fn schedule(ctx: &Ctx, table: &TableNode, g: &Grid, start: u32) -> Option<TableN
     let mut data = vec![Vec::new(); g.cells.len() + 2 * cols];
     let mut lo = g.bbox.y;
     let mut hi = g.bbox.bottom();
-    for id in table
+    // The physical grid may correct column boundaries. Never collapse
+    // distinct predicted transactions into one record or one footer.
+    let mut source = vec![None; g.rows as usize + 2];
+    for (src, id) in table
         .cells
         .iter()
         .filter(|c| c.row >= start)
-        .flat_map(|c| c.words.iter().copied())
+        .flat_map(|c| c.words.iter().map(|&id| (c.row, id)))
     {
         let w = ctx.word(id);
         let r = w.bbox;
@@ -84,6 +117,9 @@ fn schedule(ctx: &Ctx, table: &TableNode, g: &Grid, start: u32) -> Option<TableN
             return None;
         }
         let row = g.row_edges.partition_point(|&y| y <= r.cy());
+        if row > 0 && source.get_mut(row)?.replace(src).is_some_and(|r| r != src) {
+            return None;
+        }
         if row == 0 {
             if !ctx.font(id)?.bold || r.bottom() > g.bbox.y + 1.0 {
                 return None;
@@ -109,7 +145,11 @@ fn schedule(ctx: &Ctx, table: &TableNode, g: &Grid, start: u32) -> Option<TableN
     ys.extend_from_slice(&g.row_edges);
     if hi > g.bbox.bottom() {
         let footer = &data[data.len() - cols..];
-        if footer[0].is_empty()
+        let anchor = ctx.word(*footer[0].first()?).bbox.cy();
+        if footer
+            .iter()
+            .flatten()
+            .any(|&id| (ctx.word(id).bbox.cy() - anchor).abs() > 0.5 * size)
             || footer[1].is_empty()
             || footer[2..].iter().any(|c| !c.is_empty())
             || !footer[0]

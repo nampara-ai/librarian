@@ -103,6 +103,7 @@ fn compose(page: &PageInput, table: &Element, index: usize, cells: &[Cell]) -> E
 // A model can identify labelled rows at the same time as a larger
 // table. Keep only pairs independently covered by that field region.
 fn questions(page: &PageInput, t: &Element) -> bool {
+    use super::super::tables::ledger;
     t.evidence == Evidence::Model
         && !t.continues
         && t.cols == 2
@@ -112,15 +113,25 @@ fn questions(page: &PageInput, t: &Element) -> bool {
             pair[0].col == 0
                 && pair[1].col == 1
                 && pair[0].row == pair[1].row
-                && pair[0].text.trim_end().ends_with(['?', ':'])
+                && ledger::question(page, &pair[0].words, &pair[1].words)
                 && pair
                     .iter()
                     .all(|c| !c.header && !c.words.is_empty() && c.rowspan == 1 && c.colspan == 1)
         })
-        && page.regions.iter().flatten().any(|r| {
-            r.kind == super::RegionKind::KeyValueRegion
-                && r.bbox.grow(2.0).intersection_area(&t.bbox) >= 0.80 * t.bbox.area()
-        })
+        && !page
+            .regions
+            .iter()
+            .flatten()
+            .any(|r| r.bbox.intersection_area(&t.bbox) > 0.0 && r.spelled())
+        && ledger::field_region(
+            page,
+            &union_all(
+                t.cells
+                    .iter()
+                    .flat_map(|c| &c.words)
+                    .map(|&id| page.words[id as usize].bbox),
+            ),
+        )
 }
 
 pub(super) fn separate(
