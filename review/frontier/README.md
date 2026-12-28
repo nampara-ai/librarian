@@ -391,6 +391,35 @@ Hypothesis: a wrong reading of a table hangs on one marginal decision and change
 * Beside a judge that measures the page and had not seen these files it adds nothing: 0.898 without, 0.895 with stability, on 204 open places.
 * A wrong reading is mostly wrong in a stable way. The words are where they are, and the same mistake is made again.
 
+## Sums that prove a table, 2026-12-28
+
+A total proves the amounts above it. This needs no model and no answer key, and it holds for a table nobody has seen. `crates/librarian-core/src/layout/sums.rs` looks for such sums in every table; section 6.1 of `docs/PARSING_FOUNDATION.md` has the rule and the measurement, `tools/bench/sums.py` repeats it.
+
+* On 2,108 tables of annual reports 62.5 % of the amounts are proved. With all digits drawn at random 0.09 % are.
+* The first version reported 32 broken sums in 14 of these tables. Nearly all were false: costs written with the other sign, a comma taken for a decimal sign, years taken for amounts. The present version reports 5 in 3 tables. In all of them the printed amounts really do not add up.
+* The strongest evidence is a crossing: the sum of a column and the sum of a row fail, and both ask for the same value in the cell where they meet. On 597 files from the web this found one table, the accounts of an association with a wrong total.
+* Not yet used: choosing between two readings of a scan by their sums, and between two structures of a table.
+
+## Blackened and covered text, 2026-12-28
+
+The rule for painted boxes and for the text behind them comes from the branch `claude/determined-tesla-dpbywq` (8512334, ddea220, 47a9372). Added here: bars drawn with the strokes of a pen, and regions that the layout model takes for pictures although they hold only such bars. An indictment from the web, a scan with names blackened by hand, showed both faults: the bars were left out of the Markdown, so that a sentence read as if nothing were missing.
+
+* Of 597 files from the web, read without OCR, the program sets aside 279 covered words on 14 pages of 13 files. All 14 pages were compared with their rendering: none of the words can be seen there. Most are an earlier text under a new one. On one data sheet a dealer had painted over the name and address of the maker.
+* Of 74 scanned files, read with local OCR, four got a mark. Three have passages blackened by a pen or a box. In the fourth, a newsletter, three dark edges of a photograph were taken for bars. A first remedy, light paper around the bar, kept these three and lost a real one, because text stood close below it. Now the ink of a bar has to end with it. That removes the three and keeps the 24 marks on the other scans.
+* Not solved: a pen that leaves parts of the letters visible. On one of the three scans two such places are still read as letters.
+
+## Pictures of a single line, 2026-12-28
+
+Many brochures and data sheets print their titles as slim pictures. Pictures lower than 60 points were not read. Now those 5 to 60 points high and at least twice as wide are read by local OCR.
+
+## Lists of contents, 2026-12-28
+
+A printed list of contents was read as a table on 16 of 35 pages, as paragraphs on 13, as a list on 5 and as a caption on 1 (597 files from the web). `layout/contents.rs` reads the entries before tables and pictures are sought: the title with its wrapped lines, the page, and the level.
+
+* On the 597 files it finds 910 entries in 29 files. No other file changes, and no word is lost or read twice. A menu and a questionnaire with dotted lines are left alone.
+* Hypothesis: the list can stand in for bookmarks that a file lacks. Tested on 12 files that have both, with the bookmarks hidden. The headings found rise from 0.697 to 0.704 of the bookmarks. If the level is taken from the list too, the order of levels agrees with the bookmarks in 0.808 of the pairs instead of 0.914. So the list names headings, and their type gives the level.
+* The larger gain is on the pages themselves: headings broken over two lines are joined, and lines of the list are no longer headings.
+
 ## In progress
 
 | Workstream | Idea | Local branch |

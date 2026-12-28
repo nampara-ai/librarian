@@ -23,6 +23,10 @@ pub struct Form {
     pub omitted_widgets: u32,
 }
 
+pub fn boxed(c: char) -> bool {
+    BOXES.contains(c)
+}
+
 // Read the widget's appearance selector only. A missing selector is unknown.
 // Do not consult a group's /V or copy an export name into the transcript.
 fn mark(name: Option<String>) -> Option<Entry> {

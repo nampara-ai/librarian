@@ -27,6 +27,9 @@ pub struct Copy {
     /// The size of the type in points of the page.
     pub size: f32,
     pub bbox: Rect,
+    /// The box painted over it. A corrected text often stands on such a box, in
+    /// the place of the old one. Its letters are new ones.
+    pub under: Option<usize>,
 }
 
 #[derive(Default)]
@@ -45,6 +48,7 @@ impl Halo {
                 let least = old.bbox.area().min(new.bbox.area());
                 old.text == new.text
                     && old.bbox.intersection_area(&new.bbox) >= COVERED * least
+                    && old.under == new.under
                     && (old.origin.0 - new.origin.0).abs() < apart
                     && (old.origin.1 - new.origin.1).abs() < apart
             })
@@ -97,6 +101,7 @@ mod tests {
                     w: 4.0 + 2.0 * pen,
                     h: 6.0 + 2.0 * pen,
                 },
+                under: None,
             };
             if halo.first(&copy, |i| Some([painted[i].3; 3])).is_none() {
                 halo.add(copy, 0);
@@ -162,6 +167,7 @@ mod tests {
                     origin: (origin, 20.0),
                     size: 16.0,
                     bbox: Rect::new(x, 9.0, w, 11.0),
+                    under: None,
                 };
                 let first = halo.first(&copy, |_| Some([0; 3])).is_none();
                 if first {
@@ -175,6 +181,28 @@ mod tests {
         assert_eq!(read(&mut halo, 0), "Appen");
         // The same text painted again is still a repetition.
         assert_eq!(read(&mut halo, 5), "");
+    }
+
+    #[test]
+    fn a_text_on_a_box_over_the_old_one_is_new() {
+        // "2019" was painted over with a box, and "2020" printed on the box.
+        let copy = |index: usize, text: char, under| Copy {
+            text,
+            index,
+            origin: (5.0 * (index % 4) as f32, 20.0),
+            size: 10.0,
+            bbox: Rect::new(5.0 * (index % 4) as f32, 14.0, 4.0, 6.0),
+            under,
+        };
+        let mut halo = Halo::default();
+        for (index, text) in "2019".chars().enumerate() {
+            halo.add(copy(index, text, Some(0)), 0);
+        }
+        for (at, text) in "2020".chars().enumerate() {
+            let new = copy(4 + at, text, None);
+            assert!(halo.first(&new, |_| Some([0; 3])).is_none());
+            halo.add(new, 1);
+        }
     }
 
     #[test]

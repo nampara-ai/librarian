@@ -1451,6 +1451,35 @@ fn a_doubled_word_costs_one_page_its_lines_and_not_the_file() {
 }
 
 #[test]
+fn a_page_without_a_layout_keeps_every_word_line_by_line() {
+    let mut words = vec![];
+    line(&mut words, &["Rent", "is", "due"], 72., 80., 12.);
+    line(&mut words, &["on", "the", "first"], 72., 95., 12.);
+    words.push(Word {
+        hidden: true,
+        ..word("draft", 72., 95., 12.)
+    });
+    line(&mut words, &["day."], 72., 110., 12.);
+    let input = page(1, words);
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &[Font::default()],
+        stats: &stats,
+    };
+    let lines = super::reconstruct::page_lines(&ctx);
+    let ids: Vec<u32> = lines.iter().flat_map(|e| e.words.clone()).collect();
+    assert_eq!(ids, (0..input.words.len() as u32).collect::<Vec<_>>());
+    let texts: Vec<(Role, &str)> = lines.iter().map(|e| (e.role, e.text.as_str())).collect();
+    let line = |text| (Role::Paragraph, text);
+    let (first, last) = (line("Rent is due"), line("day."));
+    assert_eq!(
+        texts,
+        [first, line("on the first"), (Role::Hidden, "draft"), last]
+    );
+}
+
+#[test]
 fn a_group_can_take_two_separate_bands_on_one_line() {
     use super::finder::Sheet;
     use super::text::{Ctx, DocStats};

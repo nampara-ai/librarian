@@ -188,6 +188,10 @@ pub fn serve_if_requested() -> Option<ExitCode> {
         return None;
     }
     std::panic::set_hook(Box::new(|info| {
+        // The page is laid out in a simpler way, and the report names it.
+        if librarian_core::layout::guarded() {
+            return;
+        }
         reply(&Reply::Broken(info.to_string().replace('\n', " ")));
         leave_worker(101);
     }));
@@ -400,6 +404,15 @@ impl Bench {
                 ranges(&unread)
             )
         });
+        let bare = engine && self.settings.automatic && self.modelled.is_none();
+        let note = note.or_else(|| {
+            (bare && !parsed.ocr_pages.is_empty()).then(|| {
+                format!(
+                    "page(s) {} were read by local OCR and laid out without the page structure models, because these are not installed. Run `librarian engines install --structure`",
+                    ranges(&parsed.ocr_pages)
+                )
+            })
+        });
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
@@ -409,6 +422,14 @@ impl Bench {
             ocr_pages: parsed.ocr_pages.len() as u32,
             structure_pages: parsed.structure_pages.len() as u32,
             simplified_pages: parsed.document.stats.simplified_pages.clone(),
+            amounts: parsed.document.sums.iter().map(|sums| sums.amounts).sum(),
+            proved_amounts: parsed
+                .document
+                .sums
+                .iter()
+                .map(|sums| sums.proved.len() as u32)
+                .sum(),
+            broken_sum_pages: parsed.document.broken_sum_pages(),
             words: stats.words,
             elements: stats.elements,
             roles: stats.roles.clone(),

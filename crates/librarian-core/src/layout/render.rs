@@ -750,6 +750,7 @@ fn list_labels_keep_their_printed_styles() {
         reading_figures: vec![],
         hierarchy: None,
         references: vec![],
+        sums: vec![],
         routing: vec![],
         stats: Stats::default(),
     };
@@ -937,11 +938,16 @@ pub fn markdown_with_locations(
                 } else {
                     list_marker(text).unwrap_or(0)
                 };
-                match nest.last().and_then(|item| item.label.as_ref()) {
+                let item = match nest.last().and_then(|item| item.label.as_ref()) {
                     Some(label) => {
                         format!("{indent}{label} {}", body(list_marker(text).unwrap_or(0)))
                     }
                     None => format!("{indent}- {}", body(from)),
+                };
+                if element.contents {
+                    super::contents::shortened(&item)
+                } else {
+                    item
                 }
             }
             Role::Code => format!("```\n{text}\n```"),
@@ -1174,6 +1180,7 @@ mod tests {
                 stats: Default::default(),
                 hierarchy: None,
                 references: Vec::new(),
+                sums: Vec::new(),
             };
             markdown(&document, RenderOptions::default())
         };

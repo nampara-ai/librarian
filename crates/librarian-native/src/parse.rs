@@ -2,8 +2,10 @@
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
 mod accents;
+mod blackout;
 mod cipher;
 mod clip;
+mod covers;
 mod decoding;
 mod downward;
 mod face;
@@ -1241,6 +1243,7 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 }
 
 struct Pending {
+    beneath: Option<usize>,
     text: String,
     /// What was corrected in its characters.
     mend: cipher::Mend,
@@ -2370,11 +2373,16 @@ fn mine_with(
         let (mut width, mut height, mut display) = page_geometry(&page);
         let links = page_links(&page, display);
         let mut enclosed = 0;
-        let marked = if studio {
+        let mut marked = if studio {
             Vec::new()
         } else {
             markup(&page, display, &mut enclosed)
         };
+        let mut covers = covers::Covers::default();
+        if !studio {
+            covers.notes(&page, display, width, height);
+            marked.retain(|(area, _)| !covers.blackened(area));
+        }
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
         let number = index as u32 + 1;
@@ -2408,6 +2416,11 @@ fn mine_with(
             pages.push(unopened(pdf, index));
             continue;
         };
+        if !studio {
+            covers.survey(&page, display);
+        }
+        let mut beneath: Vec<(usize, usize)> = Vec::new();
+        let mut severed: Vec<usize> = Vec::new();
         let chars = text.chars();
         if !studio {
             cipher.survey(&chars, |spot| {
@@ -2436,6 +2449,7 @@ fn mine_with(
                 if !studio && raised.is_none() {
                     p.compose();
                 }
+                beneath.extend(p.beneath.map(|cover| (words.len(), cover)));
                 words.push(Word {
                     tabular_digits: Vec::new(),
                     ink_font: None,
@@ -2665,12 +2679,16 @@ fn mine_with(
             let single =
                 !studio && !hidden && !librarian_core::layout::bidi::kind(c).right_to_left();
             let origin = character.origin().ok().map(|(x, y)| (x.value, y.value));
+            let under = (!forms::boxed(c))
+                .then(|| covers.over(&character, &bbox, hidden))
+                .flatten();
             let copy = origin.filter(|_| single).map(|origin| halo::Copy {
                 text: c,
                 index: character.index(),
                 origin,
                 size,
                 bbox,
+                under,
             });
             let ink = |index: usize| {
                 let color = chars.get(index).ok()?.fill_color().ok()?;
@@ -2698,7 +2716,16 @@ fn mine_with(
             {
                 tabular_digits.push(reading);
             }
-            if current.as_ref().is_some_and(|p| p.hidden != hidden) {
+            if current
+                .as_ref()
+                .is_some_and(|p| p.hidden == hidden && p.beneath != under)
+            {
+                severed.push(words.len() + 1);
+            }
+            if current
+                .as_ref()
+                .is_some_and(|p| p.hidden != hidden || p.beneath != under)
+            {
                 flush(&mut current, &mut words, line);
             }
             if c == '⁄'
@@ -2763,7 +2790,7 @@ fn mine_with(
             if let Some(copy) = copy {
                 painted.add(copy, words.len());
             }
-            if !studio {
+            if !studio && under.is_none() {
                 marks.push(leftward::Mark {
                     text: glyph,
                     sign: cipher.sign(character.index(), glyph),
@@ -2899,6 +2926,7 @@ fn mine_with(
                         hyphen: soft,
                         hidden,
                         clipped: !hidden && clip::away(&character),
+                        beneath: under,
                         rotated,
                         quarter_turns,
                         angle: if rotated { angle } else { 0.0 },
@@ -2910,7 +2938,16 @@ fn mine_with(
         }
         flush(&mut current, &mut words, line);
 
+        covers.confirm(&page, width, height, &mut words, &beneath);
+        covers::rejoin(&severed, &mut words, &mut cells, &mut marks, &mut pale);
+        let vast = !studio && covers.doubtful(&page, &words, &mut pale);
+        if vast {
+            covers::still(&page, true);
+        }
         check_pale_text(&page, width, height, &mut words, &pale);
+        if vast {
+            covers::still(&page, false);
+        }
         let mut tags = Vec::new();
         tabular::bind(&mut words, &cells, tabular_digits, &repeats);
         if !studio {
@@ -2930,6 +2967,9 @@ fn mine_with(
             spacing::mend(&mut words, &mut cells, typed);
             spacing::close(&mut words, &mut cells, &gaps, typed);
             symbols::letter_bullets(&mut words, &fonts);
+            covers::repeated(&mut words);
+            covers.bars(&page, width, height, &mut words);
+            covers.buried(&page, width, height, &mut words);
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {

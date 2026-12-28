@@ -115,7 +115,9 @@ pub fn look(pdf: &PdfDocument<'_>, input: &mut DocumentInput, told: &mut dyn FnM
             && page.height > 0.0
             && sparse(page)
             && legible(page)
-            && raster::placements(page, false, false).is_empty();
+            && !raster::placements(page, false, false)
+                .iter()
+                .any(|region| raster::sizable(page, region));
         if !doubtful {
             continue;
         }
