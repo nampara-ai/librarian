@@ -1,0 +1,4 @@
+5dfb8f87c91ed35d9d6f7b09fe4fc8df4ce3277f6bfd17e62c64fe93c0ad2d40  tools/bench/forensics_blind/make.py
+739e8effe71378db945e304bfb29c1af6d259ca35c3d4115fdfb46a824f7d9b5  tools/bench/forensics_blind/score.py
+cc36414cb5d77c6aa5b793a015338f5f2ebf973f4e3f6c0b1cf05d98cb690bb6  tools/bench/forensics_blind/verify.py
+9907a2c5a9022ecbf277e29ed2d7ed5f309070af351313e4505b30a037f5de5f  tools/bench/forensics_blind/PROTOCOL.md
