@@ -30,6 +30,24 @@ pub struct Grid {
     pub aligned: bool,
 }
 
+/// Whether a cell belongs to a column whose printed total is not the sum of its
+/// rows, within these rows.
+pub fn disputed(table: &Table, cell: &Cell) -> bool {
+    let held = |header: &[u32; 2]| {
+        let row = table.records.get(cell.row as usize);
+        let mut figures = row.into_iter().flat_map(|r| &r.figures);
+        figures.any(|f| f.header == *header && (f.col == cell.col || f.parts.contains(&cell.col)))
+    };
+    table.checks.iter().any(|check| {
+        (check.first_row..=check.total_row).contains(&cell.row)
+            && check
+                .headers
+                .iter()
+                .zip(&check.residuals)
+                .any(|(header, residual)| residual != "0" && held(header))
+    })
+}
+
 #[derive(Clone)]
 pub struct Mapping {
     pub grid: usize,

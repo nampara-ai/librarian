@@ -381,6 +381,14 @@ Each entry of `fields` has these members. A member without a value is left out.
 | `confidence` | The estimate that the value is right, from 0 to 1 |
 | `origin` | Whether the words are native text, a text layer or a local OCR reading |
 | `offers` | Other runs that the captions point to, with the confidence of each, for a reviewer |
+| `review` | Why a person should look at the value, from the list below. Left out where there is no reason |
+
+| Reason | Meaning |
+| --- | --- |
+| `low_confidence` | The confidence is below 0.8, or below 0.7 for a table cell. Section 7.17 states how many of these values were right |
+| `total_disagrees` | The rows of the column do not add up to its printed total. The confidence of the cells of this block is lowered. No value is changed or withheld for this reason |
+
+`tables` lists the tables of the document for which the table records of section 3.4 have a review code. Each entry has the `element`, the `page`, the codes in `review` and the `checks` with their residuals, in the terms of that section. A code there refers to the table and not to a value. `needs_ocr` lists the pages that the parser marks for OCR because their text is missing or cannot be relied on, and that OCR has not read. A value printed on such a page is not found, or found wrong.
 
 A checkbox counts as an answer when a mark is printed or read in it. A pair of printed answers without a mark gives none. An empty list is `null` where the schema allows it.
 
@@ -1053,6 +1061,15 @@ Every value given was a run of words of its document. Of the true values that we
 | 0.5 to 0.7 | 35 % of 176 | 8 % of 12 | 81 % of 473 | 80 % of 267 |
 
 The confidence of a single value is too high. On the synthetic pages it was fitted on, 95 percent of the values with at least 0.9 were right. `--certain 0.8` withholds the values that are right less often than not.
+
+**Review marks.** The values that carry a reason in `review`, over the development half without regard to types.
+
+| Values | Without a mark | Right | With a mark | Right |
+| --- | --- | --- | --- | --- |
+| Single values, default | 828 | 75.6 % | 421 | 48.0 % |
+| Single values, `--fast` | 437 | 64.3 % | 75 | 36.0 % |
+
+Table cells without a mark were right in 98.7 percent of the cases by default and in 99.3 percent with `--fast`. Cells with a mark were right in 76.2 and 82.3 percent. A quarter of the single values without a mark are wrong, so a missing mark is no proof.
 
 **Time.** Filling the schema takes 35 ms of processor time per page after OCR and 19 ms with `--fast`, including the reading of the layout file. The parse is additional.
 

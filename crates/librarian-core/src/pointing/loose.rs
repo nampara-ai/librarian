@@ -266,7 +266,12 @@ impl Reading<'_> {
                     },
                 );
                 if let Some(cell) = cell.filter(|_| !printed.is_empty()) {
+                    let disputed = rows::disputed(table, cell);
                     self.found.push(Found {
+                        review: disputed
+                            .then(|| "total_disagrees".into())
+                            .into_iter()
+                            .collect(),
                         printed: Some(printed.to_owned()),
                         page: Some(table.page),
                         bbox: Some(cell.bbox),
@@ -470,7 +475,10 @@ pub fn describe(layout: &[u8]) -> Result<Report, String> {
             reading.keep(at, &sheet, &caption, &words, place, sure);
         }
     }
+    super::review(&mut reading.found);
     let mut report = Report {
+        tables: super::checked(&input.document),
+        needs_ocr: super::needs_ocr(&input.document),
         schema: SCHEMA.into(),
         source_blake3: input.source_blake3,
         data: reading.data.into(),

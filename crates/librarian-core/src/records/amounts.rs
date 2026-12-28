@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Check {
     pub first_row: u32,
     pub total_row: u32,
@@ -18,7 +18,7 @@ pub struct Check {
     pub possible_swap: Option<Swap>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Swap {
     pub row: u32,
     pub columns: [u32; 2],

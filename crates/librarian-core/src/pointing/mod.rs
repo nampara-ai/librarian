@@ -133,6 +133,9 @@ pub struct Found {
     /// confidence of each. For a reviewer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<(String, f32)>,
+    /// Why a person should look at this value. Empty for the others.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub review: Vec<String>,
     /// What the confidence rests on, when a run records it for fitting.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signals: Vec<f32>,
@@ -157,6 +160,7 @@ impl Found {
             confidence,
             origin: None,
             offers: vec![],
+            review: vec![],
             signals: vec![],
         }
     }
@@ -168,9 +172,50 @@ pub struct Report {
     pub source_blake3: String,
     pub data: Value,
     pub fields: Vec<Found>,
+    /// Tables of the document with something to check: what the table records
+    /// say about them, whether or not their rows are in `data`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Checked>,
+    /// Pages whose text is missing or cannot be relied on, and that OCR did not
+    /// read. Values printed there are not found, or found wrong.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_ocr: Vec<u32>,
     /// Every value the captions point to, when asked for. For fitting a chooser.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<Claim>,
+}
+
+/// What the table records find in a table. The rows and columns are those of the
+/// layout.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Checked {
+    pub element: String,
+    pub page: u32,
+    pub review: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<records::Check>,
+}
+
+fn needs_ocr(document: &layout::Document) -> Vec<u32> {
+    let pages = document.pages.iter();
+    pages
+        .filter(|p| p.tier == layout::Tier::Ocr)
+        .map(|p| p.number)
+        .collect()
+}
+
+fn checked(document: &layout::Document) -> Vec<Checked> {
+    let tables = document.elements.iter().filter(|e| e.role == Role::Table);
+    tables
+        .filter_map(records::of)
+        .filter(|t| !t.review.is_empty())
+        .map(|t| Checked {
+            element: t.element,
+            page: t.page,
+            review: t.review,
+            checks: t.checks,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -299,6 +344,27 @@ fn believe(found: &mut [Found], data: &mut Value, certain: f32) {
         {
             *slot = Value::Null;
             f.status = Status::Unsure;
+        }
+    }
+}
+
+/// Below this confidence a value was wrong too often on the pages it was measured
+/// on to be used unseen. The columns of a table support each other, so its cells
+/// are right more often at the same confidence.
+pub fn review_below(place: Option<Place>) -> f32 {
+    if place == Some(Place::Cell) { 0.7 } else { 0.8 }
+}
+
+/// Say which of the given values a person should look at. A printed total that its
+/// rows do not add up to lowers the confidence of these rows and changes nothing
+/// else.
+fn review(found: &mut [Found]) {
+    for f in found.iter_mut().filter(|f| f.status == Status::Found) {
+        if f.review.iter().any(|r| r == "total_disagrees") {
+            f.confidence *= 0.7;
+        }
+        if f.confidence < review_below(f.place) {
+            f.review.push("low_confidence".into());
         }
     }
 }
@@ -549,6 +615,7 @@ pub fn fill(
     }
     fullness(&mut reader.found);
     believe(&mut reader.found, &mut data, certain);
+    review(&mut reader.found);
     emptied(shape, &mut data);
     if !record {
         reader.found.iter_mut().for_each(|f| f.signals.clear());
@@ -558,6 +625,8 @@ pub fn fill(
         source_blake3: source.into(),
         data,
         fields: reader.found,
+        tables: checked(document),
+        needs_ocr: needs_ocr(document),
         claims: reader.claims,
     })
 }
@@ -862,8 +931,6 @@ impl Reader<'_> {
         ]
     }
 
-    /// A field that asks for a title takes the title of the document, or the
-    /// nearest heading or caption of its region.
     /// Values from the places where corrected copies of the form hold theirs.
     fn recall(&mut self, fields: &[Field], taught: &[Taught], data: &mut Value) {
         let mut by: BTreeMap<String, Vec<twin::Seen>> = BTreeMap::new();
@@ -1023,6 +1090,8 @@ impl Reader<'_> {
         }
     }
 
+    /// A field that asks for a title takes the title of the document, or the
+    /// nearest heading or caption of its region.
     fn titled(
         &mut self,
         leaves: &Leaves<'_>,
@@ -2339,7 +2408,12 @@ impl Reader<'_> {
         } else {
             Status::Unsure
         };
+        let disputed = rows::disputed(table, cell);
         said.push(Found {
+            review: disputed
+                .then(|| "total_disagrees".into())
+                .into_iter()
+                .collect(),
             printed: Some(printed),
             page: Some(table.page),
             bbox: Some(cell.bbox),
@@ -2708,6 +2782,15 @@ fn trimmed(printed: &str) -> &str {
         s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('-') && !s.contains('.')
     };
     let printed = led(printed).trim();
+    // Leaders in front of it belong to the line above: . . . . Widowed.
+    let after = printed.trim_start_matches(['.', '·', '…', ' ']);
+    let dots = printed[..printed.len() - after.len()].split_whitespace();
+    let (runs, dots) = dots.fold((0, 0), |(r, n), run| (r + 1, n + run.chars().count()));
+    let printed = if runs >= 2 || dots >= 3 {
+        after
+    } else {
+        printed
+    };
     printed
         .strip_prefix('.')
         .filter(speck)

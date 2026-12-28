@@ -843,6 +843,18 @@ fn stacked(sheet: &Sheet, s: usize) -> Option<usize> {
     })
 }
 
+/// Whether a text belongs to the form and not to its answers.
+fn asked(printed: &str) -> bool {
+    let words: Vec<String> = printed
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let both = words.len() == 2 && words.contains(&"yes".into()) && words.contains(&"no".into());
+    let closed = printed.matches(')').count() > printed.matches('(').count();
+    both || printed.ends_with('?') || closed && words.len() > 1
+}
+
 /// The outline of a value: letters a, digits 9, runs shortened.
 fn outline(value: &str) -> String {
     let mut out = String::new();
@@ -1133,6 +1145,61 @@ fn numbers_an_item(sheet: &Sheet, w: usize) -> bool {
         && (followed || segment.words.len() == 1)
 }
 
+/// A run that breaks off at a dash, a comma or an ampersand goes on: beside it when
+/// a number is broken off, and else in the line below.
+fn onward(sheet: &Sheet, mut run: Vec<usize>, taken: &[bool]) -> Vec<usize> {
+    let Some((&first, &last)) = run.first().zip(run.last()) else {
+        return run;
+    };
+    let (word, own) = (&sheet.words[last], sheet.words[last].segment);
+    let segment = &sheet.segments[own];
+    if last + 1 != segment.words.end {
+        return run;
+    }
+    let free =
+        |s: &super::sheet::Segment| !s.words.clone().any(|w| taken[w] || sheet.words[w].colon);
+    // A wide gap inside a value: P.O.   Box 447, or Liquid   salt water.
+    if let Some(next) = sheet.segments[..sheet.lines[segment.line].end].get(own + 1)
+        && next.bbox.x - right(&segment.bbox) < 3. * segment.size
+        && (word.text.ends_with(['.', ',']) && word.text.contains(char::is_alphabetic)
+            || sheet.words[next.words.start]
+                .text
+                .starts_with(char::is_lowercase))
+        && free(next)
+    {
+        run.extend(next.words.clone());
+        return run;
+    }
+    if !word.text.ends_with(['-', '–', ',', '&']) {
+        return run;
+    }
+    let number = |w: usize| {
+        sheet.words[w]
+            .text
+            .starts_with(|c: char| c.is_ascii_digit())
+    };
+    if word.text.len() > 1 && word.text.ends_with(['-', '–']) && number(last) {
+        let beside = &sheet.segments[own + 1..sheet.lines[segment.line].end.max(own + 1)];
+        if let Some(next) = beside.first().filter(|n| free(n) && number(n.words.start)) {
+            run.extend(next.words.clone());
+        }
+        return run;
+    }
+    let left = sheet.words[first].bbox.x;
+    if run.len() > 1
+        && let Some(line) = sheet.lines.get(segment.line + 1)
+        && let Some(next) = line.clone().map(|s| &sheet.segments[s]).find(|s| {
+            (s.bbox.x - left).abs() <= segment.size
+                && s.bbox.y - bottom(&segment.bbox) < 0.9 * segment.size
+                && (s.size - segment.size).abs() < 1.
+        })
+        && free(next)
+    {
+        run.extend(next.words.clone());
+    }
+    run
+}
+
 /// An address is printed over several lines, often under a caption that also
 /// asks for a name, which then stands in the first line.
 fn lines_below(sheet: &Sheet, site: &Site, first: Vec<usize>, taken: &[bool]) -> Vec<usize> {
@@ -1258,7 +1325,7 @@ fn regions(paper: &Paper<'_>, site: &Site, block: bool) -> Vec<Spot> {
     if !rest.is_empty() {
         out.push(Spot {
             place: Place::Inline,
-            words: rest,
+            words: onward(sheet, rest, taken),
             distance: 0.,
         });
     }
@@ -1274,7 +1341,7 @@ fn regions(paper: &Paper<'_>, site: &Site, block: bool) -> Vec<Spot> {
                 words: if block {
                     lines_below(sheet, site, run, taken)
                 } else {
-                    run
+                    onward(sheet, run, taken)
                 },
                 distance: gap,
             });
@@ -1300,7 +1367,7 @@ fn regions(paper: &Paper<'_>, site: &Site, block: bool) -> Vec<Spot> {
                         words: if block {
                             lines_below(sheet, site, run, taken)
                         } else {
-                            run
+                            onward(sheet, run, taken)
                         },
                         distance: drop.max(0.),
                     });
@@ -1457,6 +1524,15 @@ fn candidate(
         .collect::<Vec<_>>()
         .join(" ");
     if wanted.measured && !value.is_empty() && !value::measure(&printed) {
+        return None;
+    }
+    // An address holds a number: that of the house, the box or the ZIP code.
+    if wanted.block && !value.is_empty() && !printed.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    // Yes No, a question, and the end of a remark in brackets are printed for
+    // whoever fills the form.
+    if wanted.sort == Sort::Text && !value.is_empty() && asked(&printed) {
         return None;
     }
     let sample = if value.is_empty() || wanted.samples.is_empty() {
