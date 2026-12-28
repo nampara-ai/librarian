@@ -7,7 +7,7 @@ mod document;
 pub mod editor;
 pub mod editorial;
 pub mod layout;
-mod lexicon;
+pub mod lexicon;
 mod markdown;
 pub mod records;
 pub mod studio;

@@ -11,7 +11,8 @@ pub(crate) fn listed(s: &str) -> bool {
     COMMON.contains(s) || WIDE.contains(s)
 }
 
-pub(crate) fn recognized(s: &str) -> bool {
+/// Whether a word in small letters is English, also with an ending.
+pub fn recognized(s: &str) -> bool {
     if !s.is_ascii() {
         return false;
     }

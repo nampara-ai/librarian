@@ -5,12 +5,16 @@ mod order;
 pub(super) mod program;
 mod sketch;
 mod witness;
+mod wording;
 
 pub use sketch::SIDE;
 
 use super::decoding::lost;
 use super::symbols::Set;
-use librarian_core::layout::{Restoration, Restored};
+use librarian_core::{
+    layout::{Restoration, Restored},
+    lexicon::recognized,
+};
 use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, PdfPageTextChars, ToPdfFontToken};
 use program::{Cage, Program, akin, mend, sketches};
 use std::{collections::HashMap, rc::Rc};
@@ -86,6 +90,8 @@ struct Sighting {
     shown: Vec<u16>,
     /// A lost character that can stand for several of the glyphs is read place by place.
     several: bool,
+    /// The letters that the words around the glyph tell.
+    told: Option<&'static str>,
     /// What else is known of the glyph, once it was asked.
     vouched: Option<Vouch>,
 }
@@ -271,6 +277,7 @@ impl Typeface {
             tries: 0,
             shown: Vec::new(),
             several: false,
+            told: None,
             vouched: None,
         }
     }
@@ -341,6 +348,12 @@ impl Typeface {
     }
 
     fn reading(&self, id: u32, index: usize) -> Option<Better<'_>> {
+        if let Some(text) = self.sightings.get(id as usize).and_then(|seen| seen.told) {
+            return Some(Better {
+                text,
+                certainty: 1.0,
+            });
+        }
         let trust = self.trusted?;
         if trust == Trust::Nothing {
             return Some(Better {
@@ -625,6 +638,53 @@ impl Cipher {
             face.judge(&ink, &self.faces);
             face.sightings.iter_mut().for_each(|s| s.spots.clear());
             self.faces[at] = face;
+        }
+        let lost = |glyph: &Option<(usize, u32)>| glyph.is_some_and(|glyph| self.lost(glyph));
+        if self.page.iter().any(lost) {
+            self.spell(chars);
+        }
+    }
+
+    /// Whether the glyph is a letter by its height that nothing has named so far.
+    fn lost(&self, (face, id): (usize, u32)) -> bool {
+        let face = &self.faces[face];
+        let Some(seen) = face.sightings.get(id as usize) else {
+            return false;
+        };
+        let glyph = seen.places.first();
+        let glyph = glyph.and_then(|place| face.program.as_ref()?.glyph(*place));
+        astray(seen.claim)
+            && seen.places.len() == 1
+            && matches!(seen.finding, Finding::Silent)
+            && face.trusted != Some(Trust::Nothing)
+            && glyph.is_some_and(|glyph| glyph.cage[1].abs() < 0.3 && glyph.cage[3] > 0.55)
+    }
+
+    /// Read lost letters by the words of the page in which they stand.
+    fn spell(&mut self, chars: &PdfPageTextChars<'_>) {
+        let mut words = wording::Words::default();
+        for character in chars.iter() {
+            let index = character.index();
+            let claim = character.unicode_char().unwrap_or('\0');
+            let glyph = self.page.get(index).copied().flatten();
+            match self.at(index) {
+                Some(better) => words.add(better.text),
+                None if glyph.is_some_and(|glyph| self.lost(glyph)) => words.lose(glyph),
+                None if astray(claim) || claim == HYPHEN => words.lose(None),
+                None => words.add(claim.encode_utf8(&mut [0; 4])),
+            }
+        }
+        words.end();
+        for ((face, id), open) in &words.open {
+            let face = &mut self.faces[*face];
+            let seen = &mut face.sightings[*id as usize];
+            let cage = face.program.as_ref().and_then(|p| p.glyph(seen.places[0]));
+            let sketch = sketches(&face.data, &seen.places).pop().flatten();
+            let (Some(cage), Some(sketch)) = (cage.map(|glyph| glyph.cage), sketch) else {
+                continue;
+            };
+            let known = |word: &str| words.whole.contains(word) || recognized(word);
+            seen.told = wording::told(open, sketch.strokes(cage), known);
         }
     }
 
