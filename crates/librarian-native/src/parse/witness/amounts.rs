@@ -14,6 +14,7 @@ struct Page {
     glyphs: usize,
     candidate_runs: usize,
     readable_runs: usize,
+    withheld_boundaries: usize,
     flagged: usize,
     skipped: Option<&'static str>,
 }
@@ -45,12 +46,27 @@ struct Glyph {
 }
 
 impl Glyph {
+    fn currency(&self) -> bool {
+        matches!(self.raw, '$' | '£' | '€' | '¥') && self.digit.is_none()
+    }
+
+    // A separate currency token often follows a real space. Keep it outside
+    // the value even when its tight box almost touches the last digit.
+    fn separate_unit(&self, right: &Self) -> bool {
+        (self.currency() || right.currency())
+            && right.index > self.index + 1
+            && right.bbox.x > self.bbox.right()
+    }
+
     fn adjacent(&self, right: &Self) -> bool {
         let em = self.em.max(right.em);
         let gap = right.bbox.x - self.bbox.right();
         (self.baseline - right.baseline).abs() <= 0.13 * em
             && self.em.min(right.em) >= 0.65 * em
-            && (-0.12 * em..=0.43 * em).contains(&gap)
+            // Slanted serifs can overlap without reversing the glyph order.
+            && gap >= -0.5 * self.bbox.w.min(right.bbox.w)
+            && gap <= 0.43 * em
+            && !self.separate_unit(right)
             && right.bbox.cx() > self.bbox.cx()
     }
 }
@@ -222,7 +238,44 @@ fn spelling(text: &str) -> bool {
     true
 }
 
-fn check(run: &[Glyph], image: &Raster, status: &mut Page) -> Option<Amount> {
+// PDF text extraction may omit a painted sign entirely (e.g. a leading
+// space mapping). Check the paper itself for nearby unaccounted strokes,
+// including gaps inside a run. Ignore one raster pixel at the edges for
+// antialiasing. A rule or a close column may cause a conservative refusal.
+fn occupied(image: &Raster, left: f32, right: f32, base: f32, cap: f32) -> bool {
+    let x0 = ((left * image.sx).ceil() as usize).saturating_add(1);
+    let x1 = ((right * image.sx) as usize)
+        .min(image.width)
+        .saturating_sub(1);
+    if x1 <= x0 {
+        return false;
+    }
+    let y0 = ((base - cap) * image.sy) as usize;
+    let y1 = (((base + cap * 0.22) * image.sy).ceil() as usize).min(image.height);
+    // Use local contrast down each column. Uniform shaded paper and
+    // vertical rules through the entire band contribute no strokes.
+    let mut dark = 0;
+    for x in x0..x1 {
+        let sample = |y: usize| image.pixels[y * image.stride + x];
+        let light = (y0..y1).map(sample).max().unwrap_or(0);
+        if light < 155 {
+            continue;
+        }
+        dark += (y0..y1).filter(|&y| sample(y) < light - 70).count();
+        if dark >= 3 {
+            return true;
+        }
+    }
+    false
+}
+
+fn check(
+    run: &[Glyph],
+    before: Option<&Glyph>,
+    after: Option<&Glyph>,
+    image: &Raster,
+    status: &mut Page,
+) -> Option<Amount> {
     if !(1..=48).contains(&run.len()) || !run.iter().any(|g| g.digit.is_some()) {
         return None;
     }
@@ -256,8 +309,7 @@ fn check(run: &[Glyph], image: &Raster, status: &mut Page) -> Option<Amount> {
         let ink = Ink::read(image, b)?;
         let value = if let Some(mark) = ink.mark(b, base, cap) {
             mark
-        } else if matches!(g.raw, '$' | '£' | '€' | '¥') && b.h > 0.75 * cap && g.digit.is_none()
-        {
+        } else if g.currency() && b.h > 0.75 * cap {
             g.raw
         } else if (0.68..=1.23).contains(&(b.h / cap))
             && (b.bottom() - base).abs() < 0.16 * cap
@@ -280,6 +332,28 @@ fn check(run: &[Glyph], image: &Raster, status: &mut Page) -> Option<Amount> {
         }
     }
     if !spelling(&proposed) {
+        return None;
+    }
+    let first = run.first()?;
+    let last = run.last()?;
+    let mut left = bbox.x - cap;
+    let mut right = bbox.right() + cap;
+    let unit =
+        |g: &Glyph| g.currency() && (g.baseline - base).abs() < 0.2 * cap && g.bbox.h > 0.75 * cap;
+    if let Some(g) = before.filter(|g| unit(g) && g.separate_unit(first)) {
+        left = left.max(g.bbox.right());
+    }
+    if let Some(g) = after.filter(|g| unit(g) && last.separate_unit(g)) {
+        right = right.min(g.bbox.x);
+    }
+    let ink = |a, b| occupied(image, a, b, base, cap);
+    if ink(left, bbox.x)
+        || ink(bbox.right(), right)
+        || run
+            .windows(2)
+            .any(|pair| ink(pair[0].bbox.right(), pair[1].bbox.x))
+    {
+        status.withheld_boundaries += 1;
         return None;
     }
     status.readable_runs += 1;
@@ -378,8 +452,12 @@ fn inspect_page(
     }
     let image = Raster::render(page, width, height)?;
     let mut flags = Vec::new();
+    let mut start = 0usize;
     for run in glyphs.chunk_by(Glyph::adjacent) {
-        if let Some(a) = check(run, &image, status) {
+        let before = start.checked_sub(1).and_then(|i| glyphs.get(i));
+        start += run.len();
+        let after = glyphs.get(start);
+        if let Some(a) = check(run, before, after, &image, status) {
             flags.push(a);
         }
     }
@@ -480,6 +558,47 @@ mod tests {
             }),
         };
         assert_eq!(cross.mark(Rect::new(1., 1., 8., 8.), 10., 10.), Some('+'));
+    }
+
+    #[test]
+    fn refuse_unrepresented_ink_even_when_the_source_has_no_sign_character() {
+        let mut image = Raster {
+            width: 48,
+            height: 24,
+            stride: 48,
+            pixels: vec![255; 48 * 24],
+            sx: 1.,
+            sy: 1.,
+        };
+        assert!(!occupied(&image, -4., 14., 20., 16.));
+        image.pixels.fill(165);
+        for row in image.pixels.chunks_mut(48) {
+            row[3] = 0;
+        }
+        assert!(!occupied(&image, -4., 14., 20., 16.));
+        image.pixels[12 * 48 + 6..12 * 48 + 12].fill(10);
+        assert!(occupied(&image, -4., 14., 20., 16.));
+        assert!(!occupied(&image, 14., 33., 20., 16.));
+        assert!(!occupied(&image, 40., 32., 20., 16.));
+        assert!(!occupied(&image, 40., 70., 20., 16.));
+    }
+
+    #[test]
+    fn italic_overlap_is_contiguous_and_spaced_currency_is_separate() {
+        let glyph = |index, x, raw: char| Glyph {
+            index,
+            raw,
+            em: 12.,
+            baseline: 20.,
+            bbox: Rect::new(x, 11., 6., 9.),
+            digit: raw.is_ascii_digit().then_some(raw),
+        };
+        let first = glyph(1, 10., '7');
+        assert!(first.adjacent(&glyph(2, 14., '1')));
+        assert!(!first.adjacent(&glyph(2, 10., '1')));
+        assert!(first.adjacent(&glyph(2, 18., '0')));
+        assert!(!first.adjacent(&glyph(3, 18., '£')));
+        assert!(!first.adjacent(&glyph(3, 40., '0')));
     }
 
     #[test]
