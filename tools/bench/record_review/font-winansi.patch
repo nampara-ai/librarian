@@ -1,0 +1,154 @@
+--- a/crates/librarian-native/src/parse/named_digits.rs
++++ b/crates/librarian-native/src/parse/named_digits.rs
+@@ -80,6 +80,10 @@
+ // Parse PDFium's canonical serialization, with explicit restarts of the
+ // one-byte code cursor. An unknown glyph still occupies a code.
+ fn digits(encoding: &str) -> Option<Vec<(u8, u8)>> {
++    mapped_digits(encoding, false)
++}
++
++fn mapped_digits(encoding: &str, inherit_win_ansi: bool) -> Option<Vec<(u8, u8)>> {
+     let (_, values) = encoding.split_once("/Differences[")?;
+     let (values, tail) = values.split_once(']')?;
+     if tail.contains("/Differences") || values.len() > 16384 {
+@@ -106,7 +110,16 @@
+             next = Some(token.parse::<u8>().ok()?);
+         }
+     }
+-    // A whole set gives independent evidence for a decimal encoding.
++    if inherit_win_ansi && !result.is_empty() {
++        // In WinAnsi the untouched decimal codes retain their defined
++        // meanings. A replacement that used the slot forbids inheritance.
++        for d in 0u8..10 {
++            if !seen[usize::from(d)] && !used[usize::from(b'0' + d)] {
++                result.push((b'0' + d, d));
++            }
++        }
++    }
++    // Demand a full set even after applying the declared base encoding.
+     (result.len() == 10).then_some(result)
+ }
+
+@@ -188,6 +201,10 @@
+ // descriptor-free probe to the exact built-in names with explicit,
+ // conventional decimal glyph names. No subset aliases or inferred codes.
+ fn standard_latin(body: &str, encoding: &str) -> bool {
++    !body.contains("/FontDescriptor") && conventional(body, encoding, true)
++}
++
++fn conventional(body: &str, encoding: &str, full: bool) -> bool {
+     let Some((face, _)) = body
+         .strip_prefix("<</BaseFont/")
+         .and_then(|s| s.split_once('/'))
+@@ -209,7 +226,7 @@
+             | "Times-Italic"
+             | "Times-BoldItalic"
+     );
+-    if !known || body.contains("/FontDescriptor") || !body.contains("/ToUnicode ") {
++    if !known || !body.contains("/ToUnicode ") {
+         return false;
+     }
+     let Some((_, tail)) = encoding.split_once("/Differences[") else {
+@@ -229,7 +246,45 @@
+             }
+         }
+     }
+-    seen.iter().all(|s| *s)
++    if full {
++        seen.iter().all(|s| *s)
++    } else {
++        seen.iter().any(|s| *s)
++    }
++}
++
++// Restrict inherited decimal names to nonembedded Latin standard fonts
++// and an explicit WinAnsi base. Read the descriptor when one is present.
++fn standard_map(
++    body: &str,
++    encoding: &str,
++    dicts: &BTreeMap<usize, &str>,
++) -> Option<Vec<(u8, u8)>> {
++    if !encoding.starts_with("<</BaseEncoding/WinAnsiEncoding/Differences[")
++        || !conventional(body, encoding, false)
++    {
++        return None;
++    }
++    if let Some((_, spec)) = body.split_once("/FontDescriptor") {
++        let desc = dicts.get(&reference(spec)?.0)?;
++        let name = body.strip_prefix("<</BaseFont/")?.split_once('/')?.0;
++        let face = desc.split_once("/FontName/")?.1.split_once('/')?.0;
++        let flags = desc
++            .split_once("/Flags ")?
++            .1
++            .split(|c: char| !c.is_ascii_digit())
++            .next()?
++            .parse::<u32>()
++            .ok()?;
++        if desc.contains("/FontFile")
++            || name != face
++            || flags & 36 != 32
++            || !(desc.contains("/Type/FontDescriptor/") || desc.ends_with("/Type/FontDescriptor>>"))
++        {
++            return None;
++        }
++    }
++    mapped_digits(encoding, true)
+ }
+
+ fn overlay(bytes: &mut Vec<u8>, mark: u32) -> Option<()> {
+@@ -279,12 +334,12 @@
+         } else {
+             continue;
+         };
+-        let Some(pairs) = digits(encoding) else {
++        let Some(pairs) = digits(encoding)
++            .filter(|_| body.contains("/FontDescriptor ") || standard_latin(body, encoding))
++            .or_else(|| standard_map(body, encoding, &dicts))
++        else {
+             continue;
+         };
+-        if !body.contains("/FontDescriptor ") && !standard_latin(body, encoding) {
+-            continue;
+-        }
+         if updates.len() >= 128 || id >= size {
+             return None;
+         }
+@@ -535,3 +590,38 @@
+         assert!(!standard_latin(&font.replace("/ToUnicode 3 0 R ", ""), enc));
+     }
+ }
++
++#[cfg(test)]
++mod inherited_tests {
++    use super::*;
++
++    #[test]
++    fn require_an_explicit_base_and_ten_unique_digit_locations() {
++        let body = "<</BaseFont/Courier/Encoding 9 0 R /Subtype/Type1/ToUnicode 5 0 R /Type/Font>>";
++        let enc = "<</BaseEncoding/WinAnsiEncoding/Differences[ 52/six 54/four]>>";
++        let mut fonts = BTreeMap::new();
++        let result = standard_map(body, enc, &fonts).unwrap();
++        assert_eq!(result.len(), 10);
++        assert!(result.contains(&(52, 6)) && result.contains(&(48, 0)));
++        assert!(
++            standard_map(
++                body,
++                &enc.replace("WinAnsiEncoding", "SymbolEncoding"),
++                &fonts
++            )
++            .is_none()
++        );
++        assert!(standard_map(body, &enc.replace("54/four", "55/four"), &fonts).is_none());
++        assert!(standard_map(body, &enc.replace("six", "question"), &fonts).is_none());
++        let described = body.replace("/Subtype", "/FontDescriptor 8 0 R /Subtype");
++        assert!(standard_map(&described, enc, &fonts).is_none());
++        let desc = "<</Flags 33/FontName/Courier/Type/FontDescriptor>>";
++        fonts.insert(8, desc);
++        assert!(standard_map(&described, enc, &fonts).is_some());
++        for field in ["/FontFile 4 0 R ", "/FontFile2 2 0 R ", "/FontFile3 3 0 R "] {
++            let incompatible = desc.replace("/FontName", &format!("{field}/FontName"));
++            let fonts = BTreeMap::from([(8, incompatible.as_str())]);
++            assert!(standard_map(&described, enc, &fonts).is_none());
++        }
++    }
++}
