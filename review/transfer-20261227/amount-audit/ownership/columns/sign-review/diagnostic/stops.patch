@@ -1,0 +1,49 @@
+--- a/crates/librarian-native/src/parse/witness/cells.rs
++++ b/crates/librarian-native/src/parse/witness/cells.rs
+@@ -1026 +1026 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1037 +1037 @@
+-            Some(Owner::Disputed) => return None,
++            Some(Owner::Disputed) => {eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;},
+@@ -1052 +1052 @@
+-                return None;
++                eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1054 +1054 @@
+-            None if p.kind == Kind::Body && possible_group(row, body, p) => return None,
++            None if p.kind == Kind::Body && possible_group(row, body, p) => {eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;},
+@@ -1077 +1077 @@
+-                            return None;
++                            eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1087 +1087 @@
+-                    return None;
++                    eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1096 +1096 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1101 +1101 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1103,2 +1103,2 @@
+-    let left = edge(row, near, first, image, body.cap, true)?;
+-    let right = edge(row, near, last + 1, image, body.cap, false)?;
++    let left = edge(row, near, first, image, body.cap, true).or_else(||{eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); None})?;
++    let right = edge(row, near, last + 1, image, body.cap, false).or_else(||{eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); None})?;
+@@ -1108 +1108 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1137 +1137 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1162 +1162 @@
+-        return None;
++        eprintln!("DROP {} {} {}",row.glyphs[body.start].index,row.glyphs[body.end-1].index,line!()); return None;
+@@ -1405 +1405 @@
+-            status.candidate_runs += 1;
++            eprintln!("BODY {} {}",row.glyphs[piece.start].index,row.glyphs[piece.end-1].index); status.candidate_runs += 1;
+@@ -1410 +1410 @@
+-            if !supported(image, &centers, &strokes, &mut a, piece.cap) {
++            if !supported(image, &centers, &strokes, &mut a, piece.cap) { eprintln!("DROP {} {} support",row.glyphs[piece.start].index,row.glyphs[piece.end-1].index);
+@@ -1432 +1432 @@
+-        }) {
++        }) { if let Some(c)=&a.cell {eprintln!("DROP {} {} final",c.indices[0],c.indices.last().unwrap());}

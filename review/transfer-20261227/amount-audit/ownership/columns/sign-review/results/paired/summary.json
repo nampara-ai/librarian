@@ -1,0 +1,663 @@
+{
+  "after": {
+    "by_kind": {
+      "ambiguous": {
+        "held": 8
+      },
+      "negative": {
+        "exact": 38,
+        "withheld": 6
+      },
+      "ordinary": {
+        "exact": 176
+      },
+      "positive": {
+        "withheld": 36
+      },
+      "witness": {
+        "exact": 90
+      }
+    },
+    "positive_negative": {
+      "withheld/exact": 32,
+      "withheld/withheld": 4
+    },
+    "totals": {
+      "exact": 304,
+      "outside": 0,
+      "used_placeholders": 0,
+      "withheld": 42
+    }
+  },
+  "before": {
+    "by_kind": {
+      "ambiguous": {
+        "exposed": 8
+      },
+      "negative": {
+        "exact": 44
+      },
+      "ordinary": {
+        "exact": 176
+      },
+      "positive": {
+        "false_sign": 36
+      },
+      "witness": {
+        "exact": 90
+      }
+    },
+    "positive_negative": {
+      "false_sign/exact": 36
+    },
+    "totals": {
+      "exact": 310,
+      "false_sign": 36,
+      "outside": 0,
+      "used_placeholders": 36
+    }
+  },
+  "changes": [
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p01a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-77164"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p01a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-61994"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p01a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-77194"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p01a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-29435"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p02b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-71106"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p02b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-20336"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p02b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-93401"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p02b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-38962"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p03a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-40576"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p03a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-72398"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p03a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-65858"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p03a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-56294"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p04b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-91543"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p04b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-19275"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p04b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-94521"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p04b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-87053"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p05a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-76937"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p05a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-50864"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p05a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-18248"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p05a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-89508"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p06b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-21980"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p06b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-86912"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p06b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-51894"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p06b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-36375"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p07a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-81549"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p07a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-21747"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 1,
+      "id": "p08b",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-66811"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p08b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-82185"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 1,
+      "id": "p08b",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-32692"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p08b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-35834"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p09a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-60706"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p09a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-95571"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p09a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-39112"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p09a",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-20568"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 1,
+      "id": "p10a",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-60472"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 3,
+      "id": "p10a",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-92767"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 1,
+      "id": "p10a",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-34440"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "exact",
+      "col": 3,
+      "id": "p10a",
+      "kind": "negative",
+      "new": [],
+      "old": [
+        "-28224"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p10b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-60472"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p10b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-92767"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 1,
+      "id": "p10b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-34440"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "withheld",
+      "before": "false_sign",
+      "col": 3,
+      "id": "p10b",
+      "kind": "positive",
+      "new": [],
+      "old": [
+        "-28224"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 1,
+      "id": "p11a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-24934"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 3,
+      "id": "p11a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-74536"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 1,
+      "id": "p11a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-97353"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 3,
+      "id": "p11a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-58584"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 1,
+      "id": "p12a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-69564"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 3,
+      "id": "p12a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-16988"
+      ],
+      "row": "Zinc"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 1,
+      "id": "p12a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-72699"
+      ],
+      "row": "Nickel"
+    },
+    {
+      "after": "held",
+      "before": "exposed",
+      "col": 3,
+      "id": "p12a",
+      "kind": "ambiguous",
+      "new": [],
+      "old": [
+        "-34314"
+      ],
+      "row": "Nickel"
+    }
+  ],
+  "truth_sha256": "6682a0cfeac8d415bd81e5633dd4e6d9f1426cd549e9d8658305b5984b9953c6"
+}

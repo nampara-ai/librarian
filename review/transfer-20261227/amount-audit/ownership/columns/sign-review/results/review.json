@@ -1,0 +1,553 @@
+{
+  "aperture_altered": [
+    {
+      "counts": {},
+      "report": "a020.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a110.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a123.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a245.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a308.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a310.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "a433.json",
+      "reused": 0
+    }
+  ],
+  "aperture_control": [
+    {
+      "counts": {},
+      "report": "v002.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v008.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v026.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v027.json",
+      "reused": 0
+    }
+  ],
+  "aperture_full": [
+    {
+      "counts": {
+        "skipped": 3
+      },
+      "report": "v002.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v008.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v026.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "v027.json",
+      "reused": 0
+    }
+  ],
+  "diagnosis_gaps": [
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_0_quarter_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_0_quarter_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_0_short_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_0_short_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_0_words_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_0_words_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_40_quarter_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_40_quarter_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_40_short_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_40_short_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "helv_40_words_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "helv_40_words_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_0_quarter_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_0_quarter_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_0_short_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_0_short_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_0_words_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_0_words_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_40_quarter_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_40_quarter_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_40_short_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_40_short_1.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "tiro_40_words_0.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "tiro_40_words_1.json",
+      "reused": 0
+    }
+  ],
+  "k02_altered": [
+    {
+      "counts": {},
+      "report": "b133.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p420.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "finding": 4
+      },
+      "report": "p422.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p436.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p439.json",
+      "reused": 0
+    }
+  ],
+  "k02_challenge": [
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p01a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p01b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p02a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p02b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p03a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p03b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p04a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p04b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p05a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p05b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p06a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p06b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 2,
+        "unchanged": 2
+      },
+      "report": "p07a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p07b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p08a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 2
+      },
+      "report": "p08b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p09a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p09b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p10a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p10b.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p11a.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "dispute": 4
+      },
+      "report": "p12a.json",
+      "reused": 0
+    }
+  ],
+  "k02_control": [
+    {
+      "counts": {},
+      "report": "w101.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w125.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w126.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w127.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w128.json",
+      "reused": 0
+    }
+  ],
+  "k02_full": [
+    {
+      "counts": {},
+      "report": "w101.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w125.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w126.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w127.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "w128.json",
+      "reused": 0
+    }
+  ],
+  "k02_original": [
+    {
+      "counts": {},
+      "report": "b133.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p420.json",
+      "reused": 0
+    },
+    {
+      "counts": {
+        "unchanged": 4
+      },
+      "report": "p422.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p436.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "p439.json",
+      "reused": 0
+    }
+  ],
+  "reserve_altered": [
+    {
+      "counts": {
+        "finding": 41
+      },
+      "report": "u002.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "u205.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "u228.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "u405.json",
+      "reused": 0
+    },
+    {
+      "counts": {},
+      "report": "u411.json",
+      "reused": 0
+    }
+  ]
+}
