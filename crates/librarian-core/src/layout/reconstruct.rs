@@ -4,6 +4,7 @@ use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
+use super::labels::Label;
 use super::lattice::grids;
 use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
@@ -406,23 +407,27 @@ fn plain(ctx: &Ctx, ids: &[u32]) -> String {
 fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
     let mut captions: Vec<(Rect, bool)> = Vec::new();
     for (index, word) in page.words.iter().enumerate() {
-        let label = word.text.trim_end_matches(['.', ':']).to_lowercase();
-        let figure = matches!(label.as_str(), "figure" | "fig" | "abbildung" | "abb");
-        let table = matches!(label.as_str(), "table" | "tabelle" | "tab");
-        if !(figure || table) || !available[index] {
+        let Some((label, rest)) = super::labels::label(&word.text) else {
+            continue;
+        };
+        if label == Label::Other || !available[index] {
             continue;
         }
-        let numbered = page
-            .words
-            .get(index + 1)
-            .is_some_and(|next| next.text.chars().next().is_some_and(|c| c.is_ascii_digit()));
+        let rest = rest.trim_start_matches(['.', ':']);
+        let numbered = if rest.is_empty() {
+            page.words
+                .get(index + 1)
+                .is_some_and(|next| super::labels::number(&next.text))
+        } else {
+            super::labels::number(rest)
+        };
         let starts_line = !page.words.iter().any(|other| {
             other.bbox.overlap_y(&word.bbox) > 0.5 * word.bbox.h
                 && other.bbox.right() <= word.bbox.x
                 && word.bbox.x - other.bbox.right() < 2.0 * word.size
         });
         if numbered && starts_line {
-            captions.push((word.bbox, figure));
+            captions.push((word.bbox, label == Label::Figure));
         }
     }
     captions
@@ -617,13 +622,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .iter()
             .filter(|line| {
                 let text = line.text(ctx);
-                let label = text
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .trim_end_matches('.')
-                    .to_ascii_lowercase();
-                matches!(label.as_str(), "figure" | "fig") && super::text::caption_like(&text)
+                let first = text.split_whitespace().next().unwrap_or("");
+                super::labels::label(first).is_some_and(|(label, _)| label == Label::Figure)
+                    && super::text::caption_like(&text)
             })
             .collect();
         for group in merge_rects(&recognized, 4.0 * ctx.stats.body) {
@@ -719,6 +720,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
+    if std::env::var("DBG").is_ok() { for g in &grids { eprintln!("grid {:?} {}x{} rows_only {} amb {} cells {} edges {:?}", g.bbox, g.rows, g.cols, g.rows_only, g.ambiguous, g.cells.len(), g.row_edges); } }
     let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
@@ -990,7 +992,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         && !grids
                             .iter()
                             .enumerate()
-                            .any(|(other, g)| other != index && g.bbox.contains_center(at))
+                            .any(|(other, g)| {
+                                // One row of boxes is a row of this table, not a rival.
+                                other != index
+                                    && (g.rows > 1 || g.cols == 1)
+                                    && g.bbox.contains_center(at)
+                            })
                 };
                 super::tables::widen::widen(ctx, &mut table, &readings, &free);
             }

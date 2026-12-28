@@ -16,6 +16,7 @@ pub mod finder;
 mod geom;
 mod guide;
 mod judge;
+mod labels;
 mod lattice;
 mod marks;
 mod numbering;

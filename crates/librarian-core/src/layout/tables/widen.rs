@@ -200,6 +200,14 @@ fn stacked(
             table.bbox.bottom()
         };
         let columns = refine::columns_of(table);
+        // Columns that hold nothing are gaps between the others.
+        let used = (0..table.cols)
+            .filter(|&col| {
+                let mut cells = table.cells.iter();
+                cells.any(|c| c.col == col && !c.words.is_empty())
+            })
+            .count()
+            .max(2) as u32;
         let mut fitting: Vec<(&Outer, Vec<(u32, u32)>)> = Vec::new();
         for row in side {
             let gap = if above {
@@ -223,7 +231,7 @@ fn stacked(
                 .filter(|(from, to)| to - from == 1 || spans)
                 .map(|(from, to)| if *from == 0 { to - from - 1 } else { to - from })
                 .sum::<u32>();
-            if places.len() < 2 || 4 * filled < 3 * (table.cols - 1) {
+            if places.len() < 2 || 4 * filled < 3 * (used - 1) {
                 break;
             }
             edge = if above { row.ink.y } else { row.ink.bottom() };
@@ -268,6 +276,21 @@ fn stacked(
                 next = to;
             }
             entries.extend(blank(next, table.cols));
+            // A name in the middle of a row whose other entries have two lines
+            // stands on neither line of the reading.
+            for (from, to, words, _) in &mut entries {
+                if words.is_empty() {
+                    let place = Rect::from_edges(
+                        columns[*from as usize],
+                        top,
+                        columns[*to as usize],
+                        bottom,
+                    );
+                    words.extend((0..ctx.page.words.len() as u32).filter(|&id| {
+                        !own[id as usize] && free(id) && place.contains_center(&ctx.word(id).bbox)
+                    }));
+                }
+            }
             for (from, to, words, header) in entries {
                 table.cells.push(TableCell {
                     row: at,

@@ -1,6 +1,6 @@
 //! Table grids recovered from lines drawn in the file. Where an author drew a
 //! grid, cell boundaries are a fact of the file, not an inference.
-use super::geom::{cluster, median, merge_intervals};
+use super::geom::{cluster, median, merge_intervals, union_all};
 use super::{PageInput, Rect};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -408,6 +408,157 @@ fn open_ends(
     ]
 }
 
+/// Shading is often painted in pieces: once for the cell, again for every line
+/// of text in it, and once more for the padding around them. Pieces of one
+/// colour that touch are one surface, unless a line is drawn between them or
+/// together they are not a rectangle.
+fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
+    const TOUCH: f32 = 0.35;
+    let mut pieces: Vec<(Rect, u32)> = page
+        .fills
+        .iter()
+        .copied()
+        .zip(page.tones.iter().copied())
+        .filter(|(r, _)| r.finite() && r.w > 0.0 && r.h > 0.0)
+        .collect();
+    pieces.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+    let ruled = |a: &Rect, b: &Rect| {
+        let below = (b.y - a.bottom()).abs() <= TOUCH;
+        page.rules.iter().any(|r| {
+            if below {
+                r.h <= 0.0 && (r.y - b.y).abs() <= 2.0 * TOUCH && r.overlap_x(b) > 0.5 * b.w.min(a.w)
+            } else {
+                let seam = if a.x < b.x { b.x } else { a.x };
+                r.w <= 0.0 && (r.x - seam).abs() <= 2.0 * TOUCH && r.overlap_y(b) > 0.5 * b.h.min(a.h)
+            }
+        })
+    };
+    let mut parent: Vec<usize> = (0..pieces.len()).collect();
+    for i in 0..pieces.len() {
+        let (a, tone) = pieces[i];
+        for (j, (b, other)) in pieces.iter().enumerate().skip(i + 1) {
+            if b.y > a.bottom() + TOUCH {
+                break;
+            }
+            if *other != tone || a.grow(TOUCH).intersection_area(b) <= 0.0 {
+                continue;
+            }
+            let along = a.overlap_x(b).max(a.overlap_y(b));
+            if along > 1.0 && find(&mut parent, i) != find(&mut parent, j) && !ruled(&a, b) {
+                let (a, b) = (find(&mut parent, i), find(&mut parent, j));
+                parent[b] = a;
+            }
+        }
+    }
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for index in 0..pieces.len() {
+        let root = find(&mut parent, index);
+        groups.entry(root).or_default().push(index);
+    }
+    let mut out = Vec::new();
+    for group in groups.into_values() {
+        let tone = pieces[group[0]].1;
+        let rects: Vec<Rect> = group.iter().map(|&i| pieces[i].0).collect();
+        let whole = union_all(rects.iter().copied());
+        if rects.len() == 1 {
+            out.push((whole, tone));
+            continue;
+        }
+        let inner = |r: &Rect| {
+            rects.iter().any(|other| {
+                other.area() > r.area()
+                    && other.grow(1.0).contains_point(r.x, r.y)
+                    && other.grow(1.0).contains_point(r.right(), r.bottom())
+            })
+        };
+        let mut own: Vec<Rect> = Vec::new();
+        for rect in rects.iter().filter(|r| !inner(r)) {
+            match own.iter_mut().rev().find(|r| {
+                (r.x - rect.x).abs() <= 1.5
+                    && (r.right() - rect.right()).abs() <= 1.5
+                    && (rect.y - r.bottom()).abs() <= TOUCH
+                    && !ruled(r, rect)
+            }) {
+                Some(r) => *r = r.union(rect),
+                None => own.push(*rect),
+            }
+        }
+        if tiled(&own) || rects.len() > 200 || spread(&rects) < 0.95 * whole.area() {
+            out.extend(own.into_iter().map(|r| (r, tone)));
+        } else {
+            out.push((whole, tone));
+        }
+    }
+    out
+}
+
+/// Boxes of one colour that stand side by side with the same edges in every
+/// row are cells that touch. Padding around a cell never divides it evenly.
+fn tiled(rects: &[Rect]) -> bool {
+    let large: Vec<&Rect> = rects.iter().filter(|r| r.w >= 6.0 && r.h >= 6.0).collect();
+    let same = |a: f32, b: f32| (a - b).abs() <= 1.5;
+    large.len() >= 2
+        && large.iter().all(|a| {
+            large.iter().all(|b| {
+                same(a.x, b.x) && same(a.right(), b.right())
+                    || a.right() <= b.x + 1.5
+                    || b.right() <= a.x + 1.5
+            })
+        })
+        && large.iter().any(|a| !same(a.x, large[0].x))
+}
+
+/// The area that rectangles cover together.
+fn spread(rects: &[Rect]) -> f32 {
+    let mut ys: Vec<f32> = rects.iter().flat_map(|r| [r.y, r.bottom()]).collect();
+    ys.sort_by(f32::total_cmp);
+    ys.windows(2)
+        .map(|band| {
+            let middle = (band[0] + band[1]) / 2.0;
+            let mut spans: Vec<(f32, f32)> = rects
+                .iter()
+                .filter(|r| r.y < middle && r.bottom() > middle)
+                .map(|r| (r.x, r.right()))
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (mut wide, mut reach) = (0.0, f32::MIN);
+            for (from, to) in spans {
+                wide += (to - from.max(reach)).max(0.0);
+                reach = reach.max(to);
+            }
+            wide * (band[1] - band[0])
+        })
+        .sum()
+}
+
+/// Thick borders are painted as slim boxes. The padding strips of a shaded
+/// cell have the colour of the cell and are no borders.
+fn bars(page: &PageInput) -> Vec<Rect> {
+    if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
+        return Vec::new();
+    }
+    let boxes = || page.fills.iter().copied().zip(page.tones.iter().copied());
+    boxes()
+        .filter(|(r, tone)| {
+            let (short, long) = (r.w.min(r.h), r.w.max(r.h));
+            r.finite()
+                && (0.0..=4.5).contains(&short)
+                && long >= 12.0
+                && long >= 5.0 * short
+                && !boxes().any(|(other, t)| {
+                    t == *tone && other.w.min(other.h) > 4.5 && other.grow(1.0).intersection_area(r) > 0.0
+                })
+        })
+        .map(|(r, _)| {
+            if r.w >= r.h {
+                Rect::new(r.x, r.cy(), r.w, 0.0)
+            } else {
+                Rect::new(r.cx(), r.y, 0.0, r.h)
+            }
+        })
+        .collect()
+}
+
 /// The edges of cells that are shaded instead of ruled. A cell counts when it
 /// is one tile of a pattern: at least three tiles that touch side by side, one
 /// above the other, or as stripes with blank rows between them, or a band that
@@ -429,42 +580,13 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
             - ink.iter().map(|b| b.x).fold(r.right(), f32::min);
         r.h <= 1.5 * tall && wide >= r.w - tall
     };
-    let mut tiles: Vec<(Rect, u32)> = page
-        .fills
-        .iter()
-        .copied()
-        .zip(page.tones.iter().copied())
-        .filter(|(r, _)| {
-            r.finite() && r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r)
-        })
-        .collect();
-    // Shading is often painted once for the cell and again for every line of
-    // text in it. Pieces of one colour are one surface.
-    tiles.sort_by(|a, b| b.0.area().total_cmp(&a.0.area()));
-    let mut whole: Vec<(Rect, u32)> = Vec::new();
-    for (rect, tone) in tiles {
-        let inside = whole.iter().any(|(r, t)| {
-            let frame = r.grow(1.0);
-            *t == tone
-                && frame.contains_point(rect.x, rect.y)
-                && frame.contains_point(rect.right(), rect.bottom())
-        });
-        if !inside {
-            whole.push((rect, tone));
-        }
-    }
     let same_width =
         |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
-    whole.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
-    let mut tiles: Vec<(Rect, u32)> = Vec::new();
-    for (rect, tone) in whole {
-        match tiles.iter_mut().rev().find(|(r, t)| {
-            *t == tone && same_width(r, &rect, 1.5) && (rect.y - r.bottom()).abs() <= 1.0
-        }) {
-            Some((r, _)) => *r = r.union(&rect),
-            None => tiles.push((rect, tone)),
-        }
-    }
+    let mut tiles: Vec<(Rect, u32)> = surfaces(page)
+        .into_iter()
+        .filter(|(r, _)| r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r))
+        .collect();
+    tiles.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
     let white = |tone: u32| (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa);
     let plain: Vec<bool> = tiles.iter().map(|(_, tone)| white(*tone)).collect();
     let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
@@ -482,7 +604,7 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
             if beside || stacked {
                 pairs.push((i, j));
             } else if gap > APART
-                && gap <= 1.6 * a.h.max(b.h)
+                && gap <= 1.6 * a.h.min(b.h)
                 && same_width(&a, &b, 2.0)
                 && !plain[i]
                 && !plain[j]
@@ -564,6 +686,7 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
 
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let mut rules = page.rules.clone();
+    rules.extend(bars(page));
     rules.extend(painted_edges(page));
     let (mut horizontal, h_breaks) = strokes(&rules, true);
     let (mut vertical, v_breaks) = strokes(&rules, false);
