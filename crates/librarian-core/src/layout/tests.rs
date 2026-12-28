@@ -482,6 +482,101 @@ fn text_off_the_page_is_kept_out_of_the_reading_flow() {
 }
 
 #[test]
+fn a_repeated_series_resolves_an_ambiguous_centered_title() {
+    // An existing grid split the right-hand title and retained the left.
+    let mut input = page(
+        1,
+        vec![
+            word("Forecast", 220., 70., 10.),
+            word("Actual", 390., 70., 10.),
+            word("costs", 424., 70., 10.),
+        ],
+    );
+    let mut cells = vec![];
+    let mut push = |row, col, colspan, words: Vec<u32>| {
+        cells.push(tables::TableCell {
+            row,
+            col,
+            colspan,
+            words,
+            rowspan: 1,
+            header: row < 2,
+            rect: Rect::default(),
+        });
+    };
+    push(0, 0, 1, vec![]);
+    push(0, 1, 3, vec![0]);
+    push(0, 4, 1, vec![1]);
+    push(0, 5, 2, vec![2]);
+    for (r, fields) in [
+        ["Site", "Net", "Tax", "Due", "Net", "Tax", "Due"],
+        ["River", "86", "12", "98", "83", "11", "94"],
+        ["Brook", "74", "18", "92", "90", "15", "105"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (c, x) in [60., 180., 240., 300., 360., 420., 480.]
+            .into_iter()
+            .enumerate()
+        {
+            push(1 + r as u32, c as u32, 1, vec![input.words.len() as u32]);
+            input
+                .words
+                .push(word(fields[c], x - 7.5, 90. + 20. * r as f32, 10.));
+        }
+    }
+    let source = tables::TableNode {
+        rows: 4,
+        cols: 7,
+        cells,
+        bbox: Rect::default(),
+        ruled: false,
+        modelled: false,
+        confidence: 0.8,
+    };
+    let read = |input: &PageInput| {
+        let stats = text::DocStats::measure(std::iter::once(input));
+        let ctx = text::Ctx {
+            page: input,
+            fonts: &[],
+            stats: &stats,
+        };
+        let mut table = source.clone();
+        tables::tiers::restore(&ctx, &mut table);
+        table
+    };
+    let repaired = read(&input);
+    let title = &repaired.cells[2];
+    assert_eq!((title.col, title.colspan), (4, 3));
+    assert_eq!(title.words, [1, 2]);
+    assert!(repaired.words().eq(source.words()));
+    let records = |t: &tables::TableNode| {
+        t.cells
+            .iter()
+            .filter(|c| c.row > 0)
+            .map(|c| (c.row, c.col, c.header, c.words.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(records(&repaired), records(&source));
+
+    // Each title is also centered over one child. A different sequence
+    // leaves a plausible reading with singleton headings and blanks.
+    let mut ambiguous = input.clone();
+    ambiguous
+        .words
+        .iter_mut()
+        .rev()
+        .find(|w| w.text == "Due")
+        .unwrap()
+        .text = "Fee".into();
+    assert_eq!(read(&ambiguous).cells[2].colspan, 1);
+
+    input.rules.push(Rect::new(422., 58., 0., 17.));
+    assert_eq!(read(&input).cells[2].colspan, 1);
+}
+
+#[test]
 fn a_display_slot_can_have_several_printed_headings_but_only_one_data_origin() {
     let sheets = |head: [&str; 4]| {
         (1..=3)
