@@ -1,8 +1,11 @@
 use super::{Element, Evidence, Origin, Role};
+#[cfg(test)]
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 const LONG: usize = 4;
 
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Counter {
     Roman,
@@ -10,14 +13,17 @@ enum Counter {
     Digits,
 }
 
+#[cfg(test)]
 type Rank = (usize, usize, usize, usize, bool, bool, bool, bool);
 
+#[cfg(test)]
 struct Label {
     word: Option<String>,
     counter: Option<Counter>,
     depth: usize,
 }
 
+#[cfg(test)]
 fn roman(text: &str) -> bool {
     !text.is_empty() && text.len() <= 5 && text.chars().all(|c| "IVXLC".contains(c))
 }
@@ -26,6 +32,7 @@ fn short_number(text: &str) -> bool {
     (1..=3).contains(&text.len()) && text.chars().all(|c| c.is_ascii_digit())
 }
 
+#[cfg(test)]
 fn label(text: &str, romans: bool) -> Label {
     let mut words = text.split_whitespace();
     let first = words.next().unwrap_or("");
@@ -579,6 +586,7 @@ fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     marked as usize * 10 >= element.text.trim().len() * 8
 }
 
+#[cfg(test)]
 fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
     let mut sizes: Vec<(f32, bool)> = headings
         .iter()
@@ -663,12 +671,17 @@ fn numbered_top_margin_requires_a_matching_subsection() {
     assert_eq!(repeated[0].role, Role::Header);
 }
 
-pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+pub(super) fn detect_headings(elements: &mut [Element], pages: usize) {
     if pages == 1 {
         section_at_margin(elements);
     }
     title_groups(elements);
     display_lines(elements);
+}
+
+#[cfg(test)]
+pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+    detect_headings(elements, pages);
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();
@@ -713,7 +726,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
                 .counter
                 .and_then(|counter| counters.iter().position(|known| *known == counter));
             let letters = element.text.chars().filter(|c| c.is_alphabetic()).count();
-            let acronym = letters <= 6 && label.word.is_none();
+            let acronym = letters <= 3 && label.word.is_none();
             (
                 size,
                 name.unwrap_or(names.len()),
@@ -757,6 +770,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
 // A subordinate heading can be set larger than the section it belongs to.
 // Use corroborating numbers in the same uninterrupted series. An isolated
 // decimal, a year or the start of a sentence is poor evidence of hierarchy.
+#[cfg(test)]
 fn section(text: &str) -> Option<Vec<u16>> {
     let mut words = text.split_whitespace();
     let number = words
@@ -776,11 +790,13 @@ fn section(text: &str) -> Option<Vec<u16>> {
     Some(path)
 }
 
+#[cfg(test)]
 fn following(a: &[u16], b: &[u16]) -> bool {
     matches!((a.split_last(), b.split_last()),
         (Some((x, p)), Some((y, q))) if p == q && *x + 1 == *y)
 }
 
+#[cfg(test)]
 fn respect_sections(elements: &mut [Element], headings: &[usize]) {
     let paths: Vec<_> = headings
         .iter()

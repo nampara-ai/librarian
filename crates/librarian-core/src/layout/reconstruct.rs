@@ -2176,32 +2176,50 @@ pub fn observe(
     }
 
     // Headings the author declared in the bookmarks outrank typography.
+    // Track claimed elements so duplicate titles on one page never overwrite each other.
+    let mut claimed = vec![false; elements.len()];
     for item in &input.outline {
         let want = normalized(&item.title);
         if want.len() < 3 {
             continue;
         }
+        let want_stripped = normalized(super::hierarchy::strip_leading_marker(&item.title));
         let best = elements
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.page == item.page && !e.role.furniture())
+            .filter(|&(idx, e)| !claimed[idx] && e.page == item.page && !e.role.furniture())
             .filter(|(_, e)| matches!(e.role, Role::Paragraph | Role::Heading | Role::ListItem))
             .filter(|(_, e)| {
                 let have = normalized(&e.text);
-                have == want
+                if have == want
                     || (have.len() >= 4
                         && have.len() * 10 >= want.len() * 6
                         && (want.ends_with(&have) || want.starts_with(&have)))
                     || (want.len() * 10 >= have.len() * 7 && have.ends_with(&want))
+                {
+                    return true;
+                }
+                let have_stripped = normalized(super::hierarchy::strip_leading_marker(&e.text));
+                want_stripped.len() >= 4
+                    && have_stripped.len() >= 4
+                    && (have_stripped == want_stripped
+                        || (have_stripped.len() * 10 >= want_stripped.len() * 7
+                            && (want_stripped.starts_with(&have_stripped)
+                                || want_stripped.ends_with(&have_stripped))))
             })
             .min_by(|a, b| {
+                let exact_a = normalized(&a.1.text) == want;
+                let exact_b = normalized(&b.1.text) == want;
                 let distance = |e: &Element| item.y.map_or(0.0, |y| (e.bbox.y - y).abs());
-                distance(a.1).total_cmp(&distance(b.1))
+                exact_b
+                    .cmp(&exact_a)
+                    .then_with(|| distance(a.1).total_cmp(&distance(b.1)))
             })
             .map(|(index, _)| index);
         if let Some(index) = best {
+            claimed[index] = true;
             elements[index].role = Role::Heading;
-            elements[index].level = Some(item.level.clamp(1, 6));
+            elements[index].level = Some(item.level.clamp(1, 16));
             elements[index].evidence = Evidence::Declared;
         }
     }
@@ -2246,7 +2264,7 @@ pub fn observe(
     let mut sizes: Vec<f32> = uses.keys().map(|k| *k as f32 / 2.0).collect();
     sizes.sort_by(|a, b| b.total_cmp(a));
     let largest = sizes.first().copied();
-    let title_index = elements.iter().position(|e| {
+    let mut title_index = elements.iter().position(|e| {
         e.role == Role::Heading
             && e.level.is_none()
             && e.page <= 2
@@ -2262,7 +2280,8 @@ pub fn observe(
     if let Some(index) = title_index {
         elements[index].role = Role::Title;
     }
-    super::outline::grade(&mut elements, page_count, title_index.is_some());
+    super::outline::detect_headings(&mut elements, page_count);
+    super::hierarchy::merge_split_headings(&mut elements, &mut flows, &mut title_index);
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())
@@ -2383,6 +2402,8 @@ pub fn observe(
     for (order, e) in elements.iter_mut().enumerate() {
         e.order = order as u32;
     }
+    let hierarchy = super::hierarchy::resolve(input, &mut elements, title_index);
+    let references = super::references::resolve(input, &elements, &hierarchy);
     let mut roles = BTreeMap::new();
     for e in &elements {
         *roles.entry(e.role.name().to_owned()).or_insert(0u32) += 1;
@@ -2406,6 +2427,8 @@ pub fn observe(
     Document {
         schema: SCHEMA.to_owned(),
         reading_figures: Vec::new(),
+        hierarchy: (!hierarchy.nodes.is_empty()).then_some(hierarchy),
+        references,
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,

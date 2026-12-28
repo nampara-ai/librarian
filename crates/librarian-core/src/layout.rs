@@ -13,12 +13,14 @@ mod blocks;
 pub mod finder;
 mod geom;
 mod guide;
+pub mod hierarchy;
 mod judge;
 mod lattice;
 mod marks;
 mod numbering;
 mod outline;
 mod reconstruct;
+pub mod references;
 mod regions;
 pub(crate) mod render;
 pub mod tables;
@@ -31,9 +33,11 @@ mod typewriter;
 
 pub use geom::Rect;
 pub use guide::table_extent;
+pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative};
 pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
+pub use references::{CrossReference, ReferenceKind, ReferenceStatus, ReferenceTarget};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
     markdown_with_sources,
@@ -811,6 +815,10 @@ pub struct Document {
     pub elements: Vec<Element>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reading_figures: Vec<ReadingFigure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hierarchy: Option<Hierarchy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<CrossReference>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }
