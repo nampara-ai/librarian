@@ -1,0 +1,372 @@
+{
+  "panels": {
+    "finalfresh": {
+      "counts": {
+        "clean": {
+          "available": 214,
+          "documents": 6,
+          "flags": 27,
+          "refused": 0,
+          "rows": 214,
+          "tables": 5
+        },
+        "edge": {
+          "edits": 10,
+          "localized": 10,
+          "matched_amount_groups": 10,
+          "other_flags": 0,
+          "targets": 10
+        },
+        "interior": {
+          "edits": 204,
+          "localized": 204,
+          "matched_amount_groups": 204,
+          "other_flags": 0,
+          "targets": 204
+        },
+        "pair": {
+          "edits": 209,
+          "localized": 418,
+          "matched_amount_groups": 418,
+          "other_flags": 0,
+          "targets": 418
+        },
+        "schedule": {
+          "edits": 5,
+          "localized": 214,
+          "matched_amount_groups": 214,
+          "other_flags": 0,
+          "targets": 214
+        }
+      },
+      "projection": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89"
+    },
+    "finalpages": {
+      "counts": {
+        "clean": {
+          "available": 191,
+          "documents": 4,
+          "flags": 0,
+          "refused": 0,
+          "rows": 197,
+          "tables": 8
+        },
+        "edge": {
+          "blocked": 1,
+          "edits": 16,
+          "explicit_same": 1,
+          "false_unique": 1,
+          "localized": 16,
+          "matched_amount_groups": 16,
+          "other_flags": 0,
+          "targets": 16
+        },
+        "interior": {
+          "blocked": 5,
+          "edits": 181,
+          "explicit_same": 5,
+          "false_unique": 5,
+          "localized": 181,
+          "matched_amount_groups": 181,
+          "other_flags": 0,
+          "targets": 181
+        },
+        "pair": {
+          "blocked": 11,
+          "edits": 189,
+          "explicit_same": 11,
+          "false_unique": 11,
+          "localized": 378,
+          "matched_amount_groups": 378,
+          "other_flags": 0,
+          "targets": 378
+        },
+        "schedule": {
+          "edits": 8,
+          "localized": 197,
+          "matched_amount_groups": 197,
+          "other_flags": 0,
+          "targets": 197
+        }
+      },
+      "projection": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78"
+    },
+    "fresh": {
+      "counts": {
+        "clean": {
+          "available": 349,
+          "documents": 10,
+          "flags": 0,
+          "refused": 0,
+          "rows": 372,
+          "tables": 10
+        },
+        "edge": {
+          "edits": 20,
+          "localized": 20,
+          "matched_amount_groups": 20,
+          "other_flags": 0,
+          "targets": 20
+        },
+        "interior": {
+          "blocked": 20,
+          "edits": 352,
+          "explicit_same": 20,
+          "false_unique": 20,
+          "localized": 352,
+          "matched_amount_groups": 352,
+          "other_flags": 0,
+          "targets": 352
+        },
+        "pair": {
+          "blocked": 38,
+          "edits": 362,
+          "explicit_same": 38,
+          "false_unique": 38,
+          "localized": 724,
+          "matched_amount_groups": 724,
+          "other_flags": 0,
+          "targets": 724
+        },
+        "schedule": {
+          "edits": 10,
+          "localized": 372,
+          "matched_amount_groups": 372,
+          "other_flags": 0,
+          "targets": 372
+        }
+      },
+      "projection": "718b918d61109d60e5335436979a2172a73d1af95bcd373d60578040c1d2b729"
+    },
+    "pages": {
+      "counts": {
+        "clean": {
+          "available": 219,
+          "documents": 4,
+          "flags": 0,
+          "refused": 0,
+          "rows": 221,
+          "tables": 10
+        },
+        "edge": {
+          "edits": 19,
+          "localized": 19,
+          "matched_amount_groups": 19,
+          "other_flags": 0,
+          "targets": 19
+        },
+        "interior": {
+          "blocked": 2,
+          "edits": 198,
+          "explicit_same": 2,
+          "false_unique": 2,
+          "localized": 198,
+          "matched_amount_groups": 198,
+          "other_flags": 0,
+          "targets": 198
+        },
+        "pair": {
+          "blocked": 4,
+          "edits": 207,
+          "explicit_same": 4,
+          "false_unique": 4,
+          "localized": 414,
+          "matched_amount_groups": 414,
+          "other_flags": 0,
+          "targets": 414
+        },
+        "schedule": {
+          "blocked": 2,
+          "edits": 10,
+          "explicit_same": 2,
+          "false_unique": 2,
+          "localized": 217,
+          "matched_amount_groups": 217,
+          "other_flags": 0,
+          "targets": 217
+        }
+      },
+      "projection": "42f7ec305ff2e0e866942ac443cdb77c29e3eb6be0a5e719a10c711ecc7eeb52"
+    },
+    "parallel": {
+      "counts": {
+        "clean": {
+          "available": 162,
+          "documents": 4,
+          "flags": 0,
+          "refused": 0,
+          "rows": 177,
+          "tables": 8
+        },
+        "edge": {
+          "blocked": 2,
+          "edits": 16,
+          "explicit_same": 2,
+          "false_unique": 2,
+          "localized": 16,
+          "matched_amount_groups": 16,
+          "other_flags": 0,
+          "targets": 16
+        },
+        "interior": {
+          "blocked": 8,
+          "edits": 144,
+          "explicit_same": 8,
+          "false_unique": 8,
+          "localized": 144,
+          "matched_amount_groups": 144,
+          "other_flags": 0,
+          "targets": 144
+        },
+        "pair": {
+          "blocked": 18,
+          "edits": 152,
+          "explicit_same": 18,
+          "false_unique": 18,
+          "localized": 304,
+          "matched_amount_groups": 304,
+          "other_flags": 0,
+          "targets": 304
+        },
+        "schedule": {
+          "blocked": 6,
+          "edits": 8,
+          "explicit_same": 6,
+          "false_unique": 6,
+          "localized": 160,
+          "matched_amount_groups": 160,
+          "other_flags": 0,
+          "targets": 160
+        }
+      },
+      "projection": "018e3b68450e21a2c29df1c00ebd537757805e3c96a0904837b0d256a7a6440b"
+    },
+    "replication": {
+      "counts": {
+        "clean": {
+          "available": 331,
+          "documents": 9,
+          "flags": 0,
+          "refused": 0,
+          "rows": 342,
+          "tables": 9
+        },
+        "edge": {
+          "edits": 18,
+          "localized": 18,
+          "matched_amount_groups": 18,
+          "other_flags": 0,
+          "targets": 18
+        },
+        "interior": {
+          "blocked": 2,
+          "edits": 324,
+          "explicit_same": 2,
+          "false_unique": 2,
+          "localized": 324,
+          "matched_amount_groups": 324,
+          "other_flags": 0,
+          "targets": 324
+        },
+        "pair": {
+          "blocked": 4,
+          "edits": 333,
+          "explicit_same": 4,
+          "false_unique": 4,
+          "localized": 666,
+          "matched_amount_groups": 666,
+          "other_flags": 0,
+          "targets": 666
+        },
+        "schedule": {
+          "edits": 9,
+          "localized": 342,
+          "matched_amount_groups": 342,
+          "other_flags": 0,
+          "targets": 342
+        }
+      },
+      "projection": "d978e49caccc2cdeacb9ecb87d829f6127b2f3194fff68aa2b8a3e06866b24c4"
+    }
+  },
+  "policy": {
+    "base": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+      "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+      "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+      "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+      "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+      "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+      "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+      "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+      "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+      "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+      "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+    },
+    "recovery": {
+      "absent.py": "ec49d6e4b3e38de33a30eefaca0b46646261c77b22f5355ad444d07a11760506",
+      "bands.py": "ea5ffbfdebc8da123b7e2d8498e5b91f76157dcfc2bb2e04d8050e52883c6a16",
+      "heading.py": "1d22ce375bc45a16ac0fe7fc09ff7983a1a48cbb5f61249afa37229bf5cc8108",
+      "reader11.py": "409972eb94222c0cf9e34e6550d493d00ca470b0bc783f6c37814b287142624c",
+      "scope.py": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e"
+    }
+  },
+  "script": "7d70856c0fd4532a1e9eff3d907e665b9061385624d837c5658a79d8046468ea",
+  "totals": {
+    "clean": {
+      "available": 1466,
+      "documents": 37,
+      "flags": 27,
+      "refused": 0,
+      "rows": 1523,
+      "tables": 50
+    },
+    "edge": {
+      "blocked": 3,
+      "edits": 99,
+      "explicit_same": 3,
+      "false_unique": 3,
+      "localized": 99,
+      "matched_amount_groups": 99,
+      "other_flags": 0,
+      "targets": 99
+    },
+    "interior": {
+      "blocked": 37,
+      "edits": 1403,
+      "explicit_same": 37,
+      "false_unique": 37,
+      "localized": 1403,
+      "matched_amount_groups": 1403,
+      "other_flags": 0,
+      "targets": 1403
+    },
+    "pair": {
+      "blocked": 75,
+      "edits": 1452,
+      "explicit_same": 75,
+      "false_unique": 75,
+      "localized": 2904,
+      "matched_amount_groups": 2904,
+      "other_flags": 0,
+      "targets": 2904
+    },
+    "schedule": {
+      "blocked": 8,
+      "edits": 50,
+      "explicit_same": 8,
+      "false_unique": 8,
+      "localized": 1502,
+      "matched_amount_groups": 1502,
+      "other_flags": 0,
+      "targets": 1502
+    }
+  }
+}

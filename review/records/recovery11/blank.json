@@ -1,0 +1,115 @@
+{
+  "cases": {
+    "n0": {
+      "false_alarms": 0,
+      "locations": 0,
+      "negative_pages": 1
+    },
+    "n1": {
+      "false_alarms": 0,
+      "locations": 0,
+      "negative_pages": 1
+    },
+    "w0": {
+      "located": 36,
+      "locations": 36,
+      "other_locations": 0,
+      "physical_group": 99,
+      "rows": 36,
+      "targets": 99
+    },
+    "w1": {
+      "extra": 86,
+      "located": 36,
+      "locations": 36,
+      "other_locations": 0,
+      "physical_group": 89,
+      "rows": 36,
+      "strict": 86,
+      "targets": 89
+    },
+    "w2": {
+      "located": 23,
+      "locations": 23,
+      "other_locations": 0,
+      "physical_group": 48,
+      "rows": 23,
+      "targets": 48
+    }
+  },
+  "controls": "12225bdabd828b0f812350388bda0d444dda80b692570e3512b9dc2f8d638cee",
+  "manifest": "6dd922e26e150947705a9c18fdcdbcba625698098e0fb3f55fcb6b7ce73f4057",
+  "policy": {
+    "base": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+      "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+      "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+      "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+      "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+      "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+      "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+      "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+      "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+      "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+      "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+    },
+    "recovery": {
+      "absent.py": "ec49d6e4b3e38de33a30eefaca0b46646261c77b22f5355ad444d07a11760506",
+      "bands.py": "ea5ffbfdebc8da123b7e2d8498e5b91f76157dcfc2bb2e04d8050e52883c6a16",
+      "heading.py": "1d22ce375bc45a16ac0fe7fc09ff7983a1a48cbb5f61249afa37229bf5cc8108",
+      "reader11.py": "409972eb94222c0cf9e34e6550d493d00ca470b0bc783f6c37814b287142624c",
+      "scope.py": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e"
+    }
+  },
+  "scope_extra": "862fc7adc5b0820334bb113a7265a16c88d5bdbe1d90e6c0a061c3022252387e",
+  "script": "4c9145d12cd86ff9949479127353f77fec02ecf0ea51ee45db71e1c33a7b6c89",
+  "totals": {
+    "extra": 86,
+    "false_alarms": 0,
+    "located": 95,
+    "locations": 95,
+    "negative_pages": 2,
+    "other_locations": 0,
+    "physical_group": 236,
+    "rows": 95,
+    "strict": 86,
+    "targets": 236
+  },
+  "witnesses": {
+    "n0": {
+      "layout": "979ab59d3fecd16c60d572088ce0a346926186e935c43faa0f836358ae2e8098",
+      "source": "50aa2aaf59aa2bfd2b1be2abe7649330bf6c22bbb572bed473bc326fd82439a5",
+      "view": "709b3a907e771ebe9c0a3ff17438424204d5d4f8213da5801b5dde202b056f94"
+    },
+    "n1": {
+      "layout": "854db14460a8b11c1d77cd9653ef7da991c7c98188fef5cb68f43f8b73baf8b6",
+      "source": "1d3d00497e318875c3899152dd909b8f4ba99c59e9e29d5116b57b01a313485b",
+      "view": "709b3a907e771ebe9c0a3ff17438424204d5d4f8213da5801b5dde202b056f94"
+    },
+    "w0": {
+      "index": "10c9f485bb9ad91c6e67dd3b941d00a3a9b1b5553b64f2fb7e1badd140352935",
+      "layout": "600ea48e3245c6a97cbfbcec14114339547969190e62db02cce12da8e6fe58a0",
+      "source": "d4b7f0dd60d73b5faa43541d3822cc436c2cc07a8e48484256201d9ca0bc5017",
+      "view": "6576d5bc58210d04c389713c70ec0946cbaa970e31dd06edf70e3d218680d652"
+    },
+    "w1": {
+      "index": "640ee78864012c411e70501281b0ff6929218afb1cc3ec31126de472da5beddc",
+      "layout": "07925d7b58331e36935641bbf81858e478aa2c7e89adc11587a97300ce45795a",
+      "source": "cb42ccac2df63d05176f66e32998b2eeb2297fdc13740e91192c3c6c00df4e55",
+      "view": "ddc5e968b535a9d796b68b6cf03b407667eaed8c0e854b217dc413ad98e35b14"
+    },
+    "w2": {
+      "index": "d612baf09b0c7bdf60abeb8d6b6ee2c0c34fdc4a45b82a44c3c001af0b872cac",
+      "layout": "7588edc3641f4b65c616da67d37677134f844083d2105a2d0f41f6be544e0379",
+      "source": "7a210f977389ffefb060056927ea143bfdb16d881ee24fd2d10658817e45c8b1",
+      "view": "0b0c99c192c70f7f8e308733a2e32179cfffd54acff526a6f468496a4512ab7b"
+    }
+  }
+}

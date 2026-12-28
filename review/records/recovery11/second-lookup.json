@@ -1,0 +1,69 @@
+{
+  "launcher": "3af483b3e2ee3afbb8090226e5e06ba431165da135e5deb0714016b3eed6f438",
+  "manifest": "7bec7eb0eaa1ecdc671355f307496e872146e1d56c2f4104327bfe884dc11e0b",
+  "queries": [],
+  "records": {
+    "w0": {
+      "index": "10c9f485bb9ad91c6e67dd3b941d00a3a9b1b5553b64f2fb7e1badd140352935",
+      "stats": {
+        "attempts": 36,
+        "claimed_absent": 0,
+        "complete_scoped": 36,
+        "complete_signed": 36,
+        "emitted": 99,
+        "issuer_verified": 36,
+        "released": 36,
+        "scale_verified": 36,
+        "scoped_exact": 99,
+        "signed_exact": 99,
+        "targets": 99
+      }
+    },
+    "w1": {
+      "index": "640ee78864012c411e70501281b0ff6929218afb1cc3ec31126de472da5beddc",
+      "stats": {
+        "attempts": 36,
+        "claimed_absent": 0,
+        "complete_scoped": 36,
+        "complete_signed": 36,
+        "emitted": 89,
+        "issuer_verified": 36,
+        "released": 36,
+        "scale_verified": 36,
+        "scoped_exact": 89,
+        "signed_exact": 89,
+        "targets": 89
+      }
+    },
+    "w2": {
+      "index": "d612baf09b0c7bdf60abeb8d6b6ee2c0c34fdc4a45b82a44c3c001af0b872cac",
+      "stats": {
+        "attempts": 23,
+        "claimed_absent": 0,
+        "complete_scoped": 23,
+        "complete_signed": 23,
+        "emitted": 48,
+        "issuer_verified": 23,
+        "released": 23,
+        "scale_verified": 23,
+        "scoped_exact": 48,
+        "signed_exact": 48,
+        "targets": 48
+      }
+    }
+  },
+  "script": "38b1a6a6ee8613fa3ae47e7b49a280f168e035b4a04be34633d2227c69c29788",
+  "totals": {
+    "attempts": 95,
+    "claimed_absent": 0,
+    "complete_scoped": 95,
+    "complete_signed": 95,
+    "emitted": 236,
+    "issuer_verified": 95,
+    "released": 95,
+    "scale_verified": 95,
+    "scoped_exact": 236,
+    "signed_exact": 236,
+    "targets": 236
+  }
+}
