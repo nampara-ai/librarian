@@ -2,6 +2,48 @@
 
 Branch `brunel/table-structure` starts at `2ea807bf05a6d0c0208e3a7b24ab53445be72c64`. The changes use Rust and existing positioned words. They add no model, runtime package, provider request or new parser option.
 
+## Latest revision | evidence for a grouped row
+
+Centered titles can describe a sparse row with empty neighbors. A unique partition among spanning hypotheses cannot rule that out. The new schedule reader and top-row repair now require one independent sign of grouping. The center of at least one title must lie in the gap between two child labels with half a type size of clearance, or the same sequence of child names must repeat under another title. The existing checks still apply to every group.
+
+A stricter trial demanded this evidence for each group. It eliminated 24 lost links on 42 OCR copies. It also cut exact tables from 24 to 15 on 30 new native schedules, and from 22 to 13 on their OCR copies. Requiring one supported group in the row retained 23 and 20 respectively. The 30 schedules contained 15 genuine grouped headers and 15 sparse singleton designs. A separate set of 24 schedules was sealed for the final check. All other sets had contributed aggregate feedback by this stage.
+
+The base remains `2ea807b`. A link requires the body text, row label and full column heading path at a fixed address. The answer key supplies the number of heading rows. Count these as within-set comparisons on generated layouts. Collections and their raster copies share designs. The trials do not estimate population accuracy.
+
+| Collection | Pages | Exact at base | Exact now | Links at base | Links now | Targets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Horizontal layouts and controls | 42 | 15 | 17 | 628 | 650 | 1,125 |
+| Portrait and landscape | 48 | 17 | 21 | 1,158 | 1,236 | 1,596 |
+| Two-tier follow-up | 50 | 27 | 28 | 1,992 | 2,016 | 2,683 |
+| Open and horizontal | 36 | 9 | 19 | 579 | 844 | 1,122 |
+| Grouped and sparse titles | 30 | 12 | 23 | 951 | 1,378 | 1,635 |
+| Sealed validation | 24 | 7 | 17 | 557 | 888 | 1,189 |
+| **Native total** | 230 | 87 | 125 | 5,865 | 7,012 | 9,350 |
+| OCR of horizontal layouts | 42 | 9 | 13 | 681 | 719 | 1,125 |
+| OCR of grouped and sparse titles | 30 | 9 | 20 | 723 | 1,222 | 1,635 |
+| OCR of sealed validation | 24 | 0 | 1 | 28 | 54 | 1,189 |
+| **OCR total** | 96 | 18 | 34 | 1,432 | 1,995 | 3,949 |
+
+Compared with the base, the six native sets gained 38 exact tables and 1,147 correct links. They recovered 85 spans and removed six incorrect spans. Two new wrong spans remained in the 36-page set. The three OCR sets gained 16 exact tables, 563 links and 38 spans. No previously correct exact table, span, link or nonblank address was lost against the base in these trials. The mixed controls retained 17 of 20 positive tables exactly and all six negative pages stayed clear. The government report tables matched the `221403a` readings. The sealed collection shows a large remaining OCR problem. Its 24 raster copies retained 54 of 1,189 links, with one exact table.
+
+On the first two native sets the current reader recovered 38 of 90 tables exactly. The reference pipeline recovered 17. Thirteen exact tables were common to both. The model recovered four pages the current reader missed. A strategy selecting the better complete output on each page could reach at most 42 of 90 on this trial.
+
+The two additional answer keys have SHA-256 fingerprints `d236e18a4fb1f4d3eedb00ecd52f20274cca1d03f884c57adff78c7f47b653ae` and `6186f1094f253ecedb2ace7b56a3a6f05eaacd3808c77893c9f686978e669163`, in order of collection size 30 and 24. The lower sections retain the earlier numbers at `221403a` to show the cost of the additional check.
+
+### Downstream check
+
+The [records reader at 03562dc](https://github.com/nampara-ai/librarian/blob/03562dcf58d69a6403820e5cdea0d6e77c8712cb/crates/librarian-core/src/records.rs) made an independent choice of heading depth, row label and column path. I compiled the unmodified records module in a scratch driver and passed each full CLI output to `records::project`. For single-table results I required a projected first-column row label, a body row below the chosen header, the exact value at its address, and an ordered match of all nonempty heading names. The scorer collapsed whitespace and kept case. It supplied no labels to the records reader.
+
+Across 230 native pages the reader matched 5,201 and 6,199 of 9,350 expected links with base and candidate respectively. Across 96 OCR copies the corresponding counts were 1,397 and 1,960 of 3,949. No earlier correct projection disappeared. The native projection added 7 off-target tuples and removed 924. The OCR projection added 1 and removed 415. An off-target tuple is an emitted address, label, path and value combination absent from the key. It may replace a different error at the same address. Check inferred spans and printed labels before accepting an association.
+
+### Failure analysis and integration
+
+The sealed 24 OCR pages contained 1,186 of 1,189 expected single-token numeric entries somewhere on the correct page. Just 65 entries were exact at the correct address. Of 17 pages with exactly one detected table, 16 had an incorrect row count and 12 had too few columns. To reproduce the token count, take nonblank body cells after column zero containing a digit and one whitespace-delimited token. Intersect their multiset with all whitespace-delimited tokens in the page's saved words, preserving multiplicity and case. This is a page-level overlap check. A match could come from another line. It assigns no credit for position. For the address count require one detected table and exact text at the same row and column.
+
+The next trial should measure detection and row segmentation separately from recognition on new scans with known baselines. Keep an explicit count of values assigned to an incorrect row. Check that an improvement survives independent heading and row selection by the records reader.
+
+In a temporary build I combined the current reader with `71b0b25` and replayed 439 pages through `relayout` with extraction fixed. Those pages comprised 230 native schedules, 96 OCR copies, 26 mixed controls and 87 public report pages. The combined build and this branch agreed on Markdown, cell text, dimensions and spans. The same comparison between `71b0b25` and the original base also matched. The final standalone debug executable was 135,503,248 bytes, up 208,616 bytes from the base with identical build settings. The product adds no runtime model.
+
 ## What changed
 
 * `9f46974` adds a reader for schedules with horizontal rules. Two rows with neighboring entries must support each divider. Different pairs may come from different rows. The reader intersects the whitespace intervals. An isolated amount must stay on the same side at both endpoints of every neighboring interval. Competing amounts for one label cause the reader to decline.
@@ -14,9 +56,9 @@ Root's `af6d684` also changes table reconstruction. Main incorporated it in `71b
 
 I also built main at `71b0b25` and a temporary tree with `221403a` applied to that revision. The existing `relayout` example replayed 331 pages with extraction fixed. Across the 202 private native pages, 42 OCR copies and 87 public report pages, the main replay matched the original base on Markdown, cell text and spans. The combined replay matched `221403a` on the same measures. No branch was merged.
 
-## Evidence
+## Earlier measurements at `221403a`
 
-Independent agents generated new PDFs with separate answer keys. Each row below represents a distinct collection except for the OCR copies. The keys and page contents stay outside Git. Aggregate results from earlier collections guided subsequent research. The last collection was generated for the final validation. The formal project benchmarks remain untouched.
+Independent agents generated new PDFs with separate answer keys. Each row below represents a distinct collection except for the OCR copies. The keys and page contents stay outside Git. Aggregate results from earlier collections guided subsequent research. The 36-page collection was generated for validation of that revision. The formal project benchmarks remain untouched.
 
 An exact page requires one table with the right dimensions, all spanning-cell anchors and extents, and all cell text at the right addresses, including blanks. Whitespace collapses and case stays significant. Header flags, coordinates and reading order outside the table are unscored. A negative page requires zero tables. Nonblank counts give credit for exact text at the right address, including on an otherwise incorrect grid. A wrong table count yields zero such credit and an empty set of predicted spans for the paired comparison.
 
@@ -78,7 +120,7 @@ python3 tools/bench/table_pairs.py "$TRUTH" "$PDFS" "$LEFT" "$RIGHT"
 
 Use one page per file. The JSON answer key is a list of records with PDF basename `file`, lowercase `sha256`, text matrix `rows`, and list `cells`. Give each span a zero-based `row` and `col` plus `rowspan` and `colspan`. Ordinary cells may be omitted from the list. Put the text at the upper left of a span and empty strings in all covered positions. Use empty arrays for both fields on a negative page. Optional `header_rows` enables the link measure. The scorer expands spans in the first column and specified heading rows, then checks each nonblank body entry at its address with the entire label path. It includes entries with a printed first-column label and at least one printed column heading. The reference supplies the heading depth to both readings. This measure tests the grid at that depth and leaves header classification unscored. The scorer verifies source hashes, rejects duplicate PDFs and checks word and character accounting. It prints aggregate JSON.
 
-Original private answer-key SHA-256 fingerprints before basename normalization follow in collection order. These identify this run. Independent replications should use fresh inputs.
+Original private answer-key SHA-256 fingerprints for the four earlier native groups and the mixed controls follow in collection order before basename normalization. These identify this run. Independent replications should use fresh inputs.
 
 ```
 9007536819a5225aa18ab565ce5b0ca5ee4f6be2a1ed235202b39e7f2bf3f552

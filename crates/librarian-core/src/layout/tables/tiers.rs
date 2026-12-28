@@ -264,6 +264,41 @@ fn repeated_periods(ctx: &Ctx, names: &[Line], path: &[usize]) -> bool {
         })
 }
 
+// A sparse line with blank neighbors can resemble grouped titles.
+// Require evidence for the tier itself before accepting its partition.
+// At least one group must have its center between printed child names
+// or repeat its sequence of children under an independent title.
+// Column zero is the stub. The label slice starts at column one.
+fn supported_tier<'a>(
+    ctx: &Ctx,
+    titles: &[Line],
+    path: &[usize],
+    labels: &[Rect],
+    words: impl Fn(usize) -> &'a [u32],
+) -> bool {
+    let same = |i, j| {
+        let text = |id: &u32| ctx.word(*id).text.as_str();
+        words(i).iter().map(text).eq(words(j).iter().map(text))
+    };
+    titles.iter().zip(path.windows(2)).any(|(title, range)| {
+        let start = range[0] - 1;
+        let end = range[1] - 1;
+        let x = title.bbox.cx();
+        let pad = 0.5 * title.size;
+        if end - start < 2 {
+            return false;
+        }
+        labels[start..end]
+            .windows(2)
+            .any(|pair| x > pair[0].right() + pad && x < pair[1].x - pad)
+            || path.windows(2).any(|other| {
+                other[0] != range[0]
+                    && other[1] - other[0] == end - start
+                    && (0..end - start).all(|i| same(start + i, other[0] - 1 + i))
+            })
+    })
+}
+
 // The rules may enclose the two header lines together or separately.
 // A single body band uses one record per line. Separate bands can also
 // carry a continuation of the row label.
@@ -356,7 +391,9 @@ fn assemble(
             return None;
         }
         let path = groups(groups_above, &gaps, grid.bbox.right(), em)?;
-        if periods && !repeated_periods(ctx, names, &path) {
+        if (periods && !repeated_periods(ctx, names, &path))
+            || !supported_tier(ctx, groups_above, &path, &boxes[1..], |i| &names[i].words)
+        {
             return None;
         }
         head.push(slot(0, 0, 1, stub.then_some(&titles[0]), true));
@@ -449,7 +486,7 @@ pub(in crate::layout) fn restore(ctx: &Ctx, table: &mut TableNode) {
     {
         return;
     }
-    let mut result = Vec::new();
+    let mut path = vec![1];
     let mut start = 0;
     for title in &titles {
         let Some(left) = leaves.get(start) else {
@@ -469,10 +506,16 @@ pub(in crate::layout) fn restore(ctx: &Ctx, table: &mut TableNode) {
         if choices.next().is_some() {
             return;
         }
-        result.push(slot(0, start + 1, last + 1 - start, Some(title), true));
         start = last + 1;
+        path.push(start + 1);
     }
-    if start == leaves.len() {
+    if start == leaves.len()
+        && supported_tier(ctx, &titles, &path, &leaves, |i| &labels[1 + i].words)
+    {
+        let result = titles
+            .iter()
+            .zip(path.windows(2))
+            .map(|(title, pair)| slot(0, pair[0], pair[1] - pair[0], Some(title), true));
         table.cells.splice(1..end, result);
     }
 }

@@ -546,7 +546,7 @@ fn a_display_slot_can_have_several_printed_headings_but_only_one_data_origin() {
 }
 
 #[test]
-fn a_fragmented_group_name_can_rejoin_across_two_columns() {
+fn a_repeated_series_resolves_an_ambiguous_centered_title() {
     // An existing grid split the right-hand title and retained the left.
     let mut input = page(
         1,
@@ -569,18 +569,21 @@ fn a_fragmented_group_name_can_rejoin_across_two_columns() {
         });
     };
     push(0, 0, 1, vec![]);
-    push(0, 1, 2, vec![0]);
-    push(0, 3, 1, vec![1]);
-    push(0, 4, 1, vec![2]);
+    push(0, 1, 3, vec![0]);
+    push(0, 4, 1, vec![1]);
+    push(0, 5, 2, vec![2]);
     for (r, fields) in [
-        ["Site", "Net", "Tax", "Net", "Tax"],
-        ["River", "86", "12", "83", "11"],
-        ["Brook", "74", "18", "90", "15"],
+        ["Site", "Net", "Tax", "Due", "Net", "Tax", "Due"],
+        ["River", "86", "12", "98", "83", "11", "94"],
+        ["Brook", "74", "18", "92", "90", "15", "105"],
     ]
     .iter()
     .enumerate()
     {
-        for (c, x) in [60., 195., 285., 375., 465.].into_iter().enumerate() {
+        for (c, x) in [60., 180., 240., 300., 360., 420., 480.]
+            .into_iter()
+            .enumerate()
+        {
             push(1 + r as u32, c as u32, 1, vec![input.words.len() as u32]);
             input
                 .words
@@ -589,7 +592,7 @@ fn a_fragmented_group_name_can_rejoin_across_two_columns() {
     }
     let source = tables::TableNode {
         rows: 4,
-        cols: 5,
+        cols: 7,
         cells,
         bbox: Rect::default(),
         ruled: false,
@@ -609,7 +612,7 @@ fn a_fragmented_group_name_can_rejoin_across_two_columns() {
     };
     let repaired = read(&input);
     let title = &repaired.cells[2];
-    assert_eq!((title.col, title.colspan), (3, 2));
+    assert_eq!((title.col, title.colspan), (4, 3));
     assert_eq!(title.words, [1, 2]);
     assert!(repaired.words().eq(source.words()));
     let records = |t: &tables::TableNode| {
@@ -620,6 +623,18 @@ fn a_fragmented_group_name_can_rejoin_across_two_columns() {
             .collect::<Vec<_>>()
     };
     assert_eq!(records(&repaired), records(&source));
+
+    // Each title is also centered over one child. A different sequence
+    // leaves a plausible reading with singleton headings and blanks.
+    let mut ambiguous = input.clone();
+    ambiguous
+        .words
+        .iter_mut()
+        .rev()
+        .find(|w| w.text == "Due")
+        .unwrap()
+        .text = "Fee".into();
+    assert_eq!(read(&ambiguous).cells[2].colspan, 1);
 
     input.rules.push(Rect::new(422., 58., 0., 17.));
     assert_eq!(read(&input).cells[2].colspan, 1);

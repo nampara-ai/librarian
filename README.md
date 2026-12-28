@@ -318,7 +318,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Amounts between horizontal rules.** The parser checks adjacent amounts in at least two rows for each gap. A sparse row can keep empty cells. A table can have a blank corner above the row labels and a centered heading above several columns. The parser checks that each amount stays under one column name and that the headings allow a single grouping. Check the names, periods and amounts against the source page.
 
-**Centered group names.** The parser can rejoin a split title or separate several titles on the first line of an existing table. Each title must fit a unique run of at least two named columns on the next line. Together the runs must cover all value columns. This repair keeps the row labels and body cells in place.
+**Centered group names.** The parser can rejoin a split title or separate several titles on the first line of an existing table. Each title must fit a unique run of at least two named columns on the next line. Together the runs must cover all value columns. The parser requires evidence for a grouped row. At least one title must sit between two lower labels or have the same sequence of lower labels as another title. This repair keeps the row labels and body cells in place.
 
 **Paired table checks.** In a source checkout, `python3 tools/bench/table_pairs.py TRUTH PDFS BEFORE AFTER` compares two folders of `parse --words` output for single-page PDFs with zero or one expected table. It requires Python 3.12 and `blake3`. The JSON summary reports exact pages, span errors and text matches at fixed cell addresses. See the [answer key format and trial notes](docs/BRUNEL_TABLES.md).
 
