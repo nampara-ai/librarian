@@ -1,6 +1,6 @@
 //! Expendable OCR responses. One cache per project writer; never evict evidence.
 use super::storage;
-use crate::ocr::OcrWord;
+use crate::ocr::{Observation, OcrWord};
 #[cfg(unix)]
 use anyhow::ensure;
 use anyhow::{Result, anyhow};
@@ -21,6 +21,7 @@ const WORDS: usize = 4096;
 pub(super) struct Observations {
     dir: PathBuf,
     identity: Hasher,
+    paddle: bool,
     remaining: Mutex<usize>,
 }
 
@@ -28,9 +29,20 @@ fn directory(path: &Path) -> Result<()> {
     storage::check_dir(path).map_err(|_| anyhow!("Unsafe or inaccessible OCR cache directory"))
 }
 
-fn valid(image: &DynamicImage, words: &[OcrWord]) -> bool {
+fn valid(image: &DynamicImage, observation: &Observation) -> bool {
+    let words = &observation.words;
     let mut budget = 64 * 1024usize;
-    words.len() <= WORDS
+    observation.rejected.as_ref().is_none_or(|boxes| {
+        boxes.len() <= WORDS
+            && boxes.iter().all(|&[x, y, w, h]| {
+                x >= 0.
+                    && y >= 0.
+                    && w > 0.
+                    && h > 0.
+                    && x + w <= image.width() as f32
+                    && y + h <= image.height() as f32
+            })
+    }) && words.len() <= WORDS
         && words.iter().all(|word| {
             let [x, y, w, h] = word.rect;
             let n = word.text.len();
@@ -52,7 +64,7 @@ fn valid(image: &DynamicImage, words: &[OcrWord]) -> bool {
 }
 
 impl Observations {
-    pub(super) fn open(project: &Path, source: &str, reader: &str) -> Result<Self> {
+    pub(super) fn open(project: &Path, source: &str, reader: &str, paddle: bool) -> Result<Self> {
         directory(project)?;
         let dir = project.join("observations");
         #[cfg(unix)]
@@ -82,6 +94,11 @@ impl Observations {
         }
         let mut identity = Hasher::new();
         identity.update(b"librarian/ocr-observations/v1\0");
+        // Old Paddle entries retained only accepted words. Never report an
+        // empty rejection list on their behalf. Other readers keep their keys.
+        if paddle {
+            identity.update(b"paddle-strips-v1\0");
+        }
         for part in [source, reader] {
             identity
                 .update(&(part.len() as u64).to_le_bytes())
@@ -90,6 +107,7 @@ impl Observations {
         Ok(Self {
             dir,
             identity,
+            paddle,
             remaining: Mutex::new(free),
         })
     }
@@ -124,7 +142,7 @@ impl Observations {
         Ok((path, Some(file)))
     }
 
-    pub(super) fn get(&self, key: &Hash, image: &DynamicImage) -> Result<Option<Vec<OcrWord>>> {
+    pub(super) fn get(&self, key: &Hash, image: &DynamicImage) -> Result<Option<Observation>> {
         let (_, Some(file)) = self.entry(key)? else {
             return Ok(None);
         };
@@ -139,13 +157,25 @@ impl Observations {
         if bytes.len() > BYTES || digest != blake3::keyed_hash(key.as_bytes(), raw).as_bytes() {
             return Ok(None);
         }
-        Ok(serde_json::from_slice::<Vec<OcrWord>>(raw)
-            .ok()
-            .filter(|words| valid(image, words)))
+        let reading = if self.paddle {
+            serde_json::from_slice::<Observation>(raw)
+                .ok()
+                .filter(|r| r.rejected.is_some())
+        } else {
+            serde_json::from_slice::<Vec<OcrWord>>(raw)
+                .ok()
+                .map(Into::into)
+        };
+        Ok(reading.filter(|r| valid(image, r)))
     }
 
-    pub(super) fn put(&self, key: &Hash, image: &DynamicImage, words: &[OcrWord]) -> Result<()> {
-        if !valid(image, words) {
+    pub(super) fn put(
+        &self,
+        key: &Hash,
+        image: &DynamicImage,
+        reading: &Observation,
+    ) -> Result<()> {
+        if self.paddle != reading.rejected.is_some() || !valid(image, reading) {
             return Ok(());
         }
         let mut free = self
@@ -158,7 +188,12 @@ impl Observations {
         if new && *free == 0 {
             return Ok(());
         }
-        let raw = serde_json::to_vec(words).map_err(|_| anyhow!("Cannot encode OCR response"))?;
+        let raw = if self.paddle {
+            serde_json::to_vec(reading)
+        } else {
+            serde_json::to_vec(&reading.words)
+        }
+        .map_err(|_| anyhow!("Cannot encode OCR response"))?;
         if raw.len() + 32 > BYTES {
             return Ok(());
         }

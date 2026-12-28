@@ -246,6 +246,7 @@ fn read(
     let mut region = RasterRegion {
         bbox,
         status: RasterStatus::Unread,
+        rejected_strips: None,
         ruled: false,
         asset: None,
     };
@@ -295,7 +296,27 @@ fn read(
                 let found: Vec<Rect> = rules.into_iter().map(to_page).filter(pictured).collect();
                 page.rules.extend(found);
             }
-            let mut words = reader.read(&ocr_image)?;
+            let reading = reader.observe(&ocr_image)?;
+            let mut words = reading.words;
+            if !matches!(policy, Policy::Corroborate(_)) {
+                // The crop rounds outwards to whole pixels. Its first and last
+                // samples can straddle the placement or page edge.
+                region.rejected_strips = reading.rejected.map(|boxes| {
+                    boxes
+                        .into_iter()
+                        .filter_map(|[x, y, w, h]| {
+                            let r = to_page(Rect::new(x, y, w, h));
+                            let clipped = Rect::from_edges(
+                                r.x.max(bbox.x).max(0.),
+                                r.y.max(bbox.y).max(0.),
+                                r.right().min(bbox.right()).min(page.width),
+                                r.bottom().min(bbox.bottom()).min(page.height),
+                            );
+                            valid_box(clipped).then_some(clipped)
+                        })
+                        .collect()
+                });
+            }
             let mut seen = false;
             let mut repeated: Vec<bool> = Vec::new();
             let native = page.words.len();
@@ -734,6 +755,7 @@ fn finish_crop(page: &mut PageInput, bbox: Rect, words: &[OcrWord]) {
         bbox,
         ruled: false,
         asset: None,
+        rejected_strips: None,
         status: if words.is_empty() {
             RasterStatus::NoText
         } else {

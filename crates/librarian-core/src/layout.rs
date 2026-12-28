@@ -197,6 +197,10 @@ pub struct Link {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RasterRegion {
     pub bbox: Rect,
+    /// Rejected detector strips in page coordinates. Omitted when no
+    /// detector evidence is available. These can include non-text marks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_strips: Option<Vec<Rect>>,
     pub status: RasterStatus,
     pub ruled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
