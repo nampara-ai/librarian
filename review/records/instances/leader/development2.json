@@ -1,0 +1,82 @@
+{
+  "base": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89",
+    "index": "28dd76d3ae4ca9d51ab4c08bc8de72b564b652dab747b0ea4de6836ac2c561b4",
+    "prior": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89",
+    "stats": {
+      "cells": 537,
+      "documents": 6,
+      "held": 0,
+      "links": 0,
+      "pages": 6,
+      "rows": 214
+    }
+  },
+  "checks": {
+    "corrected_tables": 1,
+    "currency_hole": 2,
+    "detached_vetoes": 13,
+    "leader_tokens": 13,
+    "marker_vetoes": 52,
+    "new_rows": 1
+  },
+  "counts": {
+    "previous": {
+      "absent": 118,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 537,
+      "exact": 537,
+      "held": 0,
+      "missing": 68,
+      "negative": 276,
+      "negative_exact": 241,
+      "pages": 6,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 241,
+      "targets": 605,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "proposed": {
+      "absent": 118,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 605,
+      "exact": 605,
+      "held": 0,
+      "missing": 0,
+      "negative": 276,
+      "negative_exact": 276,
+      "pages": 6,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 241,
+      "targets": 605,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "manifest": "436ccee8ad5efbbd403e0c544557107f5eba5f4ffc646c3125e6f52c5ef321c3",
+  "reader": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+  "scorer": "e12105de2e16ef4b84d5b5392124786c644e65dc7f70d687ceca800420a196e7"
+}
