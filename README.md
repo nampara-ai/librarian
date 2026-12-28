@@ -103,6 +103,8 @@ The HTML and office parsers keep the description of a small status icon, omit de
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
+Studio preserves the printed hyphen in Transcript when a list item ends partway through a word at a column break. Reading can join the item to its single unedited continuation on the same page. The joined range links to both blocks. Filtering out the continuation leaves the printed mark visible.
+
 For an automatically selected picture with one visible caption, an illustrated Reading export examines the paper at full resolution. It protects the original label boxes. To exclude tips of linked caption letters at the bottom edge, it checks for continuing strokes in the verified page below. The check adds no pixels to the published image. Moved captions keep their original word coordinates. The receipt names the margin method `linked-paper-v2` and records any cut in `source_crops`. The method can change margins when an old project is exported again. Keep any previously issued edition and its receipt. Transcript, manually set crops and supplied replacement files keep their original bounds.
 
 Fresh Studio imports separate a distant glyph from an upright word when the vertical gap exceeds the incoming character size, with a one-point minimum. This keeps a chart label above its axis tick in a separate word box. Existing projects retain their saved words and review locations.
