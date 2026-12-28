@@ -50,7 +50,7 @@ pub(super) fn direction(p: &PageInput) -> u32 {
         .unwrap_or(0) as u32
 }
 
-fn ideographic(c: char) -> bool {
+pub(super) fn ideographic(c: char) -> bool {
     matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
 }
 

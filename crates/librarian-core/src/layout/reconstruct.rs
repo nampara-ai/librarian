@@ -1574,8 +1574,19 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .map(|e| e.bbox),
     );
     for draft in super::aside::blocks(ctx, &sideways) {
-        let label = draft.bbox.grow(2.0 * draft.size);
-        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) || charted(&draft.bbox) {
+        // Sideways text at a figure is mostly the label of an axis. In a script
+        // that is written in both directions it can be the caption of a picture.
+        let letters = || draft.words.iter().flat_map(|&id| ctx.word(id).text.chars());
+        let part = if letters().any(super::turns::ideographic) {
+            let half = 0.5 * draft.bbox.area();
+            figures
+                .iter()
+                .any(|f| f.intersection_area(&draft.bbox) >= half)
+        } else {
+            let label = draft.bbox.grow(2.0 * draft.size);
+            figures.iter().any(|f| f.intersection_area(&label) > 0.0)
+        };
+        if part || charted(&draft.bbox) {
             continue;
         }
         for &id in &draft.words {
