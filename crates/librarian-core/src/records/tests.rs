@@ -183,6 +183,11 @@ fn stack_requires_independent_periods_and_numeric_body() {
     assert_eq!(t.header_rows, 2);
     assert_eq!(t.columns[2].path, ["Closing", "2024(b)"]);
     assert_eq!(t.columns[2].header_cells, [[0, 2], [1, 2]]);
+    // Different note letters alone must not turn one year into two.
+    v["document"]["elements"][0]["cells"][5]["text"] = json!("2025(b)");
+    assert_eq!(read(&v).header_rows, 0);
+    v["document"]["elements"][0]["cells"][5]["text"] = json!("2024");
+    assert_eq!(read(&v).header_rows, 0);
     v["document"]["elements"][0]["cells"][5]["text"] = json!("(212)");
     assert_eq!(read(&v).header_rows, 0);
 }

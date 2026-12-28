@@ -25,19 +25,22 @@ fn number(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_digit()) && !s.chars().any(char::is_alphabetic)
 }
 
-fn period(s: &str) -> bool {
-    let s = s.trim();
-    // Annotated years may carry a short footnote such as (a) or (2).
-    // Keep the full printed string in the path.
-    let s = s
-        .strip_suffix(')')
+fn year_note(s: &str) -> Option<(&str, &str)> {
+    s.strip_suffix(')')
         .and_then(|v| v.rsplit_once('('))
         .filter(|(year, note)| {
             year.trim_end().len() == 4
                 && (1..=3).contains(&note.len())
                 && note.bytes().all(|b| b.is_ascii_alphanumeric())
         })
-        .map_or(s, |(year, _)| year.trim_end());
+        .map(|(year, note)| (year.trim_end(), note))
+}
+
+fn period(s: &str) -> bool {
+    let s = s.trim();
+    // Annotated years may carry a short footnote such as (a) or (2).
+    // Keep the full printed string in the path.
+    let s = year_note(s).map_or(s, |(year, _)| year);
     s.len() <= 64
         && !s.starts_with(['-', '−', '+'])
         && (s.len() == 4 || s.contains([' ', '/', '-']) || s.starts_with("FY"))
@@ -114,6 +117,30 @@ fn repeated_measures(periods: &Row, lower: &Row) -> bool {
     groups >= 2 && leaves.next().is_none()
 }
 
+// Two distinct years with printed letter notes are independent evidence
+// under a sparse, right-aligned heading. Bare figures, numeric parentheses
+// and a second note on the same year do not establish a period row.
+fn annotated_period_row(cells: &[&Cell]) -> bool {
+    let Some((stub, values)) = cells.split_first() else {
+        return false;
+    };
+    if !is_label(stub) || stub.text.chars().any(char::is_numeric) || values.len() < 2 {
+        return false;
+    }
+    let mut first = None;
+    let mut distinct = false;
+    for cell in values {
+        let Some((year, note)) = year_note(cell.text.trim()) else {
+            return false;
+        };
+        if note.len() != 1 || !note.as_bytes()[0].is_ascii_alphabetic() || !period(year) {
+            return false;
+        }
+        distinct |= year != *first.get_or_insert(year);
+    }
+    distinct
+}
+
 // A right-aligned block above the periods may be the first line of a
 // stacked heading. Require a separately supported sequence of printed
 // periods below it and numeric body rows below those. Do not interpret
@@ -140,7 +167,7 @@ fn stacked_periods(rows: &[Row], width: u32) -> Option<usize> {
         if prior_text
             && let Some(first) = periods.next()
             && periods.any(|p| p != first)
-            && supported_periods(rows, i, width)
+            && (supported_periods(rows, i, width) || annotated_period_row(&cells))
         {
             return Some(i + 1);
         }
