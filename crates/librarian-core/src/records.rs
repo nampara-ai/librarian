@@ -295,6 +295,17 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
     })
 }
 
+/// One table of a parse that is already in memory, or none when its
+/// coordinates are not usable.
+pub(crate) fn of(element: &Element) -> Option<Table> {
+    let mut budget = Budget {
+        axes: 500_000,
+        spans: 4_000_000,
+        headers: 8 * 1024 * 1024,
+    };
+    table(element.clone(), Tier::Deterministic, &mut budget).ok()
+}
+
 /// Supplement the ordinary records with PDF word and rule evidence.
 pub fn check_bands(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static str> {
     let mut report = project(bytes, expected)?;

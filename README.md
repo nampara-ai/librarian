@@ -288,6 +288,10 @@ librarian records results/filing.layout.json --expect-layout "$LAYOUT_BLAKE3" --
 librarian records --schema
 librarian parse ledger.pdf -o results --words
 librarian records results/ledger.layout.json --check-bands
+librarian extract invoice.pdf --schema invoice.schema.json
+librarian extract invoice.pdf --fields "invoice number, invoice date, total, lines.description, lines.amount"
+librarian extract invoices -o records --schema example-record.json
+librarian extract form.pdf
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -328,6 +332,8 @@ Under a right-aligned heading, a row label followed by at least two distinct yea
 **Consecutive statements.** Some financial statements share column positions across consecutive tables. Librarian can separate them when the page shows a new set of headings between rows of amounts. It also checks for short underlines that cross wider tables and for titles or notes inside a detected grid. If part of a stacked heading has lost its row boundary, the reader uses an intact group of matching labels and the positions of the amounts below. The words in the repaired heading come from the original group. Check the split and the heading paths against the page before using a figure.
 
 The records reader can recognize identical sequences of periods beneath repeated group titles in separate columns. It checks full dates in inferred headings beside a two-row label. It accepts four-digit years from 1800 through 2199, numeric dates and full month names in English, French, German, Spanish, Italian and Portuguese. It retains the printed text and coordinates. Review `invalid_header_date` for a recognized date form with an impossible day or month. Review `possible_date_alias` for different leaf labels under the same parent path that could denote the same date. These flags leave the source headers and amounts in place.
+
+**Values for a schema.** `librarian extract` fills a schema from a document. The schema is a JSON Schema, an example record in JSON, or a list of field names. The program looks for the printed caption of each field and for the value that stands with it, and maps lists of records to the rows of tables. A value is always a run of words of the document. It is given with its page, its place, the caption it was found by and a confidence. A field without enough evidence stays empty. Without a schema the command returns the printed captions with their values, the form fields and the tables. With `--learn` it takes the captions of further fields from results that you corrected. The command runs on this computer and calls no model provider. Check values that matter against the page. See section 6.8 of the [Librarian reference](docs/RUST_FOUNDATION.md) and section 3.5 of the [parsing reference](docs/PARSING_FOUNDATION.md).
 
 **Scans.** `librarian parse` reads scanned pages and large regions without text when the bundled OCR engine or Tesseract is installed. The engine starts at the first picture that needs it, so files with their own text take no longer. If the page structure models are installed, they also read the pages that come from OCR. Use `--ocr=off` to read no picture and `--ocr` to read small illustrations as well. Without an engine such pages are reported and not read.
 

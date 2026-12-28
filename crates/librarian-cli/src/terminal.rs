@@ -237,6 +237,10 @@ a  Parse PDFs now
    Add --check-bands for a PDF parsed with --words to review sparse
    ledgers. Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
+   Use librarian extract FILE --fields \"invoice number, total\" in a
+   shell to get named values with the page and place of each. --schema
+   takes a JSON Schema or an example record. Without either it returns
+   every caption with its value, and the tables. No model is called.
 
 HOME
 
