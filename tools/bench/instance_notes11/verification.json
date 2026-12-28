@@ -1,0 +1,10 @@
+{
+  "amounts": 48,
+  "families": 4,
+  "income_distinct": 3,
+  "income_same": 9,
+  "marked_rows": 16,
+  "operating_distinct": 12,
+  "pages": 16,
+  "slices": 8
+}

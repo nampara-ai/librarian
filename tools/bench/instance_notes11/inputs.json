@@ -1,0 +1,213 @@
+{
+  "sources": {
+    "w279b946c8": {
+      "baselines": [
+        116,
+        440
+      ],
+      "cuts": [
+        354,
+        433,
+        493
+      ],
+      "entity": "Eastern Bankshares, Inc.",
+      "entity_page": 2,
+      "file": "g.pdf",
+      "note": "",
+      "page": 110,
+      "scope": "consolidated",
+      "sha256": "a3ebfffc747c827e12ceb115ac2d451672ab7b5692283de497a2205014e5cfc2",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s26.q4cdn.com/739241435/files/doc_downloads/2025/2024-Final-Annual-Report_869627_006_Print_CLEAN.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "w497458b9d": {
+      "baselines": [
+        100,
+        160
+      ],
+      "cuts": [
+        350,
+        430,
+        494
+      ],
+      "entity": "Commerce Bancshares, Inc.",
+      "entity_page": 1,
+      "file": "f.pdf",
+      "note": "23. Parent Company Condensed Financial Statements",
+      "page": 158,
+      "scope": "parent",
+      "sha256": "8ca768d624953500f0c83b139705269857971b4e1b2ed0d54892cb8a528de3a3",
+      "statement": "Condensed Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s26.q4cdn.com/781468262/files/doc_financials/2025/ar/2025_CB_Annual_Report-10K.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w526963c6b": {
+      "baselines": [
+        116,
+        320
+      ],
+      "cuts": [
+        385,
+        451,
+        507
+      ],
+      "entity": "Commerce Bancshares, Inc. and Subsidiaries",
+      "entity_page": 2,
+      "file": "f.pdf",
+      "note": "",
+      "page": 90,
+      "scope": "consolidated",
+      "sha256": "8ca768d624953500f0c83b139705269857971b4e1b2ed0d54892cb8a528de3a3",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s26.q4cdn.com/781468262/files/doc_financials/2025/ar/2025_CB_Annual_Report-10K.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w5d42c6d37": {
+      "baselines": [
+        187,
+        279
+      ],
+      "cuts": [
+        310,
+        392,
+        474
+      ],
+      "entity": "Mercantile Bank Corporation",
+      "entity_page": 1,
+      "file": "j.pdf",
+      "note": "NOTE 21 Mercantile Bank Corporation (PARENT COMPANY ONLY)",
+      "page": 116,
+      "scope": "parent",
+      "sha256": "d18cc14a521e4158b95d276c214482fddab7b704399dc9c49a99480d143591eb",
+      "statement": "Condensed Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/410531350/files/doc_financials/2024/ar/icm_1_MercantileBankCorporationAnnualReport.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "w6699a8e02": {
+      "baselines": [
+        137,
+        366
+      ],
+      "cuts": [
+        331,
+        411,
+        494
+      ],
+      "entity": "Mercantile Bank Corporation",
+      "entity_page": 2,
+      "file": "j.pdf",
+      "note": "",
+      "page": 62,
+      "scope": "consolidated",
+      "sha256": "d18cc14a521e4158b95d276c214482fddab7b704399dc9c49a99480d143591eb",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/410531350/files/doc_financials/2024/ar/icm_1_MercantileBankCorporationAnnualReport.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "wb9e6e2e1c": {
+      "baselines": [
+        91,
+        205
+      ],
+      "cuts": [
+        351,
+        429,
+        492
+      ],
+      "entity": "Eastern Bankshares Inc.",
+      "entity_page": 1,
+      "file": "g.pdf",
+      "note": "24. Parent Company Financial Statements",
+      "page": 190,
+      "scope": "parent",
+      "sha256": "a3ebfffc747c827e12ceb115ac2d451672ab7b5692283de497a2205014e5cfc2",
+      "statement": "Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s26.q4cdn.com/739241435/files/doc_downloads/2025/2024-Final-Annual-Report_869627_006_Print_CLEAN.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "wc3339985c": {
+      "baselines": [
+        141,
+        277
+      ],
+      "cuts": [
+        321,
+        424,
+        499
+      ],
+      "entity": "Provident Financial Services, Inc.",
+      "entity_page": 1,
+      "file": "h.pdf",
+      "note": "NOTE 21 Parent-only Financial Information",
+      "page": 130,
+      "scope": "parent",
+      "sha256": "e479009be0cf6f73f516dcd90257de3126fc4f26ef15c3a17f6e1e33d28545d7",
+      "statement": "Condensed Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s27.q4cdn.com/967803437/files/doc_financials/2023/ar/pfs020_provident_2023-annual-report_web.pdf",
+      "years": [
+        "2023",
+        "2022",
+        "2021"
+      ]
+    },
+    "wde1d04a4e": {
+      "baselines": [
+        181,
+        502
+      ],
+      "cuts": [
+        335,
+        409,
+        480
+      ],
+      "entity": "Provident Financial Services, Inc. and Subsidiary",
+      "entity_page": 2,
+      "file": "h.pdf",
+      "note": "",
+      "page": 86,
+      "scope": "consolidated",
+      "sha256": "e479009be0cf6f73f516dcd90257de3126fc4f26ef15c3a17f6e1e33d28545d7",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s27.q4cdn.com/967803437/files/doc_financials/2023/ar/pfs020_provident_2023-annual-report_web.pdf",
+      "years": [
+        "2023",
+        "2022",
+        "2021"
+      ]
+    }
+  },
+  "truth": "d53fe6a3a0984cbcdcf594dd4d7fdf80f5eaca7901cacb7d6e6795f6b4f6d9c3"
+}
