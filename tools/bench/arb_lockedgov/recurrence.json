@@ -1,0 +1,23 @@
+{
+  "current": "285774b673745c9c7ea1ad419cc8c115a70ab240f602543a63062e8bec3eabf6",
+  "prior": "4de945ddb59f74e7b096a8cc92f70d22f3308f1806dcf67dd0fda318dc11950c",
+  "totals": {
+    "323": {
+      "different_amount": 166,
+      "targets": 744,
+      "unseen_owner_path": 578
+    },
+    "325": {
+      "different_amount": 80,
+      "same_fact": 494,
+      "targets": 734,
+      "unseen_owner_path": 160
+    },
+    "all": {
+      "different_amount": 246,
+      "same_fact": 494,
+      "targets": 1478,
+      "unseen_owner_path": 738
+    }
+  }
+}

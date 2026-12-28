@@ -1,0 +1,41 @@
+{
+  "answers": "285774b673745c9c7ea1ad419cc8c115a70ab240f602543a63062e8bec3eabf6",
+  "sources": {
+    "323": {
+      "pages": [
+        {
+          "first": 1,
+          "last": 45,
+          "page": 17,
+          "table": 6
+        },
+        {
+          "first": 46,
+          "last": 86,
+          "page": 18,
+          "table": 6
+        }
+      ],
+      "pdf": "a295bbdd61eb21cca62406fef1eb23882f545cb202a645b03211b822d23b64d7",
+      "workbook": "3f1bb6ed30ccc8900781612a8f1bedb5097bd802d096493060874d6e93baafe6"
+    },
+    "325": {
+      "pages": [
+        {
+          "first": 1,
+          "last": 45,
+          "page": 16,
+          "table": 6
+        },
+        {
+          "first": 46,
+          "last": 86,
+          "page": 17,
+          "table": 6
+        }
+      ],
+      "pdf": "52456a278356a8f9a43c110e22f515e3286cdd1501a2a9701577700132cbb8af",
+      "workbook": "e0aeaa2cb3e8950e94981423b272b9857760d057152301d6c94a1680d1db3657"
+    }
+  }
+}

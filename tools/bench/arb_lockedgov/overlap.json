@@ -1,0 +1,143 @@
+{
+  "beyond": {
+    "empty_pages": 0,
+    "files": 10,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 10
+  },
+  "bls": {
+    "empty_pages": 0,
+    "files": 12,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 12
+  },
+  "canada": {
+    "empty_pages": 0,
+    "files": 19,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 19
+  },
+  "dp": {
+    "empty_pages": 0,
+    "files": 200,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 200
+  },
+  "final": {
+    "empty_pages": 0,
+    "files": 13,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 13
+  },
+  "future": {
+    "empty_pages": 0,
+    "files": 5,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 5
+  },
+  "issuers": {
+    "empty_pages": 0,
+    "files": 5,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 5
+  },
+  "monthly_bea": {
+    "empty_pages": 0,
+    "files": 12,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 12
+  },
+  "parsebench": {
+    "empty_pages": 94,
+    "files": 1010,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 1012
+  },
+  "prior_bea": {
+    "empty_pages": 0,
+    "files": 1,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 17
+  },
+  "quarterly": {
+    "empty_pages": 0,
+    "files": 24,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 24
+  },
+  "regional_bea": {
+    "empty_pages": 0,
+    "files": 8,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 8
+  },
+  "reserve": {
+    "empty_pages": 0,
+    "files": 15,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 182
+  },
+  "review": {
+    "empty_pages": 0,
+    "files": 3,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 3
+  },
+  "slices": {
+    "empty_pages": 0,
+    "files": 4,
+    "pages": 4
+  },
+  "temporal": {
+    "empty_pages": 0,
+    "files": 5,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 5
+  },
+  "transactions": {
+    "empty_pages": 0,
+    "files": 24,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 24
+  },
+  "treasury": {
+    "empty_pages": 11,
+    "files": 10,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 400
+  }
+}
