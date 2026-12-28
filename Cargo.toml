@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-cli", "crates/librarian-wasm"]
+members = ["crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-cli", "crates/librarian-wasm", "crates/librarian-raster-charts"]
 default-members = ["crates/librarian-cli"]
 resolver = "3"
 

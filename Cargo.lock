@@ -2034,6 +2034,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "librarian-raster-charts"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "librarian-wasm"
 version = "0.1.0"
 dependencies = [
