@@ -46,20 +46,35 @@ fn groups(own: &str) -> Vec<(PathBuf, [&'static str; 2])> {
     found
 }
 
-/// What a group may still take. Pages of files count as used although the
-/// kernel gives them up first.
+/// What a group may still take. Pages of files count as used, although the
+/// kernel gives them up before it ends a process. After a while they fill every
+/// group that has a limit.
 #[cfg(target_os = "linux")]
 fn room((folder, [most, used]): &(PathBuf, [&str; 2])) -> Option<u64> {
     let most = number(&folder.join(most))?;
     let used = number(&folder.join(used)).unwrap_or(0);
     let parts = std::fs::read_to_string(folder.join("memory.stat")).unwrap_or_default();
+    Some(most.saturating_sub(used.saturating_sub(files(&parts))))
+}
+
+/// The pages of files in the statistics of a group. The earlier interface
+/// counts the groups below only in the total.
+#[cfg(target_os = "linux")]
+fn files(parts: &str) -> u64 {
     let part = |name: &str| {
-        let value = parts.lines().find_map(|l| l.strip_prefix(name))?;
-        value.trim().parse::<u64>().ok()
+        let value = |name: &str| {
+            parts
+                .lines()
+                .find_map(|l| l.strip_prefix(name)?.strip_prefix(' '))
+        };
+        value(&format!("total_{name}"))
+            .or_else(|| value(name))?
+            .trim()
+            .parse::<u64>()
+            .ok()
     };
-    // The earlier interface counts the groups below only in the total.
-    let files = part("total_inactive_file ").or_else(|| part("inactive_file "));
-    Some(most.saturating_sub(used.saturating_sub(files.unwrap_or(0))))
+    let both = ["inactive_file", "active_file"].into_iter();
+    both.filter_map(part).sum()
 }
 
 // Sample the memory available alongside the editor and local models
@@ -222,5 +237,17 @@ mod tests {
             3,
             "own group, slice and root"
         );
+    }
+
+    #[test]
+    fn pages_of_files_are_free_in_both_interfaces() {
+        let earlier =
+            "inactive_file 1\nactive_file 2\ntotal_inactive_file 30\ntotal_active_file 40\n";
+        assert_eq!(super::files(earlier), 70);
+        assert_eq!(
+            super::files("file_mapped 9\ninactive_file 5\nactive_file 6\n"),
+            11
+        );
+        assert_eq!(super::files(""), 0);
     }
 }
