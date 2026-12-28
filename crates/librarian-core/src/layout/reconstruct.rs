@@ -454,7 +454,7 @@ fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
     captions
 }
 
-fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
+pub(super) fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
     let layer = page.has_hidden_ocr_layer();
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     move |w| {
@@ -2444,7 +2444,28 @@ pub fn observe(
     // The judge knows a block by the role its type suggests, not by the one the
     // layout model gave it.
     let given: Vec<Role> = elements.iter().map(|e| e.role).collect();
-    for element in elements.iter_mut().filter(|e| !e.role.furniture()) {
+    let letters = |element: &Element| -> String {
+        let letters = element.text.chars().filter(|c| c.is_alphabetic());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let mut running: HashMap<String, usize> = HashMap::new();
+    for element in elements.iter().filter(|e| e.role == Role::Header) {
+        *running.entry(letters(element)).or_default() += 1;
+    }
+    for element in elements.iter_mut() {
+        if element.role.furniture() {
+            // The type of a page header that may be a title is weighed as well,
+            // unless the line runs on over the pages.
+            let mut pages = reading.iter().filter(|page| page.number == element.page);
+            if element.role == Role::Header
+                && element.evidence == Evidence::Model
+                && running[&letters(element)] == 1
+                && pages.any(|page| super::panes::titled(page, element))
+            {
+                element.role = Role::Paragraph;
+            }
+            continue;
+        }
         let word = element.words.first().map(|&word| (element.page, word));
         if let Some(role) = word.and_then(|word| typeset.get(&word)) {
             element.role = *role;
@@ -2460,7 +2481,7 @@ pub fn observe(
         if element.evidence == Evidence::Model
             && matches!(
                 element.role,
-                Role::Paragraph | Role::Heading | Role::Caption
+                Role::Paragraph | Role::Heading | Role::Caption | Role::Header
             )
             && let Some(page) = reading.iter().find(|page| page.number == element.page)
             && let Some(heads) = super::panes::heads(page, element, super::judge::heading(&traits))

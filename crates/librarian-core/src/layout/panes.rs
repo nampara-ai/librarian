@@ -57,6 +57,41 @@ fn settled(page: &PageInput) -> Vec<&ModelRegion> {
         .collect()
 }
 
+fn titular(kind: RegionKind) -> bool {
+    matches!(kind, RegionKind::Title | RegionKind::SectionHeader)
+}
+
+/// The smallest region of text around a block.
+fn around<'a>(page: &'a PageInput, element: &Element) -> Option<&'a ModelRegion> {
+    settled(page)
+        .into_iter()
+        .filter(|region| !region.kind.pictorial())
+        .filter(|region| region.bbox.contains_center(&element.bbox))
+        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))
+}
+
+/// How the model rates a place as a title against its best other reading of it.
+fn seen_as_title(region: &ModelRegion) -> f32 {
+    let best = |wanted: bool| {
+        let rivals = region.also.iter().map(|rival| (rival.kind, rival.score));
+        std::iter::once((region.kind, region.score))
+            .chain(rivals)
+            // The margin is a place. It does not say what stands there.
+            .filter(|(kind, _)| *kind != RegionKind::Aside && titular(*kind) == wanted)
+            .map(|(_, score)| score)
+            .fold(0.01, f32::max)
+    };
+    best(true) / best(false)
+}
+
+/// Whether the model says of a page header that it may also be a title.
+pub(super) fn titled(page: &PageInput, element: &Element) -> bool {
+    const MAYBE: f32 = 0.2;
+    around(page, element).is_some_and(|region| {
+        region.kind == RegionKind::PageHeader && seen_as_title(region) > MAYBE
+    })
+}
+
 /// Whether a block is a heading. The model weighs how the place looks against
 /// its other readings of it, the judge how the type of the file is set. Both
 /// speak in odds, and the second is discounted because it sees much of what the
@@ -66,24 +101,11 @@ pub(super) fn heads(page: &PageInput, element: &Element, judged: f32) -> Option<
     const USUAL: f32 = 0.12;
     const FIGURES: f32 = 0.05;
     const DISCOUNT: f32 = 0.7;
-    let title = |kind| matches!(kind, RegionKind::Title | RegionKind::SectionHeader);
-    let region = settled(page)
-        .into_iter()
-        .filter(|region| !region.kind.pictorial())
-        .filter(|region| region.bbox.contains_center(&element.bbox))
-        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))?;
+    let region = around(page, element)?;
     if region.kind != RegionKind::Title && caption_like(&element.text) {
         return Some(false);
     }
-    let best = |wanted: bool| {
-        let rivals = region.also.iter().map(|rival| (rival.kind, rival.score));
-        std::iter::once((region.kind, region.score))
-            .chain(rivals)
-            .filter(|(kind, _)| title(*kind) == wanted)
-            .map(|(_, score)| score)
-            .fold(0.01, f32::max)
-    };
-    let mut seen = best(true) / best(false);
+    let mut seen = seen_as_title(region);
     // The model calls every line at a figure a caption. The type decides
     // whether a line above it, without a number, is its title.
     if region.kind == RegionKind::Caption && leads_figure(page, &element.bbox) {
@@ -368,6 +390,15 @@ impl Pane {
                     part.join(draft);
                 }
                 _ => parts.push((draft, typed)),
+            }
+        }
+        // A numbered line in the margin is the heading of the clause beside it.
+        if self.kind == RegionKind::Aside && role.is_none() && parts.len() == 1 {
+            let words = self.words.iter().min().map(|&id| &ctx.word(id).text);
+            let numbered = |text: &String| text.starts_with(|c: char| c.is_ascii_digit());
+            if parts[0].1 == Role::ListItem && words.is_some_and(numbered) {
+                parts[0].0.role = Role::Heading;
+                return parts;
             }
         }
         for (part, typed) in &mut parts {

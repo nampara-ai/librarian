@@ -334,6 +334,46 @@ fn ranked_regions_hold_whole_lines_and_lead_the_reading() {
     );
 }
 
+/// A page header in large type that the model half takes for a title is one,
+/// but not a line that runs on over the pages.
+#[test]
+fn a_page_header_becomes_a_heading_unless_it_runs_over_the_pages() {
+    let sheet = |number: u32, title: &str| {
+        let mut words = Vec::new();
+        line(&mut words, &[title, "of", "Choosing"], 72.0, 60.0, 24.0);
+        for row in 0..12 {
+            let y = 120.0 + 14.0 * row as f32;
+            let text = ["The", "body", "of", "the", "page", "runs", "on", "here"];
+            line(&mut words, &text, 72.0, y, 10.0);
+        }
+        let region = |kind, y: f32, h: f32, order, also| ModelRegion {
+            kind,
+            bbox: Rect::new(70.0, y, 400.0, h),
+            score: 0.8,
+            order: Some(order),
+            also,
+            table: None,
+        };
+        let title = Rival {
+            kind: RegionKind::Title,
+            score: 0.4,
+        };
+        let mut sheet = page(number, words);
+        sheet.regions = Some(vec![
+            region(RegionKind::PageHeader, 36.0, 32.0, 0, vec![title]),
+            region(RegionKind::Text, 108.0, 180.0, 1, Vec::new()),
+        ]);
+        sheet
+    };
+    let headers = |second: &str| {
+        let document = document(vec![sheet(1, "Art"), sheet(2, second)]);
+        let tops = document.elements.iter().filter(|e| e.bbox.y < 80.0);
+        tops.filter(|e| e.role == Role::Header).count()
+    };
+    assert_eq!(headers("Craft"), 0);
+    assert_eq!(headers("Art"), 2);
+}
+
 /// The grid of a chart is no table. Its words, turned ones included, return to
 /// the page and are placed once.
 #[test]
@@ -372,7 +412,8 @@ fn a_grid_that_the_model_sees_as_a_chart_gives_back_each_word_once() {
 }
 
 /// Names printed left of a grid are its first column. The ends of the lines of
-/// a text column that stands there are not.
+/// a text column that stands there are not. The page model has read the page,
+/// so the drawn grid is asked before the finder of open tables.
 #[test]
 fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
     let columns = |running: bool| {
@@ -383,7 +424,7 @@ fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
                 line(
                     &mut words,
                     &["these", "words", "run", "into", "the"],
-                    144.0,
+                    157.5,
                     y,
                     10.0,
                 );
@@ -399,6 +440,7 @@ fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
         for x in [300.0, 400.0, 500.0, 600.0] {
             sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
         }
+        sheet.regions = Some(Vec::new());
         let document = document(vec![sheet]);
         assert!(document.stats.accounted(), "{:?}", document.stats);
         let table = document.elements.iter().find(|e| e.role == Role::Table);
