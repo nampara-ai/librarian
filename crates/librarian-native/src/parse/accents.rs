@@ -29,12 +29,15 @@ fn combining(c: char) -> Option<char> {
         'ˇ' => '\u{30c}',
         '¸' => '\u{327}',
         '˛' => '\u{328}',
+        // A mark that a program drew out of turn follows another letter in the file.
+        '\u{300}'..='\u{304}' | '\u{306}'..='\u{308}' => c,
+        '\u{30a}'..='\u{30c}' | '\u{327}' | '\u{328}' => c,
         _ => return None,
     })
 }
 
-/// Whether a character is an accent that takes a place of its own.
-pub fn spacing(c: char) -> bool {
+/// Whether a character is an accent, drawn as a glyph of its own.
+pub fn mark(c: char) -> bool {
     combining(c).is_some()
 }
 
@@ -75,20 +78,23 @@ pub fn joined(glyphs: impl Iterator<Item = (usize, char, Option<Rect>)>) -> Hash
             continue;
         };
         if let Some(accent) = combining(c) {
-            accents.push((index, accent, bounds));
+            accents.push((index, accent, bounds, accent == c));
         } else if c.is_alphabetic() {
             letters.push((index, c, bounds));
         }
     }
     let mut parts = HashMap::new();
     let all = accents.len();
-    for (at, accent, bounds) in accents {
+    for (at, accent, bounds, mark) in accents {
         let below = matches!(accent, '\u{327}' | '\u{328}');
         let apart = |letter: &Rect| (letter.cy() - bounds.cy()).abs();
-        let nearest = letters
-            .iter()
-            .filter(|(_, _, letter)| over(*letter, bounds, below))
-            .min_by(|a, b| apart(&a.2).total_cmp(&apart(&b.2)));
+        let fits = |(_, _, letter): &&(usize, char, Rect)| over(*letter, bounds, below);
+        // A combining mark stays with the letter before it where it stands over that.
+        let before = letters[..letters.partition_point(|letter| letter.0 < at)].last();
+        let nearest = before.filter(|_| mark).filter(fits).or_else(|| {
+            let fitting = letters.iter().filter(fits);
+            fitting.min_by(|a, b| apart(&a.2).total_cmp(&apart(&b.2)))
+        });
         if let Some((index, letter, _)) = nearest
             && !parts.contains_key(index)
             && let Some(whole) = accented(*letter, accent)
@@ -174,5 +180,14 @@ mod tests {
         assert!(matches!(parts[&0], Part::Letter('ā', _)));
         assert_eq!(parts[&2], Part::Accent);
         assert!(joined(glyphs.into_iter()).is_empty());
+        let turned = [
+            (0, 'ı', rect(10.0, 20.0, 2.0, 5.0)),
+            (1, 'c', rect(13.0, 20.0, 4.0, 5.0)),
+            (2, '\u{301}', rect(10.5, 18.0, 1.5, 1.5)),
+        ];
+        assert!(matches!(
+            joined(turned.into_iter())[&0],
+            Part::Letter('í', _)
+        ));
     }
 }

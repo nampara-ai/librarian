@@ -2345,7 +2345,7 @@ fn mine_with(
             }
         };
         let mut signs = chars.iter().filter_map(|c| c.unicode_char());
-        let accents = match !studio && signs.any(accents::spacing) {
+        let accents = match !studio && signs.any(accents::mark) {
             true => accents::joined(chars.iter().map(|c| {
                 let bounds = c.tight_bounds().ok().map(&to_rect);
                 let read = match cipher.at(c.index()) {
