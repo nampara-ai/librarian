@@ -1,0 +1,57 @@
+{
+  "output": "3e54a9ff2935a4321365815499583590f564e7c96d7e8f16912dfe0cf7bb6dd3",
+  "paired": {
+    "supplement": {
+      "exact_to_exact": 4032,
+      "unassigned_to_unassigned": 96
+    }
+  },
+  "pins": {
+    "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+    "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+    "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+    "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+    "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+    "review.py": "8aaa47a60bd05243b471f18d381cc4990d5856283eb05c07bfd10759781ca276",
+    "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99"
+  },
+  "source": "041ad5b2400bd088670ce2db3fec076c207004dbb523290488fc9b4bfba41b41",
+  "stats": {},
+  "total": {
+    "at_missing": 0,
+    "emitted": 5076,
+    "exact": 4032,
+    "located": 4128,
+    "missing_references": 0,
+    "missing_slots": 0,
+    "multiple": 0,
+    "multiple_emissions": 0,
+    "negative": 375,
+    "negative_exact": 362,
+    "negative_strict": 362,
+    "outside": 1044,
+    "pages": 12,
+    "physical_duplicate": 0,
+    "physical_exact": 4128,
+    "physical_exact_core_negative": 375,
+    "physical_exact_value": 4128,
+    "physical_omitted": 0,
+    "physical_omitted_negative": 0,
+    "physical_wrong_heading": 0,
+    "physical_wrong_label": 96,
+    "physical_wrong_owner": 96,
+    "physical_wrong_polarity": 0,
+    "physical_wrong_value": 0,
+    "reused_word_ids": 0,
+    "sign_only": 0,
+    "strict_exact": 4032,
+    "targets": 4128,
+    "unassigned": 96,
+    "unlocated_claims": 948,
+    "unmapped_targets": 0,
+    "wrong": 0,
+    "zero": 43,
+    "zero_exact": 43
+  },
+  "truth_sha256": "c612a6cdec6cfd0530244509c93b09d40f37e0c6eec98cc9aec31c732590fd99"
+}

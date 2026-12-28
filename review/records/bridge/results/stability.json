@@ -1,0 +1,16 @@
+{
+  "binaries": {
+    "parser": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+    "scorer": "d098de16b9f32a473b03ae472b4ec249454947de7935b76a0d3519a4b4d66295"
+  },
+  "differences": {
+    "layout_content_changed": 0,
+    "projection_changed": 0,
+    "timing_changed": 24
+  },
+  "documents": 24,
+  "original": "b6daf895b88067df4c6f817619bd0530c5d67c6605132596197591e2561c359f",
+  "repeated": "cba659a2eec0802bf35ac55e4295556000408445113c7aad5ad4c25c9c69ed66"
+}

@@ -1,0 +1,47 @@
+{
+  "output": "c7ca1a43f86aec1ba3cc5c2268bacb3bac7290087416366f7fdc2a605ba20d9b",
+  "paired": {
+    "supplement": {
+      "exact_to_exact": 483,
+      "unassigned_to_unassigned": 6
+    }
+  },
+  "pins": {
+    "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+    "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+    "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+    "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+    "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+    "review.py": "8aaa47a60bd05243b471f18d381cc4990d5856283eb05c07bfd10759781ca276",
+    "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99"
+  },
+  "source": "8cb5ec1e9342ac7cba15d8c330d6d01ecc2d296341456d92319daf1b6d85cfef",
+  "stats": {},
+  "total": {
+    "at_dash": 0,
+    "dash_slots": 18,
+    "duplicate_extras": 0,
+    "eligible": 489,
+    "emitted": 546,
+    "exact": 483,
+    "exact_supported": 483,
+    "exact_with_year_alone": 196,
+    "missing_reference": 0,
+    "multiple": 0,
+    "negative": 215,
+    "negative_exact": 212,
+    "nonunique_targets": 57,
+    "outside": 63,
+    "pages": 5,
+    "physical_amount_agrees": 546,
+    "physical_unlocated": 0,
+    "physical_wrong_polarity": 0,
+    "physical_wrong_value": 0,
+    "reused_reference": 0,
+    "sign_flip_only": 0,
+    "unassigned": 6,
+    "wrong": 0,
+    "wrong_polarity": 0
+  },
+  "truth_sha256": "ecfa589d9642516bd63c9eff2c294820133b507cb0366d88ec56aefe3deb2b46"
+}

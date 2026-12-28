@@ -12,7 +12,7 @@ exe=$4
 pdfium=$5
 records=$6
 case "$study" in
-    external|holdout|future|final|period|issuers|counter) scorer="$bench/forensic_$study/score.py" ;;
+    external|holdout|future|final|period|review|issuers|counter) scorer="$bench/forensic_$study/score.py" ;;
     blind|confirmation|safety|audit) scorer="$bench/forensics_$study/score.py" ;;
     signcheck) scorer="$bench/forensics_sign_check/score.py" ;;
     signs) scorer="$bench/forensics_signs/signs.py" ;;
@@ -51,7 +51,7 @@ case "$study" in
     reserve)
         python -B "$scorer" "$root" "$out/guarded" "$out/bridge" > "$out/paired.json"
         python -B "$scorer" "$root" "$out/peer" "$out/bridge" > "$out/reference.json" ;;
-    treasury|canada|external|holdout|future|final|period|issuers)
+    treasury|canada|external|holdout|future|final|period|review|issuers)
         python -B "$scorer" "$root" --arm guarded "$layouts" "$out/guarded" --arm peer "$layouts" "$out/peer" --arm bridge "$layouts" "$out/bridge" > "$out/paired.json" ;;
     *)
         for arm in guarded peer bridge; do

@@ -29,14 +29,10 @@ def physically_claimed(doc, page, report):
     paths = Counter()
     for table in report["tables"]:
         for row in table["rows"]:
-            for v, ids, path in zip(
-                row["values"], row["word_ids"], table["columns"], strict=True
-            ):
+            for v, ids, path in zip(row["values"], row["word_ids"], table["columns"], strict=True):
                 if v is None:
                     continue
-                digits = frozenset(
-                    i for i in ids if any(c.isdecimal() for c in words[i][2])
-                )
+                digits = frozenset(i for i in ids if any(c.isdecimal() for c in words[i][2]))
                 stub, idx = by_digits[digits]
                 check(stub == label(row["label"]), "Unexpected stub difference")
                 head = " ".join(path)
@@ -63,13 +59,9 @@ def main():
         arms[name] = summary["artifacts_sha256"]
         for stem, doc in sorted(key.items()):
             report = json.loads((reports / (stem + ".json")).read_bytes())
-            page = json.loads((a.layouts / (stem + ".layout.json")).read_bytes())[
-                "pages"
-            ][0]
+            page = json.loads((a.layouts / (stem + ".layout.json")).read_bytes())["pages"][0]
             tally, _ = score.measure(doc, report, page)
-            check(
-                tally["strict_exact"] == tally["exact"], "Exact does not imply strict"
-            )
+            check(tally["strict_exact"] == tally["exact"], "Exact does not imply strict")
             check(tally["physical_exact"] == tally["emitted"], "Check physical claims")
             paths = physically_claimed(doc, page, report)
             check(
