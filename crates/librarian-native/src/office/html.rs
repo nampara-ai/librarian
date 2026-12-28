@@ -1,10 +1,15 @@
 use super::{
     build::{Builder, Grid, GridCell, Rich, Style, letters},
     drawing,
+    icon_conflicts::{self, ImageFingerprint, TableIconEntry},
 };
 use ego_tree::NodeRef;
 use librarian_core::layout::Role;
 use scraper::{Html, Node, node::Element};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 
 const NESTING: u32 = 200;
 const DEEPEST: usize = 4000;
@@ -35,6 +40,8 @@ struct Walk<'o> {
     depth: u32,
     pages: bool,
     pending_pictures: usize,
+    base_dir: Option<&'o Path>,
+    icon_cache: HashMap<String, Option<ImageFingerprint>>,
 }
 
 fn element<'a>(node: Knot<'a>) -> Option<&'a Element> {
@@ -274,9 +281,13 @@ fn stripped(text: &str) -> String {
 }
 
 pub fn write(text: &str, out: &mut Builder) -> u64 {
+    write_with_base(text, None, out)
+}
+
+pub fn write_with_base(text: &str, base_dir: Option<&Path>, out: &mut Builder) -> u64 {
     if deep(text) {
         out.finding("the elements are nested too deeply; the text is read without its structure");
-        return write(&stripped(text), out);
+        return write_with_base(&stripped(text), base_dir, out);
     }
     let tree = Html::parse_document(text);
     let mut walk = Walk {
@@ -289,6 +300,8 @@ pub fn write(text: &str, out: &mut Builder) -> u64 {
         depth: 0,
         pages: false,
         pending_pictures: 0,
+        base_dir,
+        icon_cache: HashMap::new(),
     };
     walk.source = visible(tree.tree.root());
     walk.children(tree.tree.root(), &Setting::default());
@@ -663,6 +676,8 @@ impl Walk<'_> {
         };
         let mut taken: Vec<u32> = Vec::new();
         let mut head = true;
+        let mut col_headers: BTreeMap<u32, String> = BTreeMap::new();
+        let mut icon_entries: Vec<TableIconEntry> = Vec::new();
         for (at, (row, heading)) in rows.iter().enumerate() {
             let at = at as u32;
             let own: Vec<(Knot<'_>, &Element)> = row
@@ -686,6 +701,56 @@ impl Walk<'_> {
                     *slot = at + down;
                 }
                 let content = self.cell(cell, setting);
+                if (head || e.name() == "th") && across == 1 {
+                    col_headers
+                        .entry(col as u32)
+                        .or_insert_with(|| content.text.trim().to_owned());
+                } else if !head && across == 1 {
+                    let described_imgs: Vec<(&str, &str)> = cell
+                        .descendants()
+                        .filter_map(element)
+                        .filter(|el| el.name() == "img")
+                        .filter(|el| {
+                            el.attr("alt") != Some("")
+                                && !matches!(el.attr("role"), Some("presentation" | "none"))
+                                && el.attr("aria-hidden") != Some("true")
+                        })
+                        .filter_map(|el| {
+                            let label = el
+                                .attr("alt")
+                                .map(str::trim)
+                                .filter(|v| !v.is_empty())
+                                .or_else(|| {
+                                    el.attr("aria-label")
+                                        .map(str::trim)
+                                        .filter(|v| !v.is_empty())
+                                })
+                                .or_else(|| {
+                                    if el.attr("alt").is_none() {
+                                        el.attr("title").map(str::trim).filter(|v| !v.is_empty())
+                                    } else {
+                                        None
+                                    }
+                                })?;
+                            let src = el.attr("src").or_else(|| el.attr("data-src"))?;
+                            Some((src, label))
+                        })
+                        .collect();
+                    if described_imgs.len() == 1
+                        && let Some(fp) = icon_conflicts::fingerprint_html_src(
+                            self.base_dir,
+                            described_imgs[0].0,
+                            &mut self.icon_cache,
+                        )
+                    {
+                        icon_entries.push(TableIconEntry {
+                            row: at,
+                            col: col as u32,
+                            label: described_imgs[0].1.to_owned(),
+                            fingerprint: fp,
+                        });
+                    }
+                }
                 grid.cells.push(GridCell {
                     row: at,
                     col: col as u32,
@@ -702,6 +767,9 @@ impl Walk<'_> {
             for cell in &mut grid.cells {
                 cell.header = cell.row == 0;
             }
+        }
+        for finding in icon_conflicts::detect_table_conflicts(&icon_entries, &col_headers) {
+            self.out.finding(finding);
         }
         for child in node.children() {
             if !matches!(
@@ -729,6 +797,8 @@ impl Walk<'_> {
             depth: self.depth + 1,
             pages: false,
             pending_pictures: 0,
+            base_dir: self.base_dir,
+            icon_cache: HashMap::new(),
         };
         let inner = Setting {
             style: element(node)

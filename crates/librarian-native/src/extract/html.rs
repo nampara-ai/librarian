@@ -469,6 +469,12 @@ pub(super) fn extract(
                 let mut rows = 0;
                 let mut height = 0;
                 let mut columns = 0;
+                let mut col_headers: std::collections::BTreeMap<u32, String> =
+                    std::collections::BTreeMap::new();
+                let mut icon_entries: Vec<crate::office::icon_conflicts::TableIconEntry> =
+                    Vec::new();
+                let mut icon_cache = std::collections::HashMap::new();
+                let base_dir = image_roots.as_ref().map(|r| r.source.as_path());
                 for row in e.select(&Selector::parse("tr").unwrap()).filter(|r| {
                     r.ancestors()
                         .filter_map(ElementRef::wrap)
@@ -506,18 +512,53 @@ pub(super) fn extract(
                                 }
                             }
                         }
+                        let is_header = cell.value().name() == "th";
+                        let text = cell_text(cell);
+                        if is_header && cs == 1 {
+                            col_headers.entry(col).or_insert_with(|| text.clone());
+                        } else if !is_header && cs == 1 {
+                            let imgs: Vec<(String, String)> = cell
+                                .descendants()
+                                .filter_map(ElementRef::wrap)
+                                .filter(|n| n.value().name() == "img")
+                                .filter_map(|n| {
+                                    let label = img_label(n)?;
+                                    let src = n.attr("src").or_else(|| n.attr("data-src"))?;
+                                    Some((src.to_owned(), label))
+                                })
+                                .collect();
+                            if imgs.len() == 1
+                                && let Some(fp) =
+                                    crate::office::icon_conflicts::fingerprint_html_src(
+                                        base_dir,
+                                        &imgs[0].0,
+                                        &mut icon_cache,
+                                    )
+                            {
+                                icon_entries.push(crate::office::icon_conflicts::TableIconEntry {
+                                    row: rows,
+                                    col,
+                                    label: imgs[0].1.clone(),
+                                    fingerprint: fp,
+                                });
+                            }
+                        }
                         cells.push(Cell {
                             row: rows,
                             column: col,
                             row_span: rs,
                             column_span: cs,
-                            header: cell.value().name() == "th",
-                            text: cell_text(cell),
+                            header: is_header,
+                            text,
                         });
                         col += cs;
                     }
                     rows += 1;
                 }
+                findings.extend(crate::office::icon_conflicts::detect_table_conflicts(
+                    &icon_entries,
+                    &col_headers,
+                ));
                 rows = rows.max(height);
                 check_table_size("HTML", rows, columns)?;
                 // Ragged HTML rows have explicit empty cells; preserve that structure.

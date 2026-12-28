@@ -1,6 +1,7 @@
 use super::{
     build::{Builder, Grid, GridCell, Rich, Style, letters},
     drawing,
+    icon_conflicts::{self, ImageFingerprint, TableIconEntry},
     math::{equation, latex},
     numbering::{Label, Numbering, alphabetic, roman},
     package::{Package, Reading, Relations, Xml, parsed},
@@ -9,7 +10,7 @@ use super::{
 use crate::parse::symbols;
 use anyhow::{Context, Result};
 use librarian_core::layout::{Document, Role};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const NESTING: u32 = 40;
 const ICON: u64 = 200_000;
@@ -23,7 +24,10 @@ struct Field {
 
 enum After<'a> {
     Box(Xml<'a>),
-    Picture(String),
+    Picture {
+        description: String,
+        target: Option<String>,
+    },
     Chart(String),
     Diagram(String),
 }
@@ -70,6 +74,7 @@ struct Reader {
     removed: usize,
     added: usize,
     embedded: usize,
+    icon_cache: HashMap<String, Option<ImageFingerprint>>,
 }
 
 fn wrapper(node: &Xml<'_>) -> bool {
@@ -248,6 +253,7 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
         removed: 0,
         added: 0,
         embedded: 0,
+        icon_cache: HashMap::new(),
     };
     let sections: Vec<Xml<'_>> = body.descendants().filter(|n| n.is("sectPr")).collect();
     let mut source = reader.margins(&sections, "headerReference", Role::Header)?;
@@ -353,7 +359,7 @@ impl Reader {
             };
             let (label, page) = (format!("[^{}]:", note.label), note.page);
             count += visible(*body);
-            let content = self.cell(*body)?;
+            let content = self.cell(*body, &mut Vec::new())?;
             let now = std::mem::replace(&mut self.out.page, page);
             self.out
                 .add(Role::Footnote, content.trimmed().labelled(&label));
@@ -560,7 +566,7 @@ impl Reader {
                     self.carry = carry;
                 }
                 _ if self.furniture.is_some() => {}
-                After::Picture(description) => self.out.picture(&description),
+                After::Picture { description, .. } => self.out.picture(&description),
                 After::Chart(part) => {
                     if let Some(chart) = drawing::chart(&mut self.package, &part) {
                         self.out.add(Role::Caption, Rich::made(chart.title));
@@ -849,12 +855,28 @@ impl Reader {
         label
     }
 
+    fn fingerprint_media(&mut self, target: &str) -> Option<ImageFingerprint> {
+        if let Some(cached) = self.icon_cache.get(target) {
+            return cached.clone();
+        }
+        let fp = self
+            .package
+            .bytes(target)
+            .ok()
+            .flatten()
+            .filter(|bytes| bytes.len() <= 8 * 1024 * 1024)
+            .and_then(|bytes| ImageFingerprint::from_bytes(&bytes));
+        self.icon_cache.insert(target.to_owned(), fp.clone());
+        fp
+    }
+
     fn graphic<'a>(&mut self, node: Xml<'a>, into: &mut Inline<'a>) {
         let mut held = Vec::new();
         boxes(node, &mut held);
         let boxed = !held.is_empty();
         into.after.extend(held.into_iter().map(After::Box));
         let mut pictured = false;
+        let mut media_target = None;
         for part in node.descendants().filter(|n| n.is_element()) {
             match part.tag_name().name() {
                 "chart" => {
@@ -869,7 +891,18 @@ impl Reader {
                         return;
                     }
                 }
-                "blip" | "imagedata" => pictured = true,
+                "blip" => {
+                    pictured = true;
+                    if media_target.is_none() {
+                        media_target = drawing::target(&self.relations, part.value("embed"));
+                    }
+                }
+                "imagedata" => {
+                    pictured = true;
+                    if media_target.is_none() {
+                        media_target = drawing::target(&self.relations, part.value("id"));
+                    }
+                }
                 "decorative" if part.value("val") == Some("1") => return,
                 _ => {}
             }
@@ -905,10 +938,13 @@ impl Reader {
         if small && described.is_empty() {
             return;
         }
-        into.after.push(After::Picture(described));
+        into.after.push(After::Picture {
+            description: described,
+            target: media_target,
+        });
     }
 
-    fn cell(&mut self, node: Xml<'_>) -> Result<Rich> {
+    fn cell(&mut self, node: Xml<'_>, icons: &mut Vec<(String, String)>) -> Result<Rich> {
         let mut whole = Rich::default();
         if self.nesting > NESTING {
             self.embedded += 1;
@@ -948,10 +984,20 @@ impl Reader {
                     for item in inline.after {
                         match item {
                             After::Box(node) => {
-                                let part = self.cell(node)?;
+                                let part = self.cell(node, icons)?;
                                 separate(part, &mut whole);
                             }
-                            After::Picture(text) => separate(Rich::made(text), &mut whole),
+                            After::Picture {
+                                description,
+                                target,
+                            } => {
+                                if !description.trim().is_empty()
+                                    && let Some(target) = target
+                                {
+                                    icons.push((target, description.clone()));
+                                }
+                                separate(Rich::made(description), &mut whole);
+                            }
                             After::Chart(part) => {
                                 if let Some(chart) = drawing::chart(&mut self.package, &part) {
                                     separate(Rich::made(chart.title), &mut whole);
@@ -974,12 +1020,12 @@ impl Reader {
                 }
                 "AlternateContent" => {
                     if let Some(chosen) = drawing::chosen(child) {
-                        let part = self.cell(chosen)?;
+                        let part = self.cell(chosen, icons)?;
                         separate(part, &mut whole);
                     }
                 }
                 _ if wrapper(&child) => {
-                    let part = self.cell(child)?;
+                    let part = self.cell(child, icons)?;
                     separate(part, &mut whole);
                 }
                 _ => {}
@@ -1063,6 +1109,8 @@ impl Reader {
             rows: rows.len() as u32,
             ..Grid::default()
         };
+        let mut col_headers: BTreeMap<u32, String> = BTreeMap::new();
+        let mut icon_entries: Vec<TableIconEntry> = Vec::new();
         let mut open: HashMap<u32, usize> = HashMap::new();
         for (at, row) in rows.iter().enumerate() {
             let skipped = |name: &str| {
@@ -1085,7 +1133,25 @@ impl Reader {
                     .and_then(|v| v.parse::<u32>().ok())
                     .unwrap_or(1)
                     .clamp(1, 1024);
-                let content = self.cell(cell)?;
+                let mut cell_icons = Vec::new();
+                let content = self.cell(cell, &mut cell_icons)?;
+                let is_header = at < headers;
+                if is_header && span == 1 {
+                    col_headers
+                        .entry(col)
+                        .or_insert_with(|| content.text.trim().to_owned());
+                } else if !is_header
+                    && span == 1
+                    && cell_icons.len() == 1
+                    && let Some(fp) = self.fingerprint_media(&cell_icons[0].0)
+                {
+                    icon_entries.push(TableIconEntry {
+                        row: at as u32,
+                        col,
+                        label: cell_icons[0].1.clone(),
+                        fingerprint: fp,
+                    });
+                }
                 let across = setting("hMerge").map(|n| n.value("val") == Some("restart"));
                 if across == Some(false)
                     && let Some(first) = merged
@@ -1114,7 +1180,7 @@ impl Reader {
                     col,
                     rowspan: 1,
                     colspan: span,
-                    header: at < headers,
+                    header: is_header,
                     content,
                 });
                 merged = (across == Some(true)).then_some(index);
@@ -1126,6 +1192,9 @@ impl Reader {
                 col += span;
             }
             grid.cols = grid.cols.max(col);
+        }
+        for finding in icon_conflicts::detect_table_conflicts(&icon_entries, &col_headers) {
+            self.out.finding(finding);
         }
         Ok(grid)
     }

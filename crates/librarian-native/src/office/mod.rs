@@ -11,6 +11,7 @@ mod escher;
 mod flat;
 mod format;
 mod html;
+pub(crate) mod icon_conflicts;
 mod mail;
 mod markup;
 mod math;
@@ -126,7 +127,7 @@ fn web(path: &Path) -> Result<Document> {
         text = epub::opened(&text);
     }
     let mut out = build::Builder::new();
-    out.source = Some(html::write(&text, &mut out));
+    out.source = Some(html::write_with_base(&text, path.parent(), &mut out));
     Ok(out.finish("html"))
 }
 
