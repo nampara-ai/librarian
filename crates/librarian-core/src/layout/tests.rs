@@ -963,6 +963,83 @@ fn text_off_the_page_is_kept_out_of_the_reading_flow() {
 }
 
 #[test]
+fn a_group_name_covers_the_columns_that_the_page_shows() {
+    // The heading row as it was read: words, columns, and the text of each cell.
+    let read = |names: &[&str], held: &[(&str, f32, u32, u32)]| {
+        let mut input = page(1, Vec::new());
+        let mut cells = Vec::new();
+        let mut push = |row, col, colspan, words| {
+            cells.push(tables::TableCell {
+                row,
+                col,
+                colspan,
+                words,
+                rowspan: 1,
+                header: row < 2,
+                rect: Rect::default(),
+            });
+        };
+        push(0, 0, 1, Vec::new());
+        for &(text, middle, col, colspan) in held {
+            let mut ids = Vec::new();
+            if !text.is_empty() {
+                ids.push(input.words.len() as u32);
+                let x = middle - 2.5 * text.len() as f32;
+                input.words.push(word(text, x, 70., 10.));
+            }
+            push(0, col, colspan, ids);
+        }
+        for (row, fields) in [names, &["41"; 6][..names.len()]].iter().enumerate() {
+            for (col, text) in std::iter::once(&"Item").chain(*fields).enumerate() {
+                push(
+                    1 + row as u32,
+                    col as u32,
+                    1,
+                    vec![input.words.len() as u32],
+                );
+                let x = 60. + 100. * col as f32 - 2.5 * text.len() as f32;
+                let y = 84. + 20. * row as f32;
+                input.words.push(word(text, x, y, 10.));
+            }
+        }
+        let mut table = tables::TableNode {
+            rows: 3,
+            cols: 1 + names.len() as u32,
+            cells,
+            bbox: Rect::default(),
+            ruled: false,
+            modelled: false,
+            confidence: 0.8,
+        };
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &[],
+            stats: &stats,
+        };
+        tables::spans::spread(&ctx, &mut table);
+        let named = |c: &&tables::TableCell| c.row == 0 && !c.words.is_empty();
+        let named = table.cells.iter().filter(named);
+        named.map(|c| (c.col, c.colspan)).collect::<Vec<_>>()
+    };
+    let quarters = ["First", "Second", "Third", "Fourth"];
+    let torn = [("", 0., 1, 1), ("2019", 310., 2, 2), ("", 0., 4, 1)];
+    assert_eq!(read(&quarters, &torn), [(1, 4)]);
+    // Names at the right end of their own columns.
+    let right = [("2023", 260., 1, 2), ("2022", 460., 3, 2)];
+    assert_eq!(read(&quarters, &right), [(1, 2), (3, 2)]);
+    // The first line of the name of one column.
+    let lines = [("Wine", 260., 1, 3)];
+    assert_eq!(read(&["Beer", "Spirits", "Consolidated"], &lines), [(2, 1)]);
+    // Two names, each over its own column, on a line without a wide gap.
+    let two = [
+        ("Quarter-one-of-2024", 158.5, 1, 1),
+        ("Quarter-one-of-2023", 261.5, 2, 1),
+    ];
+    assert_eq!(read(&["$", "$"], &two), [(1, 1), (2, 1)]);
+}
+
+#[test]
 fn a_repeated_series_resolves_an_ambiguous_centered_title() {
     // An existing grid split the right-hand title and retained the left.
     let mut input = page(

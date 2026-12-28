@@ -278,7 +278,19 @@ fn values(
         let mut fragment = false;
         let mut last = None;
         let mut nil = false;
+        // A complete percentage beside a complete amount under one heading is
+        // a field of its own. It has no sum and takes nothing from the amount.
+        let share = |c: &Cell| {
+            let text = c.text.trim().strip_suffix('%');
+            text.is_some_and(|t| amount(t).is_some())
+        };
+        let mut full = group.iter().filter(|c| amount(&c.text).is_some());
+        let beside = full.next().is_some() && full.next().is_none();
         for c in group {
+            if beside && share(c) && plain(c) && !crosses_heading(c, owners) {
+                complete = false;
+                continue;
+            }
             let text = c.text.trim();
             if text.is_empty() {
                 complete &= !crosses_heading(c, owners);

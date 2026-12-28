@@ -701,6 +701,9 @@ pub(super) fn repeated_groups(rows: &[Row], width: u32) -> Option<Vec<(u32, u32)
             || p.col > right.col
             || p.bbox.cx() <= left.bbox.cx()
             || p.bbox.cx() >= right.bbox.cx()
+            // A name over one leaf is the first line of that leaf's name.
+            || (p.bbox.cx() - (left.bbox.cx() + right.bbox.cx()) / 2.0).abs()
+                > 0.25 * (right.bbox.cx() - left.bbox.cx()) / (step - 1) as f32
             || !group
                 .iter()
                 .zip(sample)
