@@ -1207,6 +1207,23 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
+    let covered = |w: &&Word| w.excluded == Some(Exclusion::Covered);
+    match page.words.iter().filter(covered).count() {
+        0 => {}
+        count => {
+            raise(&mut tier, Tier::Review);
+            reasons.push(format!(
+                "{count} word(s) lie under a box painted over them and were left out of the text; the file still contains them"
+            ));
+        }
+    }
+    if page.redactions > 0 {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "{} area(s) are marked for redaction, but the redaction has not been applied; text that is visible under them was read",
+            page.redactions
+        ));
+    }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {
             (RasterStatus::Unread, _) => (Tier::Ocr, "image region has not been read by local OCR"),

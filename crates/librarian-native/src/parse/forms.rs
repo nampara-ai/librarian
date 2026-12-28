@@ -22,6 +22,10 @@ pub struct Form {
     pub drawn: bool,
 }
 
+pub fn boxed(c: char) -> bool {
+    BOXES.contains(c)
+}
+
 fn state(name: Option<String>, checked: Option<bool>) -> bool {
     match name.as_deref().map(|name| name.trim_start_matches('/')) {
         Some("" | "Off") | None => checked.unwrap_or(false),

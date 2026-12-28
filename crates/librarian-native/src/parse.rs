@@ -2,6 +2,7 @@
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
 mod clip;
+mod covers;
 mod decoding;
 mod downward;
 mod face;
@@ -974,6 +975,7 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 }
 
 struct Pending {
+    beneath: Option<usize>,
     text: String,
     first_index: usize,
     small_digit_end: Option<usize>,
@@ -1476,7 +1478,12 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
     items
 }
 
-fn markup(page: &PdfPage<'_>, display: Display, enclosed: &mut u32) -> Vec<(Rect, Marks)> {
+fn markup(
+    page: &PdfPage<'_>,
+    display: Display,
+    enclosed: &mut u32,
+    redactions: &mut u32,
+) -> Vec<(Rect, Marks)> {
     use PdfPageAnnotationType as A;
     let annotations = page.annotations();
     let mut found = Vec::new();
@@ -1491,6 +1498,10 @@ fn markup(page: &PdfPage<'_>, display: Display, enclosed: &mut u32) -> Vec<(Rect
             A::Strikeout => marks.strikeout = true,
             A::FileAttachment => {
                 *enclosed += 1;
+                continue;
+            }
+            A::Redacted => {
+                *redactions += 1;
                 continue;
             }
             _ => continue,
@@ -1899,12 +1910,17 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let (mut width, mut height, mut display) = page_geometry(&page);
         let links = page_links(&page, display);
-        let mut enclosed = 0;
-        let marked = if studio {
+        let (mut enclosed, mut redactions) = (0, 0);
+        let mut marked = if studio {
             Vec::new()
         } else {
-            markup(&page, display, &mut enclosed)
+            markup(&page, display, &mut enclosed, &mut redactions)
         };
+        let mut covers = covers::Covers::default();
+        if !studio {
+            covers.notes(&page, display, width, height);
+            marked.retain(|(area, _)| !covers.blackened(area));
+        }
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
         if !studio {
@@ -1937,6 +1953,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             pages.push(unopened(pdf, index));
             continue;
         };
+        if !studio {
+            covers.survey(&page, display);
+        }
+        let mut beneath: Vec<(usize, usize)> = Vec::new();
+        let mut severed: Vec<usize> = Vec::new();
         let chars = text.chars();
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
@@ -1948,6 +1969,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 if !studio && p.runs.len() > 1 && !p.rotated {
                     (p.size, p.baseline) = p.base();
                 }
+                beneath.extend(p.beneath.map(|cover| (words.len(), cover)));
                 words.push(Word {
                     superscript_start: raised_digits(&p, &chars, display),
                     scripts: if studio { Vec::new() } else { p.scripts() },
@@ -2049,7 +2071,19 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 continue;
             }
             let hidden = unpainted(&character);
-            if current.as_ref().is_some_and(|p| p.hidden != hidden) {
+            let under = (!forms::boxed(c))
+                .then(|| covers.over(&character, &bbox, hidden))
+                .flatten();
+            if current
+                .as_ref()
+                .is_some_and(|p| p.hidden == hidden && p.beneath != under)
+            {
+                severed.push(words.len() + 1);
+            }
+            if current
+                .as_ref()
+                .is_some_and(|p| p.hidden != hidden || p.beneath != under)
+            {
                 flush(&mut current, &mut words, line);
             }
             if c == '⁄'
@@ -2108,7 +2142,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
                 _ => bbox.bottom(),
             };
-            if !studio {
+            if !studio && under.is_none() {
                 marks.push(leftward::Mark {
                     text: glyph,
                     index: character.index(),
@@ -2202,6 +2236,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         hyphen: soft,
                         hidden,
                         clipped: !hidden && clip::away(&character),
+                        beneath: under,
                         rotated,
                         quarter_turns,
                         runs: vec![(0, size, foot)],
@@ -2211,7 +2246,16 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         }
         flush(&mut current, &mut words, line);
 
+        covers.confirm(&page, width, height, &mut words, &beneath);
+        covers::rejoin(&severed, &mut words, &mut cells, &mut marks, &mut pale);
+        let vast = !studio && covers.doubtful(&page, &words, &mut pale);
+        if vast {
+            covers::still(&page, true);
+        }
         check_pale_text(&page, width, height, &mut words, &pale);
+        if vast {
+            covers::still(&page, false);
+        }
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
@@ -2225,6 +2269,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         && matches!(c.is_generated(), Ok(false))
                 })
             });
+            covers::repeated(&mut words);
+            covers.bars(&page, width, height, &mut words);
         }
         forms::fill(&form, &mut words, || {
             fonts.push(Font {
@@ -2303,6 +2349,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             frames: added.fills,
             unopened: false,
             enclosed,
+            redactions,
             links,
             text_chars,
             bad_chars,

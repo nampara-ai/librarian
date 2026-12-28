@@ -311,6 +311,7 @@ fn readings(
                 | Exclusion::NoContrast
                 | Exclusion::UnanchoredOcr
                 | Exclusion::Covered
+                | Exclusion::Repeated
                 | Exclusion::Undecodable
                 | Exclusion::Filled,
             ) => continue,

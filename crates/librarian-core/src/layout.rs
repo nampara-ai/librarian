@@ -80,6 +80,7 @@ pub enum Exclusion {
     UnanchoredOcr,
     /// Visible pixels do not support the underlying text in a filled box.
     Covered,
+    Repeated,
     Undecodable,
     Filled,
 }
@@ -370,6 +371,8 @@ pub struct PageInput {
     pub unopened: bool,
     #[serde(skip)]
     pub enclosed: u32,
+    #[serde(skip)]
+    pub redactions: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
