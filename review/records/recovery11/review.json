@@ -1,0 +1,44 @@
+{
+  "panels": {
+    "last": {
+      "counts": {
+        "copy_checks": 2,
+        "input_rejected": 12,
+        "qualified": 4,
+        "rows": 8,
+        "targets": 16,
+        "withheld": 12,
+        "wrong_request_refused": 32
+      },
+      "reference": "d238408586c0d152cea1a86281e2ae606b19652bd9318aa61bdae5c857f2cc57",
+      "source": "fcd9c2864a81455c5a9fdfd6c1bd1028d2e73058adb39765a60dd28592e4d14a"
+    },
+    "notes": {
+      "counts": {
+        "copy_checks": 16,
+        "input_rejected": 24,
+        "qualified": 48,
+        "rows": 16,
+        "targets": 48,
+        "wrong_request_refused": 64
+      },
+      "reference": "ce1844d0b4aec67bbc6983db152a1b4bcf3cd115cb3ecc72902eb5db373e00ab",
+      "source": "829b6ce6045da8aeca36a1f75983631ec2a95796b90b2386dc468405a93929dd"
+    },
+    "rep": {
+      "counts": {
+        "copy_checks": 12,
+        "input_rejected": 18,
+        "qualified": 24,
+        "review": 4,
+        "rows": 12,
+        "targets": 28,
+        "wrong_request_refused": 48
+      },
+      "reference": "27dd66c955fed74398d2613bc16fec26450cb9fe480b1956c6c0523580447e42",
+      "source": "f1d54602270ef66d1780414d8d7f4c7996219694b724cc5cb7454359292f2ff9"
+    }
+  },
+  "policy": "6a8768a75e5ea78e70df0c9b8ea8dc87aab0680d9c753d60a8b82157cc4edc6d",
+  "script": "0fb9476bc212a5a0d8952a341c0f550976e0d2ec76efa36f874b9e35a4ed993c"
+}
