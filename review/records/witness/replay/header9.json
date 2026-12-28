@@ -1,0 +1,521 @@
+{
+  "base": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47",
+    "index": "7c6eda0890817f71c8f4ce4dc8c6d88d32f8dac2e28dd428bf51392c172b0f75",
+    "prior": "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47",
+    "stats": {
+      "cells": 456,
+      "documents": 5,
+      "held": 0,
+      "links": 0,
+      "pages": 10,
+      "rows": 176
+    }
+  },
+  "counts": {
+    "original_continuation": {
+      "absent": 100,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 0,
+      "exact": 0,
+      "held": 0,
+      "missing": 239,
+      "negative": 100,
+      "negative_exact": 0,
+      "pages": 5,
+      "repeated": 3,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 113,
+      "targets": 239,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "original_opening": {
+      "absent": 77,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 456,
+      "exact": 456,
+      "held": 0,
+      "missing": 37,
+      "negative": 250,
+      "negative_exact": 220,
+      "pages": 5,
+      "repeated": 51,
+      "repeated_exact": 51,
+      "repeated_negative": 19,
+      "repeated_negative_exact": 19,
+      "reused": 0,
+      "rows": 190,
+      "targets": 493,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_continuation": {
+      "absent": 100,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 239,
+      "exact": 239,
+      "held": 0,
+      "missing": 0,
+      "negative": 100,
+      "negative_exact": 100,
+      "pages": 5,
+      "repeated": 3,
+      "repeated_exact": 3,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 113,
+      "targets": 239,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_opening": {
+      "absent": 77,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 493,
+      "exact": 490,
+      "held": 3,
+      "missing": 3,
+      "negative": 250,
+      "negative_exact": 247,
+      "pages": 5,
+      "repeated": 51,
+      "repeated_exact": 51,
+      "repeated_negative": 19,
+      "repeated_negative_exact": 19,
+      "reused": 0,
+      "rows": 190,
+      "targets": 493,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "documents": {
+    "h0": {
+      "continuation": {
+        "original": {
+          "missing": 30,
+          "negative": 12,
+          "pages": 1,
+          "rows": 10,
+          "targets": 30
+        },
+        "verified": {
+          "emitted": 30,
+          "exact": 30,
+          "negative": 12,
+          "negative_exact": 12,
+          "pages": 1,
+          "rows": 10,
+          "targets": 30
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 9,
+          "emitted": 78,
+          "exact": 78,
+          "missing": 30,
+          "negative": 63,
+          "negative_exact": 39,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "rows": 39,
+          "targets": 108
+        },
+        "verified": {
+          "absent": 9,
+          "emitted": 108,
+          "exact": 108,
+          "negative": 63,
+          "negative_exact": 63,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "rows": 39,
+          "targets": 108
+        }
+      },
+      "proof": {
+        "activities": [
+          17,
+          29,
+          5
+        ],
+        "closing": 9,
+        "effects": [
+          7
+        ],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 6,
+        "opening": 8,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "h1": {
+      "continuation": {
+        "original": {
+          "absent": 22,
+          "missing": 56,
+          "negative": 21,
+          "pages": 1,
+          "rows": 26,
+          "targets": 56
+        },
+        "verified": {
+          "absent": 22,
+          "emitted": 56,
+          "exact": 56,
+          "negative": 21,
+          "negative_exact": 21,
+          "pages": 1,
+          "rows": 26,
+          "targets": 56
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 11,
+          "emitted": 91,
+          "exact": 91,
+          "negative": 45,
+          "negative_exact": 45,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "repeated_negative": 2,
+          "repeated_negative_exact": 2,
+          "rows": 34,
+          "targets": 91
+        },
+        "verified": {
+          "absent": 11,
+          "emitted": 91,
+          "exact": 91,
+          "negative": 45,
+          "negative_exact": 45,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "repeated_negative": 2,
+          "repeated_negative_exact": 2,
+          "rows": 34,
+          "targets": 91
+        }
+      },
+      "proof": {
+        "activities": [
+          16,
+          25,
+          10
+        ],
+        "closing": 13,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 11,
+        "opening": 12,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "h2": {
+      "continuation": {
+        "original": {
+          "absent": 10,
+          "missing": 53,
+          "negative": 22,
+          "pages": 1,
+          "rows": 21,
+          "targets": 53
+        },
+        "verified": {
+          "absent": 10,
+          "emitted": 53,
+          "exact": 53,
+          "negative": 22,
+          "negative_exact": 22,
+          "pages": 1,
+          "rows": 21,
+          "targets": 53
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 12,
+          "emitted": 90,
+          "exact": 90,
+          "negative": 44,
+          "negative_exact": 44,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "repeated_negative": 2,
+          "repeated_negative_exact": 2,
+          "rows": 34,
+          "targets": 90
+        },
+        "verified": {
+          "absent": 12,
+          "emitted": 90,
+          "exact": 90,
+          "negative": 44,
+          "negative_exact": 44,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "repeated_negative": 2,
+          "repeated_negative_exact": 2,
+          "rows": 34,
+          "targets": 90
+        }
+      },
+      "proof": {
+        "activities": [
+          16,
+          25,
+          8
+        ],
+        "closing": 11,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 9,
+        "opening": 10,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "h3": {
+      "continuation": {
+        "original": {
+          "absent": 68,
+          "missing": 76,
+          "negative": 34,
+          "pages": 1,
+          "repeated": 3,
+          "rows": 48,
+          "targets": 76
+        },
+        "verified": {
+          "absent": 68,
+          "emitted": 76,
+          "exact": 76,
+          "negative": 34,
+          "negative_exact": 34,
+          "pages": 1,
+          "repeated": 3,
+          "repeated_exact": 3,
+          "rows": 48,
+          "targets": 76
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 34,
+          "emitted": 95,
+          "exact": 95,
+          "negative": 46,
+          "negative_exact": 46,
+          "pages": 1,
+          "rows": 43,
+          "targets": 95
+        },
+        "verified": {
+          "absent": 34,
+          "emitted": 95,
+          "exact": 95,
+          "negative": 46,
+          "negative_exact": 46,
+          "pages": 1,
+          "rows": 43,
+          "targets": 95
+        }
+      },
+      "proof": {
+        "activities": [
+          19,
+          38,
+          18
+        ],
+        "closing": 21,
+        "effects": [],
+        "financing_columns": [
+          0
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 19,
+        "opening": 20,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "h4": {
+      "continuation": {
+        "original": {
+          "missing": 24,
+          "negative": 11,
+          "pages": 1,
+          "rows": 8,
+          "targets": 24
+        },
+        "verified": {
+          "emitted": 24,
+          "exact": 24,
+          "negative": 11,
+          "negative_exact": 11,
+          "pages": 1,
+          "rows": 8,
+          "targets": 24
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 11,
+          "emitted": 102,
+          "exact": 102,
+          "missing": 7,
+          "negative": 52,
+          "negative_exact": 46,
+          "pages": 1,
+          "repeated": 33,
+          "repeated_exact": 33,
+          "repeated_negative": 15,
+          "repeated_negative_exact": 15,
+          "rows": 40,
+          "targets": 109
+        },
+        "verified": {
+          "absent": 11,
+          "emitted": 109,
+          "exact": 106,
+          "held": 3,
+          "missing": 3,
+          "negative": 52,
+          "negative_exact": 49,
+          "pages": 1,
+          "repeated": 33,
+          "repeated_exact": 33,
+          "repeated_negative": 15,
+          "repeated_negative_exact": 15,
+          "rows": 40,
+          "targets": 109
+        }
+      },
+      "proof": {
+        "activities": [
+          19,
+          34,
+          1
+        ],
+        "closing": 5,
+        "effects": [
+          2
+        ],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 3,
+        "opening": 4,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    }
+  },
+  "inputs": "9e292114857e2b1670d7e8b285f3bd14f238301e878a03c2ff0652025893745b",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "0c59c52d79e22b4d9c042647b76f645f01ebeb6fb765911a93a2e51aded53029",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "result": "d152c334d82c3edbc5fcd099a6cee327ca520ee576dd7fa57e7cd0f660773100",
+  "scorer": "9e9fe634487085be7b1b63d8f11e7655a6ebc1e0b5fcd1f9852403f09d7ad355",
+  "stats": {
+    "closing_breaks": 0,
+    "financing_lanes": 13,
+    "pages_lost": 0,
+    "pairs": 5,
+    "unproved_lanes": 2
+  },
+  "study": "header9"
+}

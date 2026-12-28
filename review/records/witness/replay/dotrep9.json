@@ -1,0 +1,187 @@
+{
+  "base": {
+    "code": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "94484d0f090201343372d384eabfe5603107ef88d0fd2aaffef79d0d1ae6cacf",
+    "index": "a78adfffca2d8bb517dd322e318088a8aed12062ec444977648f44b9db7f12b9",
+    "prior": "94484d0f090201343372d384eabfe5603107ef88d0fd2aaffef79d0d1ae6cacf",
+    "stats": {
+      "cells": 359,
+      "documents": 4,
+      "held": 0,
+      "links": 0,
+      "pages": 4,
+      "rows": 132
+    }
+  },
+  "counts": {
+    "original_single": {
+      "absent": 23,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 359,
+      "exact": 359,
+      "held": 0,
+      "missing": 0,
+      "negative": 165,
+      "negative_exact": 165,
+      "pages": 4,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 132,
+      "targets": 359,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_single": {
+      "absent": 23,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 359,
+      "exact": 359,
+      "held": 0,
+      "missing": 0,
+      "negative": 165,
+      "negative_exact": 165,
+      "pages": 4,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 132,
+      "targets": 359,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "documents": {
+    "g005": {
+      "single": {
+        "original": {
+          "absent": 8,
+          "emitted": 133,
+          "exact": 133,
+          "negative": 62,
+          "negative_exact": 62,
+          "pages": 1,
+          "rows": 47,
+          "targets": 133
+        },
+        "verified": {
+          "absent": 8,
+          "emitted": 133,
+          "exact": 133,
+          "negative": 62,
+          "negative_exact": 62,
+          "pages": 1,
+          "rows": 47,
+          "targets": 133
+        }
+      }
+    },
+    "g006": {
+      "single": {
+        "original": {
+          "absent": 3,
+          "emitted": 102,
+          "exact": 102,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 35,
+          "targets": 102
+        },
+        "verified": {
+          "absent": 3,
+          "emitted": 102,
+          "exact": 102,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 35,
+          "targets": 102
+        }
+      }
+    },
+    "g007": {
+      "single": {
+        "original": {
+          "absent": 11,
+          "emitted": 97,
+          "exact": 97,
+          "negative": 42,
+          "negative_exact": 42,
+          "pages": 1,
+          "rows": 36,
+          "targets": 97
+        },
+        "verified": {
+          "absent": 11,
+          "emitted": 97,
+          "exact": 97,
+          "negative": 42,
+          "negative_exact": 42,
+          "pages": 1,
+          "rows": 36,
+          "targets": 97
+        }
+      }
+    },
+    "g008": {
+      "single": {
+        "original": {
+          "absent": 1,
+          "emitted": 27,
+          "exact": 27,
+          "negative": 13,
+          "negative_exact": 13,
+          "pages": 1,
+          "rows": 14,
+          "targets": 27
+        },
+        "verified": {
+          "absent": 1,
+          "emitted": 27,
+          "exact": 27,
+          "negative": 13,
+          "negative_exact": 13,
+          "pages": 1,
+          "rows": 14,
+          "targets": 27
+        }
+      }
+    }
+  },
+  "inputs": "d5722eda32ddf88a8279a33be4df780d74fef2b3a2e817209856f4ba67c5e76f",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "0c59c52d79e22b4d9c042647b76f645f01ebeb6fb765911a93a2e51aded53029",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "result": "94484d0f090201343372d384eabfe5603107ef88d0fd2aaffef79d0d1ae6cacf",
+  "scorer": "9e9fe634487085be7b1b63d8f11e7655a6ebc1e0b5fcd1f9852403f09d7ad355",
+  "stats": {
+    "pages_lost": 0
+  },
+  "study": "dotrep9"
+}

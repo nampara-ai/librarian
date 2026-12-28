@@ -14,7 +14,7 @@ ledger = custody.ledger
 p = custody.physical
 annual = ledger.annual_rows
 DOTS = re.compile(r"[.·]{6,}")
-ACT = re.compile(r"^net\s+cash\b.*?\b(operating|investing|financing)\s+activit", re.I)
+ACT = re.compile(r"^net\s+(?:cash|change)\b.*?\b(operating|investing|financing)\s+activit", re.I)
 MOVE = re.compile(r"\b(?:increase|decrease|change)\b", re.I)
 RATE = re.compile(r"\b(?:exchange rate|currency (?:translation|fluctuation))", re.I)
 DASH = annual.DASH
@@ -31,10 +31,17 @@ def parts(line, edges):
             continue
         end = k
         k -= 1
+        if (
+            line[k].t == ")"
+            and k
+            and line[k - 1].t.startswith("(")
+            and line[k].left - line[k - 1].r < line[k].em
+        ):
+            k -= 1
         if k and line[k - 1].t in annual.CASH:
             k -= 1
         tokens = line[k:end]
-        val = p.parse("".join(w.t for w in tokens))
+        val = (None, None) if tokens[-1].t in DASH else p.parse("".join(w.t for w in tokens))
         if not val or val[1] == "percent" or (val[0] is None and tokens[-1].t not in DASH):
             return None
         cells.append((p.ids(tokens), *val))
@@ -60,17 +67,27 @@ def records(paper, edges, start):
         previous = paper.lines[n - 1] if n else []
         if previous and previous[-1].r < edges[0] - pitch / 2 and not previous[-1].t.endswith(":"):
             delta = line[0].y - previous[0].y
+            # A single dangling word can itself be a soft wrap.
+            if len(previous) == 1 and n >= 2 and previous[0].t[:1].islower():
+                above = paper.lines[n - 2]
+                if (
+                    edges[0] - 1.5 * pitch <= above[-1].r < edges[0] - pitch / 2
+                    and abs(above[0].left - previous[0].left) < previous[0].em
+                    and previous[0].y - above[0].y < 1.5 * previous[0].em
+                    and not above[-1].t.endswith(":")
+                ):
+                    previous = above + previous
             em = max(line[0].em, previous[0].em)
             # A short baseline displacement, a separate line of leaders, or a
             # full-width wrapping label with a hanging indent.
-            if (not stub and 0 < delta <= em) or (
+            if (not stub and 0 < delta <= 1.5 * em) or (
                 stub
                 and abs(previous[0].left - stub[0].left) <= 1.5 * em
                 and 0 < delta <= 2 * em
                 and (
                     (len(stub) == 1 and DOTS.fullmatch(stub[0].t))
                     or (
-                        previous[-1].r >= edges[0] - 1.4 * pitch
+                        max(w.r for w in previous) >= edges[0] - 1.5 * pitch
                         and paper.words[previous[0].i]["font"] == paper.words[stub[0].i]["font"]
                         and not previous[-1].t.endswith(".")
                         and not p.parse(previous[-1].t)
@@ -103,7 +120,7 @@ def values(row):
     return tuple(map(Decimal, row["values"]))
 
 
-def total(rows, target, page):
+def total(rows, target, page, *, minimum=2):
     # A physical dash is an omission marker. Never append a numeric zero.
     ok = []
     for j, value in enumerate(target["values"]):
@@ -117,10 +134,57 @@ def total(rows, target, page):
                 if raw not in DASH:
                     break
         else:
-            if len(terms) < 2 or value is None or sum(terms) != Decimal(value):
+            if len(terms) < minimum or value is None or sum(terms) != Decimal(value):
                 return None
             ok.append(j)
     return ok
+
+
+def closing(left, right, years, where):
+    """A break between opening and closing balances supplies a direct carry."""
+    if len(left) < 5 or not right or not 2 <= len(years) <= 5:
+        return None
+    if not all(x[0] == 0 for x in where.values()) or where["financing"][1] != len(left) - 3:
+        return None
+    start, end = left[-1], right[0]
+    if not MOVE.search(left[-2]["label"]) or "cash" not in left[-2]["label"].lower():
+        return None
+
+    def cash_scope(row, part):
+        title = row["label"].lower()
+        if "cash" not in title or not re.search(rf"\b{part}\b", title):
+            return None
+        return re.sub(rf"\b{part}\b", "", title).split()
+
+    if not cash_scope(start, "beginning") or cash_scope(start, "beginning") != cash_scope(
+        end, "end"
+    ):
+        return None
+    operands = [values(left[where[k][1]]) for k in ("operating", "investing", "financing")]
+    change, op, close = map(values, (left[-2], start, end))
+    if not all(operands) or not change or not op or not close:
+        return None
+    width = len(years)
+    if not all(sum(col[j] for col in operands) == change[j] for j in range(width)):
+        return None
+    order = sorted(range(width), key=lambda j: int(years[j]))
+    choices = []
+    for perm in permutations(range(width)):
+        if all(op[j] + change[j] == close[perm[j]] for j in range(width)) and all(
+            int(years[b]) == int(years[a]) + 1 and close[perm[a]] == op[b]
+            for a, b in pairwise(order)
+        ):
+            choices.append(perm)
+    if choices != [tuple(range(width))]:
+        return None
+    return dict(
+        closing_break=True,
+        opening=len(left) - 1,
+        closing=0,
+        order=list(choices[0]),
+        financing_columns=[],
+        permutations_checked=len(list(permutations(range(width)))),
+    )
 
 
 def witness(left, right, years, pages):
@@ -140,6 +204,8 @@ def witness(left, right, years, pages):
         if set(where) != {"operating", "investing", "financing"}:
             return None
         op, inv, fin = (where[k] for k in ("operating", "investing", "financing"))
+        if op < inv < fin and fin[0] == 0:
+            return closing(left, right, years, where)
         if not (op < inv < fin and op[0] == 0 and fin[0] == 1):
             return None
         a, b, c = values(left[op[1]]), values(blocks[inv[0]][inv[1]]), values(right[fin[1]])
@@ -151,7 +217,7 @@ def witness(left, right, years, pages):
         begin = next(
             (
                 k
-                for k in range(pos, min(len(right), pos + 3))
+                for k in range(pos, min(len(right), pos + 4))
                 if re.search(r"\b(?:beginning|january 1|start of)\b", right[k]["label"], re.I)
             ),
             None,
@@ -170,28 +236,56 @@ def witness(left, right, years, pages):
             and MOVE.search(right[i]["label"])
             and not RATE.search(right[i]["label"])
         ]
-        fx = [i for i in range(pos, begin) if RATE.search(right[i]["label"])]
-        if len(moves) != 1 or len(moves) + len(fx) != begin - pos:
+        if not moves:
             return None
         movement = moves[0]
         d, o, z = (values(right[k]) for k in (movement, begin, end))
         if not (d and o and z):
             return None
-        rate = values(right[fx[0]]) if fx else (Decimal(0),) * len(a)
-        if not rate:
-            return None
-        before = bool(fx and fx[0] < movement)
+        delta = d
+        bridge = []
+        if len(moves) > 1:
+            # Discontinued operations can sit between total movement and the
+            # continuing-operations movement used by the balance reconciliation.
+            if (
+                len(moves) != 3
+                or moves != list(range(pos, begin))
+                or "discontinued" not in right[moves[1]]["label"].lower()
+                or "continuing" not in right[moves[2]]["label"].lower()
+            ):
+                return None
+            bridge = moves[1:]
+            delta = values(right[moves[2]])
+            if not delta or total(
+                [right[moves[0]], right[moves[1]]], right[moves[2]], pages, minimum=1
+            ) != list(range(len(a))):
+                return None
+        # Classify effects by their printed location. A blank is never a term.
+        extras = [i for i in range(pos, begin) if i not in moves]
+        rate_before = [Decimal(0)] * len(a)
+        rate_after = [Decimal(0)] * len(a)
+        for idx in extras:
+            row = right[idx]
+            if not (
+                RATE.search(row["label"]) or re.search(r"cash.*held for sale", row["label"], re.I)
+            ):
+                return None
+            parsed = ledger.roll.amounts(row, pages[row["page"]])
+            if parsed is None:
+                return None
+            changes = rate_before if idx < movement else rate_after
+            for col, v in enumerate(parsed):
+                if v is not None:
+                    changes[col] += v
         width = len(a)
         if len(years) != width or not 2 <= width <= 5:
             return None
-        if not all(o[j] + d[j] + (0 if before else rate[j]) == z[j] for j in range(width)):
+        if not all(o[j] + delta[j] + rate_after[j] == z[j] for j in range(width)):
             return None
         fits = []
         # Match by activity and carry without relying on proposed x order.
         for order in permutations(range(width)):
-            if not all(
-                a[i] + b[i] + c[j] + (rate[j] if before else 0) == d[j] for i, j in enumerate(order)
-            ):
+            if not all(a[i] + b[i] + c[j] + rate_before[j] == d[j] for i, j in enumerate(order)):
                 continue
             chronology = sorted(range(width), key=lambda i: int(years[i]))
             if all(
@@ -217,7 +311,8 @@ def witness(left, right, years, pages):
         return dict(
             activities=[op[1], inv[1], fin[1]],
             movement=movement,
-            exchange=fx,
+            effects=extras,
+            reconciliation=bridge,
             opening=begin,
             closing=end,
             investing_columns=investing,
@@ -232,15 +327,42 @@ def stamp(rows, pn):
     return [dict(r, page=pn) for r in rows]
 
 
+def restore_heading(table, paper, grid):
+    # Require a single native row of years spanning every printed lane.
+    if any(table["columns"]):
+        return None
+    choices = []
+    width = len(table["positions"])
+    first = min(paper.which[i] for r in table["rows"] for g in r["word_ids"] for i in g)
+    for line in paper.lines[:first]:
+        if len(line) != width or not all(annual.YEAR.fullmatch(w.t) for w in line):
+            continue
+        t = deepcopy(table)
+        t["columns"] = [[w.t] for w in line]
+        t["header_word_ids"] = [[[w.i]] for w in line]
+        t["header_page"] = t["page"]
+        if not annual.annual(t, *grid) or not paper.year_row(t):
+            continue
+        t["title"], t["unit"], t["context_word_ids"] = p.context(
+            paper.lines, paper.which[line[0].i]
+        )
+        t["review"] = [
+            q for q in t["review"] if q not in ("incomplete_heading", "repeated_heading")
+        ] + ["verified_year_line"]
+        choices.append(t)
+    return choices[0] if len(choices) == 1 else None
+
+
 def stitch(doc, rep, stats):
     """Try one unambiguous adjacent cash-flow pair. Decline on loss of prior evidence."""
-    if rep["limits"] or len(doc["pages"]) != 2 or len(rep["tables"]) != 1:
+    if rep["limits"] or len(doc["pages"]) != 2 or not rep["withheld"]:
         return rep
     first, second = doc["pages"]
     if first["number"] + 1 != second["number"] or any(any(t["columns"]) for t in rep["withheld"]):
         return rep
-    src = rep["tables"][0]
-    if src["page"] != first["number"] or src["header_page"] != src["page"] or not rep["withheld"]:
+    t1 = [t for t in rep["tables"] if t["page"] == first["number"]]
+    t2 = [t for t in rep["tables"] if t["page"] == second["number"]]
+    if len(t1) > 1 or any("balanced_continuation" not in t["review"] for t in t2):
         return rep
     if any(
         len(q["words"]) > p.MAX_WORDS or any(w.get("origin") != "native" for w in q["words"])
@@ -249,25 +371,78 @@ def stitch(doc, rep, stats):
         return rep
     left, right = custody.Paper(first), custody.Paper(second)
     grid = (left.lines, left.which, {w.i: w for line in left.lines for w in line})
+    if t1:
+        src = t1[0]
+    else:
+        missing = [t for t in rep["withheld"] if t["page"] == first["number"]]
+        if len(missing) != 1:
+            return rep
+        src = restore_heading(missing[0], left, grid)
+    if not src or src["page"] != src["header_page"]:
+        return rep
     years = annual.annual(deepcopy(src), *grid)
     edges = annual.lanes(src, grid[2])
-    if not years or not edges or not left.year_row(src):
+    if not years or not edges or not left.year_row(src) or not left.context(src):
         return rep
     start = max(left.which[i] for g in src["header_word_ids"] for group in g for i in group)
     if not re.search(
         r"cash\s+flows?", p.text([w for line in left.lines[: start + 2] for w in line]), re.I
     ):
         return rep
+    # An independent scale declaration or a new statement title needs its own evidence.
     if any(
-        annual.YEAR.fullmatch(w.t) and w.r >= edges[0] - (edges[1] - edges[0]) / 2
+        re.fullmatch(
+            r"\(?\s*(?:amounts? |dollars? )?(?:in )?(?:thousands?|millions?|billions?)\s*\)?",
+            p.text(line),
+            re.I,
+        )
+        or re.search(
+            r"statements? of (?:income|operations|equity|earnings)|balance sheets?",
+            p.text(line),
+            re.I,
+        )
         for line in right.lines
-        for w in line
     ):
         return rep
+    units = {u for row in src["rows"] for u in row["formats"] if u in annual.CASH}
+    units.update(
+        w.t
+        for line in right.lines
+        for w in line
+        if w.t in annual.CASH and w.r >= edges[0] - (edges[1] - edges[0])
+    )
+    if len(units) > 1:
+        return rep
+    for line in right.lines:
+        # A single fiscal year in a running footer does not form a new column band.
+        if (
+            sum(
+                annual.YEAR.fullmatch(w.t) is not None
+                for w in line
+                if w.r >= edges[0] - (edges[1] - edges[0]) / 2
+            )
+            >= 2
+        ):
+            return rep
     lrows, rrows = records(left, edges, start), records(right, edges, -1)
     pages = {q["number"]: q for q in (first, second)}
     proof = witness(stamp(lrows, src["page"]), stamp(rrows, second["number"]), years, pages)
     if not proof:
+        return rep
+
+    # Require exact retention of the original amount groups and columns inside
+    # an accepted table, even when merging a partial second projection.
+    def facts(rows):
+        return {
+            (j, tuple(ids), v, style)
+            for r in rows
+            for j, (ids, v, style) in enumerate(
+                zip(r["word_ids"], r["values"], r["formats"], strict=True)
+            )
+            if v is not None
+        }
+
+    if any(not facts(prior["rows"]) <= facts(rrows) for prior in t2):
         return rep
     first_new = deepcopy(src)
 
@@ -275,8 +450,20 @@ def stitch(doc, rep, stats):
     def anchor(row):
         return tuple(i for g in row["word_ids"] for i in g)
 
-    orig = {anchor(r): r for r in src["rows"]}
-    if len(orig) != len(src["rows"]) or not orig.keys() <= {anchor(r) for r in lrows}:
+    orig = {anchor(r): r for r in src["rows"]} if t1 else {}
+    for prior in t2:
+        if prior["columns"] != src["columns"] or prior["header_word_ids"] != src["header_word_ids"]:
+            return rep
+        old_rows = {anchor(row): row for row in prior["rows"]}
+        matches = {anchor(r): r for r in rrows}
+        for ids, row in old_rows.items():
+            candidate = matches.get(ids)
+            if candidate is None or not set(row["label_word_ids"]).issubset(
+                candidate["label_word_ids"]
+            ):
+                return rep
+
+    if (t1 and len(orig) != len(src["rows"])) or not orig.keys() <= {anchor(r) for r in lrows}:
         return rep
     first_new["rows"] = [deepcopy(orig.get(anchor(r), r)) for r in lrows]
     proof2 = witness(
@@ -310,7 +497,10 @@ def stitch(doc, rep, stats):
     stats.update(
         pairs=1,
         financing_lanes=len(proof["financing_columns"]),
-        unproved_lanes=len(years) - len(proof["financing_columns"]),
+        unproved_lanes=0
+        if proof.get("closing_break")
+        else len(years) - len(proof["financing_columns"]),
+        closing_breaks=int(proof.get("closing_break", False)),
     )
     return output
 

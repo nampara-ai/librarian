@@ -1,0 +1,693 @@
+{
+  "base": {
+    "code": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "18cd6c39da94f7adb79fc911b1b33e532443287a0204f381b6b955cdd3744f66",
+    "index": "17b832a8230a7201d2e783ae82ec52b1edec805f298c87bf643d6cab9e16dfd2",
+    "prior": "e1a29eda320f0f35897b29a81cb71a81749e48ba4fb314bf4ece85df17fd33ac",
+    "stats": {
+      "balanced_continuation": 1,
+      "cells": 666,
+      "documents": 8,
+      "held": 0,
+      "links": 0,
+      "page_subtotal": 1,
+      "pages": 16,
+      "rows": 263
+    }
+  },
+  "counts": {
+    "original_continuation": {
+      "absent": 140,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 22,
+      "exact": 19,
+      "held": 0,
+      "missing": 345,
+      "negative": 159,
+      "negative_exact": 13,
+      "pages": 8,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 168,
+      "targets": 364,
+      "unknown_label": 3,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "original_opening": {
+      "absent": 180,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 644,
+      "exact": 644,
+      "held": 0,
+      "missing": 172,
+      "negative": 377,
+      "negative_exact": 285,
+      "pages": 8,
+      "repeated": 79,
+      "repeated_exact": 39,
+      "repeated_negative": 40,
+      "repeated_negative_exact": 14,
+      "reused": 0,
+      "rows": 332,
+      "targets": 816,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_continuation": {
+      "absent": 140,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 340,
+      "exact": 338,
+      "held": 2,
+      "missing": 26,
+      "negative": 159,
+      "negative_exact": 159,
+      "pages": 8,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 168,
+      "targets": 364,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_opening": {
+      "absent": 180,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 816,
+      "exact": 816,
+      "held": 0,
+      "missing": 0,
+      "negative": 377,
+      "negative_exact": 377,
+      "pages": 8,
+      "repeated": 79,
+      "repeated_exact": 79,
+      "repeated_negative": 40,
+      "repeated_negative_exact": 40,
+      "reused": 0,
+      "rows": 332,
+      "targets": 816,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "documents": {
+    "r0": {
+      "continuation": {
+        "original": {
+          "absent": 2,
+          "missing": 52,
+          "negative": 13,
+          "pages": 1,
+          "rows": 18,
+          "targets": 52
+        },
+        "verified": {
+          "absent": 2,
+          "emitted": 52,
+          "exact": 52,
+          "negative": 13,
+          "negative_exact": 13,
+          "pages": 1,
+          "rows": 18,
+          "targets": 52
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 5,
+          "emitted": 100,
+          "exact": 100,
+          "negative": 36,
+          "negative_exact": 36,
+          "pages": 1,
+          "rows": 35,
+          "targets": 100
+        },
+        "verified": {
+          "absent": 5,
+          "emitted": 100,
+          "exact": 100,
+          "negative": 36,
+          "negative_exact": 36,
+          "pages": 1,
+          "rows": 35,
+          "targets": 100
+        }
+      },
+      "proof": {
+        "activities": [
+          21,
+          34,
+          9
+        ],
+        "closing": 12,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 10,
+        "opening": 11,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "r1": {
+      "continuation": {
+        "original": {
+          "absent": 10,
+          "missing": 44,
+          "negative": 29,
+          "pages": 1,
+          "rows": 18,
+          "targets": 44
+        },
+        "verified": {
+          "absent": 10,
+          "emitted": 44,
+          "exact": 44,
+          "negative": 29,
+          "negative_exact": 29,
+          "pages": 1,
+          "rows": 18,
+          "targets": 44
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 34,
+          "missing": 86,
+          "negative": 46,
+          "pages": 1,
+          "repeated": 20,
+          "repeated_negative": 13,
+          "rows": 40,
+          "targets": 86
+        },
+        "verified": {
+          "absent": 34,
+          "emitted": 86,
+          "exact": 86,
+          "negative": 46,
+          "negative_exact": 46,
+          "pages": 1,
+          "repeated": 20,
+          "repeated_exact": 20,
+          "repeated_negative": 13,
+          "repeated_negative_exact": 13,
+          "rows": 40,
+          "targets": 86
+        }
+      },
+      "proof": {
+        "activities": [
+          15,
+          26,
+          12
+        ],
+        "closing": 17,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 13,
+        "opening": 16,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": [
+          14,
+          15
+        ]
+      }
+    },
+    "r2": {
+      "continuation": {
+        "original": {
+          "absent": 9,
+          "missing": 45,
+          "negative": 30,
+          "pages": 1,
+          "rows": 18,
+          "targets": 45
+        },
+        "verified": {
+          "absent": 9,
+          "emitted": 45,
+          "exact": 45,
+          "negative": 30,
+          "negative_exact": 30,
+          "pages": 1,
+          "rows": 18,
+          "targets": 45
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 34,
+          "missing": 86,
+          "negative": 46,
+          "pages": 1,
+          "repeated": 20,
+          "repeated_negative": 13,
+          "rows": 40,
+          "targets": 86
+        },
+        "verified": {
+          "absent": 34,
+          "emitted": 86,
+          "exact": 86,
+          "negative": 46,
+          "negative_exact": 46,
+          "pages": 1,
+          "repeated": 20,
+          "repeated_exact": 20,
+          "repeated_negative": 13,
+          "repeated_negative_exact": 13,
+          "rows": 40,
+          "targets": 86
+        }
+      },
+      "proof": {
+        "activities": [
+          15,
+          26,
+          12
+        ],
+        "closing": 17,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 13,
+        "opening": 16,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": [
+          14,
+          15
+        ]
+      }
+    },
+    "r3": {
+      "continuation": {
+        "original": {
+          "absent": 13,
+          "missing": 20,
+          "negative": 7,
+          "pages": 1,
+          "rows": 11,
+          "targets": 20
+        },
+        "verified": {
+          "absent": 13,
+          "emitted": 20,
+          "exact": 20,
+          "negative": 7,
+          "negative_exact": 7,
+          "pages": 1,
+          "rows": 11,
+          "targets": 20
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 17,
+          "emitted": 112,
+          "exact": 112,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 43,
+          "targets": 112
+        },
+        "verified": {
+          "absent": 17,
+          "emitted": 112,
+          "exact": 112,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 43,
+          "targets": 112
+        }
+      },
+      "proof": {
+        "closing": 0,
+        "closing_break": true,
+        "financing_columns": [],
+        "opening": 42,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6
+      }
+    },
+    "r4": {
+      "continuation": {
+        "original": {
+          "absent": 9,
+          "missing": 24,
+          "pages": 1,
+          "rows": 11,
+          "targets": 24
+        },
+        "verified": {
+          "absent": 9,
+          "missing": 24,
+          "pages": 1,
+          "rows": 11,
+          "targets": 24
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 27,
+          "emitted": 141,
+          "exact": 141,
+          "negative": 67,
+          "negative_exact": 67,
+          "pages": 1,
+          "rows": 56,
+          "targets": 141
+        },
+        "verified": {
+          "absent": 27,
+          "emitted": 141,
+          "exact": 141,
+          "negative": 67,
+          "negative_exact": 67,
+          "pages": 1,
+          "rows": 56,
+          "targets": 141
+        }
+      }
+    },
+    "r5": {
+      "continuation": {
+        "original": {
+          "absent": 17,
+          "emitted": 22,
+          "exact": 19,
+          "missing": 24,
+          "negative": 16,
+          "negative_exact": 13,
+          "pages": 1,
+          "rows": 20,
+          "targets": 43,
+          "unknown_label": 3
+        },
+        "verified": {
+          "absent": 17,
+          "emitted": 43,
+          "exact": 43,
+          "negative": 16,
+          "negative_exact": 16,
+          "pages": 1,
+          "rows": 20,
+          "targets": 43
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 17,
+          "emitted": 88,
+          "exact": 88,
+          "negative": 43,
+          "negative_exact": 43,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "rows": 35,
+          "targets": 88
+        },
+        "verified": {
+          "absent": 17,
+          "emitted": 88,
+          "exact": 88,
+          "negative": 43,
+          "negative_exact": 43,
+          "pages": 1,
+          "repeated": 6,
+          "repeated_exact": 6,
+          "rows": 35,
+          "targets": 88
+        }
+      },
+      "proof": {
+        "activities": [
+          20,
+          26,
+          8
+        ],
+        "closing": 11,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 9,
+        "opening": 10,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "r6": {
+      "continuation": {
+        "original": {
+          "absent": 13,
+          "missing": 50,
+          "negative": 19,
+          "pages": 1,
+          "rows": 21,
+          "targets": 50
+        },
+        "verified": {
+          "absent": 13,
+          "emitted": 50,
+          "exact": 48,
+          "held": 2,
+          "missing": 2,
+          "negative": 19,
+          "negative_exact": 19,
+          "pages": 1,
+          "rows": 21,
+          "targets": 50
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 12,
+          "emitted": 108,
+          "exact": 108,
+          "negative": 49,
+          "negative_exact": 49,
+          "pages": 1,
+          "repeated": 33,
+          "repeated_exact": 33,
+          "repeated_negative": 14,
+          "repeated_negative_exact": 14,
+          "rows": 40,
+          "targets": 108
+        },
+        "verified": {
+          "absent": 12,
+          "emitted": 108,
+          "exact": 108,
+          "negative": 49,
+          "negative_exact": 49,
+          "pages": 1,
+          "repeated": 33,
+          "repeated_exact": 33,
+          "repeated_negative": 14,
+          "repeated_negative_exact": 14,
+          "rows": 40,
+          "targets": 108
+        }
+      },
+      "proof": {
+        "activities": [
+          21,
+          0,
+          13
+        ],
+        "closing": 18,
+        "effects": [
+          14,
+          15
+        ],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_page": 1,
+        "movement": 16,
+        "opening": 17,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "r7": {
+      "continuation": {
+        "original": {
+          "absent": 67,
+          "missing": 86,
+          "negative": 45,
+          "pages": 1,
+          "rows": 51,
+          "targets": 86
+        },
+        "verified": {
+          "absent": 67,
+          "emitted": 86,
+          "exact": 86,
+          "negative": 45,
+          "negative_exact": 45,
+          "pages": 1,
+          "rows": 51,
+          "targets": 86
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 34,
+          "emitted": 95,
+          "exact": 95,
+          "negative": 42,
+          "negative_exact": 42,
+          "pages": 1,
+          "rows": 43,
+          "targets": 95
+        },
+        "verified": {
+          "absent": 34,
+          "emitted": 95,
+          "exact": 95,
+          "negative": 42,
+          "negative_exact": 42,
+          "pages": 1,
+          "rows": 43,
+          "targets": 95
+        }
+      },
+      "proof": {
+        "activities": [
+          19,
+          41,
+          23
+        ],
+        "closing": 26,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 24,
+        "opening": 25,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    }
+  },
+  "inputs": "7eb50902e118d02ecb8c2689eb70f009e6a74c6dff49cf821b043fa22d6354ac",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "0c59c52d79e22b4d9c042647b76f645f01ebeb6fb765911a93a2e51aded53029",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "result": "534d49468150d7edf912c993c95b15dd2b8f945901302ac7cb3140f79e3748f9",
+  "scorer": "9e9fe634487085be7b1b63d8f11e7655a6ebc1e0b5fcd1f9852403f09d7ad355",
+  "stats": {
+    "closing_breaks": 1,
+    "financing_lanes": 17,
+    "pages_lost": 0,
+    "pairs": 7,
+    "unproved_lanes": 1
+  },
+  "study": "headrep9"
+}
