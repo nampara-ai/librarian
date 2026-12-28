@@ -1,0 +1,71 @@
+{
+  "reports": {
+    "u002": {
+      "comparable_signs_after": 68,
+      "comparable_signs_before": 67,
+      "new_wrong_signs": 0,
+      "paired_signs": 67,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "u205": {
+      "comparable_signs_after": 42,
+      "comparable_signs_before": 42,
+      "new_wrong_signs": 0,
+      "paired_signs": 42,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "u228": {
+      "comparable_signs_after": 27,
+      "comparable_signs_before": 19,
+      "new_wrong_signs": 0,
+      "paired_signs": 19,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "u405": {
+      "comparable_signs_after": 28,
+      "comparable_signs_before": 10,
+      "new_wrong_signs": 0,
+      "paired_signs": 10,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "u411": {
+      "comparable_signs_after": 19,
+      "comparable_signs_before": 19,
+      "new_wrong_signs": 0,
+      "paired_signs": 19,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    }
+  },
+  "revision": "d1b19bbac88ba786914702db67f2fd2caa0d8e85",
+  "total": {
+    "comparable_signs_after": 184,
+    "comparable_signs_before": 157,
+    "new_wrong_signs": 0,
+    "paired_signs": 157,
+    "removed_wrong_signs": 0,
+    "sign_regressions": 0,
+    "sign_repairs": 0,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 0
+  }
+}

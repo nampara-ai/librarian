@@ -1,0 +1,2621 @@
+{
+  "development_replay": {
+    "altered": {
+      "changed": [
+        [
+          "f011",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          17,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          20,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          21,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          26,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          30,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          33,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          34,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          4,
+          "sign",
+          "sign",
+          "empty",
+          []
+        ],
+        [
+          "f024",
+          7,
+          "sign",
+          "sign",
+          "empty",
+          []
+        ],
+        [
+          "f024",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          14,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          15,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          2,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          8,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          10,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          11,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          17,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          19,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          21,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          22,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          28,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          34,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          36,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          37,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          43,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          47,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          48,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ]
+      ],
+      "final_step": {
+        "gained": 28,
+        "lost": 0,
+        "n": 217,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            20
+          ],
+          [
+            "empty",
+            "exact",
+            28
+          ],
+          [
+            "exact",
+            "exact",
+            167
+          ],
+          [
+            "sign",
+            "empty",
+            2
+          ]
+        ]
+      },
+      "groups": {
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 26,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              26
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 28,
+          "lost": 0,
+          "n": 217,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              20
+            ],
+            [
+              "empty",
+              "exact",
+              28
+            ],
+            [
+              "exact",
+              "exact",
+              167
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "numeric_f011": {
+          "gained": 8,
+          "lost": 0,
+          "n": 32,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ],
+            [
+              "empty",
+              "exact",
+              8
+            ],
+            [
+              "exact",
+              "exact",
+              22
+            ]
+          ]
+        },
+        "numeric_f024": {
+          "gained": 4,
+          "lost": 0,
+          "n": 19,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ],
+            [
+              "exact",
+              "exact",
+              13
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "numeric_f105": {
+          "gained": 0,
+          "lost": 0,
+          "n": 60,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              12
+            ],
+            [
+              "exact",
+              "exact",
+              48
+            ]
+          ]
+        },
+        "numeric_f131": {
+          "gained": 16,
+          "lost": 0,
+          "n": 46,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ],
+            [
+              "exact",
+              "exact",
+              28
+            ]
+          ]
+        },
+        "numeric_f305": {
+          "gained": 0,
+          "lost": 0,
+          "n": 22,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              4
+            ],
+            [
+              "exact",
+              "exact",
+              18
+            ]
+          ]
+        },
+        "numeric_f315": {
+          "gained": 0,
+          "lost": 0,
+          "n": 38,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              38
+            ]
+          ]
+        },
+        "wide": {
+          "gained": 21,
+          "lost": 0,
+          "n": 39,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              1
+            ],
+            [
+              "empty",
+              "exact",
+              21
+            ],
+            [
+              "exact",
+              "exact",
+              15
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "wide_f011": {
+          "gained": 4,
+          "lost": 0,
+          "n": 4,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ]
+          ]
+        },
+        "wide_f024": {
+          "gained": 4,
+          "lost": 0,
+          "n": 6,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "wide_f105": {
+          "gained": 0,
+          "lost": 0,
+          "n": 8,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              8
+            ]
+          ]
+        },
+        "wide_f131": {
+          "gained": 13,
+          "lost": 0,
+          "n": 14,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              1
+            ],
+            [
+              "empty",
+              "exact",
+              13
+            ]
+          ]
+        },
+        "wide_f315": {
+          "gained": 0,
+          "lost": 0,
+          "n": 7,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              7
+            ]
+          ]
+        }
+      }
+    },
+    "control": {
+      "changed": [],
+      "final_step": {
+        "gained": 0,
+        "lost": 0,
+        "n": 186,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            107
+          ],
+          [
+            "exact",
+            "exact",
+            63
+          ],
+          [
+            "unit",
+            "unit",
+            16
+          ]
+        ]
+      },
+      "groups": {
+        "control": {
+          "gained": 0,
+          "lost": 0,
+          "n": 12,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              12
+            ]
+          ]
+        },
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 57,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              57
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 0,
+          "lost": 0,
+          "n": 186,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              107
+            ],
+            [
+              "exact",
+              "exact",
+              63
+            ],
+            [
+              "unit",
+              "unit",
+              16
+            ]
+          ]
+        },
+        "numeric_k008": {
+          "gained": 0,
+          "lost": 0,
+          "n": 19,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ],
+            [
+              "exact",
+              "exact",
+              14
+            ]
+          ]
+        },
+        "numeric_k009": {
+          "gained": 0,
+          "lost": 0,
+          "n": 25,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              23
+            ],
+            [
+              "exact",
+              "exact",
+              1
+            ],
+            [
+              "unit",
+              "unit",
+              1
+            ]
+          ]
+        },
+        "numeric_k027": {
+          "gained": 0,
+          "lost": 0,
+          "n": 33,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              6
+            ],
+            [
+              "exact",
+              "exact",
+              27
+            ]
+          ]
+        },
+        "numeric_k035": {
+          "gained": 0,
+          "lost": 0,
+          "n": 32,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              14
+            ],
+            [
+              "exact",
+              "exact",
+              11
+            ],
+            [
+              "unit",
+              "unit",
+              7
+            ]
+          ]
+        },
+        "numeric_k047": {
+          "gained": 0,
+          "lost": 0,
+          "n": 5,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              3
+            ],
+            [
+              "exact",
+              "exact",
+              2
+            ]
+          ]
+        },
+        "numeric_k108": {
+          "gained": 0,
+          "lost": 0,
+          "n": 45,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              45
+            ]
+          ]
+        },
+        "numeric_k190": {
+          "gained": 0,
+          "lost": 0,
+          "n": 27,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              11
+            ],
+            [
+              "exact",
+              "exact",
+              8
+            ],
+            [
+              "unit",
+              "unit",
+              8
+            ]
+          ]
+        },
+        "wide": {
+          "gained": 0,
+          "lost": 0,
+          "n": 2,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "wide_k190": {
+          "gained": 0,
+          "lost": 0,
+          "n": 2,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ]
+          ]
+        }
+      }
+    },
+    "original": {
+      "changed": [
+        [
+          "f011",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          17,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          20,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          21,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f011",
+          26,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          30,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          33,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f011",
+          34,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          4,
+          "sign",
+          "sign",
+          "empty",
+          []
+        ],
+        [
+          "f024",
+          7,
+          "sign",
+          "sign",
+          "empty",
+          []
+        ],
+        [
+          "f024",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          14,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f024",
+          15,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          2,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          8,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          10,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          11,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          17,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "f131",
+          19,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          21,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          22,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          28,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          34,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          36,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          37,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          43,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          47,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "f131",
+          48,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ]
+      ],
+      "final_step": {
+        "gained": 28,
+        "lost": 0,
+        "n": 217,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            20
+          ],
+          [
+            "empty",
+            "exact",
+            28
+          ],
+          [
+            "exact",
+            "exact",
+            167
+          ],
+          [
+            "sign",
+            "empty",
+            2
+          ]
+        ]
+      },
+      "groups": {
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 26,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              26
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 28,
+          "lost": 0,
+          "n": 217,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              20
+            ],
+            [
+              "empty",
+              "exact",
+              28
+            ],
+            [
+              "exact",
+              "exact",
+              167
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "numeric_f011": {
+          "gained": 8,
+          "lost": 0,
+          "n": 32,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ],
+            [
+              "empty",
+              "exact",
+              8
+            ],
+            [
+              "exact",
+              "exact",
+              22
+            ]
+          ]
+        },
+        "numeric_f024": {
+          "gained": 4,
+          "lost": 0,
+          "n": 19,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ],
+            [
+              "exact",
+              "exact",
+              13
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "numeric_f105": {
+          "gained": 0,
+          "lost": 0,
+          "n": 60,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              12
+            ],
+            [
+              "exact",
+              "exact",
+              48
+            ]
+          ]
+        },
+        "numeric_f131": {
+          "gained": 16,
+          "lost": 0,
+          "n": 46,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              2
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ],
+            [
+              "exact",
+              "exact",
+              28
+            ]
+          ]
+        },
+        "numeric_f305": {
+          "gained": 0,
+          "lost": 0,
+          "n": 22,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              4
+            ],
+            [
+              "exact",
+              "exact",
+              18
+            ]
+          ]
+        },
+        "numeric_f315": {
+          "gained": 0,
+          "lost": 0,
+          "n": 38,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              38
+            ]
+          ]
+        },
+        "wide": {
+          "gained": 21,
+          "lost": 0,
+          "n": 39,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              1
+            ],
+            [
+              "empty",
+              "exact",
+              21
+            ],
+            [
+              "exact",
+              "exact",
+              15
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "wide_f011": {
+          "gained": 4,
+          "lost": 0,
+          "n": 4,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ]
+          ]
+        },
+        "wide_f024": {
+          "gained": 4,
+          "lost": 0,
+          "n": 6,
+          "transitions": [
+            [
+              "empty",
+              "exact",
+              4
+            ],
+            [
+              "sign",
+              "empty",
+              2
+            ]
+          ]
+        },
+        "wide_f105": {
+          "gained": 0,
+          "lost": 0,
+          "n": 8,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              8
+            ]
+          ]
+        },
+        "wide_f131": {
+          "gained": 13,
+          "lost": 0,
+          "n": 14,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              1
+            ],
+            [
+              "empty",
+              "exact",
+              13
+            ]
+          ]
+        },
+        "wide_f315": {
+          "gained": 0,
+          "lost": 0,
+          "n": 7,
+          "transitions": [
+            [
+              "exact",
+              "exact",
+              7
+            ]
+          ]
+        }
+      }
+    },
+    "pair_differences": []
+  },
+  "reserve": {
+    "altered": {
+      "changed": [
+        [
+          "u002",
+          41,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          23,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          24,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          25,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          35,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          36,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          37,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          38,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          39,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          9,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          10,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          11,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          14,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          26,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          27,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          46,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          57,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          58,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          59,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          65,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          85,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          86,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          87,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          88,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          89,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ]
+      ],
+      "final_step": {
+        "gained": 18,
+        "lost": 0,
+        "n": 282,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            98
+          ],
+          [
+            "empty",
+            "exact",
+            18
+          ],
+          [
+            "exact",
+            "exact",
+            166
+          ]
+        ]
+      },
+      "groups": {
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 51,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              51
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 27,
+          "lost": 0,
+          "n": 282,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              98
+            ],
+            [
+              "empty",
+              "exact",
+              27
+            ],
+            [
+              "exact",
+              "exact",
+              157
+            ]
+          ]
+        },
+        "numeric_u002": {
+          "gained": 1,
+          "lost": 0,
+          "n": 106,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              38
+            ],
+            [
+              "empty",
+              "exact",
+              1
+            ],
+            [
+              "exact",
+              "exact",
+              67
+            ]
+          ]
+        },
+        "numeric_u205": {
+          "gained": 0,
+          "lost": 0,
+          "n": 47,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ],
+            [
+              "exact",
+              "exact",
+              42
+            ]
+          ]
+        },
+        "numeric_u228": {
+          "gained": 8,
+          "lost": 0,
+          "n": 32,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ],
+            [
+              "empty",
+              "exact",
+              8
+            ],
+            [
+              "exact",
+              "exact",
+              19
+            ]
+          ]
+        },
+        "numeric_u405": {
+          "gained": 18,
+          "lost": 0,
+          "n": 67,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              39
+            ],
+            [
+              "empty",
+              "exact",
+              18
+            ],
+            [
+              "exact",
+              "exact",
+              10
+            ]
+          ]
+        },
+        "numeric_u411": {
+          "gained": 0,
+          "lost": 0,
+          "n": 30,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              11
+            ],
+            [
+              "exact",
+              "exact",
+              19
+            ]
+          ]
+        },
+        "wide": {
+          "gained": 16,
+          "lost": 0,
+          "n": 68,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              52
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_money": {
+          "gained": 16,
+          "lost": 0,
+          "n": 59,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              43
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_rate": {
+          "gained": 0,
+          "lost": 0,
+          "n": 9,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              9
+            ]
+          ]
+        },
+        "wide_u002": {
+          "gained": 0,
+          "lost": 0,
+          "n": 27,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              27
+            ]
+          ]
+        },
+        "wide_u405": {
+          "gained": 16,
+          "lost": 0,
+          "n": 36,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              20
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_u411": {
+          "gained": 0,
+          "lost": 0,
+          "n": 5,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ]
+          ]
+        }
+      }
+    },
+    "control": {
+      "changed": [
+        [
+          "r043",
+          12,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "r043",
+          17,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "r043",
+          33,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "r043",
+          41,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "r043",
+          45,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ]
+      ],
+      "final_step": {
+        "gained": 0,
+        "lost": 0,
+        "n": 194,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            58
+          ],
+          [
+            "exact",
+            "exact",
+            130
+          ],
+          [
+            "unit",
+            "unit",
+            6
+          ]
+        ]
+      },
+      "groups": {
+        "control": {
+          "gained": 0,
+          "lost": 0,
+          "n": 3,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              3
+            ]
+          ]
+        },
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 54,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              54
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 5,
+          "lost": 0,
+          "n": 194,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              58
+            ],
+            [
+              "empty",
+              "exact",
+              5
+            ],
+            [
+              "exact",
+              "exact",
+              125
+            ],
+            [
+              "unit",
+              "unit",
+              6
+            ]
+          ]
+        },
+        "numeric_r009": {
+          "gained": 0,
+          "lost": 0,
+          "n": 76,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              36
+            ],
+            [
+              "exact",
+              "exact",
+              38
+            ],
+            [
+              "unit",
+              "unit",
+              2
+            ]
+          ]
+        },
+        "numeric_r024": {
+          "gained": 0,
+          "lost": 0,
+          "n": 76,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              12
+            ],
+            [
+              "exact",
+              "exact",
+              64
+            ]
+          ]
+        },
+        "numeric_r043": {
+          "gained": 5,
+          "lost": 0,
+          "n": 42,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              10
+            ],
+            [
+              "empty",
+              "exact",
+              5
+            ],
+            [
+              "exact",
+              "exact",
+              23
+            ],
+            [
+              "unit",
+              "unit",
+              4
+            ]
+          ]
+        }
+      }
+    },
+    "original": {
+      "changed": [
+        [
+          "u002",
+          41,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          23,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          24,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          25,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          35,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          36,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          37,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          38,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u228",
+          39,
+          "empty",
+          "exact",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          9,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          10,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          11,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          12,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          13,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          14,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          26,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          27,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "unsigned"
+          ]
+        ],
+        [
+          "u405",
+          46,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          57,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          58,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          59,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          65,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          85,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          86,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          87,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          88,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ],
+        [
+          "u405",
+          89,
+          "empty",
+          "empty",
+          "exact",
+          [
+            "padded"
+          ]
+        ]
+      ],
+      "final_step": {
+        "gained": 18,
+        "lost": 0,
+        "n": 282,
+        "transitions": [
+          [
+            "empty",
+            "empty",
+            98
+          ],
+          [
+            "empty",
+            "exact",
+            18
+          ],
+          [
+            "exact",
+            "exact",
+            166
+          ]
+        ]
+      },
+      "groups": {
+        "dash": {
+          "gained": 0,
+          "lost": 0,
+          "n": 51,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              51
+            ]
+          ]
+        },
+        "numeric": {
+          "gained": 27,
+          "lost": 0,
+          "n": 282,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              98
+            ],
+            [
+              "empty",
+              "exact",
+              27
+            ],
+            [
+              "exact",
+              "exact",
+              157
+            ]
+          ]
+        },
+        "numeric_u002": {
+          "gained": 1,
+          "lost": 0,
+          "n": 106,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              38
+            ],
+            [
+              "empty",
+              "exact",
+              1
+            ],
+            [
+              "exact",
+              "exact",
+              67
+            ]
+          ]
+        },
+        "numeric_u205": {
+          "gained": 0,
+          "lost": 0,
+          "n": 47,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ],
+            [
+              "exact",
+              "exact",
+              42
+            ]
+          ]
+        },
+        "numeric_u228": {
+          "gained": 8,
+          "lost": 0,
+          "n": 32,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ],
+            [
+              "empty",
+              "exact",
+              8
+            ],
+            [
+              "exact",
+              "exact",
+              19
+            ]
+          ]
+        },
+        "numeric_u405": {
+          "gained": 18,
+          "lost": 0,
+          "n": 67,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              39
+            ],
+            [
+              "empty",
+              "exact",
+              18
+            ],
+            [
+              "exact",
+              "exact",
+              10
+            ]
+          ]
+        },
+        "numeric_u411": {
+          "gained": 0,
+          "lost": 0,
+          "n": 30,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              11
+            ],
+            [
+              "exact",
+              "exact",
+              19
+            ]
+          ]
+        },
+        "wide": {
+          "gained": 16,
+          "lost": 0,
+          "n": 68,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              52
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_money": {
+          "gained": 16,
+          "lost": 0,
+          "n": 59,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              43
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_rate": {
+          "gained": 0,
+          "lost": 0,
+          "n": 9,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              9
+            ]
+          ]
+        },
+        "wide_u002": {
+          "gained": 0,
+          "lost": 0,
+          "n": 27,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              27
+            ]
+          ]
+        },
+        "wide_u405": {
+          "gained": 16,
+          "lost": 0,
+          "n": 36,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              20
+            ],
+            [
+              "empty",
+              "exact",
+              16
+            ]
+          ]
+        },
+        "wide_u411": {
+          "gained": 0,
+          "lost": 0,
+          "n": 5,
+          "transitions": [
+            [
+              "empty",
+              "empty",
+              5
+            ]
+          ]
+        }
+      }
+    },
+    "pair_differences": []
+  }
+}
