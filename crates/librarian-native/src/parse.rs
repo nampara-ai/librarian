@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod bars;
 mod clip;
 mod decoding;
 mod face;
@@ -1379,7 +1380,8 @@ fn walk<'a>(
                 };
                 drawn.paths += 1;
                 let stroked = path.is_stroked().unwrap_or(false);
-                let filled = !matches!(path.fill_mode(), Ok(PdfPathFillMode::None) | Err(_));
+                let mode = path.fill_mode();
+                let filled = !matches!(mode, Ok(PdfPathFillMode::None) | Err(_));
                 if drawn.saw_text && filled && rect.w > 1. && rect.h > 1. {
                     drawn.overpaint.push(rect);
                 }
@@ -1389,12 +1391,8 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
-                if rect.h <= 1.5 && rect.w >= 4.0 {
-                    drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
-                    continue;
-                }
-                if rect.w <= 1.5 && rect.h >= 4.0 {
-                    drawn.rules.push(Rect::new(rect.cx(), rect.y, 0.0, rect.h));
+                if let Some(rule) = bars::rule(rect) {
+                    drawn.rules.push(rule);
                     continue;
                 }
                 let segments = path.segments();
@@ -1417,6 +1415,8 @@ fn walk<'a>(
                     continue;
                 };
                 chain.push(own);
+                let mut batch =
+                    (filled && !stroked && segments.len() >= 8).then(bars::Batch::default);
                 let mut lines: Vec<Rect> = Vec::new();
                 let mut curved = false;
                 let mut start: Option<(f32, f32)> = None;
@@ -1435,7 +1435,19 @@ fn walk<'a>(
                     let raw = (segment.x().value, segment.y().value);
                     let user = apply(chain, raw.0, raw.1);
                     let point = display.point(user.0, user.1);
-                    match segment.segment_type() {
+                    let kind = segment.segment_type();
+                    let close = segment.is_close();
+                    if let Some(b) = batch.as_mut()
+                        && (!matches!(
+                            kind,
+                            PdfPathSegmentType::MoveTo | PdfPathSegmentType::LineTo
+                        ) || b
+                            .push(point, kind == PdfPathSegmentType::MoveTo, close)
+                            .is_none())
+                    {
+                        batch = None;
+                    }
+                    match kind {
                         PdfPathSegmentType::MoveTo => {
                             start = Some(point);
                             cursor = Some(point);
@@ -1452,9 +1464,7 @@ fn walk<'a>(
                         }
                         _ => {}
                     }
-                    if segment.is_close()
-                        && let (Some(from), Some(to)) = (cursor, start)
-                    {
+                    if close && let (Some(from), Some(to)) = (cursor, start) {
                         edge(from, to, &mut curved);
                         cursor = start;
                     }
@@ -1464,6 +1474,21 @@ fn walk<'a>(
                     drawn.drawings.push(rect);
                 } else if stroked {
                     drawn.rules.extend(lines);
+                } else if let Some(batch) = batch
+                    && object.fill_color().is_ok_and(|c| c.alpha() > 0)
+                    && batch
+                        .append(
+                            matches!(mode, Ok(PdfPathFillMode::Winding)),
+                            &mut drawn.rules,
+                        )
+                        .is_some()
+                {
+                    // Studio checks even fills painted before the first text
+                    // object. Keep that original coverage candidate too.
+                    if !drawn.saw_text && rect.area() < 0.9 * page_area {
+                        drawn.overpaint.push(rect);
+                    }
+                    continue;
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);

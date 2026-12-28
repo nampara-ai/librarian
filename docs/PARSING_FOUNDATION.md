@@ -287,6 +287,10 @@ With the words option, `pages` holds for each page:
 
 `fonts` holds each font's `name` and whether it is `bold`, `italic` or `mono`. `outline` holds the bookmarks with `level`, `title`, `page` and, where the bookmark has one, the position `y`.
 
+Native PDF table reconstruction can read a batch of thin, axis-aligned filled rectangles in one paint operation. The path must pass the segment budget and consist of bars and small joints. Overlaps that could cancel ink, mixed artwork and incomplete contours retain the ordinary path handling. Overpaint checks continue to use the entire path bounds. A pair of nearby row edges can collapse onto a single drawn rule when it lies between them, there is no competing rule nearby and the interval contains no word center apart from labels spanning both rows outside the rule. For a two-level header, a painted label box ending at the same height as a neighboring leaf can span an empty cell underneath. A printed divider across the label blocks that join.
+
+Simple unruled price grids can recover native label continuations between two priced rows. Each amount column must show a currency symbol and digits. The parser checks line pitch, alignment, style, separators, and either paired parentheses or an unfinished English clause. After a confirmed wrap, an underlined final label can receive an adjoining two-line qualifier with an English conjunction and a repeated phrase. This changes row indices and cell bounds. Inspect ambiguous descriptions and header spans alongside the source. Reparse the PDF and use its new layout digest for records.
+
 ### 3.4 Table records
 
 `librarian records FILE.layout.json [--expect-layout HASH]` reads one completed parse report and writes `librarian-records-v1` JSON to standard output. `librarian records --schema` prints the schema. The optional check compares the lowercase BLAKE3 digest of the exact input bytes with the supplied value. Obtain the value from a trusted parse receipt. The report repeats the layout's declaration of the original file digest. It does not open that file. A different parse, even of the same file, may have a different layout digest.

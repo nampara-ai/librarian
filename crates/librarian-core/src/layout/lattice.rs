@@ -202,6 +202,52 @@ fn edges(values: Vec<f32>) -> Vec<f32> {
         .collect()
 }
 
+/// Clustering endpoints from both sides of a short joint can split one
+/// horizontal rule into two tracks. Both would then borrow the same ink in
+/// separators(). Give that ink one coordinate only when the two tracks
+/// straddle a unique physical rule and the interval is empty.
+fn reconcile_joints(
+    ys: &mut Vec<f32>,
+    hs: &[Stroke],
+    words: &[super::Word],
+    left: f32,
+    right: f32,
+) {
+    let mut i = 1;
+    while i < ys.len() {
+        let (a, b) = (ys[i - 1], ys[i]);
+        if b - a <= 2. * SNAP {
+            let mut nearby = hs
+                .iter()
+                .filter(|s| s.drawn && s.at >= a - SNAP && s.at <= b + SNAP);
+            if let Some(line) = nearby.next()
+                && line.at > a
+                && line.at < b
+                && line.at - a <= SNAP
+                && b - line.at <= SNAP
+                && nearby.next().is_none()
+                && !words.iter().any(|w| {
+                    let r = w.bbox;
+                    // A label spanning both rows outside the drawn portion
+                    // of a partial rule occupies neither proposed track.
+                    r.cx() >= left
+                        && r.cx() <= right
+                        && r.cy() >= a
+                        && r.cy() <= b
+                        && !(r.y < a
+                            && r.bottom() > b
+                            && (r.right() <= line.from || r.x >= line.to))
+                })
+            {
+                ys[i - 1] = line.at;
+                ys.remove(i);
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
 /// A component includes drawn strokes first, then implied crossings. Some
 /// dividers are drawn one piece per cell. Register a row at a new height
 /// only if both physical dividers restart there. An overlay on an existing
@@ -658,13 +704,14 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 ys.push(v.from);
                 ys.push(v.to);
             }
-            let ys: Vec<f32> = edges(ys)
+            let mut ys: Vec<f32> = edges(ys)
                 .into_iter()
                 .filter(|y| *y >= top - SNAP && *y <= bottom + SNAP)
                 .collect();
             if xs.len() < 2 || ys.len() < 2 || xs.len() > 60 || ys.len() > 400 {
                 return None;
             }
+            reconcile_joints(&mut ys, &hs, &page.words, left, right);
             let (rows, cols) = (ys.len() - 1, xs.len() - 1);
             let (cells, ambiguous) = grid_cells(
                 &hs,
@@ -989,4 +1036,44 @@ fn inferred_edges_yield_to_framed_gaps_and_rescue_broken_corners() {
         grid_cells(&complete, &broken, &edges, &edges, None).0.len(),
         4
     );
+}
+
+#[test]
+fn a_short_joint_uses_a_drawn_bar_once() {
+    let bar = Stroke {
+        drawn: true,
+        at: 30.,
+        from: 0.,
+        to: 100.,
+    };
+    let read = |lines: &[Stroke], words: &[super::Word]| {
+        let mut rows = vec![0., 28.4, 31.8, 60.];
+        reconcile_joints(&mut rows, lines, words, 0., 100.);
+        rows
+    };
+    assert_eq!(read(&[bar], &[]), vec![0., 30., 60.]);
+    assert_eq!(
+        read(
+            &[Stroke {
+                drawn: false,
+                ..bar
+            }],
+            &[]
+        )
+        .len(),
+        4
+    );
+    assert_eq!(read(&[bar, Stroke { at: 33., ..bar }], &[]).len(), 4);
+    let stub = super::Word {
+        bbox: Rect::new(50., 29., 10., 2.),
+        ..Default::default()
+    };
+    assert_eq!(read(&[bar], &[stub]).len(), 4);
+    let label = super::Word {
+        bbox: Rect::new(5., 23., 10., 14.),
+        ..Default::default()
+    };
+    let partial = Stroke { from: 20., ..bar };
+    assert_eq!(read(&[bar], std::slice::from_ref(&label)).len(), 4);
+    assert_eq!(read(&[partial], &[label]).len(), 3);
 }

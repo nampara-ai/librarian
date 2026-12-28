@@ -315,3 +315,89 @@ pub(super) fn attach_aligned(ctx: &Ctx, head: &mut TableNode, available: &[bool]
     };
     join(ctx, head, &mut body, false)
 }
+
+/// The header at the left can be painted as a single box even when
+/// segmented vertical rules suggest a split. Require the same painted
+/// bottom as a sibling leaf under a real multi-column header.
+pub(in crate::layout) fn painted_stubs(ctx: &Ctx, table: &mut super::Element) {
+    let fills = &ctx.page.fills;
+    if table.evidence != crate::layout::Evidence::Ruling
+        || table.rows < 3
+        || fills.is_empty()
+        || fills.len() > 4000
+    {
+        return;
+    }
+    let Some(group) = table
+        .cells
+        .iter()
+        .find(|c| c.row == 0 && c.header && c.colspan > 1 && c.rowspan == 1 && !c.words.is_empty())
+    else {
+        return;
+    };
+    let head = group.col;
+    let mut labels = table.cells.iter().filter(|c| {
+        c.row == 1
+            && c.header
+            && c.col >= head
+            && c.col < head + group.colspan
+            && c.colspan == 1
+            && c.rowspan == 1
+            && c.text.contains(char::is_alphabetic)
+    });
+    let (Some(leaf), Some(_)) = (labels.next(), labels.next()) else {
+        return;
+    };
+    let r = leaf.bbox;
+    let Some(paint) = fills.iter().find(|f| {
+        (f.x - r.x).abs() <= 1.0
+            && (f.right() - r.right()).abs() <= 1.0
+            && (f.y - r.y).abs() <= 1.0
+            && f.bottom() > r.cy()
+            && f.bottom() <= r.bottom() + 1.0
+    }) else {
+        return;
+    };
+    let mut joined = Vec::new();
+    for (i, lower) in table.cells.iter().enumerate().filter(|(_, c)| {
+        c.row == 1
+            && c.col < head
+            && c.header
+            && c.words.is_empty()
+            && c.rowspan == 1
+            && c.colspan == 1
+    }) {
+        let Some((j, upper)) = table.cells.iter().enumerate().find(|(_, c)| {
+            c.row == 0
+                && c.col == lower.col
+                && c.header
+                && !c.words.is_empty()
+                && c.rowspan == 1
+                && c.colspan == 1
+        }) else {
+            continue;
+        };
+        let (a, b) = (upper.bbox, lower.bbox);
+        if (b.y - r.y).abs() <= 1.0
+            && (b.bottom() - r.bottom()).abs() <= 1.0
+            && (a.x - b.x).abs() <= 1.0
+            && (a.right() - b.right()).abs() <= 1.0
+            && lattice::painted(fills, a.x, a.right(), a.y, paint.bottom())
+            && !ctx.page.rules.iter().any(|line| {
+                line.h <= 1.5
+                    && line.cy() >= a.bottom() - 1.5
+                    && line.cy() <= b.y + 1.5
+                    && a.overlap_x(line) > 1.5
+            })
+        {
+            joined.push((i, j));
+        }
+    }
+    for &(i, j) in &joined {
+        table.cells[j].bbox = table.cells[j].bbox.union(&table.cells[i].bbox);
+        table.cells[j].rowspan = 2;
+    }
+    for (i, _) in joined.into_iter().rev() {
+        table.cells.remove(i);
+    }
+}

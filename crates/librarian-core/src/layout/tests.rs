@@ -1130,3 +1130,129 @@ fn a_missing_partial_rule_preserves_values_in_each_record() {
         );
     });
 }
+
+#[test]
+fn unruled_prices_keep_each_description_with_its_own_signed_amount() {
+    use tables::{TableCell, TableNode};
+    let mut words = Vec::new();
+    let mut cells = Vec::new();
+    for (row, (y, label, price)) in [
+        (
+            40.,
+            "Local delivery (including warehouse transfers made",
+            "($21.50)",
+        ),
+        (52., "after hours)", ""),
+        (
+            76.,
+            "Internal transport is provided exclusively for the",
+            "$75",
+        ),
+        (88., "local depot", ""),
+        (112., "Annual storage", "$34"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (col, (x, value)) in [(20., label), (280., price)].into_iter().enumerate() {
+            let start = words.len() as u32;
+            line(
+                &mut words,
+                &value.split_whitespace().collect::<Vec<_>>(),
+                x,
+                y,
+                10.,
+            );
+            let ids = start..words.len() as u32;
+            if row == 4 && col == 0 {
+                for i in ids.clone() {
+                    words[i as usize].marks.underline = true;
+                }
+            }
+            cells.push(TableCell {
+                row: row as u32,
+                col: col as u32,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                rect: geom::union_all(ids.clone().map(|i| words[i as usize].bbox)),
+                words: ids.collect(),
+            });
+        }
+    }
+    let table = TableNode {
+        bbox: geom::union_all(words.iter().map(|w| w.bbox)),
+        rows: 5,
+        cols: 2,
+        cells,
+        ruled: false,
+        modelled: false,
+        confidence: 0.9,
+    };
+    let start = words.len() as u32;
+    line(
+        &mut words,
+        &[
+            "or", "if", "annual", "storage", "ends", "before", "the", "final", "account",
+        ],
+        20.,
+        124.,
+        10.,
+    );
+    line(&mut words, &["is", "settled"], 20., 136., 10.);
+    let tail: Vec<_> = (start..words.len() as u32).collect();
+    let input = page(1, words);
+    let run = |p: &PageInput| {
+        let stats = text::DocStats::measure(std::iter::once(p));
+        let ctx = text::Ctx {
+            page: p,
+            fonts: &[],
+            stats: &stats,
+        };
+        let mut t = table.clone();
+        let consumed = tables::descriptions::join(&ctx, &mut t, Some(&tail));
+        let mut ids = t.words().collect::<Vec<_>>();
+        if !consumed {
+            ids.extend(&tail);
+        }
+        ids.sort_unstable();
+        assert_eq!(ids, (0..p.words.len() as u32).collect::<Vec<_>>());
+        (t, consumed)
+    };
+    let (joined, consumed) = run(&input);
+    assert!(consumed);
+    assert_eq!(joined.rows, 3);
+    for (i, row) in joined.cells.chunks_exact(2).enumerate() {
+        assert_eq!(row[1].words, table.cells[4 * i + 1].words);
+        assert_eq!(row[1].row as usize, i);
+        assert_eq!(row[0].row as usize, i);
+        assert_eq!(
+            row[0].rect,
+            geom::union_all(row[0].words.iter().map(|&w| input.words[w as usize].bbox))
+        );
+    }
+
+    // A real separator and a blank-valued subtotal preserve both rows.
+    let mut separate = input.clone();
+    separate.rules.push(Rect::new(280., 44., 45., 0.5));
+    separate.words[table.cells[6].words[0] as usize].text = "subtotal".into();
+    let (same, consumed) = run(&separate);
+    assert!(!consumed);
+    assert_eq!(same.rows, table.rows);
+    for token in ["(123)", "−", "%", "123"] {
+        let mut charge = input.clone();
+        charge.words[table.cells[6].words[1] as usize].text = token.into();
+        let (protected, _) = run(&charge);
+        assert_eq!(protected.rows, 4);
+    }
+    // An unrelated paragraph and a mixed-origin line stay separate.
+    let mut ambiguous = input;
+    ambiguous.words[tail[2] as usize].text = "weekly".into();
+    let (joined, consumed) = run(&ambiguous);
+    assert!(!consumed);
+    assert_eq!(joined.rows, 3);
+    ambiguous.words[table.cells[6].words[0] as usize].origin = Origin::Ocr;
+    let (same, consumed) = run(&ambiguous);
+    assert!(!consumed);
+    assert_eq!(same.rows, table.rows);
+}

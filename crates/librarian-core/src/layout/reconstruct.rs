@@ -219,7 +219,6 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
         Evidence::Layout
     };
     e.font_size = ctx.stats.body;
-    let mut rows: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for cell in table.cells {
         // Rotated header text reads in the order it was written.
         let rotated = !cell.words.is_empty() && cell.words.iter().all(|id| ctx.word(*id).rotated);
@@ -239,9 +238,6 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
         };
         tally.hyphens_removed += composed.hyphens_removed;
         tally.hyphens_kept += composed.hyphens_kept;
-        rows.entry(cell.row)
-            .or_default()
-            .push(composed.text.clone());
         e.words.extend(cell.words.iter().copied());
         e.cells.push(Cell {
             row: cell.row,
@@ -257,6 +253,11 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
     }
     if !table.modelled {
         settle_body_boundary(&mut e);
+        super::tables::grouped::painted_stubs(ctx, &mut e);
+    }
+    let mut rows: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
+    for cell in &e.cells {
+        rows.entry(cell.row).or_default().push(&cell.text);
     }
     e.text = rows
         .values()
@@ -1173,6 +1174,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         flows.pop();
                     }
                     super::tables::columns::regroup(ctx, &mut table);
+                    let tail = match nodes.peek() {
+                        Some((_, Node::Flow(words))) => Some(words.as_slice()),
+                        _ => None,
+                    };
+                    if super::tables::descriptions::join(ctx, &mut table, tail) {
+                        nodes.next();
+                    }
                 }
                 if table.confidence < 0.6 {
                     uncertain_tables.push(table.bbox);
