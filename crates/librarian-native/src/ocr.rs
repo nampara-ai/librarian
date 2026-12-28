@@ -125,11 +125,32 @@ fn upright(turn: &u32) -> bool {
     *turn == 0
 }
 
+// A portable TESSDATA_PREFIX may contain only traineddata files. The
+// positional "tsv" asks for configs/tsv and can silently produce plain
+// text when that file is missing. Select the renderer directly instead.
+fn tsv_args(language: &str) -> [&str; 5] {
+    ["stdout", "-l", language, "-c", "tessedit_create_tsv=1"]
+}
+
+fn tsv_rows(text: &str) -> Result<impl Iterator<Item = &str>> {
+    let mut rows = text.lines();
+    let header = concat!(
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\t",
+        "left\ttop\twidth\theight\tconf\ttext"
+    );
+    if rows.next() != Some(header) {
+        bail!(
+            "Tesseract did not return its word coordinates. Check TSV support in this installation."
+        );
+    }
+    Ok(rows)
+}
+
 /// Tesseract's own word boxes, read without an async runtime. Each word takes
 /// the top and height of its line, so that words of a line share a baseline.
 pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     let language = resolved_tesseract_language(language)?;
-    let text = invoke(image, &["stdout", "-l", &language, "tsv"], 180)?;
+    let text = invoke(image, &tsv_args(&language), 180)?;
     parse_tsv(&text)
 }
 
@@ -171,7 +192,7 @@ fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
 
 fn parse_tsv(text: &str) -> Result<Vec<OcrWord>> {
     let mut words: Vec<(OcrWord, [u32; 4])> = Vec::new();
-    for row in text.lines().skip(1) {
+    for row in tsv_rows(text)? {
         let c: Vec<_> = row.splitn(12, '\t').collect();
         if c.len() != 12 || c[0] != "5" || c[11].trim().is_empty() {
             continue;
@@ -221,7 +242,7 @@ pub async fn tesseract(image: &Path, language: &str) -> Result<OcrResult> {
     let mut command = tokio::process::Command::from(tesseract_command());
     command
         .arg(image)
-        .args(["stdout", "-l", language, "tsv"])
+        .args(tsv_args(language))
         .kill_on_drop(true);
     let output = tokio::time::timeout(std::time::Duration::from_secs(120), command.output())
         .await
@@ -232,7 +253,7 @@ pub async fn tesseract(image: &Path, language: &str) -> Result<OcrResult> {
     let text = String::from_utf8(output.stdout)?;
     let mut grouped: std::collections::BTreeMap<[u32; 4], OcrLine> =
         std::collections::BTreeMap::new();
-    for row in text.lines().skip(1) {
+    for row in tsv_rows(&text)? {
         let c: Vec<_> = row.splitn(12, '\t').collect();
         if c.len() != 12 || c[0] != "5" || c[11].trim().is_empty() {
             continue;

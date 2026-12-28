@@ -858,6 +858,8 @@ Index references share the contents reader’s crop budget, page selection and p
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. On a job error, check the exit status and read `error_code` from the `librarian.failure.v1` response. `doctor` can return its usual inventory with status 1 if PDFium is unavailable. Keep argument errors and progress messages on a separate stream. Folder imports use the ordinary `--json` option alone.
 
+Tesseract must support TSV word coordinates. Librarian requests this output directly. A local `TESSDATA_PREFIX` can point to a folder of trained data without a separate `configs/tsv` file. The Tesseract reader reports an error if the coordinate header is absent. The optional multilingual pass keeps its first reading if the specialist cannot return word boxes. Re-run older parse folders once to refresh results made before this check.
+
 Local likelihood cleanup checks the model and scorer before consulting saved decisions, even when every comparison has already been cached. Choose regular files for both. A symbolic link as the final path component is rejected. A changed input during comparison stops publication.
 
 Local likelihood scores are saved under the project lock after the scorer exits cleanly and the project revision is checked. A validated fresh skip retires its matching saved result. Once a comparison finishes, Ctrl+C allows a five-second grace period for the scorer to close and save progress. Use the default cache mode to reuse completed decisions. If a refresh fails or times out, older entries can remain. Retry with `--fresh` to recompute them.
