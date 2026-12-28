@@ -1,0 +1,70 @@
+{
+  "answers": "d1b31be37b045d7034b63283610bce4fcfe0b7509e94a26038213a2bf363929e",
+  "sources": {
+    "123": {
+      "base": "https://www.bea.gov/sites/default/files/2023-06/intinv123",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 1
+        }
+      ],
+      "pdf": "4094d07009f6139160a855fd54cba0e0aa60b4d7ffc8806baf387f38b9882a31",
+      "workbook": "ab92bd975eb4bf5415cfed496b0f8e7753b427ddac8e9067c506351c43967f90"
+    },
+    "223": {
+      "base": "https://www.bea.gov/sites/default/files/2023-09/intinv223",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 1
+        }
+      ],
+      "pdf": "becac0c6ddcd5ccda201f89ba582f18610ce3de06b70bece13cf45501d24883b",
+      "workbook": "64a9a91f7cdf48c97d11f7cb3a4ea1b435f77374a7ec14ffb89411a1c3dc9f0c"
+    },
+    "322": {
+      "base": "https://www.bea.gov/sites/default/files/2022-12/intinv322",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 1
+        }
+      ],
+      "pdf": "f1008340b6fbc916935a96b8ccde0f068209b3f83789c1fe66303c056139cd03",
+      "workbook": "2904289e2ca9bcaa318d835a78ece4b6d37b03503e0fbcdcf7e85fb34150caca"
+    },
+    "325": {
+      "base": "https://www.bea.gov/sites/default/files/2026-01/intinv325",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 5,
+          "table": 2
+        }
+      ],
+      "pdf": "fb5ce7e018129026de8d2220a050797baddbba5c86211f124db3311d9bd2b395",
+      "workbook": "0f6f281f2f827c84961f4a9997ce8ce6657ccf497ee3c1e6e47781472b7b90fd"
+    },
+    "422": {
+      "base": "https://www.bea.gov/sites/default/files/2023-03/intinv422",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 8,
+          "table": 1
+        }
+      ],
+      "pdf": "9418e6f6079578d9cc55880bb03b4630b53cb2a32f1ecb083eddac53dda1928d",
+      "workbook": "4b3a532992dbf863c6fc8e8dc42fb915d432cd7167210c000e3132223d9bf845"
+    }
+  }
+}
