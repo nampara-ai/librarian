@@ -16,7 +16,6 @@ import argparse
 import io
 import json
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -38,6 +37,7 @@ from reportlab.pdfgen import canvas as rl_canvas
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import score_charts
+from trial_output import case_id, new_output
 
 
 import os
@@ -76,15 +76,13 @@ def run_native_words_paired(
     direct_preds: dict[str, Any] = {}
     contour_preds: dict[str, Any] = {}
     for c in manifest["opening_cases"]:
-        cid = c["id"]
+        cid = case_id(c["id"])
         vec_pdf = suite / c["vector_pdf"]
         img_png = suite / c["image_png"]
         dpi = float(c["truth"].get("dpi", 200.0))
 
         parse_dir = nw_dir / f"{cid}_parse"
-        if parse_dir.exists():
-            shutil.rmtree(parse_dir)
-        parse_dir.mkdir(exist_ok=True)
+        parse_dir.mkdir()
         subprocess.run(
             [
                 str(librarian_bin),
@@ -220,9 +218,7 @@ def run_studio_panel_control(
     plt.close(fig)
 
     parse_dir = st_dir / "parse_out"
-    if parse_dir.exists():
-        shutil.rmtree(parse_dir)
-    parse_dir.mkdir(exist_ok=True)
+    parse_dir.mkdir()
     subprocess.run(
         [
             str(librarian_bin), "parse", str(vec_pdf),
@@ -233,8 +229,6 @@ def run_studio_panel_control(
     direct_md = next(parse_dir.glob("*.md")).read_text(encoding="utf-8")
 
     proj_dir = st_dir / "studio.librarian"
-    if proj_dir.exists():
-        shutil.rmtree(proj_dir)
     subprocess.run(
         [
             str(librarian_bin), "--json", "rip", str(vec_pdf),
@@ -505,7 +499,7 @@ def generate_and_run_blind_trial(bin_path: Path, out_dir: Path) -> dict[str, Any
     direct_preds: dict[str, Any] = {}
     contour_preds: dict[str, Any] = {}
     for c in cases:
-        cid = c["id"]
+        cid = case_id(c["id"])
         ev_png = bdir / f"{cid}_evidence.png"
         res = json.loads(
             subprocess.run(
@@ -612,11 +606,10 @@ def main() -> None:
     ap.add_argument("--bin", required=True, type=Path)
     ap.add_argument("--librarian", required=True, type=Path)
     ap.add_argument("--pdfium", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path, help="New directory for trial results. Must not exist.")
     args = ap.parse_args()
 
-    out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
+    out = new_output(args.out, ap)
 
     summary = {
         "native_words_paired": run_native_words_paired(args.suite, args.bin, args.librarian, args.pdfium, out),
