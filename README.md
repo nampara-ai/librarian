@@ -491,6 +491,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Schedule titles.** A bold label below a rule across a schedule can sit inside a cell. The parser can separate it when each indented column has an underlined label, or when two or more ruled sections each contain complete pairs of names and numeric values. It leaves uncertain titles in their original cells.
 
+**Paired schedule totals.** A predicted grid can stop just before a block of printed totals. To extend it, the parser requires a second schedule on the page with the same column labels and matching row names. Each new name and amount must be present below the short grid in the corresponding column. It borrows no text or values from the other schedule.
+
 **Section regions.** When text and section regions overlap, an isolated bold line wrapping into two or three rows can keep its heading role. Full sentences also need printed underlining. A single bold row of capital letters with a leading bullet can serve as a heading when the selected region labels it as one.
 
 Two adjacent OCR words can agree letter for letter with one word in a scan’s hidden text. In ordinary flowing text, the reader checks the two boxes, the original baseline and the printed gap before removing a space. A visible gap also needs support from the local dictionary. Competing word matches, changes of style and vertical rules keep this check from joining the pair. Inside a single flowing cell, the boxes must also touch and the document must contain the whole word elsewhere. The original words and positions remain available for inspection. Reparse to refresh cached Markdown.

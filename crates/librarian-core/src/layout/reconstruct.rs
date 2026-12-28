@@ -1087,6 +1087,7 @@ fn page_elements(
         }
         table_boxes.push(panel);
     }
+    let mut sections = Vec::new();
     for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
         let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
         if table_boxes
@@ -1101,19 +1102,43 @@ fn page_elements(
                 taken[id as usize] = true;
             }
             table_boxes.push(table.bbox);
-            if !region.spelled()
-                && let Some(parts) = super::tables::sections::divide(ctx, &table)
-            {
-                for (title, part) in parts {
-                    if !title.is_empty() {
-                        panel_labels.push((part.bbox, title));
-                    }
-                    atoms.push(Node::Table(part));
-                }
-            } else {
+            if region.spelled() {
                 atoms.push(Node::Table(table));
+            } else if let Some(parts) = super::tables::sections::divide(ctx, &table) {
+                sections.extend(parts);
+            } else {
+                sections.push((Vec::new(), table));
             }
         }
+    }
+    // Let every predicted grid claim its own words first. A cropped
+    // schedule may then borrow column evidence, never words, from a peer.
+    if (2..=32).contains(&sections.len()) {
+        for index in 0..sections.len() {
+            if let Some(tail) = super::tables::continuation::complete(
+                ctx,
+                &sections[index].1,
+                sections.iter().map(|(_, t)| t),
+                &available,
+            ) && let Some(last) = tail.last()
+            {
+                let table = &mut sections[index].1;
+                table.rows = last.row + 1;
+                table.bbox.h = last.rect.bottom() - table.bbox.y;
+                table_boxes.push(table.bbox);
+                for &id in tail.iter().flat_map(|c| &c.words) {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                table.cells.extend(tail);
+            }
+        }
+    }
+    for (title, part) in sections {
+        if !title.is_empty() {
+            panel_labels.push((part.bbox, title));
+        }
+        atoms.push(Node::Table(part));
     }
 
     if let Some(sheet) = &sheet {
