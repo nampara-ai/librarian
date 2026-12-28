@@ -525,6 +525,32 @@ impl Segmenter<'_, '_> {
             && sizes.last().is_some_and(|&largest| largest >= 1.5 * size))
         .then_some(size);
         let rows = self.rows(&entries, display);
+        if depth == 0 {
+            let em = size.max(1.);
+            let mut first = 0;
+            for band in rows.chunk_by(|a, b| b.top - a.bottom < 1.35 * em) {
+                let last = first + band.len() - 1;
+                if let Some(lines) = labelled_amounts(self.ctx, &entries, band, em)
+                    && rows[..first].iter().all(|r| r.bottom <= band[0].top - em)
+                    && rows[last + 1..]
+                        .iter()
+                        .all(|r| r.top >= rows[last].bottom + em)
+                    && !self
+                        .ctx
+                        .page
+                        .rules
+                        .iter()
+                        .any(|r| r.bottom() > band[0].top && r.y < rows[last].bottom)
+                {
+                    let (before, after) = outside(&entries, &rows, first, last);
+                    self.split(before, depth + 1);
+                    self.out.extend(lines.into_iter().map(Node::Flow));
+                    self.split(after, depth + 1);
+                    return;
+                }
+                first = last + 1;
+            }
+        }
         for candidate in self.candidates(&entries, &rows, size) {
             let run = &rows[candidate.first..=candidate.last];
             // Every gutter shared by the run, not only the one that ranked first.
@@ -1477,6 +1503,60 @@ fn refine_strip(ctx: &Ctx, lines: Vec<Line>, size: f32) -> Vec<Vec<Line>> {
 fn valid(width: f32, support: usize, size: f32) -> bool {
     let em = width / size.max(1.0);
     (em >= 2.0 && support >= 2) || (em >= 1.0 && support >= 3) || (em >= 0.75 && support >= 5)
+}
+
+// The gap in an isolated list of labelled amounts is a tab stop.
+// Splitting on it first leaves a column of labels, a column of
+// values, and sometimes the title of the page between the two.
+fn labelled_amounts(ctx: &Ctx, entries: &[Entry], rows: &[Row], em: f32) -> Option<Vec<Vec<u32>>> {
+    if !(2..=16).contains(&rows.len()) {
+        return None;
+    }
+    let mut lines = Vec::with_capacity(rows.len());
+    let mut anchor: Option<(f32, Rect)> = None;
+    let (mut left, mut right) = (true, true);
+    for row in rows {
+        if !(2..=16).contains(&row.members.len()) {
+            return None;
+        }
+        let mut ids = Vec::with_capacity(row.members.len());
+        for &i in &row.members {
+            let Item::Word(id) = entries[i].item else {
+                return None;
+            };
+            let word = ctx.word(id);
+            if word.rotated || (word_size(word) - em).abs() > 0.4 * em {
+                return None;
+            }
+            ids.push(id);
+        }
+        ids.sort_by(|&a, &b| ctx.word(a).bbox.x.total_cmp(&ctx.word(b).bbox.x));
+        let (&id, label) = ids.split_last()?;
+        let value = ctx.word(id);
+        let end = ctx.word(*label.last()?);
+        if !end.text.ends_with(':')
+            || value.bbox.x - end.bbox.right() < 1.5 * em
+            || !super::tables::numeric_field(&value.text)
+            || !value.text.chars().any(char::is_numeric)
+            || !label
+                .iter()
+                .any(|&i| ctx.word(i).text.chars().any(char::is_alphabetic))
+            || label
+                .windows(2)
+                .any(|p| ctx.word(p[1]).bbox.x - ctx.word(p[0]).bbox.right() > em)
+        {
+            return None;
+        }
+        let x = ctx.word(*label.first()?).bbox.x;
+        let (start, column) = *anchor.get_or_insert((x, value.bbox));
+        left &= (value.bbox.x - column.x).abs() <= 0.4 * em;
+        right &= (value.bbox.right() - column.right()).abs() <= 0.4 * em;
+        if (start - x).abs() > 0.4 * em || !(left || right) {
+            return None;
+        }
+        lines.push(ids);
+    }
+    Some(lines)
 }
 
 fn outside(entries: &[Entry], rows: &[Row], first: usize, last: usize) -> (Vec<Entry>, Vec<Entry>) {

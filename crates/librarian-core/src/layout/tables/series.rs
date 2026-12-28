@@ -4,7 +4,7 @@
 //! to the normal page reconstruction unless they belong to a ruled heading.
 use super::{Ctx, Grid, Line, Rect, TableCell, TableNode, union_all};
 
-pub(super) fn field(s: &str) -> bool {
+pub(in crate::layout) fn field(s: &str) -> bool {
     let s = s.trim();
     matches!(s, "..." | "…" | "-" | "−" | "–" | "—")
         || (s.chars().any(char::is_numeric)

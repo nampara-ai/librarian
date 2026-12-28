@@ -1136,6 +1136,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Cropped numeric schedules.** A table model can miss the left side of a schedule. The reader checks the printed column titles, right edges and baselines through every row, including gaps in the sequence, before extending a table over a missing amount and its row label. A second table or a dividing rule limits the search. Older folder results are refreshed.
 
+**Labelled amounts.** A block of short labels ending in colons with aligned amounts on the same lines can share the page with a title or a schedule. In a separate band with clear space above and below, the reader keeps each value with its own label. The written amounts and their positions stay intact.
+
 **Carried column headings.** A sheet can begin with column labels from a previous schedule and then start a different schedule. When both sets have separate underlines and a caption between them, keep the earlier labels in their own table and place the caption before the second table. A word above a tall label needs support from the same column in the earlier heading. Ambiguous groupings retain the original reading.
 
 **Schedule titles.** A bold label below a rule across a schedule can sit inside a cell. The parser can separate it when each indented column has an underlined label, or when two or more ruled sections each contain complete pairs of names and numeric values. It leaves uncertain titles in their original cells.

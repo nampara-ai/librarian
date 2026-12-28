@@ -17,6 +17,7 @@ pub(crate) mod refine;
 pub(super) mod schedules;
 pub(super) mod sections;
 mod series;
+pub(in crate::layout) use series::field as numeric_field;
 pub(super) mod shaped;
 mod siblings;
 mod tracks;
