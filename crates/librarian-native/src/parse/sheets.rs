@@ -114,7 +114,7 @@ fn whole<R: ReadRaster + ?Sized>(
 ) -> Result<bool> {
     let sheet = Rect::new(0., 0., page.width, page.height);
     let (before, rules) = (page.words.len(), page.rules.len());
-    let first = page.next_line();
+    let (first, missed) = (page.next_line(), page.missed);
     decoding::exclude(page, unreadable);
     raster::read_region(page, sheet, Some(image), Some(reader), font, false, |_| {
         Ok(None)
@@ -130,6 +130,7 @@ fn whole<R: ReadRaster + ?Sized>(
         return Ok(true);
     }
     page.words.truncate(before);
+    page.missed = missed;
     decoding::restore(page, unreadable);
     Ok(false)
 }

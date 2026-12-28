@@ -1,4 +1,7 @@
 use librarian_core::layout::{DocumentInput, Exclusion, PageInput, Word};
+use std::collections::{HashMap, HashSet};
+
+const TAUGHT: usize = 20;
 
 #[derive(Default, Clone, Copy)]
 struct Tally {
@@ -13,7 +16,7 @@ pub fn lost(c: char) -> bool {
     c == char::REPLACEMENT_CHARACTER || matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0x10fffd)
 }
 
-fn plain(word: &Word) -> bool {
+pub fn plain(word: &Word) -> bool {
     word.excluded.is_none() && !word.hidden
 }
 
@@ -28,6 +31,38 @@ fn riddled(text: &str) -> bool {
             && w[2].is_ascii_alphabetic()
             && "@><§?!#$%=+*;|\\^~{}[]\"".contains(w[1])
     })
+}
+
+pub struct Alphabets(HashSet<u32>);
+
+fn far(c: char) -> bool {
+    matches!(u32::from(c), 0x370..=0x1dff)
+}
+
+pub fn distant(input: &DocumentInput) -> bool {
+    let words = input.pages.iter().flat_map(|page| &page.words);
+    words.flat_map(|word| word.text.chars()).any(far)
+}
+
+impl Alphabets {
+    pub fn of<'a>(letters: impl Iterator<Item = &'a str>) -> Self {
+        let mut taught: HashMap<u32, usize> = HashMap::new();
+        for c in letters.flat_map(str::chars).filter(|c| far(*c)) {
+            *taught.entry(u32::from(c) >> 7).or_default() += 1;
+        }
+        taught.retain(|_, count| *count >= TAUGHT);
+        Self(taught.into_keys().collect())
+    }
+
+    pub fn beyond<'a>(&self, words: impl Iterator<Item = &'a Word>) -> bool {
+        let (mut all, mut strange) = (0usize, 0usize);
+        for c in words.flat_map(|word| word.text.chars()) {
+            all += usize::from(c.is_alphabetic());
+            strange +=
+                usize::from(c.is_alphabetic() && far(c) && !self.0.contains(&(u32::from(c) >> 7)));
+        }
+        strange * 4 > all
+    }
 }
 
 impl Tally {

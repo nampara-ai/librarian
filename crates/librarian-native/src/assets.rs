@@ -444,7 +444,10 @@ pub fn load_pdf(root: &Path) -> Result<()> {
 pub fn bind_pdfium(library: &Path) -> Result<pdfium_render::prelude::Pdfium> {
     use pdfium_render::prelude::{Pdfium, PdfiumError};
     match Pdfium::bind_to_library(library) {
-        Ok(bindings) => Ok(Pdfium::new(bindings)),
+        Ok(bindings) => {
+            std::mem::forget(Pdfium::new(bindings));
+            Ok(Pdfium::default())
+        }
         Err(PdfiumError::PdfiumLibraryBindingsAlreadyInitialized) => Ok(Pdfium::default()),
         Err(error) => Err(error).with_context(|| format!("Cannot load {}", library.display())),
     }

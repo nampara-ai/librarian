@@ -375,6 +375,10 @@ pub struct PageInput {
     pub enclosed: u32,
     #[serde(skip)]
     pub redactions: u32,
+    #[serde(skip)]
+    pub doubtful: u32,
+    #[serde(skip)]
+    pub missed: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

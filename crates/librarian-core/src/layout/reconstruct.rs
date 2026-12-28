@@ -1256,6 +1256,35 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             ));
         }
     }
+    if page.doubtful > 0 && tier < Tier::Ocr {
+        let read = page.words.iter().filter(|w| in_flow(w));
+        let most = page.doubtful as usize * 2 > read.count();
+        raise(&mut tier, if most { Tier::Ocr } else { Tier::Review });
+        reasons.push(format!(
+            "{} word(s) use a font whose characters do not spell words of a known language; its character table may be wrong",
+            page.doubtful
+        ));
+    }
+    let scored = || {
+        let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
+        let whole = read.filter(|w| w.excluded.is_none() && w.text.chars().count() > 1);
+        whole.map(|w| w.confidence)
+    };
+    let (weak, read) = (scored().filter(|c| *c < 0.8).count(), scored().count());
+    if weak >= 8 && weak * 4 > read {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "local OCR was unsure of {weak} of {read} words; compare them with the page image"
+        ));
+    }
+    if page.missed > 0 {
+        let most = page.missed as usize * 4 > read;
+        raise(&mut tier, if most { Tier::Vision } else { Tier::Review });
+        reasons.push(format!(
+            "{} line(s) in images look like text, but local OCR could not read them",
+            page.missed
+        ));
+    }
     if page.redactions > 0 {
         raise(&mut tier, Tier::Review);
         reasons.push(format!(

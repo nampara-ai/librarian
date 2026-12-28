@@ -226,6 +226,13 @@ fn read(
                 page.rules.extend(found);
             }
             let mut words = reader.read(&ocr_image)?;
+            let missed = reader.missed().into_iter().filter(|&[x, y, w, h]| {
+                let line = to_page(Rect::new(x, y, w, h));
+                let typed =
+                    |word: &Word| word.excluded.is_none() && line.contains_center(&word.bbox);
+                !page.words.iter().any(typed)
+            });
+            page.missed += u32::try_from(missed.count()).unwrap_or(u32::MAX);
             let mut seen = false;
             let mut repeated: Vec<bool> = Vec::new();
             let native = page.words.len();

@@ -38,7 +38,7 @@ quick-xml = "0.43"
 encoding_rs = "0.8"
 scraper = "0.24"
 ego-tree = "0.10"
-pdfium-render = { version = "0.9.5", default-features = false, features = ["pdfium_7881", "image_025", "thread_safe"] }
+pdfium-render = { version = "0.9.8", default-features = false, features = ["pdfium_7881", "image_025", "thread_safe"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29"] }
 crossterm = "0.29"
 sha2 = "0.10"

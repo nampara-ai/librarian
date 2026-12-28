@@ -3,13 +3,16 @@
 //! model calls.
 mod blackout;
 mod clip;
+mod codepage;
 mod covers;
 mod decoding;
 mod downward;
 mod face;
 mod facsimile;
+pub(crate) mod fluency;
 mod forms;
 mod frames;
+mod glyphs;
 mod illustrations;
 mod ink;
 mod leftward;
@@ -25,6 +28,7 @@ mod shapes;
 mod sheets;
 mod spacing;
 pub(crate) mod symbols;
+pub(crate) use decoding::Alphabets;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
@@ -140,6 +144,14 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         (**self).glance(image)
     }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        (**self).alphabets()
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        (**self).missed()
+    }
 }
 
 type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
@@ -173,6 +185,14 @@ pub(crate) trait ReadRaster {
 
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         self.read(image)
+    }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        None
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        Vec::new()
     }
 }
 
@@ -214,6 +234,22 @@ impl ReadRaster for Reader {
         match self {
             Reader::Paddle(engine) => engine.glance(image),
             Reader::Tesseract(_) => self.read(image),
+        }
+    }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        match self {
+            Reader::Paddle(engine) => {
+                Some(Alphabets::of(engine.letters().iter().map(String::as_str)))
+            }
+            Reader::Tesseract(_) => None,
+        }
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        match self {
+            Reader::Paddle(engine) => engine.missed(),
+            Reader::Tesseract(_) => Vec::new(),
         }
     }
 }
@@ -596,6 +632,7 @@ fn reset_substitute_faces(pdfium: &Pdfium) {
         && let Ok(page) = pdf.pages().get(0)
     {
         let _ = page.render_with_config(&PdfRenderConfig::new().set_target_width(32));
+        glyphs::learn(&page);
     }
 }
 
@@ -652,8 +689,22 @@ pub(crate) fn parse_open<R: ReadRaster>(
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         let legacy = pass == RasterPass::Legacy;
+        let mut margins = if legacy {
+            fluency::margins(&input)
+        } else {
+            Vec::new()
+        };
+        codepage::mend(&mut input, &mut margins);
+        let mut foreign: Vec<bool> = margins.into_iter().map(fluency::foreign).collect();
+        let alphabets = reader
+            .as_deref()
+            .filter(|_| legacy && decoding::distant(&input))
+            .and_then(ReadRaster::alphabets);
+        let garbled = foreign.clone();
         let broken = match reader.as_deref_mut() {
-            Some(reader) if legacy => broken_fonts(&pdf, &input, reader)?,
+            Some(reader) if legacy => {
+                broken_fonts(&pdf, &input, alphabets.as_ref(), &mut foreign, reader)?
+            }
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
@@ -667,7 +718,12 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if index > 0 {
                 progress(index, pages)?;
             }
-            let unreadable = if legacy && reading {
+            let sensible = |word: &&Word| {
+                let garbled = garbled.get(word.font as usize) == Some(&true);
+                decoding::plain(word) && !garbled
+            };
+            let strange = |known: &Alphabets| known.beyond(page.words.iter().filter(sensible));
+            let unreadable = if legacy && reading && !alphabets.as_ref().is_some_and(strange) {
                 decoding::unreadable(page, &broken)
             } else {
                 Vec::new()
@@ -736,6 +792,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             }
             done
         };
+        fluency::doubt(&mut input, &foreign);
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
@@ -800,10 +857,19 @@ fn enclosed(
 fn broken_fonts(
     pdf: &PdfDocument<'_>,
     input: &DocumentInput,
+    alphabets: Option<&Alphabets>,
+    foreign: &mut [bool],
     reader: &mut (impl ReadRaster + ?Sized),
 ) -> Result<Vec<bool>> {
     let mut broken = decoding::broken_fonts(input);
-    let mut suspects = proof::suspects(input, &broken);
+    let mut suspects = proof::suspects(input, &broken, foreign);
+    if let Some(known) = alphabets {
+        suspects.retain(|(font, index)| {
+            let words = input.pages[*index].words.iter();
+            foreign.get(*font as usize) == Some(&true)
+                || !known.beyond(words.filter(|w| w.font == *font && decoding::plain(w)))
+        });
+    }
     suspects.sort_by_key(|(_, index)| *index);
     for group in suspects.chunk_by(|a, b| a.1 == b.1) {
         let index = group[0].1;
@@ -812,7 +878,15 @@ fn broken_fonts(
             continue;
         };
         for (font, _) in group {
-            broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
+            match proof::judge(page, *font, &image, reader)? {
+                proof::Verdict::Wrong => broken[*font as usize] = true,
+                proof::Verdict::Sound => {
+                    if let Some(foreign) = foreign.get_mut(*font as usize) {
+                        *foreign = false;
+                    }
+                }
+                proof::Verdict::Open => {}
+            }
         }
     }
     Ok(broken)
@@ -1903,6 +1977,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
+    let mut glyphs = glyphs::Glyphs::default();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
         let Ok(mut page) = pdf.pages().get(index) else {
@@ -1996,11 +2071,23 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let mut fraction_end = 0;
         let mut shifted = None;
+        let known = if studio {
+            HashMap::new()
+        } else {
+            glyphs.survey(&chars)
+        };
         for character in chars.iter() {
             if character.index() < fraction_end {
                 continue;
             }
-            let mut c = character.unicode_char().unwrap_or('\0');
+            let mut reading = known
+                .get(&character.index())
+                .map_or("", |text| text)
+                .chars();
+            let mut c = reading
+                .next()
+                .unwrap_or_else(|| character.unicode_char().unwrap_or('\0'));
+            let rest = reading.as_str();
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
             // printed but undecodable glyph so a local reread can address it.
@@ -2144,11 +2231,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 _ => bbox.bottom(),
             };
             if !studio && under.is_none() {
-                marks.push(leftward::Mark {
-                    text: glyph,
-                    index: character.index(),
-                    word: words.len(),
-                });
+                marks.extend(std::iter::once(glyph).chain(rest.chars()).map(|text| {
+                    leftward::Mark {
+                        text,
+                        index: character.index(),
+                        word: words.len(),
+                    }
+                }));
             }
             let slanted = !studio
                 && character.matrix().is_ok_and(|m| {
@@ -2200,6 +2289,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         p.font = font_of(&character);
                     }
                     p.text.push(glyph);
+                    p.text.push_str(rest);
                     p.cell_right = cell_right;
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
@@ -2225,7 +2315,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         0
                     };
                     current = Some(Pending {
-                        text: glyph.to_string(),
+                        text: format!("{glyph}{rest}"),
                         first_index: character.index(),
                         small_digit_end: None,
                         bbox,
@@ -2352,6 +2442,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             unopened: false,
             enclosed,
             redactions,
+            doubtful: 0,
+            missed: 0,
             links,
             text_chars,
             bad_chars,
