@@ -3,7 +3,7 @@ use super::super::finder::{Field, Sheet};
 use super::super::geom::{median, merge_intervals, quantile, union_all};
 use super::super::text::{Ctx, Line, leader, word_baseline};
 use super::headings::{self, Names};
-use super::refine::{Piece, figure, lettered, pieces, sum};
+use super::refine::{self, Piece, figure, lettered, pieces, sum};
 use super::{TableCell, TableNode, drop_empty_tracks};
 use std::collections::{BTreeMap, HashMap};
 
