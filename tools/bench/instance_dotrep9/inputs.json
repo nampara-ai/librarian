@@ -1,0 +1,94 @@
+{
+  "label_lock": "d71d958022c5f8218d0e39e699b02df7d560007a6d5c349763f29d5f58ce0520",
+  "lock": "46d78891a553a9ab3681d5600e3c3be481c80b8ed3e86c174ed561d86e02da6c",
+  "sources": {
+    "g005": {
+      "cuts": [
+        365,
+        422,
+        482
+      ],
+      "file": "g101.pdf",
+      "joins": {
+        "28": 2
+      },
+      "page": 93,
+      "sha256": "cb5ffe337ac948ce8ac47cb044e1b7fc298146fed7d90eb8969f81868f26f2c6",
+      "url": "https://s206.q4cdn.com/305450926/files/doc_financials/2025/q4/Annual-Report.pdf",
+      "y": [
+        109,
+        624
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "g006": {
+      "cuts": [
+        389,
+        438,
+        493
+      ],
+      "file": "g28.pdf",
+      "joins": {},
+      "page": 81,
+      "sha256": "02ad7e0935f6274fe01d0df76623bdeb8e1ef12cf6d06bda8d594cfd0739df6c",
+      "url": "https://s203.q4cdn.com/209299927/files/doc_financials/2024/ar/broadridge_ar_webhosting_ada.pdf",
+      "y": [
+        118,
+        590
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "g007": {
+      "cuts": [
+        391,
+        438,
+        484
+      ],
+      "file": "g80.pdf",
+      "joins": {
+        "28": 2,
+        "36": 2,
+        "47": 2
+      },
+      "page": 114,
+      "sha256": "14c7fd9dd7057165004c402123f0527a29fd4fb51044a71cfd82b5349bb0bfdd",
+      "url": "https://s26.q4cdn.com/750150140/files/doc_financials/2024/ar/American-Water-2024-Annual-Report.pdf",
+      "y": [
+        148,
+        661
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "g008": {
+      "cuts": [
+        439,
+        503
+      ],
+      "file": "g72.pdf",
+      "joins": {},
+      "page": 49,
+      "sha256": "23065df9cac2809f4d56cae28de1cab1a4897deb6e96b2b70513db10506936e3",
+      "url": "https://s29.q4cdn.com/560491837/files/doc_downloads/2025/C-W-2024-Annual-Report-Final.pdf",
+      "y": [
+        138,
+        411
+      ],
+      "years": [
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}

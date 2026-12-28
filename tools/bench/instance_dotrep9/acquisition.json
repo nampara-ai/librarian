@@ -1,0 +1,570 @@
+[
+  {
+    "index": 1,
+    "url": "https://s202.q4cdn.com/643870859/files/doc_financials/2024/ar/2024-1st-Colonial-Annual-Report_Print-CLEAN.pdf",
+    "status": "screened",
+    "sha256": "d465b330c03ecb3a80888b6efd1ba604e84b3c7d694c528b8f6cf175a0e5bb37",
+    "candidates": []
+  },
+  {
+    "index": 2,
+    "url": "https://s1.q4cdn.com/982653451/files/doc_financials/2023/ar/2023-annual-report-final.pdf",
+    "status": "http"
+  },
+  {
+    "index": 3,
+    "url": "https://s26.q4cdn.com/171832901/files/doc_financials/2024/ar/annualreport1.pdf",
+    "status": "http"
+  },
+  {
+    "index": 4,
+    "url": "https://s26.q4cdn.com/739241435/files/doc_downloads/2025/2024-Final-Annual-Report_869627_006_Print_CLEAN.pdf",
+    "status": "screened",
+    "sha256": "a3ebfffc747c827e12ceb115ac2d451672ab7b5692283de497a2205014e5cfc2",
+    "candidates": []
+  },
+  {
+    "index": 5,
+    "url": "https://s206.q4cdn.com/529232482/files/doc_financials/2023/ar/ubfo-annual-report-2023-online-version-2.pdf",
+    "status": "http"
+  },
+  {
+    "index": 6,
+    "url": "https://s25.q4cdn.com/116268477/files/doc_financials/2025/ar/CMHF-2025-Annual-Report.pdf",
+    "status": "http"
+  },
+  {
+    "index": 7,
+    "url": "https://s205.q4cdn.com/410531350/files/doc_financials/2024/ar/icm_1_MercantileBankCorporationAnnualReport.pdf",
+    "status": "screened",
+    "sha256": "d18cc14a521e4158b95d276c214482fddab7b704399dc9c49a99480d143591eb",
+    "candidates": []
+  },
+  {
+    "index": 8,
+    "url": "https://s28.q4cdn.com/470764763/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+    "status": "screened",
+    "sha256": "5aca664caac4244435274dd448c50959570b631a14badcd0e3cde0a1568575ce",
+    "candidates": []
+  },
+  {
+    "index": 9,
+    "url": "https://s25.q4cdn.com/404334950/files/doc_financials/2023/ar/FNWB-2023-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 10,
+    "url": "https://s21.q4cdn.com/329597720/files/doc_financials/2024/ar/2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "c59bf0af5f20699256a686c5fd08e1c9fae45b2d1d72b9cbb5b23122ce5b0638",
+    "candidates": []
+  },
+  {
+    "index": 11,
+    "url": "https://s29.q4cdn.com/439858366/files/doc_financials/2023/ar/vbfc-annual-report.pdf",
+    "status": "screened",
+    "sha256": "3e24a18e1d3005b7417b8acec290f28b0ec3b4146ba9d9d052c0478546e28896",
+    "candidates": []
+  },
+  {
+    "index": 12,
+    "url": "https://s28.q4cdn.com/575146604/files/doc_financials/2024/q4/CCNE-12-31-2024-10-K-File-Date-3-6-2025-FINAL.pdf",
+    "status": "screened",
+    "sha256": "f07d1344211949bd82b28a2cac2d491a9fd43565223cb8de80533d3f5cc5fd40",
+    "candidates": []
+  },
+  {
+    "index": 13,
+    "url": "https://s201.q4cdn.com/656843627/files/doc_financials/2024/ar/2024-FFBC-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "2670ef45475a6d7a8837982d0b08c268193a46b749d9ca3add7eae6833a60c6e",
+    "candidates": []
+  },
+  {
+    "index": 14,
+    "url": "https://s25.q4cdn.com/203947567/files/doc_financials/2024/ar/NTST-2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 15,
+    "url": "https://s25.q4cdn.com/995473976/files/doc_financials/2024/ar/UBI-Annual-Report-2024-Final-with-Cover.pdf",
+    "status": "screened",
+    "sha256": "e5182677897f7fe93ca9510d530c66b82617b1ae1d4ca6cb8bf197614fb639b6",
+    "candidates": []
+  },
+  {
+    "index": 16,
+    "url": "https://s205.q4cdn.com/638877794/files/doc_financials/2024/ar/2024-CUBE-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 17,
+    "url": "https://s29.q4cdn.com/115418717/files/doc_financials/2024/ar/2024_Provident_Annual-Report.pdf",
+    "status": "http"
+  },
+  {
+    "index": 18,
+    "url": "https://s206.q4cdn.com/316071425/files/doc_financials/2024/q4/5e2893f7-7be3-4410-ac43-ba438d9c3faa.pdf",
+    "status": "screened",
+    "sha256": "aeee0d47179b8b7326c32990c91a27f624b4848859ecc8b2d1631e38dbddbae3",
+    "candidates": []
+  },
+  {
+    "index": 19,
+    "url": "https://s205.q4cdn.com/864556832/files/doc_financials/2024/ar/7e47fdfe-b727-46bf-8daa-5520fa98230f.pdf",
+    "status": "screened",
+    "sha256": "969ddcd07e5ab6cd21624ebe6af4d6c5cf9db2095578b4a9749fe2035c35dcd7",
+    "candidates": []
+  },
+  {
+    "index": 20,
+    "url": "https://s205.q4cdn.com/450322562/files/doc_financials/2023/ar/2023-annual-report.pdf",
+    "status": "screened",
+    "sha256": "c2695d4cf141a35cefb924c972501cf026babb198daf600b87c9b303275c5092",
+    "candidates": []
+  },
+  {
+    "index": 21,
+    "url": "https://s26.q4cdn.com/295640670/files/doc_financials/2024/ar/Potomac-Bancshares-2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 22,
+    "url": "https://s29.q4cdn.com/883794838/files/doc_financials/2024/ar/382966_MARCUS-CORP-_FULLBOOK_PROOF_RC_rev_web.pdf",
+    "status": "http"
+  },
+  {
+    "index": 23,
+    "url": "https://s1.q4cdn.com/130404765/files/doc_financials/2024/ar/PEB-2024-Annual-Report.pdf",
+    "status": "http"
+  },
+  {
+    "index": 24,
+    "url": "https://s1.q4cdn.com/392549548/files/doc_downloads/2025/11/2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 25,
+    "url": "https://s201.q4cdn.com/538915302/files/doc_financials/2023/ar/chh-choice-hotels-international-inc-10-k-2023.pdf",
+    "status": "screened",
+    "sha256": "64b1b598365fb1dd43b010b6c84e33bae189ddc18d31bbe7f21d3cc4b3203e68",
+    "candidates": []
+  },
+  {
+    "index": 26,
+    "url": "https://s25.q4cdn.com/292140124/files/doc_financials/2024/ar/KRG-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "c2ccc3c06d6e9530d0ea8a64be8e9ae1604dab3586f73e8a291d3f527d389074",
+    "candidates": []
+  },
+  {
+    "index": 27,
+    "url": "https://s26.q4cdn.com/256909320/files/doc_financials/2023/q4/NHT-FS_Final.pdf",
+    "status": "screened",
+    "sha256": "3efcc39382a93689365c6d4320231535ff9fd9c6cd98227e7f49a04f59fa0ab9",
+    "candidates": []
+  },
+  {
+    "index": 28,
+    "url": "https://s203.q4cdn.com/209299927/files/doc_financials/2024/ar/broadridge_ar_webhosting_ada.pdf",
+    "status": "screened",
+    "selected": "g006",
+    "sha256": "02ad7e0935f6274fe01d0df76623bdeb8e1ef12cf6d06bda8d594cfd0739df6c",
+    "candidates": [
+      81
+    ]
+  },
+  {
+    "index": 29,
+    "url": "https://s22.q4cdn.com/663006916/files/doc_earnings/2024/q4/generic/AHIP-Q4-2024-FS-FINAL.pdf",
+    "status": "screened",
+    "sha256": "b783012b2a350bf77497b8e686cd350afdeac7ca28dce22971e8affa06563714",
+    "candidates": []
+  },
+  {
+    "index": 30,
+    "url": "https://s29.q4cdn.com/397220757/files/doc_financials/2024/ar/2024-annual-report.pdf",
+    "status": "screened",
+    "sha256": "d6935d121cc687d15770504af8ea3f61f6ab1085af85e6666c3ad2cd172681df",
+    "candidates": []
+  },
+  {
+    "index": 31,
+    "url": "https://s201.q4cdn.com/151652287/files/doc_financials/2024/q4/783bb640-98c3-461b-9f93-be48147835bd.pdf",
+    "status": "screened",
+    "sha256": "5288a5bdf0df1a901ee25ad84cd4fce1c0cbaf82bf9a2ffa31db82ac122b9dca",
+    "candidates": []
+  },
+  {
+    "index": 32,
+    "url": "https://s29.q4cdn.com/580102441/files/doc_downloads/2024/2023-ANNUAL-REPORT-ON-FORM-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "cf2b15d68cfa70de375d9490b40de6007cfc224aa48f9d694d93719f9df7071f",
+    "candidates": []
+  },
+  {
+    "index": 33,
+    "url": "https://s25.q4cdn.com/253745149/files/doc_financials/2024/ar/AQN-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "aac8edf263b00f1436db08bafb1b184e2f2216433ca8e65e126a35be89b87d22",
+    "candidates": []
+  },
+  {
+    "index": 34,
+    "url": "https://s26.q4cdn.com/361830528/files/doc_financials/2024/ar/25_WPAnnualReport_FINAL.pdf",
+    "status": "size"
+  },
+  {
+    "index": 35,
+    "url": "https://s24.q4cdn.com/601515617/files/doc_financials/2025/q4/PSEG_2025_10-K.pdf",
+    "status": "screened",
+    "sha256": "5b0af3f7754be90f363fd0d33dc6566e9ed3b7b95d27c6e3602ab69e065c10ee",
+    "candidates": []
+  },
+  {
+    "index": 36,
+    "url": "https://s29.q4cdn.com/254994371/files/doc_financials/2023/ar/Excelerate-Energy-2023-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "37e97cffa42ea9de8d8902e6cb40f55290f8708064c5ee4a968d2099ff6f4c49",
+    "candidates": []
+  },
+  {
+    "index": 37,
+    "url": "https://s201.q4cdn.com/991130938/files/doc_financials/2024/ar/Alliant-Energy-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "fac4ac33c8a752454dffeae3930dbac9db7852e5c1cea49ef36621c2460c42e2",
+    "candidates": []
+  },
+  {
+    "index": 38,
+    "url": "https://s26.q4cdn.com/276724132/files/doc_financials/2024/ar/ESRT-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "b81953f240e7725ce5820ba47408b1bd3572cd56c9a69683cb9c5fc079873cbd",
+    "candidates": []
+  },
+  {
+    "index": 39,
+    "url": "https://s202.q4cdn.com/720262527/files/doc_financials/2024/ar/2024-Annual-Report-Digital-Upload-with-Hyperlinks-Final.pdf",
+    "status": "screened",
+    "sha256": "1b479355c0c4177599e380847e5a30ca3729b42b614e0ca4b46df775403474d9",
+    "candidates": []
+  },
+  {
+    "index": 40,
+    "url": "https://s26.q4cdn.com/937656400/files/doc_financials/2025/ar/NXRT-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "1b6f8c9d90e01109124cf4bc5c93f90368d7a134030cef7e708eee4470b41b35",
+    "candidates": []
+  },
+  {
+    "index": 41,
+    "url": "https://s29.q4cdn.com/666248138/files/doc_financials/2024/ar/NXDT-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "338d80bf0012a43adba2620446a13b479b756990468ca2aa961d4224c926f246",
+    "candidates": []
+  },
+  {
+    "index": 42,
+    "url": "https://s29.q4cdn.com/106493612/files/doc_financials/2025/ar/68282059-1423-46fc-843d-d7455d9bc13a.pdf",
+    "status": "http"
+  },
+  {
+    "index": 43,
+    "url": "https://s29.q4cdn.com/654642337/files/doc_financials/2024/q4/d8513e2a-deb0-428b-9d73-e3f1f0230815.pdf",
+    "status": "screened",
+    "sha256": "286549c5deb768db94c91a319f326305ac8164836a0c512fad580142224e6a20",
+    "candidates": []
+  },
+  {
+    "index": 44,
+    "url": "https://s201.q4cdn.com/731530531/files/doc_financials/2024/q4/b6622695-13c2-4ccb-940d-2e97aa250749.pdf",
+    "status": "http"
+  },
+  {
+    "index": 45,
+    "url": "https://s26.q4cdn.com/430970461/files/doc_downloads/2024/INREIT-2023-Letter-and-10-K.pdf",
+    "status": "size"
+  },
+  {
+    "index": 46,
+    "url": "https://s203.q4cdn.com/488215793/files/doc_financials/2025/ar/ESS-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "67151ded36a447c2645b1e7169859c3e648def441df8ae9c17adbf790b59a23b",
+    "candidates": []
+  },
+  {
+    "index": 47,
+    "url": "https://s28.q4cdn.com/436860179/files/doc_financials/2024/q4/447c3fff-d3fb-495d-8350-176cd501a825.pdf",
+    "status": "http"
+  },
+  {
+    "index": 48,
+    "url": "https://s25.q4cdn.com/382507959/files/doc_financials/2024/ar/GETTY-AR_FULLBOOK_FINAL.pdf",
+    "status": "screened",
+    "sha256": "a56e09e80077afb3a635175078e7fd8227e1acae150bb048eabae90d407b2569",
+    "candidates": []
+  },
+  {
+    "index": 49,
+    "url": "https://s1.q4cdn.com/569464730/files/doc_financials/2024/ar/JBG-SMITH-PROPERTIES-2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 50,
+    "url": "https://s1.q4cdn.com/944058265/files/doc_financials/2024/ar/441211-1_3_Kimco-AR_WR.pdf",
+    "status": "size"
+  },
+  {
+    "index": 51,
+    "url": "https://s26.q4cdn.com/181960333/files/doc_financials/2024/ar/2024-Annual-Report_FINAL_Bookmarked.pdf",
+    "status": "http"
+  },
+  {
+    "index": 52,
+    "url": "https://s1.q4cdn.com/804068839/files/doc_financials/2024/q4/4e0b304f-778d-4108-8cc2-92988ea8111f.pdf",
+    "status": "screened",
+    "sha256": "d132c8ac3831e5376ba1eb838a94ffccabfd26e8f068e9d519ab956634d7ee38",
+    "candidates": []
+  },
+  {
+    "index": 53,
+    "url": "https://s27.q4cdn.com/967803437/files/doc_financials/2023/ar/pfs020_provident_2023-annual-report_web.pdf",
+    "status": "screened",
+    "sha256": "e479009be0cf6f73f516dcd90257de3126fc4f26ef15c3a17f6e1e33d28545d7",
+    "candidates": []
+  },
+  {
+    "index": 54,
+    "url": "https://s26.q4cdn.com/698820489/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+    "status": "screened",
+    "sha256": "aa2efc0ea8348cece941fd58888096b6f88ed37cd04aa115103f778247c4e0c5",
+    "candidates": []
+  },
+  {
+    "index": 55,
+    "url": "https://s203.q4cdn.com/604376073/files/doc_financials/2024/ar/BHFSCorp_2024_AR_10K_web.pdf",
+    "status": "size"
+  },
+  {
+    "index": 56,
+    "url": "https://s205.q4cdn.com/624760726/files/doc_financials/2024/ar/PMT-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "f74a8f8623a459031758fe5bd980ef5fbce34fd7a66788d932a88694a840abe6",
+    "candidates": []
+  },
+  {
+    "index": 57,
+    "url": "https://s206.q4cdn.com/753243645/files/doc_financials/2024/ar/2024AnnualReport_FINAL.pdf",
+    "status": "size"
+  },
+  {
+    "index": 58,
+    "url": "https://s23.q4cdn.com/311307479/files/doc_financials/2024/ar/TPG-RE-FINANCE-TRUST-INC-_10K_2025_V1.pdf",
+    "status": "screened",
+    "sha256": "03a5c9814b7ec204d619cca188a7c2a44b9f31d6deb7e3d2678d05e1b2294558",
+    "candidates": []
+  },
+  {
+    "index": 59,
+    "url": "https://s205.q4cdn.com/829062348/files/doc_financials/2024/ar/E-Final-Annual_Report_3-2025.pdf",
+    "status": "http"
+  },
+  {
+    "index": 60,
+    "url": "https://s201.q4cdn.com/230652881/files/doc_financials/2025/ar/PMT-2025-Annual-Report-FINAL.pdf",
+    "status": "http"
+  },
+  {
+    "index": 61,
+    "url": "https://s1.q4cdn.com/782518948/files/doc_downloads/2025/ffg-2024-annual-report-web.pdf",
+    "status": "screened",
+    "sha256": "5338ddf8fae032fd45baf02e932d0b5682097bbc38f407bf262fa6a6a2419991",
+    "candidates": []
+  },
+  {
+    "index": 62,
+    "url": "https://s1.q4cdn.com/102242684/files/doc_downloads/2025/Annual-Report-on-Form-10-K.pdf",
+    "status": "http"
+  },
+  {
+    "index": 63,
+    "url": "https://s201.q4cdn.com/901139502/files/doc_financials/2024/q4/7abb4b07-575b-4f15-97a0-6a4febd5de25.pdf",
+    "status": "screened",
+    "sha256": "7c22443a9330d96605c829319ec82d6f353b663aaa888290b1ce076c3cf54f17",
+    "candidates": []
+  },
+  {
+    "index": 64,
+    "url": "https://s25.q4cdn.com/663819903/files/doc_downloads/2024/2023-bok-financial-corporation-annual-report.pdf",
+    "status": "http"
+  },
+  {
+    "index": 65,
+    "url": "https://s22.q4cdn.com/794586023/files/doc_financials/2024/ar/STWD-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "b265fcfa71da47938857e419ece093a9056dee94f6061ef751b033de376473aa",
+    "candidates": []
+  },
+  {
+    "index": 66,
+    "url": "https://s201.q4cdn.com/793791972/files/doc_financials/2024/ar/2024-AR.pdf",
+    "status": "size"
+  },
+  {
+    "index": 67,
+    "url": "https://s202.q4cdn.com/853609783/files/doc_financials/2025/ar/2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "4a4c01da1bbe38e8a3104bd1de396d1b4ed0e9d0b3719ce9c39dba9aea953e98",
+    "candidates": []
+  },
+  {
+    "index": 68,
+    "url": "https://s204.q4cdn.com/332108499/files/doc_financials/2024/ar/2024_annual_report.pdf",
+    "status": "screened",
+    "sha256": "9ce6fc2a1608588ce9264a616d9fbd84f2fffe53446d10e0598f2c504f71bdf2",
+    "candidates": []
+  },
+  {
+    "index": 69,
+    "url": "https://s29.q4cdn.com/435878511/files/doc_financials/2024/ar/MRNA010_AR_WEB_FULL.pdf",
+    "status": "screened",
+    "sha256": "2347835006ac22d5cd9b74683568893431149071740e81ff17603504ff70c1a5",
+    "candidates": []
+  },
+  {
+    "index": 70,
+    "url": "https://s28.q4cdn.com/125951340/files/doc_financials/2024/ar/2024-QIAGEN-Annual-Report-Glossy-Final.pdf",
+    "status": "size"
+  },
+  {
+    "index": 71,
+    "url": "https://s23.q4cdn.com/406380394/files/doc_financials/2024/ar/GoDaddy-2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 72,
+    "url": "https://s29.q4cdn.com/560491837/files/doc_downloads/2025/C-W-2024-Annual-Report-Final.pdf",
+    "status": "screened",
+    "selected": "g008",
+    "sha256": "23065df9cac2809f4d56cae28de1cab1a4897deb6e96b2b70513db10506936e3",
+    "candidates": [
+      41,
+      49
+    ]
+  },
+  {
+    "index": 73,
+    "url": "https://s205.q4cdn.com/916135447/files/doc_financials/2024/ar/servicenow-annual-report-2024.pdf",
+    "status": "screened",
+    "sha256": "7022cf7db0d2338f88d573d6cdfa82b03b746af284fa46dd68395243afcd6ab2",
+    "candidates": []
+  },
+  {
+    "index": 74,
+    "url": "https://s21.q4cdn.com/507868397/files/doc_financials/2024/ar/0001609151-25-000042.pdf",
+    "status": "screened",
+    "sha256": "7d5b594f779634dc1c9f0281a2b2276c3d73d284fe6bf1d37efbdee47de7b50e",
+    "candidates": []
+  },
+  {
+    "index": 75,
+    "url": "https://s21.q4cdn.com/672210836/files/doc_financials/2023/ar/annual-report-2023.pdf",
+    "status": "screened",
+    "sha256": "aff0aa7fce686760005dc9bb30c9bb2795e5ed3cde9746c27ffd41ed56059aa8",
+    "candidates": []
+  },
+  {
+    "index": 76,
+    "url": "https://s22.q4cdn.com/805855654/files/doc_financials/2024/ar/Assurant-2024-Annual-Report_ADA-for-Online_04-01-25.pdf",
+    "status": "http"
+  },
+  {
+    "index": 77,
+    "url": "https://s21.q4cdn.com/109490932/files/doc_financials/2024/ar/23994ba1-e763-4b3b-9ea1-f000a4b5f738.pdf",
+    "status": "size"
+  },
+  {
+    "index": 78,
+    "url": "https://s24.q4cdn.com/589059658/files/doc_financials/2024/ar/2024-Annual-Report-_-FINAL.pdf",
+    "status": "size"
+  },
+  {
+    "index": 79,
+    "url": "https://s205.q4cdn.com/856112109/files/doc_financials/2024/ar/Annual-Report-2024-Updated-Final.pdf",
+    "status": "screened",
+    "sha256": "80093a928c80b976d0841f8768a141958dc9b2364178905a59993df074b98fa4",
+    "candidates": []
+  },
+  {
+    "index": 80,
+    "url": "https://s26.q4cdn.com/750150140/files/doc_financials/2024/ar/American-Water-2024-Annual-Report.pdf",
+    "status": "screened",
+    "selected": "g007",
+    "sha256": "14c7fd9dd7057165004c402123f0527a29fd4fb51044a71cfd82b5349bb0bfdd",
+    "candidates": [
+      114
+    ]
+  },
+  {
+    "index": 81,
+    "url": "https://s25.q4cdn.com/722218489/files/doc_financials/2024/ar/2024-TEL-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "d1e141e737864c12d1d2a5518b2b517b93411b13d2842d8acd3f4f1c47de9b42",
+    "candidates": []
+  },
+  {
+    "index": 82,
+    "url": "https://s21.q4cdn.com/241001792/files/doc_financials/2024/q4/Ex-99-3_Annual-Report_FY2024-Website.pdf",
+    "status": "size"
+  },
+  {
+    "index": 83,
+    "url": "https://s206.q4cdn.com/111183019/files/doc_financials/2024/ar/Textron-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "06fefc4d49277e3c7f521c1e1c089b7ff78e19d7467f14a03ef45f43e6b88520",
+    "candidates": []
+  },
+  {
+    "index": 84,
+    "url": "https://s25.q4cdn.com/550667411/files/doc_financials/2025/ar/Ciena-2025-Annual-Report1.pdf",
+    "status": "size"
+  },
+  {
+    "index": 85,
+    "url": "https://s203.q4cdn.com/620628704/files/doc_downloads/2025/Zoetis-2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 86,
+    "url": "https://s205.q4cdn.com/224494602/files/doc_financials/2024/ar/0001140361-25-016454.pdf",
+    "status": "screened",
+    "sha256": "3c11dc522348ed6177a04eadf919b75d77d8a777e612354505ff7eff6d1f9143",
+    "candidates": []
+  },
+  {
+    "index": 87,
+    "url": "https://s203.q4cdn.com/846063244/files/doc_financials/2024/ar/8296d5ce-322b-4f77-bd76-5d07c4bf2087.pdf",
+    "status": "http"
+  },
+  {
+    "index": 88,
+    "url": "https://s22.q4cdn.com/186279204/files/doc_financials/2024/ar/351eb451-4735-4dcf-83f9-6f8e6b9b8296.pdf",
+    "status": "screened",
+    "sha256": "88089fcc798d271849d611278b246144f5b6063d2d37ded45433d2845b6d7c4c",
+    "candidates": []
+  },
+  {
+    "index": 89,
+    "url": "https://s21.q4cdn.com/142896768/files/doc_financials/2024/q4/MIRM-10K-Q4-2024.pdf",
+    "status": "screened",
+    "sha256": "91c0d852e1b6bebd1148fb4032ee7e3f69a2c3a5bb764f437970ee8ab30cc42e",
+    "candidates": []
+  },
+  {
+    "index": 90,
+    "url": "https://s206.q4cdn.com/479690122/files/doc_financials/2024/ar/0001641172-25-000926-1.pdf",
+    "status": "screened",
+    "sha256": "e81394c063830a428230e2d3949b0d6f24d66f181b7caba9adf86faa952d578d",
+    "candidates": []
+  }
+]

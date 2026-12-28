@@ -82,7 +82,24 @@ class Paper:
             a < x and abs(b - y) <= max(h, c)
             for a, b, c in (ledger.point(self.words[i]) for i in text or label)
         ):
-            return "label_body"
+            # Some leaders occupy their own full line directly below the description.
+            mark = label[-1] if label else None
+            if mark is None or not text:
+                return "label_body"
+            top = self.which[mark]
+            end = self.words[mark]
+            if (
+                len(end["text"]) < 6
+                or set(end["text"]) != {"."}
+                or top != self.which[ids[0]]
+                or self.place[mark] != 0
+                or self.which[text[-1]] + 1 != top
+                or self.lines[top - 1][-1].i != text[-1]
+                or abs(self.lines[top - 1][0].left - self.lines[top][0].left)
+                > self.lines[top][0].em
+                or y - self.lines[top - 1][-1].y > 2 * self.lines[top][0].em
+            ):
+                return "label_body"
         # A narrow figure can be centered far from its detached opening parenthesis.
         # Inspect immediate physical neighbors, preserving original numeric spelling.
         if len({self.which[i] for i in ids}) != 1:
@@ -138,7 +155,9 @@ def audit(doc, report, h):
                 following = grouped[t["page"] + 1]
                 if (
                     not following
-                    or following[0]["columns"] != t["columns"]
+                    or [ledger.annual(g) for g in following[0]["columns"]]
+                    != [ledger.annual(g) for g in t["columns"]]
+                    or not sheet(t["page"] + 1).year_row(following[0])
                     or t.get("next_heading") != [t["page"] + 1, following[0]["header_word_ids"]]
                 ):
                     flags.append("unbound_bracket")

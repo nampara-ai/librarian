@@ -1,0 +1,50 @@
+{
+  "pages": {
+    "g005": {
+      "dash": 8,
+      "exact_equations": 15,
+      "negative": 62,
+      "neighbor_swaps": 276,
+      "same_label_swaps": 0,
+      "separate_long_runs": 0,
+      "signed": 133
+    },
+    "g006": {
+      "dash": 3,
+      "exact_equations": 11,
+      "negative": 48,
+      "neighbor_swaps": 204,
+      "printed_residuals": 4,
+      "same_label_swaps": 0,
+      "separate_long_runs": 0,
+      "signed": 102
+    },
+    "g007": {
+      "dash": 11,
+      "exact_equations": 15,
+      "negative": 42,
+      "neighbor_swaps": 210,
+      "same_label_swaps": 0,
+      "separate_long_runs": 0,
+      "signed": 97
+    },
+    "g008": {
+      "dash": 1,
+      "exact_equations": 4,
+      "negative": 13,
+      "neighbor_swaps": 52,
+      "same_label_swaps": 0,
+      "separate_long_runs": 14,
+      "signed": 27
+    }
+  },
+  "total": {
+    "dash": 23,
+    "exact_equations": 45,
+    "negative": 165,
+    "neighbor_swaps": 742,
+    "printed_residuals": 4,
+    "separate_long_runs": 14,
+    "signed": 359
+  }
+}

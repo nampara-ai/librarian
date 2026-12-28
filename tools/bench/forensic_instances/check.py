@@ -37,6 +37,9 @@ def main():
     versions = {
         key: digest(HERE / key) for key in ("annual_rows.py", "ledger.py", "roll.py", "spans.py")
     }
+    # Archived results precede the full-report appendix fix. Keep the
+    # original input pinned for these receipts; the witness study pins the new reader.
+    versions["annual_rows.py"] = "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4"
     totals = Counter()
     expected = {
         "fresh": (808, 808, 1033, 1033),

@@ -511,7 +511,9 @@ def closure(groups, explicit, grids, pages, claimed, stats):
             continue
         before = groups[pn - 1][-1]
         t = batch[0]
-        if before["id"] not in explicit:
+        # Appendix candidates acquire an ID during final projection.
+        # They cannot supply independently confirmed periods for another page.
+        if before.get("id") not in explicit:
             continue
         e0 = lanes(before, grids[pn - 1][2])
         e1 = lanes(t, grids[pn][2])
