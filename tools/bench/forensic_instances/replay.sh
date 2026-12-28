@@ -2,8 +2,8 @@
 # Drive the ordinary native parser and records executable on one independent panel.
 set -euo pipefail
 umask 077
-[[ $# == 6 ]] || { echo "Usage: bash replay.sh {fresh|pages} SOURCE NEW_DIRECTORY PARSER PDFIUM RECORDS" >&2; exit 2; }
-case "$1" in fresh|pages) ;; *) exit 2;; esac
+[[ $# == 6 ]] || { echo "Usage: bash replay.sh {fresh|pages|replication|parallel} SOURCE NEW_DIRECTORY PARSER PDFIUM RECORDS" >&2; exit 2; }
+case "$1" in fresh|pages|replication|parallel) ;; *) exit 2;; esac
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 arb="$here/../forensic_arbiter"
 study=$1
@@ -19,7 +19,7 @@ def sha(p):
         return hashlib.file_digest(f,'sha256').hexdigest()
 tools=dict(zip(('parser','pdfium','records'),map(sha,sys.argv[1:4]),strict=True))
 here,arb=map(Path,sys.argv[4:])
-for path in [here/'score.py',here/'ledger.py',here/'spans.py',arb/'run.py',arb/'certify.py']:
+for path in [here/'score.py',here/'ledger.py',here/'spans.py',here/'annual_rows.py',here/'roll.py',arb/'run.py',arb/'certify.py']:
     tools[path.name]=sha(path)
 print(json.dumps(tools,sort_keys=True))
 PY

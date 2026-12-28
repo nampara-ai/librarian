@@ -173,7 +173,7 @@ def grade(reference, anchors, words, rows):
 
 
 def evaluate(study, root, layouts, result):
-    private = study in ("fresh", "pages")
+    private = study in ("fresh", "pages", "replication", "parallel")
     folder = ("instance_" if private else "arb_") + study
     manifest = json.loads((ROOT / folder / "inputs.json").read_bytes())
     key = json.loads((root / "truth.json").read_bytes())
@@ -198,7 +198,7 @@ def evaluate(study, root, layouts, result):
         require(index == ledger.build(doc, report, h), "Altered occurrence evidence")
         for page in doc["pages"]:
             pn = page["number"]
-            ident = f"{name}@{pn}" if study == "pages" else name
+            ident = f"{name}@{pn}" if study in ("pages", "parallel") else name
             require(
                 ident in key
                 and ident not in manifest_seen
@@ -209,7 +209,7 @@ def evaluate(study, root, layouts, result):
             claims = [r for r in index["rows"] if r["page"] == pn]
             stats = grade(key[ident], anchors[ident] if private else None, page["words"], claims)
             totals["total"].update(stats)
-            if study == "pages":
+            if study in ("pages", "parallel"):
                 totals["opening" if pn == 1 else "continuation"].update(stats)
     require(
         key.keys() == manifest_seen and result_hash.hexdigest() == receipt["index"],
@@ -228,7 +228,18 @@ def evaluate(study, root, layouts, result):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "study", choices=["fresh", "pages", "fiscal", "hard", "repeat", "close", "locked"]
+        "study",
+        choices=[
+            "fresh",
+            "pages",
+            "replication",
+            "parallel",
+            "fiscal",
+            "hard",
+            "repeat",
+            "close",
+            "locked",
+        ],
     )
     for key in ("root", "layouts", "result"):
         p.add_argument(key, type=Path)

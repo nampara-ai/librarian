@@ -17,6 +17,8 @@ from statistics import median
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "forensic_arbiter"))
+import annual_rows  # noqa: E402
+import roll  # noqa: E402
 import spans  # noqa: E402
 from evidence import bridge  # noqa: E402
 
@@ -192,10 +194,15 @@ def addresses(doc, report):
 
 def lookup(ledger, label, *, row_address=None):
     """Require unique row identity. Return its complete upstream review context."""
+
+    def account(s):
+        return "".join(c for c in norm(s) if c.isalnum())
+
     matches = [
         r
         for r in ledger["rows"]
-        if norm(r["label"]) == norm(label) and (row_address is None or r["address"] == row_address)
+        if account(r["label"]) == account(label)
+        and (row_address is None or r["address"] == row_address)
     ]
     if len(matches) != 1:
         raise ValueError("Missing or ambiguous account. Supply a unique printed address.")
@@ -313,6 +320,8 @@ def build(doc, report, layout_digest):
         page = pages[pn]
         words = page["words"]
         meta = tables[t["id"]]
+        if "page_subtotal" in t:
+            meta["page_subtotal"] = t["page_subtotal"]
         local = caption(page, t)
         if local:
             meta["period_stub"] = reader.bound(page, local)
@@ -352,6 +361,7 @@ def project(layouts, pdfs, checked, out):
         report = json.loads(raw)
         reader.verified(doc, report)
         result = spans.adjust(doc, report, stats)
+        result = annual_rows.adjust(doc, result, stats)
         ledger = build(doc, result, h)
         for folder, data in ((revised, wire(result)), (index, wire(ledger))):
             (folder / (name + ".json")).write_bytes(data)
@@ -378,7 +388,15 @@ def project(layouts, pdfs, checked, out):
         prior=before.hexdigest(),
         current=after.hexdigest(),
         index=assembled.hexdigest(),
-        code={p.name: reader.sha(p) for p in (Path(__file__), Path(spans.__file__))},
+        code={
+            p.name: reader.sha(p)
+            for p in (
+                Path(__file__),
+                Path(spans.__file__),
+                Path(annual_rows.__file__),
+                Path(roll.__file__),
+            )
+        },
     )
     (out / "receipt.json").write_bytes(wire(report))
     return report
