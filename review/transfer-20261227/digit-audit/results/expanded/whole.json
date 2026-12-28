@@ -1,0 +1,18 @@
+{
+  "full": {
+    "changed": 1752,
+    "consistent_with_clean_reference": 1654,
+    "flags": 1654,
+    "reference_digits": 1752
+  },
+  "original": {
+    "changed": 0,
+    "reference_digits": 1752
+  },
+  "partial": {
+    "changed": 328,
+    "consistent_with_clean_reference": 326,
+    "flags": 326,
+    "reference_digits": 1752
+  }
+}

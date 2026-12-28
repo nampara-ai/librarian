@@ -1,0 +1,494 @@
+{
+  "additional_raw_cells": {
+    "any_comma_present": 1,
+    "both_parentheses_present": 0,
+    "expected_grouping_comma": 23,
+    "expected_parentheses": 11,
+    "malformed": 20,
+    "unreadable": 36
+  },
+  "default": {
+    "files": {
+      "aa-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 0,
+          "complete_digit_strings": 0,
+          "expected_digits": 32,
+          "flags_inside": 0
+        },
+        "coverage": {
+          "decisive": 1,
+          "documents": 1,
+          "flagged": 0,
+          "flagged_documents": 0,
+          "flagged_pages": 0,
+          "native_digits": 108,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 93,
+          "skipped_pages": 0
+        }
+      },
+      "ame-2026-08-11_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 2,
+          "expected_digits": 52,
+          "flags_inside": 41
+        },
+        "coverage": {
+          "decisive": 138,
+          "documents": 1,
+          "flagged": 137,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 144,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 144,
+          "skipped_pages": 0
+        }
+      },
+      "con-2026-08-14_page1": {
+        "counts": {
+          "cells": 10,
+          "cells_with_flag": 10,
+          "complete_digit_strings": 0,
+          "expected_digits": 69,
+          "flags_inside": 24
+        },
+        "coverage": {
+          "decisive": 201,
+          "documents": 1,
+          "flagged": 201,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 264,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 264,
+          "skipped_pages": 0
+        }
+      },
+      "condensed-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 4,
+          "complete_digit_strings": 0,
+          "expected_digits": 32,
+          "flags_inside": 5,
+          "parenthesized": 4,
+          "parenthesized_digit_matches": 0
+        },
+        "coverage": {
+          "decisive": 68,
+          "documents": 1,
+          "flagged": 68,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 84,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 84,
+          "skipped_pages": 0
+        }
+      },
+      "debt-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 0,
+          "expected_digits": 45,
+          "flags_inside": 25,
+          "parenthesized": 2,
+          "parenthesized_digit_matches": 0
+        },
+        "coverage": {
+          "decisive": 127,
+          "documents": 1,
+          "flagged": 125,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 133,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 133,
+          "skipped_pages": 0
+        }
+      },
+      "fr-2026-08-13_page1": {
+        "counts": {
+          "cells": 22,
+          "cells_with_flag": 15,
+          "complete_digit_strings": 0,
+          "expected_digits": 65,
+          "flags_inside": 19,
+          "parenthesized": 7,
+          "parenthesized_digit_matches": 0
+        },
+        "coverage": {
+          "decisive": 34,
+          "documents": 1,
+          "flagged": 32,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 51,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 51,
+          "skipped_pages": 0
+        }
+      },
+      "lshape-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 0,
+          "complete_digit_strings": 0,
+          "expected_digits": 45,
+          "flags_inside": 0
+        },
+        "coverage": {
+          "decisive": 0,
+          "documents": 1,
+          "flagged": 0,
+          "flagged_documents": 0,
+          "flagged_pages": 0,
+          "native_digits": 148,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 90,
+          "skipped_pages": 0
+        }
+      },
+      "per-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 0,
+          "complete_digit_strings": 0,
+          "expected_digits": 31,
+          "flags_inside": 0,
+          "parenthesized": 5,
+          "parenthesized_digit_matches": 0
+        },
+        "coverage": {
+          "decisive": 0,
+          "documents": 1,
+          "flagged": 0,
+          "flagged_documents": 0,
+          "flagged_pages": 0,
+          "native_digits": 119,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 98,
+          "skipped_pages": 0
+        }
+      },
+      "revolut2-2026-08-14_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 0,
+          "complete_digit_strings": 0,
+          "expected_digits": 8,
+          "flags_inside": 0
+        },
+        "coverage": {
+          "decisive": 209,
+          "documents": 1,
+          "flagged": 209,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 957,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 842,
+          "skipped_pages": 0
+        }
+      },
+      "thd-2026-08-14_page1": {
+        "counts": {
+          "cells": 10,
+          "cells_with_flag": 7,
+          "complete_digit_strings": 2,
+          "expected_digits": 19,
+          "flags_inside": 7
+        },
+        "coverage": {
+          "decisive": 45,
+          "documents": 1,
+          "flagged": 44,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 72,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 72,
+          "skipped_pages": 0
+        }
+      }
+    },
+    "totals": {
+      "additional": {
+        "cells": 56,
+        "cells_with_flag": 20,
+        "complete_digit_strings": 2,
+        "expected_digits": 245,
+        "flags_inside": 71,
+        "parenthesized": 11,
+        "parenthesized_digit_matches": 0
+      },
+      "prior": {
+        "cells": 42,
+        "cells_with_flag": 32,
+        "complete_digit_strings": 2,
+        "expected_digits": 153,
+        "flags_inside": 50,
+        "parenthesized": 7,
+        "parenthesized_digit_matches": 0
+      }
+    }
+  },
+  "shifted": {
+    "files": {
+      "aa-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 8,
+          "expected_digits": 32,
+          "flags_inside": 32
+        },
+        "coverage": {
+          "decisive": 778,
+          "documents": 1,
+          "flagged": 699,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 108,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1585,
+          "skipped_pages": 0
+        }
+      },
+      "ame-2026-08-11_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 8,
+          "expected_digits": 52,
+          "flags_inside": 52
+        },
+        "coverage": {
+          "decisive": 520,
+          "documents": 1,
+          "flagged": 213,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 144,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1705,
+          "skipped_pages": 0
+        }
+      },
+      "con-2026-08-14_page1": {
+        "counts": {
+          "cells": 10,
+          "cells_with_flag": 10,
+          "complete_digit_strings": 5,
+          "expected_digits": 69,
+          "flags_inside": 62
+        },
+        "coverage": {
+          "decisive": 1088,
+          "documents": 1,
+          "flagged": 666,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 264,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 2122,
+          "skipped_pages": 0
+        }
+      },
+      "condensed-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 4,
+          "expected_digits": 32,
+          "flags_inside": 28,
+          "parenthesized": 4,
+          "parenthesized_digit_matches": 2
+        },
+        "coverage": {
+          "decisive": 933,
+          "documents": 1,
+          "flagged": 404,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 84,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1756,
+          "skipped_pages": 0
+        }
+      },
+      "debt-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 8,
+          "expected_digits": 45,
+          "flags_inside": 45,
+          "parenthesized": 2,
+          "parenthesized_digit_matches": 2
+        },
+        "coverage": {
+          "decisive": 868,
+          "documents": 1,
+          "flagged": 278,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 133,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 3053,
+          "skipped_pages": 0
+        }
+      },
+      "fr-2026-08-13_page1": {
+        "counts": {
+          "cells": 22,
+          "cells_with_flag": 22,
+          "complete_digit_strings": 15,
+          "expected_digits": 65,
+          "flags_inside": 56,
+          "parenthesized": 7,
+          "parenthesized_digit_matches": 5
+        },
+        "coverage": {
+          "decisive": 449,
+          "documents": 1,
+          "flagged": 109,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 51,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1893,
+          "skipped_pages": 0
+        }
+      },
+      "lshape-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 8,
+          "expected_digits": 45,
+          "flags_inside": 45
+        },
+        "coverage": {
+          "decisive": 964,
+          "documents": 1,
+          "flagged": 792,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 148,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1994,
+          "skipped_pages": 0
+        }
+      },
+      "per-2026-08-13_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 5,
+          "expected_digits": 31,
+          "flags_inside": 28,
+          "parenthesized": 5,
+          "parenthesized_digit_matches": 3
+        },
+        "coverage": {
+          "decisive": 822,
+          "documents": 1,
+          "flagged": 699,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 119,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1623,
+          "skipped_pages": 0
+        }
+      },
+      "revolut2-2026-08-14_page1": {
+        "counts": {
+          "cells": 8,
+          "cells_with_flag": 8,
+          "complete_digit_strings": 8,
+          "expected_digits": 8,
+          "flags_inside": 8
+        },
+        "coverage": {
+          "decisive": 395,
+          "documents": 1,
+          "flagged": 64,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 957,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 2511,
+          "skipped_pages": 0
+        }
+      },
+      "thd-2026-08-14_page1": {
+        "counts": {
+          "cells": 10,
+          "cells_with_flag": 9,
+          "complete_digit_strings": 7,
+          "expected_digits": 19,
+          "flags_inside": 16
+        },
+        "coverage": {
+          "decisive": 507,
+          "documents": 1,
+          "flagged": 136,
+          "flagged_documents": 1,
+          "flagged_pages": 1,
+          "native_digits": 72,
+          "pages": 1,
+          "private_use": 0,
+          "sampled": 1729,
+          "skipped_pages": 0
+        }
+      }
+    },
+    "totals": {
+      "additional": {
+        "cells": 56,
+        "cells_with_flag": 56,
+        "complete_digit_strings": 49,
+        "expected_digits": 245,
+        "flags_inside": 238,
+        "parenthesized": 11,
+        "parenthesized_digit_matches": 7
+      },
+      "prior": {
+        "cells": 42,
+        "cells_with_flag": 41,
+        "complete_digit_strings": 27,
+        "expected_digits": 153,
+        "flags_inside": 134,
+        "parenthesized": 7,
+        "parenthesized_digit_matches": 5
+      }
+    }
+  }
+}

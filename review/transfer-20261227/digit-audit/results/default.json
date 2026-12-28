@@ -1,0 +1,50 @@
+{
+  "typehold": {
+    "documents": 12,
+    "pages": 12,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "inkoriginal": {
+    "documents": 4,
+    "pages": 4,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "inkpartial": {
+    "documents": 4,
+    "pages": 4,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "inkfull": {
+    "documents": 4,
+    "pages": 4,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "pua_hold": {
+    "documents": 8,
+    "pages": 8,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "shifted_hold": {
+    "documents": 10,
+    "pages": 10,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  }
+}
