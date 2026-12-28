@@ -1,0 +1,10 @@
+{
+  "files": {
+    "PROTOCOL.md": "620cb78099aebdc57b1877ae7f7b05170a6ba9d3fe061f41c1b27e1d760fccb3",
+    "assess.py": "12dbe47cc6833c0d7f71702babb63cb8f29739d86a393fb21f6d5befad5cc48a",
+    "create.py": "e618e65de193f44df636206c3e73735cd36be52b1ede0e7cea9fd2a8f4593269",
+    "run.py": "c0b058f48261d0266eeccb4da67b989e7a068facb878f8f96bb0a81336bf9860",
+    "verify.py": "45f0af9d9f076bafdaa57e92faf040010a1e017d08b519324ff0c591fd871da9"
+  },
+  "truth": "a064975c88b924e5f949112d954805519ae0a9bd39995d9c4e425ffaa85c7fb1"
+}
