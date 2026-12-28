@@ -454,7 +454,7 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
 pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
     // Symbol and dingbat fonts map their bullets into the private-use area.
-    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}');
+    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}');
     let marker_end = if symbol || "•◦▪▫‣⁃●○■□–—-*·➢►▶✓✔❖◆◇➤☐☑☒".contains(first)
     {
         first.len_utf8()

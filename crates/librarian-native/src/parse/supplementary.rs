@@ -33,6 +33,18 @@ pub(super) fn same_glyph(
     Some(scalar)
 }
 
+/// Word stores some letters of a formula twice for one drawing.
+pub(super) fn again(chars: &PdfPageTextChars<'_>, first: &PdfPageTextChar<'_>) -> bool {
+    let same = |unit: usize| {
+        let before = chars.get(first.index().checked_sub(2)? + unit).ok()?;
+        let here = chars.get(first.index() + unit).ok()?;
+        let area = |unit: &PdfPageTextChar<'_>| unit.tight_bounds().ok();
+        let equal = before.unicode_value() == here.unicode_value();
+        Some(equal && area(&before)? == area(&here)?)
+    };
+    same(0) == Some(true) && same(1) == Some(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::pair;

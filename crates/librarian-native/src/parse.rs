@@ -2337,6 +2337,9 @@ fn mine_with(
                 c
             } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
                 consumed_until = character.index() + 2;
+                if supplementary::again(&chars, &character) {
+                    continue;
+                }
                 c
             } else {
                 '\0'
