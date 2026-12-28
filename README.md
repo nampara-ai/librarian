@@ -423,6 +423,8 @@ Recovery under a shared units exception requires distinct, consecutive year colu
 
 **Printed heading groups.** When the same sequence of distinct labels repeats, a centered heading can name each whole group. The reader checks whether the printed words fit one title and keeps separate years apart. It can also separate a pair of names printed above aligned amounts and percentages. Inspect the resulting `columns[].path` and follow `header_cells` back to the print.
 
+**Table headings on separate lines.** A predicted row can hold the second line of every column name. The reader checks ink alignment, the separation before the amounts and two rows of figures before joining those labels. For a wide comparison heading, independent printed rules and repeated period labels beneath them can support splitting a single proposed cell. The original text order, periods and amounts stay visible.
+
 **Forms with a transaction grid.** A page can show several labelled answers immediately above a ruled record. When the page model combines them, the reader checks the separate form region, visible text, printed lines and alignment of the column labels. It can restore the record and a printed summary beneath it without calculating a value. An uncertain boundary keeps the original reading.
 
 **Labelled fields.** A narrow strip near the top of the page can contain several bold keys followed by their values between two horizontal rules. Each pair stays together in reading order after page headers and table continuations have been resolved. A printed divider, uncertain typography or another reading in an apparent blank can keep the original grid. An empty trailing value is never filled by inference.
