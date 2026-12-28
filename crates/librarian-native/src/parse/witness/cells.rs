@@ -238,8 +238,13 @@ enum Owner {
 
 // Signs are handled exactly once. In particular, a dash between two
 // plausible owners cannot be awarded by the shortest gap alone.
-fn owner(row: &Line, near: &[Line], i: usize, c: char) -> Owner {
+fn owner(row: &Line, near: &[Line], i: usize, c: char, image: &Raster) -> Owner {
     let m = &row.pieces[i];
+    // A horizontal dash can introduce prose or a range. Preserve an
+    // explicit en or em dash as ambiguous, including next to bare numbers.
+    if matches!(row.glyphs[m.start].raw, '\u{2013}' | '\u{2014}') {
+        return Owner::Unresolved;
+    }
     let eligible = |j: usize| {
         let body = &row.pieces[j];
         body.kind == Kind::Body && row.rules[j.min(i)].is_none() && gap(m, body) < 12. * body.cap
@@ -292,9 +297,8 @@ fn owner(row: &Line, near: &[Line], i: usize, c: char) -> Owner {
         // Enclosing rails can also disambiguate an isolated printed sign.
         let low = i.min(j);
         let high = i.max(j);
-        if low > 0
-            && row.rules[low - 1].is_some()
-            && row.rules.get(high).is_some_and(Option::is_some)
+        if edge(row, near, low, image, b.cap, true).is_some_and(|e| e.method == "rule")
+            && edge(row, near, high + 1, image, b.cap, false).is_some_and(|e| e.method == "rule")
         {
             return Owner::Assigned(j, "ruled");
         }
@@ -304,7 +308,23 @@ fn owner(row: &Line, near: &[Line], i: usize, c: char) -> Owner {
         (Some(a), Some(b)) => {
             let ga = gap(m, &row.pieces[a]) / row.pieces[a].cap;
             let gb = gap(m, &row.pieces[b]) / row.pieces[b].cap;
-            if ga > 0.65 && lane(b) && aligned_support(near, row, m, &row.pieces[a]) == 0 {
+            // A previous amount already bearing a leading sign cannot
+            // accept another trailing sign. Require an independently
+            // supported sign lane on the right before resolving the gap.
+            let signed_left = a.checked_sub(1).is_some_and(|k| {
+                let prev = &row.pieces[k];
+                matches!(prev.kind, Kind::Mark('+' | '-'))
+                    && row.rules[k].is_none()
+                    && (gap(prev, &row.pieces[a]) <= 0.65 * row.pieces[a].cap
+                        || (aligned_support(near, row, prev, &row.pieces[a]) > 0
+                            && (k == 0
+                                || row.pieces[k - 1].kind != Kind::Body
+                                || row.rules[k - 1].is_some())))
+            });
+            if ga > 0.65
+                && lane(b)
+                && (signed_left || aligned_support(near, row, m, &row.pieces[a]) == 0)
+            {
                 assign(b)
             } else if ga <= 0.65 && gb > 3. && aligned_support(near, row, m, &row.pieces[b]) == 0 {
                 assign(a)
@@ -341,17 +361,8 @@ fn edge(
     }
     let outer = pos == 0 || pos == row.pieces.len();
     let divider = if outer {
-        let a = if pos == 0 {
-            (high - 12. * cap).max(low)
-        } else {
-            low
-        };
-        let b = if pos == 0 {
-            high
-        } else {
-            (low + 12. * cap).min(high)
-        };
-        rule(image, a, b, row.baseline, cap)
+        // The exterior wall may be far from a left-aligned short value.
+        rule(image, low, high, row.baseline, cap)
     } else {
         row.rules[pos - 1]
     };
@@ -422,6 +433,7 @@ fn horizontal(
 ) -> Edge {
     let limit = image.height as f32 / image.sy;
     let mut margin = 0.6 * cap;
+    let mut search = 4.0 * cap;
     let mut support = 0;
     let anchor = if above { bbox.y } else { bbox.bottom() };
     for line in near {
@@ -437,6 +449,9 @@ fn horizontal(
             } else {
                 p.bbox.y - anchor
             };
+            if gap > 0. {
+                search = search.min(gap);
+            }
             if gap > 0. && gap * 0.5 < margin {
                 margin = gap * 0.5;
                 support = 1;
@@ -447,7 +462,7 @@ fn horizontal(
     let x1 = ((bbox.right() * image.sx) as usize).min(image.width);
     let center = (anchor * image.sy) as i32;
     if x1 >= x0.saturating_add(8) {
-        for step in 1..=(cap * image.sy).ceil() as i32 {
+        for step in 1..=(search * image.sy).ceil() as i32 {
             let y = if above { center - step } else { center + step };
             if y < 3 || y + 3 >= image.height as i32 {
                 break;
@@ -595,8 +610,14 @@ fn assemble(
     if !spelling(&proposed) {
         return None;
     }
-    let top = horizontal(image, near, row, bbox, body.cap, true);
-    let bottom = horizontal(image, near, row, bbox, body.cap, false);
+    // Require a transverse stroke to span the field between known rails.
+    let span = if left.method == "rule" && right.method == "rule" && right.x - left.x > 4. {
+        Rect::from_edges(left.x + 1., bbox.y, right.x - 1., bbox.bottom())
+    } else {
+        bbox
+    };
+    let top = horizontal(image, near, row, span, body.cap, true);
+    let bottom = horizontal(image, near, row, span, body.cap, false);
     let bounds = Rect::from_edges(left.x, top.x, right.x, bottom.x);
     Some(Amount {
         page,
@@ -635,7 +656,7 @@ pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec
             .iter()
             .enumerate()
             .map(|(i, p)| match p.kind {
-                Kind::Mark(c) => Some(owner(row, near, i, c)),
+                Kind::Mark(c) => Some(owner(row, near, i, c, image)),
                 _ => None,
             })
             .collect();
@@ -677,8 +698,25 @@ mod tests {
 
     #[test]
     fn a_divider_overrules_proximity_and_an_open_gap_can_be_ambiguous() {
+        let img = Raster {
+            width: 80,
+            height: 40,
+            stride: 80,
+            pixels: vec![255; 80 * 40],
+            sx: 1.,
+            sy: 1.,
+        };
         let mut row = Line {
-            glyphs: vec![],
+            glyphs: (0..3)
+                .map(|index| Glyph {
+                    index,
+                    raw: '-',
+                    digit: None,
+                    baseline: 20.,
+                    em: 14.,
+                    bbox: Rect::new(28., 12., 4., 2.),
+                })
+                .collect(),
             values: vec![],
             baseline: 20.,
             em: 14.,
@@ -689,11 +727,14 @@ mod tests {
             ],
             rules: vec![None, None],
         };
-        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Unresolved));
+        assert!(matches!(owner(&row, &[], 1, '-', &img), Owner::Unresolved));
         row.rules[0] = Some((27.5, 27.5));
-        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Assigned(2, _)));
+        assert!(matches!(
+            owner(&row, &[], 1, '-', &img),
+            Owner::Assigned(2, _)
+        ));
         row.rules[1] = Some((35., 35.));
-        assert!(matches!(owner(&row, &[], 1, '-'), Owner::Unresolved));
+        assert!(matches!(owner(&row, &[], 1, '-', &img), Owner::Unresolved));
     }
 
     #[test]

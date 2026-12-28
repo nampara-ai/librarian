@@ -1,0 +1,5 @@
+# Repeat transfer lock
+
+Use the same protocol and counters as the [original lock](../PLAN.md). Compare against the previous branch's --amounts option on every group. Also keep the ordinary and shifted readings on the original panel for replay. All first panel outcomes were available before this revision and informed it. The new trials stay separate.
+
+The code changes before this lock widen the search for exterior and horizontal rules, require support for resolving a competing sign when the left entry already has one, and treat explicit en and em dashes as ambiguous. The earlier report with prose dashes is development material. Label collectors disclosed panel sizes and the presence of detached signs, merged regions and open layouts before scoring. They had no detector results from these panels. Count all placements including merged cells, authorship ambiguities and standalone dashes. Test every returned sign against its intended physical cell with a second PDFium binding. Any wrong sign disqualifies automatic use.
