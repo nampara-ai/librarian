@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod blackout;
 mod clip;
 mod covers;
 mod decoding;
@@ -2271,6 +2272,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             });
             covers::repeated(&mut words);
             covers.bars(&page, width, height, &mut words);
+            covers.buried(&page, width, height, &mut words);
         }
         forms::fill(&form, &mut words, || {
             fonts.push(Font {

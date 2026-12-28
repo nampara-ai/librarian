@@ -1,4 +1,4 @@
-use super::{RasterPass, ReadRaster, SaveCrop, decoding, ink, level, raster, rows};
+use super::{RasterPass, ReadRaster, SaveCrop, blackout, decoding, ink, level, raster, rows};
 use anyhow::Result;
 use image::DynamicImage;
 use librarian_core::layout::{self, PageInput, Rect};
@@ -53,9 +53,10 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     let needs_ocr = regions.iter().any(|(_, selected)| *selected);
     let (first, drawn) = (page.next_line(), page.rules.len());
     let boxes: Vec<Rect> = regions.iter().map(|(rect, _)| *rect).collect();
+    let scanned = legacy && needs_ocr && level::scanned(page, &boxes);
     let straight = image
         .as_ref()
-        .filter(|_| legacy && needs_ocr && level::scanned(page, &boxes))
+        .filter(|_| scanned)
         .and_then(level::straighten);
     if let Some((_, degrees)) = &straight {
         done.tilt = Some(*degrees);
@@ -83,8 +84,14 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     };
     if legacy {
         ink::settle(&mut page.words, first);
+        let bars = if scanned {
+            blackout::find(&image.to_luma8(), page.width, page.height, &mut page.words)
+        } else {
+            Vec::new()
+        };
         ink::style(page, image, font);
         rows::level(page, first, drawn);
+        blackout::write(bars, &mut page.words);
         let left = page.residue.iter().flatten();
         let shown: Vec<Rect> = page.images.iter().chain(left).copied().collect();
         page.raster_regions.retain(|region| {
