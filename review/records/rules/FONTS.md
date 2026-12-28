@@ -85,3 +85,17 @@ python -B "$BENCH/record_review/layout_delta.py" "$REPORT" \
   --arm repair "$REPAIR_BIN" "$REPAIR_OUT" \
   --arm inherit "$INHERIT_BIN" "$INHERIT_OUT"
 ```
+
+## Independent optical check on the same inputs
+
+I compiled Kepler's [79d8dc2](https://github.com/nampara-ai/librarian/commit/79d8dc2a574e6ece9584d6c1e0d8b3690a9087af) separately. The default audit-digits command surveys raw PDFium characters and checks their rendered shapes against reference glyphs. I fixed the [scoring protocol and original script](https://github.com/nampara-ai/librarian/tree/ccc2a4d151cbd3b35903de5329be0d5d2823a655/tools/bench/record_digit_partial) after seeing the aggregate native results and before collecting optical findings. The study is retrospective. Both methods rely on PDFium. Each swap in this test is invertible. The evaluator uses the intervention key to recover the intended digit for scoring within each authored amount. The command itself receives the PDF and the PDFium path.
+
+[First replay](results/optical.json) sampled all 5,080 printed digits and reached a decision on 4,470. Of the 597 incorrect native digits, it proposed the correct value for 486 and missed 111. It also challenged 100 of 4,483 sound digits. Of 363 affected amounts, 318 had at least one correct suggestion and 253 had correct suggestions covering every corrupted digit with no false alarm. Of 477 unaffected amounts, 44 drew false alarms. All 30 pages ran. The receipt includes count breakdowns for each of the two controls and three interventions. These results concern ordinary decimal exchanges. Kepler's subsequent shifted-subset option is outside this test.
+
+I then added per-face counters to [the same scorer](../../../tools/bench/record_digit_partial/optical.py) and [repeated all 30 cases](results/optical-detail.json). Every group total matched the first run. **All 100 false alarms proposed changing 1 to 2 on Courier-BoldOblique.** Each of the five encodings repeated the same underlying design. The 20 false alarms on the absent-map control give a short reproduction. Generate the partial suite and run the following on the pinned Kepler binary.
+
+```sh
+"$KEPLER" --library "$LIBRARY" audit-digits "$FARES/pdfs/fares-5-absent.pdf" --pdfium "$PDFIUM"
+```
+
+This observation localizes the problem to one design in this study. Font, amounts, geometry and glyph codes vary together across the six designs. An independent crossover test is needed to attribute the cause. Keep suggestions available for review and retain the native reading. An automatic write based on these flags would have damaged 44 clean amounts. Requiring optical agreement for every changed digit would also leave 110 affected amounts without complete, uncontested evidence. The next independent test should vary the map, glyph outlines, font metrics and raster scale separately, with honest and deceptive glyph names.

@@ -91,6 +91,8 @@ def main():
         raise ValueError("Unexpected key")
     data = json.loads(key.read_bytes())
     totals = defaultdict(Counter)
+    by_face = defaultdict(Counter)
+    errors = defaultdict(Counter)
     with tempfile.TemporaryDirectory() as library:
         elapsed = time.perf_counter()
         for name, d in sorted(data.items()):
@@ -107,7 +109,13 @@ def main():
                 a.pdfium,
             ]
             audit = json.loads(subprocess.check_output(command, timeout=60))
-            totals[d["variant"]].update(measure(d, audit))
+            stats = measure(d, audit)
+            totals[d["variant"]].update(stats)
+            by_face[d["face"]].update(stats)
+            for f in audit["findings"]:
+                old, suggestion = f["original"], f["proposed"]
+                if d["digits"][int(old)] == old:
+                    errors[d["face"]][old + " to " + suggestion] += 1
         elapsed = time.perf_counter() - elapsed
     result = dict(
         binary_sha256=digest(a.librarian),
@@ -115,6 +123,8 @@ def main():
         key_sha256=LOCK,
         script_sha256=digest(Path(__file__)),
         results=totals,
+        totals_by_face=by_face,
+        false_alarms_by_face=errors,
         elapsed_seconds_including_processes=elapsed,
     )
     print(json.dumps(result, sort_keys=True, indent=2))
