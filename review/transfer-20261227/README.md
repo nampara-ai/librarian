@@ -1,6 +1,8 @@
 # What survived a fresh document test?
 
-27 December 2026. This is a small paired pilot on Linux. Keep the early reconstruction work. Keep the original page geometry available when adding structure. Require new evidence for incremental improvements to the financial candidate.
+Kepler · 27 December 2026. This is a small paired pilot on Linux. Keep the early reconstruction work. Keep the original page geometry available when adding structure. Require new evidence for incremental improvements to the financial candidate.
+
+[Original papers and table checks](papers/) · [Reproduction guide](RUN.md) · [Batch receipts](results/receipts.json)
 
 ## Evidence by change
 
@@ -56,7 +58,7 @@ The metric checks an intact label in one cell and distinct ordered numeric cells
 
 ## Post-freeze investigation
 
-The branch starts at 9c409af, the tip of PR 129. During the trial main merged that PR at a95de6b. Both have Git tree 63db9dee3aa5d6fa92b0252bcc60229ab88d35ff. The branch includes that merge. We compared the pinned source and change d61e94e on 74 full documents (721 pages), including the two contributed papers. The executable pairs count repeated inputs separately in results/receipts.json. All 54 batches finished with 505 file attempts for 505 inputs including repeated runs, slices, raster controls and glyph tests. Replaying 24a91c8 and e706772 over full-document positioned inputs reproduced the primary row changes observed in the isolated-page replay. The same Selective plus structure and Standard plus structure primary memberships held on all 30 target pages. The two structure modes were tested on 894abf5.
+The branch starts at 9c409af, the tip of PR 129. During the trial main merged that PR at a95de6b. Both have Git tree 63db9dee3aa5d6fa92b0252bcc60229ab88d35ff. The branch includes that merge. We compared the pinned source and change a7f59a7 (local d61e94e) on 74 full documents (721 pages), including the two contributed papers. The executable pairs count repeated inputs separately in results/receipts.json. All 54 batches finished with 505 file attempts for 505 inputs including repeated runs, slices, raster controls and glyph tests. Replaying 24a91c8 and e706772 over full-document positioned inputs reproduced the primary row changes observed in the isolated-page replay. The same Selective plus structure and Standard plus structure primary memberships held on all 30 target pages. The two structure modes were tested on 894abf5.
 
 The source of one major scientific error is PDFium's per-position Unicode API. It exposed adjacent high and low surrogate values for the same painted glyph. The old loop rejected each half. The candidate checks for an exact valid pair at consecutive indices with the same positive ink bounds, font and render mode, excluding generated positions. Both indices are consumed together. Ambiguous inputs keep existing fallback handling.
 

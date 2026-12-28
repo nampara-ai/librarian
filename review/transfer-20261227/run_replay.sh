@@ -6,6 +6,7 @@ src=$(cd "$1" && pwd)
 work=$(cd "$2" && pwd)
 shift 2
 cd "$work"
+mkdir -p results
 for rev in "$@"; do
     dir="$work/replay-$rev"
     mkdir "$dir"
@@ -24,5 +25,5 @@ for rev in "$@"; do
         printf '{}\n' > "$dst/receipt.json"
     done
     python3 "$here/score.py" "$rev-replay"
-    python3 "$here/paired/ledger_pilot.py" score paired/corpus "out/$rev-replay/paired" --versus out/24a91c8-replay/paired > "$rev-replay.json"
+    python3 "$here/paired/ledger_pilot.py" score paired/corpus "out/$rev-replay/paired" --versus out/24a91c8-replay/paired > "results/$rev-replay.json"
 done

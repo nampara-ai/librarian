@@ -1,5 +1,7 @@
 # Independent transfer pilot, 27 December 2026
 
+**After the trial** the owner approved publishing both contributed PDFs and the reproduction materials on the Kepler branch. This supersedes the initial input restriction for those files. The following plan records the original protocol.
+
 Frozen base 9c409af (Root PR 129), including main a642fdf. No parser edits or tuning. Primary paired comparison 005f9d4 and 894abf5, Fast, with published binary digests. Run historical checkpoints and Root on identical documents as available. Record any substitution, comparison scope or build failure. Inputs and individual predictions stay off GitHub.
 
 * Blind, generated ledger control. Use the enclosed scorer on whole documents. Report exact signed amount at source, complete record including account, period, group and currency, resolved wrong values, origins, blank corruption and omissions. Group by layout, keep related variants together. A fresh score reflects one schema.
