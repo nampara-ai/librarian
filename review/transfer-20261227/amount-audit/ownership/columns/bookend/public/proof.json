@@ -1,0 +1,46 @@
+{
+  "truth_sha256": "4d119c9e4ba91391a754be49c60d8be36e840ccb0caca4996724a310c6ecb138",
+  "pymupdf": "1.26.6",
+  "poppler": "pdftoppm version 26.05.0",
+  "cases": [
+    {
+      "id": "b004",
+      "original_sha256": "218269c4e1adab2111f8a51524a8169dc660f8a02bfff1ea50fb0272b456222f",
+      "altered_sha256": "b88ba587af4e3424ab0374768a6f200da83b9aa70ef5b59d1436d069b24fbe10",
+      "changed_ToUnicode_xrefs": [],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        12,
+        15,
+        5,
+        9
+      ],
+      "verified_complete_pairs": 45,
+      "source_rgb144_sha256": "78bbad00a3daf03c047c1fe5796ed75a3a25db669ef8f138fdc5268263e618e3",
+      "max_isolation_delta": 0,
+      "content_sha256": "a81fa1282f4561b42fefe81a617d90d0a46f1889c086a1d4c1c4e28c86a6b1a7",
+      "mupdf_noicc_pair_rgb144_sha256": "78bbad00a3daf03c047c1fe5796ed75a3a25db669ef8f138fdc5268263e618e3",
+      "mupdf_managed_pair_rgb144_sha256": "bbb3ee225fc168ec8668a11ea7c4d46cd2356ebe48796a277b3d582d0acc4f1a",
+      "poppler_pair_ppm144_sha256": "52d0573f501c4175438f471cda912fd22d682c40e7bb16185cfbccf6705a0315"
+    },
+    {
+      "id": "b219",
+      "original_sha256": "ad5362a702fb0f41bf487d5c5dd8ab862170ef6a9ee265d37efec2882671813e",
+      "altered_sha256": "dc82811bb4edb7a031ddb534059c2d28ab938a4ac361c130a83a430dc51aace1",
+      "changed_ToUnicode_xrefs": [
+        13
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        7,
+        14,
+        17
+      ],
+      "verified_complete_pairs": 38,
+      "source_rgb144_sha256": "f2e80a271cbc7f2efb4483cda6577b9b92654785df188c3a6c68fac99a74d2e7",
+      "max_isolation_delta": 0,
+      "content_sha256": "8b1347dc802161f10c76062963cde9cd0283c4188bf848bde6496f34f04b52a4",
+      "mupdf_noicc_pair_rgb144_sha256": "f2e80a271cbc7f2efb4483cda6577b9b92654785df188c3a6c68fac99a74d2e7",
+      "mupdf_managed_pair_rgb144_sha256": "f2e80a271cbc7f2efb4483cda6577b9b92654785df188c3a6c68fac99a74d2e7",
+      "poppler_pair_ppm144_sha256": "72efbf6eefa44b5dd7a10d91f13b96ff2c487e8faa84dda09a862845eb7655cb"
+    }
+  ]
+}
