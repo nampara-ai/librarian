@@ -218,6 +218,42 @@ After an interruption, use the child directly only if it is the revision you wan
 
 If no child was published, repeat the original clean from `raw.librarian` with a new output name. Preserve any unreadable child for investigation.
 
+## Verify a transfer and run a supervised trial
+
+Start with a public PDF on the intended workstation. Use a new project for each comparison. Keep the original read-only and record the source digest, project revision, approved inventory hash, device, OS, renderer, reader and model settings. Keep the transfer record **outside** the kit, project and edition. Keep all of them inside the approved workspace.
+
+### Match the edition to its project
+
+After an attended export, use the project that supplied the final reading. For a combined reread and clean, select the derived `.read.librarian` project. The following example uses the original project and its export. Keep both folders idle.
+
+    project="$base/raw.librarian"
+    edition="$base/original-edition"
+    "$app/librarian" studio verify "$edition" --project "$project"
+
+Compare `source_blake3` and `revision` with the intended source and edit history. Require `project_checked` to be true. Record the exact `receipt_blake3` in the approved transfer record at publication. On receipt or after moving the files, set `digest` from that separate record and update both paths. Never obtain the expected digest from the arriving copy.
+
+    "$app/librarian" studio verify "$edition" --project "$project" --expected-receipt "$digest"
+
+Require success, `pinned: true` and `project_checked: true`. For a proposal, require `marks_current` to be true before applying changes. For an ordinary export it is null. If only the edition can travel, omit `--project` and record that project verification remains outstanding. Compare any material wording with the source page. The kit inventory uses SHA-256 and the edition receipt uses BLAKE3.
+
+### Record the trial before making a decision
+
+1. Agree on the task, the error limits, who can stop the trial and the last usable version. Group related scans, attachments and revisions by matter. Keep entire matters and document templates aside for a blind check. Count every attempt, including failures.
+2. Ask two readers to record critical facts independently before viewing the output. For each fact keep the page, box or row, heading, exact wording, party, date, amount, sign and units as applicable. Reconcile against the original. Mark illegible evidence unresolved.
+3. Compare the raw project, the reread and the optional model proposal separately. Check unflagged pages as well as warnings. Include faint text, exhibit IDs, mixed scripts, redactions, signed values and multi-page tables. Confirm that a stopped job leaves a visible incomplete state. Reopen a completed result with the network disconnected.
+4. Keep a record for each workflow and source family. Count missing or invented facts, misassigned labels, incorrect signs or units, conflicts, abstentions and errors that drew no warning. Record time to first usable text, time to verify, retries, memory use and the slowest jobs. Separate cold and warm runs.
+5. Pause the affected workflow on a consequential silent error. Keep the failure and its version. Return to the previous process, investigate and repeat with a fresh reserved set. Recheck when the software, model, renderer or document template changes.
+
+| Trial record | Enter before sign-off |
+| --- | --- |
+| Scope and decision | Allowed use, excluded use, reviewer, date, proceed or hold |
+| Source and version | Matter code, source family, page, location, source and receipt digests, kit, settings |
+| Outcome | Expected and observed value, evidence, warning, reviewer action, unresolved issue |
+| Denominators | Matters, documents, pages, critical facts, completed and failed attempts |
+| Recovery | Previous verified version, stop reason, next check, person responsible |
+
+Keep the existing workflow in parallel. Require a named reviewer to check each consequential fact on the original before relying on it. No unattended calculation, filing or transfer follows from a successful verification.
+
 ## Retain and protect working files
 
 Clean and rereads with `focused`, `missing`, `all` or `--scan-pages` can reuse project caches. `--fresh` skips reuse and saves new results. `--no-cache` disables cache reads and writes. Existing data stays in place. Selective and Structure always run without caches and reject `--fresh` even when planning. Protect `observations`, `decisions`, `.marker-cache` and any older `renders` as document material.
