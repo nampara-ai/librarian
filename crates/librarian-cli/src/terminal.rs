@@ -240,6 +240,7 @@ a  Parse PDFs now
    librarian audit-digits FILE [--amounts [--cells]]
    [--shifted | --private-use]
    [--page N] [--pdfium PATH] prints local review suggestions as JSON.
+   The default check compares ink and glyph widths before flagging digits.
    --amounts includes signs and separators. Add --cells for cell
    boundaries and unchanged amounts. Check the original page.
 

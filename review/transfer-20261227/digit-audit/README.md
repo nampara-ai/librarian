@@ -10,6 +10,10 @@ librarian --library "$LIB" audit-digits report.pdf --pdfium "$PDFIUM" --shifted
 
 Run one mode per invocation. Page numbers start at 1. Read the coverage for every page. A page can have no text layer, no legible samples, a skip reason, or insufficient corroboration. An empty list cannot certify the page. On large reports start with the suspect page.
 
+## Native shape check
+
+The grid compares shapes after rescaling. Its width calculation uses the printed ink of each reference face. The default reader also checks the ink and tight glyph box at their original aspect ratios. It withholds a digit conflict when each ratio fits a reference for the original digit within a factor of 1.5 and neither fits any face for the proposed digit within that factor. Repeated pixels in the same face can repeat the same normalization error. Withheld comparisons stay in the count used to judge support and cast no vote. The decisive count describes grid comparisons before this check. The shifted, private-use, amount and cell readers keep their existing evidence rules. Historical results below belong to their recorded revisions.
+
 ## What broke on Galileo's financial pages
 
 In some subset fonts, printed decimal digits appear in order at shifted character codes. For example the same font can report punctuation for several digits and a plausible wrong number for the rest. The shifted mode checks visible graphic ASCII. A candidate base is the reported character code minus the visually recognized digit value. It needs four distinct values, two of them repeated. A second qualifying base in the same page and font disqualifies the run. The checker requires each reported glyph to pass the visual test on its own. It never fills an unseen position using the inferred offset.
