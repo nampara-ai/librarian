@@ -1,0 +1,67 @@
+{
+  "counts": {
+    "u0@1": {
+      "absent": 7,
+      "blank": 0,
+      "negative": 46,
+      "rows": 32,
+      "targets": 89
+    },
+    "u0@2": {
+      "absent": 14,
+      "blank": 0,
+      "negative": 13,
+      "rows": 21,
+      "targets": 49
+    },
+    "u1@1": {
+      "absent": 7,
+      "blank": 0,
+      "negative": 51,
+      "rows": 35,
+      "targets": 98
+    },
+    "u1@2": {
+      "absent": 4,
+      "blank": 0,
+      "negative": 19,
+      "rows": 19,
+      "targets": 53
+    },
+    "u2@1": {
+      "absent": 15,
+      "blank": 0,
+      "negative": 59,
+      "rows": 40,
+      "targets": 105
+    },
+    "u2@2": {
+      "absent": 5,
+      "blank": 0,
+      "negative": 2,
+      "rows": 9,
+      "targets": 22
+    },
+    "u3@1": {
+      "absent": 13,
+      "blank": 0,
+      "negative": 44,
+      "rows": 36,
+      "targets": 95
+    },
+    "u3@2": {
+      "absent": 4,
+      "blank": 0,
+      "negative": 1,
+      "rows": 5,
+      "targets": 11
+    }
+  },
+  "equations": {
+    "closing": 12,
+    "discontinued": 3,
+    "financing": 12,
+    "movement": 12
+  },
+  "period_swap_rejected": true
+}

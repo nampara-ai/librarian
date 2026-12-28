@@ -1,0 +1,162 @@
+{
+  "label_boxes": "7343928e96f622b322338199ea2baff1daba5033f85141f3e89bbfdcea413d6b",
+  "sources": {
+    "u0": {
+      "history": "v001",
+      "page": 53,
+      "panels": [
+        {
+          "cuts": [
+            390,
+            454,
+            509
+          ],
+          "joins": {
+            "39": 2
+          },
+          "y": [
+            132,
+            700
+          ]
+        },
+        {
+          "cuts": [
+            390,
+            454,
+            509
+          ],
+          "joins": {
+            "2": 2,
+            "22": 2
+          },
+          "y": [
+            73,
+            490
+          ]
+        }
+      ],
+      "sha256": "51560a26479945e24f2e3ba608a206be663e2b6193903246cc844ef80194fa1d",
+      "url": "https://s203.q4cdn.com/636242992/files/doc_financials/2024/q4/Form-10-K-2024-as-filed-13Feb2025.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "u1": {
+      "history": "k008",
+      "page": 64,
+      "panels": [
+        {
+          "cuts": [
+            319.2,
+            459.8,
+            505.0
+          ],
+          "joins": {},
+          "y": [
+            106,
+            557
+          ]
+        },
+        {
+          "cuts": [
+            366,
+            479,
+            526
+          ],
+          "joins": {},
+          "y": [
+            104,
+            382
+          ]
+        }
+      ],
+      "sha256": "599d3599406ce9de3dc4e123f2b9309b554bd6cc60360b6549d61034a3d31fbb",
+      "url": "https://s27.q4cdn.com/273397814/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "u2": {
+      "history": "t001",
+      "page": 99,
+      "panels": [
+        {
+          "cuts": [
+            388,
+            463,
+            520
+          ],
+          "joins": {},
+          "y": [
+            117,
+            697
+          ]
+        },
+        {
+          "cuts": [
+            388,
+            463,
+            520
+          ],
+          "joins": {},
+          "y": [
+            68,
+            233
+          ]
+        }
+      ],
+      "sha256": "2f7b130eb1489f4264ec7ad9c9c673586cef826c03c2f2abf6ae4974eefdac64",
+      "url": "https://s206.q4cdn.com/369095886/files/doc_financials/2025/ar/NIQ-2025-Annual-Report.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "u3": {
+      "history": "k002",
+      "page": 61,
+      "panels": [
+        {
+          "cuts": [
+            356,
+            440.2,
+            516.9
+          ],
+          "joins": {
+            "39": 2,
+            "43": 2
+          },
+          "y": [
+            132,
+            582
+          ]
+        },
+        {
+          "cuts": [
+            338.4,
+            440.2,
+            516.9
+          ],
+          "joins": {},
+          "y": [
+            124,
+            188
+          ]
+        }
+      ],
+      "sha256": "ae400f7da9f308287686856649a317a27b3cb43dc82fb05f37443597f565714f",
+      "url": "https://s21.q4cdn.com/165405286/files/doc_financials/2025/ar/d6d59334-570b-453f-8c55-30d0bda96a8e.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "98ae39dec8f1349e168ec6c1076020fcd02fa24a1c754a95a5cd4badcf06a03a"
+}

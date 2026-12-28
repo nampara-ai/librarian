@@ -1,0 +1,58 @@
+[
+  {
+    "url": "https://s205.q4cdn.com/240025483/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "file": "f00.pdf",
+    "id": "z000",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s2.q4cdn.com/658802749/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "file": "f01.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s201.q4cdn.com/566741227/files/doc_financials/2025/q4/af4f5ef3-12df-4c7e-a350-e1d952402ed5.pdf",
+    "file": "f02.pdf",
+    "id": "z001",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s1.q4cdn.com/751481880/files/doc_financials/2025/q4/2025_Form-10-K.pdf",
+    "file": "f03.pdf",
+    "id": "z002",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s202.q4cdn.com/597253230/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "file": "f04.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s204.q4cdn.com/935421280/files/doc_financials/2025/ar/2025_SON_Annual-Report_031626.pdf",
+    "file": "f05.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s29.q4cdn.com/538730168/files/doc_financials/2025/ar/Knowles-2025-Annual-Report.pdf",
+    "file": "f06.pdf",
+    "id": "z003",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s26.q4cdn.com/594050615/files/doc_financials/2024/q4/c1b637d3-04bb-4729-a69c-495d60bcdb50.pdf",
+    "file": "f07.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s2.q4cdn.com/280189305/files/doc_financials/2024/ar/TargetHospitality_2025AR.pdf",
+    "file": "f08.pdf",
+    "id": "z004",
+    "outcome": "included"
+  },
+  {
+    "url": "https://s205.q4cdn.com/643842295/files/doc_financials/2025/ar/XHR-2025-Annual-Report.pdf",
+    "file": "f09.pdf",
+    "id": "z005",
+    "outcome": "included"
+  }
+]

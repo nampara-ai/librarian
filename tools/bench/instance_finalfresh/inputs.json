@@ -1,0 +1,136 @@
+{
+  "label_lock": "b574879cd9a2079b238c0d87f7da834b9708f4683e2ad8ef99e7ea68c9e8c4a0",
+  "lock": "00021d5b418d6ba05b7f93561bae3672e23f017104311409ecd366872dafd14b",
+  "sources": {
+    "z000": {
+      "cuts": [
+        316.9,
+        435.2,
+        514.2
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 40,
+      "sha256": "a8b89ff8ba3db7df61aafd1c74c5364fea01e4fe9c0acdb7cee0d0dab80fa3f2",
+      "url": "https://s205.q4cdn.com/240025483/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+      "y": [
+        128,
+        574
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z001": {
+      "cuts": [
+        305.7,
+        468.7,
+        532.1
+      ],
+      "file": "f02.pdf",
+      "joins": {},
+      "page": 55,
+      "sha256": "d7bed7104b53f81abb59987e40545fa84d6f2e258bc5ffe3c496cc55588874ba",
+      "url": "https://s201.q4cdn.com/566741227/files/doc_financials/2025/q4/af4f5ef3-12df-4c7e-a350-e1d952402ed5.pdf",
+      "y": [
+        134,
+        503
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z002": {
+      "cuts": [
+        306.0,
+        398.1,
+        479.9
+      ],
+      "file": "f03.pdf",
+      "joins": {
+        "14": 2,
+        "31": 2,
+        "33": 2
+      },
+      "page": 85,
+      "sha256": "7ba556e30fb615c6f772d2c0c7a6d0049fd096c7a4d3d909eb5c60b791ed9df3",
+      "url": "https://s1.q4cdn.com/751481880/files/doc_financials/2025/q4/2025_Form-10-K.pdf",
+      "y": [
+        120,
+        591
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z003": {
+      "cuts": [
+        355.0,
+        422.4,
+        484.3
+      ],
+      "file": "f06.pdf",
+      "joins": {},
+      "page": 53,
+      "sha256": "8b9fa824bc119ce9c6fb1d84c3071d0ddac2ee705dd2f635bc5cb7a4b53ed486",
+      "url": "https://s29.q4cdn.com/538730168/files/doc_financials/2025/ar/Knowles-2025-Annual-Report.pdf",
+      "y": [
+        130,
+        675
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z004": {
+      "cuts": [
+        319.4,
+        408.1,
+        474.8
+      ],
+      "file": "f08.pdf",
+      "joins": {},
+      "page": 83,
+      "sha256": "ded54da35dfdc6c312a22a89a55417d2e8d33941416c8d06b5b633cfb28a2457",
+      "url": "https://s2.q4cdn.com/280189305/files/doc_financials/2024/ar/TargetHospitality_2025AR.pdf",
+      "y": [
+        117,
+        614
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z005": {
+      "cuts": [
+        334.5,
+        422.5,
+        491.5
+      ],
+      "file": "f09.pdf",
+      "joins": {},
+      "page": 93,
+      "sha256": "9ef69b82d27de5f3cec6afa22d4124be7144c53a3176801da9bcfd2413e012c3",
+      "url": "https://s205.q4cdn.com/643842295/files/doc_financials/2025/ar/XHR-2025-Annual-Report.pdf",
+      "y": [
+        136,
+        725
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
