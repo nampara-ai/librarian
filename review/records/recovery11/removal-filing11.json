@@ -1,0 +1,113 @@
+{
+  "panels": {
+    "filing11": {
+      "counts": {
+        "clean": {
+          "available": 244,
+          "documents": 6,
+          "flags": 0,
+          "refused": 0,
+          "rows": 252,
+          "tables": 7
+        },
+        "edge": {
+          "edits": 14,
+          "localized": 14,
+          "matched_amount_groups": 14,
+          "other_flags": 0,
+          "targets": 14
+        },
+        "interior": {
+          "edits": 238,
+          "localized": 238,
+          "matched_amount_groups": 238,
+          "other_flags": 0,
+          "targets": 238
+        },
+        "pair": {
+          "edits": 245,
+          "localized": 490,
+          "matched_amount_groups": 490,
+          "other_flags": 0,
+          "targets": 490
+        },
+        "schedule": {
+          "edits": 7,
+          "localized": 0,
+          "matched_amount_groups": 0,
+          "other_flags": 0,
+          "targets": 252
+        }
+      },
+      "projection": "01e5a9acc957c314218a74d7a450c3dd4bd436fc43177a42bbdd11b163f9332f"
+    }
+  },
+  "policy": {
+    "base": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+      "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+      "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+      "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+      "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+      "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+      "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+      "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+      "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+      "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+      "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+    },
+    "recovery": {
+      "absent.py": "e7ab0df12ce761a94f41394b39a655a3d6b20db2c344a52c8bb995b4ce495302",
+      "bands.py": "f720a13c4ee7824832b3389f9c423d96292ed13663f6a2f796cd180013cbe1de",
+      "heading.py": "1d22ce375bc45a16ac0fe7fc09ff7983a1a48cbb5f61249afa37229bf5cc8108",
+      "reader11.py": "409972eb94222c0cf9e34e6550d493d00ca470b0bc783f6c37814b287142624c",
+      "scope.py": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e"
+    }
+  },
+  "script": "7d70856c0fd4532a1e9eff3d907e665b9061385624d837c5658a79d8046468ea",
+  "totals": {
+    "clean": {
+      "available": 244,
+      "documents": 6,
+      "flags": 0,
+      "refused": 0,
+      "rows": 252,
+      "tables": 7
+    },
+    "edge": {
+      "edits": 14,
+      "localized": 14,
+      "matched_amount_groups": 14,
+      "other_flags": 0,
+      "targets": 14
+    },
+    "interior": {
+      "edits": 238,
+      "localized": 238,
+      "matched_amount_groups": 238,
+      "other_flags": 0,
+      "targets": 238
+    },
+    "pair": {
+      "edits": 245,
+      "localized": 490,
+      "matched_amount_groups": 490,
+      "other_flags": 0,
+      "targets": 490
+    },
+    "schedule": {
+      "edits": 7,
+      "localized": 0,
+      "matched_amount_groups": 0,
+      "other_flags": 0,
+      "targets": 252
+    }
+  }
+}

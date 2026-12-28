@@ -1,0 +1,1027 @@
+{
+  "cases": {
+    "asterisk": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 3,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "b148c71f21516a5181c57241dd4fd7e428195daa54efd64964f1665f894ffb0f",
+        "output": "40e44b2616c4e60163fe27d8f016b746c3ba5df435d32f7c41ffbbaa56b08227",
+        "projection": "55d68305a6789bfc4bab0795ea2676a1627a1c64619ae20887c21b55d1daf254",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "confirmed_note_row": 1,
+          "disputed_headings": 0,
+          "rows": 18,
+          "sparse_rows": 0,
+          "unresolved_accounts": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 3,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "571607730b306b7000adb4523d95764a102b6efb9c3ff5c1e3e8ce4ece0f9e79",
+        "output": "e7474e5e3877f36f59f7ae2de8636c74da5a604333a4c0b2ca0524862a668896",
+        "projection": "0069fc42fa517d71524fe09093afa1d5c02458fe68e4ab24740f201b9a6a5a9d",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "confirmed_note_row": 1,
+          "disputed_headings": 0,
+          "rows": 18,
+          "sparse_rows": 0,
+          "unresolved_accounts": 0
+        }
+      },
+      "source": "44c56fea21bbc24546623686616fe07d8e7f348b8f0ae284e816a93bc5070ce0"
+    },
+    "baseline": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "47ed1f8345aae6414893a1710732dfd001b14694538bca6e3f613e11310c1140",
+        "output": "827fcf64459a8589fde458b8acc2bf5468592535fa32e949bdad2672cec53639",
+        "projection": "662485023291f9268a2d398da64a7e95a121ccf3c78c370ad5e7f29e10adb86a",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "72926fb084b352a2ef1b4b33f8261eadf438728706d264233abfa9089ec27b73",
+        "output": "ed5fc0fd6eb16e311555c2a8555eb725db1a7146bf10c9de9380e134cc91aa16",
+        "projection": "5e083c9138e942cff033aeb96d5c993ee467ef5b2570cde468e295b7996098b2",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "source": "7df0bd0020be1e656886a363fdc739ec08cbd5ca31035ffac1bfad1f46143501"
+    },
+    "close_header": {
+      "direct": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "80c94de13fbceb5134242359e7f913b92f94e9eedbfbdfeb280e58e705dcd7cb",
+        "output": "0adc733dd92ee7e1403c588106485dbc1fd408e0f056b72e5271695cf07a5856",
+        "projection": "f6ea52668823b2f3b4528e745b6c6f491ae1a1edc6f838979dbc52b587aab6e1",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "80368d5ca98793dc05ecf451673cac0ff3d3c985ac2d0a5053c0bb8240c421e6",
+        "output": "5ecaefe4bab04ee7b5b1a4a813c306dcf23b15af7ab8ad0074fa56240da656ce",
+        "projection": "9e33de3c831d4e9471b6c841875703a2403ca9bfd77312de60f7ed3e21e2ae5b",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "source": "a420a78561d118fe0b3c69649f6b6120c99ccd629506cd8521c8cf118f36586f"
+    },
+    "consecutive": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "9c75c08331eb6ce9c6605b199356e6e7583842eac9d8a03f8000d50f16c3e5ae",
+        "output": "06afc803b854e67c063cfc649702227e2a4a0e8e55e34fb8ea9fd8284dfeb934",
+        "projection": "61a7208055c78b3b96e38399fd80b247a9ec6703771c865ad698734862298fad",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "corroborated_rows": 1,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "9a0e55b923559d1932631d85a883cb0737ac60820c2e87fabf4d8082e88f9c32",
+        "output": "005768b0ebd01db75234fa128256b31276e1c79dce13afbf999064378e9f4573",
+        "projection": "5afe61f712369f6465b3140670e0359cdc4b1d7498103a2843d37d3e52c7e312",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "corroborated_rows": 1,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "source": "b11ff7df4e6313a944218c209f900c33c15645c979e56dc5e33f89eebd7888b0"
+    },
+    "grouped": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "231f048c3ff1630adb45d8f1ddaeecd3775cb1657423033149b02e77d6a8fed1",
+        "output": "a1242632eada9e3f089ab0344840a402f50ef30b28f65f45b110f520be2a6929",
+        "projection": "16d09c0c15e7fa0a9e59011c0e411843173047a1120cd6770b3dfeecde3278f2",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "corroborated_rows": 1,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "38765a7d362218b87749acab23e5f785256959d258fe2551f634be244e04326d",
+        "output": "0f328569dd1a4e98eadbfc9589a6b9df84e79a72939b974cff5ee418a6f3ddd6",
+        "projection": "d5e8c6694440870ee18e8658e073801676fee2fcf7ae0264d1c3d5ae0a804590",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "source": "e1dfa1bae1b36e4baf212ca4c1f27402772b19528af1af27cc321bb627934f21"
+    },
+    "history": {
+      "direct": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "7945dbebe13bf067cca3d7717ee3e0c4138a89fd335bfecabb346f73a0c03217",
+        "output": "451a4a42909fcffef86433c0c1bcc1115fcc3f14d3893c0ce8b5d6eccb89a6a9",
+        "projection": "2a8f6dd195e83cb6d302a624da1de01f2fa94fbb067b6878c7fc816198a6bc2b",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "8830c993f6e9108865019d0dd6e03a406d8dc49058884f2716561f50d48ad97e",
+        "output": "2562f66c97513df036fc769e6a872929a19ef6cada4f9048a1b0f4bb3e08f278",
+        "projection": "d41caf9194d8aa182e01e06a26035a138e74eba0f82bf302e15811e353aeb46c",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "source": "7deafacd9a4cf3b630fdaf1a58b6d16631a566978ddd6870abab46f9f7e20915"
+    },
+    "one_unit": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "c2a4af99f4557f41937f505a208aa65dbc2f2cd58d17f81a15e90f5a34979264",
+        "output": "297448687006a278f1b73f288a66cbacb84ef2789db759e7007d57936d195960",
+        "projection": "523acbda9d670f1f79a7171270c4a274deaee26ef209f9021401e1a069f03951",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "corroborated_rows": 1,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "7d9dd8caa1cc522837ee2527524c0a34b1b48de6588534b563228fbf4a56a628",
+        "output": "116542130614b277e4928928970f6b7d4154fe4cf2d59a82bd53044cbe367a65",
+        "projection": "3ddf2971625260ca1d1fdb10a964cb083391563d84fc0b8975d2bb1793e90ad3",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "corroborated_rows": 1,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "source": "f337530149b9958287403f4e087977f79a413ac724d0e8a94b3329299b24fda6"
+    },
+    "ordinary": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "6fda2abe11a64a27d1423df8ec990c95d20f893a448a24af96ec09bcab94965b",
+        "output": "8d6b3fcdfb3e522dcb0823b8fc3e1fa571d19a5fb2dd6c3462902cf274d325bb",
+        "projection": "22f32704877780f9529adcd4c330b0d53f1459d74c6c7cddf587be83d2e36053",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 54,
+            "held": 0,
+            "missing": 0,
+            "targets": 54,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "2f45313585bc097f7887e2bf28aa005c53fa810d05ecf63a8ed50bdaf6696079",
+        "output": "d66ce1f115ba3462c457b4228686ceaaa0a7ff1aefd607428f40ee3fb5dede89",
+        "projection": "e37a7bfc22f06902ab9bb3bfc2dfff30eee84dc4b6aca1d1d6f644baadfdab8b",
+        "stats": {
+          "annual_rows": 18,
+          "cells": 54,
+          "rows": 18,
+          "sparse_rows": 0
+        }
+      },
+      "source": "5be23795ac504d9093c80bfa7832d1f5b1060291a9d4a767db4b09e59929effa"
+    },
+    "repeat_heading": {
+      "direct": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "cd01468ba65ed1578af846f71758d56e5c1cc2fe291bc49ebf690652df8f20cd",
+        "output": "c914d1cb525b671e3d433286a44f6fe384fe6fca46aca02b775b53d650030e0e",
+        "projection": "beab19f2461726d6bb7bbf0772ddfb1324869bd5af6016407b4f70d2e5b512c0",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "native": {
+        "before": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": 2,
+          "counts": {
+            "exact": 51,
+            "held": 0,
+            "missing": 0,
+            "targets": 51,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "80ccb679924d1d53568be6533b1598d41638a853bd1516c13ecf2ab635889862",
+        "output": "d5d1c3ee73ba02f4e2040419a8f2b0950a1c1af6030f98449685c031a3345f70",
+        "projection": "e0bf0ac4f05b7e439d01bb2c9f7110b3d4bdf206e9ebed5f9ef4b7bb01cc7a48",
+        "stats": {
+          "annual_rows": 17,
+          "cells": 51,
+          "rows": 17,
+          "sparse_rows": 0
+        }
+      },
+      "source": "ce3851b07dbdc63d2761bbcb582f135295df76766a2c060468cbcf16dbfd5275"
+    },
+    "single_schedule": {
+      "direct": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 12,
+            "held": 12,
+            "missing": 3,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 1,
+          "counts": {
+            "exact": 27,
+            "held": 0,
+            "missing": 0,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 12,
+            "held": 12,
+            "missing": 3,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "e5a5e630267e30cde60e751e0d09475f2d54a4239b2f27403c600db3f559c5c4",
+        "output": "7a49291adb61f8b17caa6fc541dad17eb1fc2e5a112738ffd8f31066fdb65ce7",
+        "projection": "a4491904bd14620a9ebd67d367ea068a0aee53ff69c895e37fdabcb1083942ac",
+        "stats": {
+          "annual_rows": 8,
+          "cells": 24,
+          "disputed_headings": 1,
+          "rows": 8,
+          "sparse_rows": 0,
+          "unproved_period_split": 1,
+          "unresolved_accounts": 1
+        }
+      },
+      "native": {
+        "before": {
+          "bare": null,
+          "counts": {
+            "exact": 12,
+            "held": 12,
+            "missing": 3,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "exploratory": {
+          "bare": 1,
+          "counts": {
+            "exact": 27,
+            "held": 0,
+            "missing": 0,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "guarded": {
+          "bare": null,
+          "counts": {
+            "exact": 12,
+            "held": 12,
+            "missing": 3,
+            "targets": 27,
+            "wrong_value": 0,
+            "wrong_year": 0
+          }
+        },
+        "layout": "21e9494fb43f2498b97b172e398c8ff537c3f8b3c8f43d39eb5ac585d0d99c5f",
+        "output": "f2077df905dccf17b3b16d9ccd16f8fb9a9af03dedf7ce310f088e3437012d39",
+        "projection": "a7e420e4c7afeb25b116e0317dcc684c609ed63af361d41da30285e20d37c920",
+        "stats": {
+          "annual_rows": 8,
+          "cells": 24,
+          "disputed_headings": 1,
+          "rows": 8,
+          "sparse_rows": 0,
+          "unproved_period_split": 1,
+          "unresolved_accounts": 1
+        }
+      },
+      "source": "e2f9c7260276aa70ed0f79c0401af0b0ff25da2ae8b5d922c0486916251c3a52"
+    }
+  },
+  "counterfactual": {
+    "assumption": "the middle line is an irregular heading",
+    "results": {
+      "guarded": {
+        "spurious": 0,
+        "unavailable": 12,
+        "wrong_year": 0
+      },
+      "hypothesis": {
+        "spurious": 3,
+        "unavailable": 0,
+        "wrong_year": 12
+      }
+    },
+    "source": "0f8509d5afcee3a36819fca1a2b8556adc4fd344cc06aa02465111fc7aaf7aca"
+  },
+  "counts": {
+    "direct": {
+      "before": {
+        "exact": 486,
+        "held": 12,
+        "missing": 6,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      },
+      "exploratory": {
+        "exact": 504,
+        "held": 0,
+        "missing": 0,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      },
+      "guarded": {
+        "exact": 489,
+        "held": 12,
+        "missing": 3,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      }
+    },
+    "native": {
+      "before": {
+        "exact": 486,
+        "held": 12,
+        "missing": 6,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      },
+      "exploratory": {
+        "exact": 504,
+        "held": 0,
+        "missing": 0,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      },
+      "guarded": {
+        "exact": 489,
+        "held": 12,
+        "missing": 3,
+        "targets": 504,
+        "wrong_value": 0,
+        "wrong_year": 0
+      }
+    }
+  },
+  "files": {
+    "census_trial.py": "12386433ea9ec950035c7940ca668c8d2669bac21bf0b43d79704025cd3e6c8f",
+    "heading.py": "1d22ce375bc45a16ac0fe7fc09ff7983a1a48cbb5f61249afa37229bf5cc8108",
+    "heading_trial.py": "b3e277a6c4ea16becfcf214c2641c8613ef6ee4cb090dc58ef59732b2bba4a19",
+    "test_heading.py": "0a8b3f458f7b35e9e97e363ff6fda3bf942bc1b99c21a4ed7633e4544997cb29"
+  },
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  }
+}

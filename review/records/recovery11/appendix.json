@@ -1,0 +1,18 @@
+{
+  "counts": {
+    "emitted": 12,
+    "exact": 12,
+    "negative_exact": 4,
+    "scoped": 12,
+    "targets": 12
+  },
+  "index": "8c681d5e027b95186e40f0a3b819eea86c8cfa3962e48c5a6020343bf4dcdb76",
+  "reference": {
+    "amounts": 12,
+    "key": "fd841bda7970713d85ecaefeb1388e1836599df173eca149b5a8e56d057a3329",
+    "negative": 4,
+    "rows": 4,
+    "source_blake3": "43ac3ae2fd620a024deec73b328513f56cb9b3395aafddc587bf101e591e0379"
+  },
+  "script": "553ea24129b5c6bc77f35aa966d6794ca6c6bf9a7e3b393e6c8439a33f37a31d"
+}
