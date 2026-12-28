@@ -1,0 +1,93 @@
+{
+  "reports": {
+    "a020": {
+      "comparable_signs_after": 2,
+      "comparable_signs_before": 2,
+      "new_wrong_signs": 0,
+      "paired_signs": 2,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a110": {
+      "comparable_signs_after": 57,
+      "comparable_signs_before": 57,
+      "new_wrong_signs": 0,
+      "paired_signs": 57,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a123": {
+      "comparable_signs_after": 30,
+      "comparable_signs_before": 30,
+      "new_wrong_signs": 0,
+      "paired_signs": 30,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a245": {
+      "comparable_signs_after": 16,
+      "comparable_signs_before": 16,
+      "new_wrong_signs": 0,
+      "paired_signs": 16,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a308": {
+      "comparable_signs_after": 7,
+      "comparable_signs_before": 7,
+      "new_wrong_signs": 0,
+      "paired_signs": 7,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a310": {
+      "comparable_signs_after": 20,
+      "comparable_signs_before": 20,
+      "new_wrong_signs": 0,
+      "paired_signs": 20,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "a433": {
+      "comparable_signs_after": 49,
+      "comparable_signs_before": 49,
+      "new_wrong_signs": 0,
+      "paired_signs": 49,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    }
+  },
+  "revision": "d1b19bbac88ba786914702db67f2fd2caa0d8e85",
+  "total": {
+    "comparable_signs_after": 181,
+    "comparable_signs_before": 181,
+    "new_wrong_signs": 0,
+    "paired_signs": 181,
+    "removed_wrong_signs": 0,
+    "sign_regressions": 0,
+    "sign_repairs": 0,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 0
+  }
+}

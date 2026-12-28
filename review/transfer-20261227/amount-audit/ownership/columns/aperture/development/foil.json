@@ -1,0 +1,588 @@
+{
+  "amounts": {
+    "after": {
+      "empty": 340,
+      "exact": 200
+    },
+    "after_changes": 0,
+    "after_errors": 0,
+    "after_nonempty": 200,
+    "after_strict_errors": 0,
+    "before": {
+      "empty": 310,
+      "exact": 200,
+      "fragment": 20,
+      "sign": 10
+    },
+    "before_changes": 0,
+    "before_errors": 30,
+    "before_nonempty": 230,
+    "before_strict_errors": 30,
+    "gained": 0,
+    "lost": 0,
+    "n": 540,
+    "new_errors": 0,
+    "newly_read": 0
+  },
+  "controls": {
+    "after": {
+      "empty": 180
+    },
+    "after_changes": 0,
+    "after_errors": 0,
+    "after_nonempty": 0,
+    "after_strict_errors": 0,
+    "before": {
+      "empty": 180
+    },
+    "before_changes": 0,
+    "before_errors": 0,
+    "before_nonempty": 0,
+    "before_strict_errors": 0,
+    "gained": 0,
+    "lost": 0,
+    "n": 180,
+    "new_errors": 0,
+    "newly_read": 0
+  },
+  "roles": {
+    "amount": {
+      "after": {
+        "empty": 340,
+        "exact": 200
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 200,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 310,
+        "exact": 200,
+        "fragment": 20,
+        "sign": 10
+      },
+      "before_changes": 0,
+      "before_errors": 30,
+      "before_nonempty": 230,
+      "before_strict_errors": 30,
+      "gained": 0,
+      "lost": 0,
+      "n": 540,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "missing": {
+      "after": {
+        "empty": 40
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 40
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 40,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "placeholder": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "zero": {
+      "after": {
+        "empty": 120
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 120
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 120,
+      "new_errors": 0,
+      "newly_read": 0
+    }
+  },
+  "styles": {
+    "em_right": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "empty": {
+      "after": {
+        "empty": 40
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 40
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 40,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "inline": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "lead_far": {
+      "after": {
+        "empty": 35,
+        "exact": 25
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 25,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 35,
+        "exact": 25
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 25,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 60,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "lead_inline_unit": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "lead_unit": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "parentheses": {
+      "after": {
+        "empty": 15,
+        "exact": 5
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 5,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 15,
+        "exact": 5
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 5,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "plain_left": {
+      "after": {
+        "empty": 55,
+        "exact": 45
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 45,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 50,
+        "exact": 45,
+        "fragment": 5
+      },
+      "before_changes": 0,
+      "before_errors": 5,
+      "before_nonempty": 50,
+      "before_strict_errors": 5,
+      "gained": 0,
+      "lost": 0,
+      "n": 100,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "plain_right": {
+      "after": {
+        "empty": 65,
+        "exact": 35
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 35,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 50,
+        "exact": 35,
+        "fragment": 15
+      },
+      "before_changes": 0,
+      "before_errors": 15,
+      "before_nonempty": 50,
+      "before_strict_errors": 15,
+      "gained": 0,
+      "lost": 0,
+      "n": 100,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "plus_far": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "positive": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "space_negative": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "space_plain": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "space_zero": {
+      "after": {
+        "empty": 20
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 20
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "trail_far": {
+      "after": {
+        "empty": 35,
+        "exact": 25
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 25,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 30,
+        "exact": 25,
+        "sign": 5
+      },
+      "before_changes": 0,
+      "before_errors": 5,
+      "before_nonempty": 30,
+      "before_strict_errors": 5,
+      "gained": 0,
+      "lost": 0,
+      "n": 60,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "trail_unit": {
+      "after": {
+        "empty": 15,
+        "exact": 5
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 5,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 5,
+        "sign": 5
+      },
+      "before_changes": 0,
+      "before_errors": 5,
+      "before_nonempty": 10,
+      "before_strict_errors": 5,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "unit_left": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "unit_right": {
+      "after": {
+        "empty": 10,
+        "exact": 10
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 10,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 10,
+        "exact": 10
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 10,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 20,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "zero_left": {
+      "after": {
+        "empty": 40
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 40
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 40,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "zero_right": {
+      "after": {
+        "empty": 60
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "after_nonempty": 0,
+      "after_strict_errors": 0,
+      "before": {
+        "empty": 60
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "before_nonempty": 0,
+      "before_strict_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 60,
+      "new_errors": 0,
+      "newly_read": 0
+    }
+  }
+}

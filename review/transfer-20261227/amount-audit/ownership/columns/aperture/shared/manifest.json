@@ -1,0 +1,24 @@
+{
+  "sources": [
+    {
+      "id": "v095",
+      "url": "https://www.merck.com/wp-content/uploads/sites/124/2026/02/4Q25-Merck-Other-Financial-Disclosures.pdf",
+      "host": "merck.com",
+      "sha256": "4698393d73b19490bef21efb6210a861cb691174a359594861cc6e171fc5c25e",
+      "pages": 10,
+      "size": 1246994,
+      "label_page": 4,
+      "isolation": "select"
+    },
+    {
+      "id": "v089",
+      "url": "https://trustonefinancial.org/wp-content/uploads/Rates.pdf",
+      "host": "trustonefinancial.org",
+      "sha256": "9a6b1fe67e6eeaa51cb48863507f040ef1d605546b16153311694eed676fd206",
+      "pages": 3,
+      "size": 207080,
+      "label_page": 1,
+      "isolation": "select"
+    }
+  ]
+}

@@ -444,8 +444,8 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
 }
 
 // A tiny negative rotation may round to a full turn in PDFium.
-fn horizontal_text(angle: f32, cells: bool) -> bool {
-    angle.abs() < 1. || (cells && (angle.abs() - 360.).abs() < 1.)
+fn horizontal_text(angle: f32, allow_full_turn: bool) -> bool {
+    angle.abs() < 1. || (allow_full_turn && (angle.abs() - 360.).abs() < 1.)
 }
 
 fn inspect(
@@ -489,7 +489,9 @@ fn inspect(
         }
         if !matches!(c.is_generated(), Ok(false))
             || unpainted(&c)
-            || !c.angle_degrees().is_ok_and(|a| horizontal_text(a, cells))
+            || !c
+                .angle_degrees()
+                .is_ok_and(|a| horizontal_text(a, cells || mode == DigitMode::Native))
         {
             continue;
         }
@@ -579,6 +581,16 @@ mod tests {
             proposed,
             width_conflict: false,
             font: String::from("Example"),
+        }
+    }
+
+    #[test]
+    fn full_turn_preserves_the_upright_tolerance() {
+        assert!(horizontal_text(359.99, true));
+        assert!(horizontal_text(360.000_03, true));
+        assert!(!horizontal_text(359.99, false));
+        for angle in [1., 90., 180., 359., 361., f32::NAN] {
+            assert!(!horizontal_text(angle, true));
         }
     }
 

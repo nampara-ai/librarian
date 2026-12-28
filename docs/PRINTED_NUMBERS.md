@@ -9,3 +9,5 @@ Add `--cells` to `--amounts` for an experimental local check of sign ownership. 
 See the [ownership reference](../review/transfer-20261227/amount-audit/ownership/columns/REFERENCE.md) for the evidence fields and [measured limitations](../review/transfer-20261227/amount-audit/ownership/columns/grid/README.md) for the paired PDF tests.
 
 For detached signs the cell audit can check the extent of a PDF text object and compare signed rows with plain rows at the same column positions. A detected printed grid can withhold a reading when its band contains an additional digit or sign. This check consumes extra memory on ruled pages. It requires visible rules and recognized glyphs. Inspect the original page when the table has open columns or several values in a box.
+
+PDFium sometimes reports a nearly horizontal line at a full turn. The default standalone native digit audit and the cell audit accept angles within one degree of zero or one full turn. The page rotation guard still applies. The standalone private-use and shifted audits keep their previous angle check.
