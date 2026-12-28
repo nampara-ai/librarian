@@ -174,19 +174,31 @@ pub fn parse_numeric_token(raw: &str) -> Option<f64> {
         neg = true;
         s = s[1..s.len() - 1].to_owned();
     }
-    // Strip leading currency / plus signs
-    let s = s.trim_start_matches(['$', '€', '£', '¥', '+']);
+    let mut slice = s.as_str().trim();
+    // Strip leading sign, currency symbol, and optional sign after currency (e.g. "-$20" or "$-20")
+    loop {
+        if let Some(rest) = slice.strip_prefix('-') {
+            neg = !neg;
+            slice = rest.trim_start();
+        } else if let Some(rest) = slice.strip_prefix('+') {
+            slice = rest.trim_start();
+        } else if let Some(rest) = slice.strip_prefix(['$', '€', '£', '¥']) {
+            slice = rest.trim_start();
+        } else {
+            break;
+        }
+    }
     // Strip trailing % or unit multiplier
-    let (core, mult) = if let Some(rest) = s.strip_suffix('%') {
+    let (core, mult) = if let Some(rest) = slice.strip_suffix('%') {
         (rest, 1.0)
-    } else if let Some(rest) = s.strip_suffix(['k', 'K']) {
+    } else if let Some(rest) = slice.strip_suffix(['k', 'K']) {
         (rest, 1_000.0)
-    } else if let Some(rest) = s.strip_suffix('M') {
+    } else if let Some(rest) = slice.strip_suffix('M') {
         (rest, 1_000_000.0)
-    } else if let Some(rest) = s.strip_suffix('B') {
+    } else if let Some(rest) = slice.strip_suffix('B') {
         (rest, 1_000_000_000.0)
     } else {
-        (s, 1.0)
+        (slice, 1.0)
     };
     if core.is_empty() || !core.bytes().any(|b| b.is_ascii_digit()) {
         return None;

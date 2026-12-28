@@ -454,6 +454,17 @@ fn classify_pattern(
 
 /// Calibrated physical distance between two ink/pattern signatures.
 pub fn signature_delta(a: &InkSignature, b: &InkSignature) -> SignatureDelta {
+    signature_delta_with_texture(a, b, true)
+}
+
+/// Calibrated physical distance between two ink/pattern signatures, optionally
+/// disabling texture, gradient-orientation, and hollow features (`use_texture = false`)
+/// so controlled color/luminance-only ablations can be measured cleanly.
+pub fn signature_delta_with_texture(
+    a: &InkSignature,
+    b: &InkSignature,
+    use_texture: bool,
+) -> SignatureDelta {
     let color = if a.chroma.max(b.chroma) > 10.0 {
         let dl = a.mean_lab[0] - b.mean_lab[0];
         let da = a.mean_lab[1] - b.mean_lab[1];
@@ -466,6 +477,18 @@ pub fn signature_delta(a: &InkSignature, b: &InkSignature) -> SignatureDelta {
     let d_ink = (a.ink_fraction - b.ink_fraction).abs();
     let d_luma = (a.mean_luma - b.mean_luma).abs();
     let density = (0.55 * d_ink + 0.45 * d_luma).min(1.5);
+
+    if !use_texture {
+        let combined = color.max(0.75 * density);
+        return SignatureDelta {
+            combined,
+            color,
+            density,
+            texture: 0.0,
+            orientation: 0.0,
+            hollow: 0.0,
+        };
+    }
 
     let d_std = ((a.luma_std - b.luma_std).abs() * 2.2).min(1.5);
     let d_trans = (((a.transition_rate_x - b.transition_rate_x).abs()
@@ -484,10 +507,12 @@ pub fn signature_delta(a: &InkSignature, b: &InkSignature) -> SignatureDelta {
 
     let hollow = ((a.hollow_score - b.hollow_score).abs() * 0.9).min(1.0);
 
-    let achrom = 0.52 * density + 0.48 * texture + 0.35 * orientation + 0.25 * hollow;
-    // Allow strong texture OR strong density OR strong color to separate cleanly,
-    // while collapsing cleanly to < 0.20 when hatching fills solid black.
-    let combined = color.max(achrom).max(0.75 * density.max(texture));
+    let achrom = 0.52 * density + 0.48 * texture + 0.65 * orientation + 0.25 * hollow;
+    // Allow strong texture, strong density, strong pattern orientation (e.g. /// vs \\\ hatch),
+    // or strong color to separate cleanly, while collapsing to < 0.20 when hatching fills solid black.
+    let combined = color
+        .max(achrom)
+        .max(0.75 * density.max(texture).max(orientation));
 
     SignatureDelta {
         combined,
@@ -545,6 +570,18 @@ pub fn match_series_to_legend(
     swatch_sigs: &[InkSignature],
     per_bar_sigs: &[(usize, InkSignature)],
 ) -> (Vec<Option<usize>>, SwatchSeparability) {
+    match_series_to_legend_with_texture(cluster_sigs, swatch_names, swatch_sigs, per_bar_sigs, true)
+}
+
+/// Same as [`match_series_to_legend`], with explicit control over whether texture,
+/// orientation, and hollowness features are included in ink distance.
+pub fn match_series_to_legend_with_texture(
+    cluster_sigs: &[InkSignature],
+    swatch_names: &[String],
+    swatch_sigs: &[InkSignature],
+    per_bar_sigs: &[(usize, InkSignature)],
+    use_texture: bool,
+) -> (Vec<Option<usize>>, SwatchSeparability) {
     let k = cluster_sigs.len();
     let m = swatch_sigs.len();
 
@@ -552,7 +589,7 @@ pub fn match_series_to_legend(
     let mut min_swatch_distance = f32::INFINITY;
     for i in 0..m {
         for j in (i + 1)..m {
-            let delta = signature_delta(&swatch_sigs[i], &swatch_sigs[j]);
+            let delta = signature_delta_with_texture(&swatch_sigs[i], &swatch_sigs[j], use_texture);
             min_swatch_distance = min_swatch_distance.min(delta.combined);
             pairs.push(SwatchPairDiagnostic {
                 swatch_a: i,
@@ -570,7 +607,8 @@ pub fn match_series_to_legend(
     let mut bar_cluster_distance = f32::INFINITY;
     for i in 0..k {
         for j in (i + 1)..k {
-            let d = signature_delta(&cluster_sigs[i], &cluster_sigs[j]).combined;
+            let d = signature_delta_with_texture(&cluster_sigs[i], &cluster_sigs[j], use_texture)
+                .combined;
             bar_cluster_distance = bar_cluster_distance.min(d);
         }
     }
@@ -582,9 +620,9 @@ pub fn match_series_to_legend(
     let assignment: Vec<Option<usize>> = if k == 0 || m == 0 {
         vec![None; k]
     } else if k <= 6 && m <= 6 && k <= m {
-        best_permutation_assign(cluster_sigs, swatch_sigs)
+        best_permutation_assign(cluster_sigs, swatch_sigs, use_texture)
     } else {
-        greedy_assign(cluster_sigs, swatch_sigs)
+        greedy_assign(cluster_sigs, swatch_sigs, use_texture)
     };
 
     // Evaluate per-bar margin between assigned swatch and nearest competing swatch
@@ -598,10 +636,11 @@ pub fn match_series_to_legend(
             margins.push(0.0);
             continue;
         };
-        let d_assigned = signature_delta(bar_sig, &swatch_sigs[assigned]).combined;
+        let d_assigned =
+            signature_delta_with_texture(bar_sig, &swatch_sigs[assigned], use_texture).combined;
         let d_other = (0..m)
             .filter(|&j| j != assigned)
-            .map(|j| signature_delta(bar_sig, &swatch_sigs[j]).combined)
+            .map(|j| signature_delta_with_texture(bar_sig, &swatch_sigs[j], use_texture).combined)
             .fold(f32::INFINITY, f32::min);
         let margin = (d_other - d_assigned) / (d_other.max(d_assigned) + 1e-4);
         margins.push(margin);
@@ -683,13 +722,15 @@ pub fn match_series_to_legend(
 fn best_permutation_assign(
     clusters: &[InkSignature],
     swatches: &[InkSignature],
+    use_texture: bool,
 ) -> Vec<Option<usize>> {
     let k = clusters.len();
     let m = swatches.len();
     let mut cost = vec![vec![0.0f32; m]; k];
     for i in 0..k {
         for j in 0..m {
-            cost[i][j] = signature_delta(&clusters[i], &swatches[j]).combined;
+            cost[i][j] =
+                signature_delta_with_texture(&clusters[i], &swatches[j], use_texture).combined;
         }
     }
     let mut used = vec![false; m];
@@ -751,13 +792,21 @@ fn best_permutation_assign(
     best.into_iter().map(Some).collect()
 }
 
-fn greedy_assign(clusters: &[InkSignature], swatches: &[InkSignature]) -> Vec<Option<usize>> {
+fn greedy_assign(
+    clusters: &[InkSignature],
+    swatches: &[InkSignature],
+    use_texture: bool,
+) -> Vec<Option<usize>> {
     let mut used = vec![false; swatches.len()];
     let mut out = vec![None; clusters.len()];
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (i, c) in clusters.iter().enumerate() {
         for (j, s) in swatches.iter().enumerate() {
-            pairs.push((signature_delta(c, s).combined, i, j));
+            pairs.push((
+                signature_delta_with_texture(c, s, use_texture).combined,
+                i,
+                j,
+            ));
         }
     }
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));

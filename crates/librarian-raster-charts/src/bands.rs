@@ -13,7 +13,9 @@
 //! inside the plot interior, and emit clean, 2x-upscaled white-padded text bands
 //! for any local OCR engine (Tesseract, Paddle, or Apple Vision).
 
-use crate::direct_reader::{find_horizontal_runs, find_vertical_runs, is_chromatic};
+use crate::direct_reader::{
+    find_frameless_grid_plot, find_horizontal_runs, find_vertical_runs, is_chromatic,
+};
 use crate::ink::{PxRect, estimate_paper_luma, rgb_to_luma};
 use image::{DynamicImage, Rgb, RgbImage};
 use std::collections::VecDeque;
@@ -26,6 +28,7 @@ pub enum OcrBandKind {
     TopAxisLabels,
     TitleBand,
     PlotInteriorClean,
+    RightMarginClean,
 }
 
 #[derive(Debug, Clone)]
@@ -73,24 +76,29 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
     let v_lines = find_vertical_runs(&rgb, ink_thresh, ((h as f32 * 0.25) as usize).max(45));
     let h_lines = find_horizontal_runs(&rgb, ink_thresh, ((w as f32 * 0.28) as usize).max(60));
 
-    let left_spine = v_lines
-        .iter()
-        .filter(|l| (l.pos as f32) < (w as f32) * 0.45 && (l.len as f32) >= (h as f32) * 0.30)
-        .min_by_key(|l| l.pos)
-        .copied()?;
-
-    let horiz_spine = h_lines
+    let mut left_candidates: Vec<crate::direct_reader::LineRun> = v_lines
         .iter()
         .copied()
-        .filter(|l| {
-            (l.len as f32) >= (w as f32) * 0.35
-                && (l.start as f32 - left_spine.pos as f32).abs() <= 28.0
-        })
-        .max_by_key(|hl| {
-            let touches = (hl.pos as i32 - left_spine.end as i32).abs() <= 18
-                || (hl.pos as i32 - left_spine.start as i32).abs() <= 18;
-            (touches as usize * 10_000) + hl.len
-        })?;
+        .filter(|l| (l.pos as f32) < (w as f32) * 0.45 && (l.len as f32) >= (h as f32) * 0.30)
+        .collect();
+    left_candidates.sort_by_key(|l| l.pos);
+    let paired = left_candidates.into_iter().find_map(|vl| {
+        let hl = h_lines
+            .iter()
+            .copied()
+            .filter(|l| {
+                (l.len as f32) >= (w as f32) * 0.35
+                    && (l.start as f32 - vl.pos as f32).abs() <= 28.0
+            })
+            .max_by_key(|hl| {
+                let touches = (hl.pos as i32 - vl.end as i32).abs() <= 18
+                    || (hl.pos as i32 - vl.start as i32).abs() <= 18;
+                (touches as usize * 10_000) + hl.len
+            })?;
+        Some((vl, hl))
+    });
+
+    let (left_spine, horiz_spine) = paired.or_else(|| find_frameless_grid_plot(&rgb, paper))?;
 
     // Check for ruled table impostor (2+ inner vertical AND 2+ inner horizontal rules)
     let plot = PxRect::from_edges(
@@ -132,14 +140,20 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
 
     // Measure outward tick-stub clearance along the left spine so tick marks NEVER
     // enter the left-axis OCR crop and fuse into digits like "1505" or "104"!
-    let left_tick_clear = measure_tick_stub_clear_x(
-        &rgb,
-        left_spine.pos,
-        plot.y as usize,
-        plot.bottom() as usize,
-        ink_thresh,
-        true,
-    );
+    // For synthetic frameless horizontal-gridline plots (density == 0), there are no
+    // outward tick stubs and labels sit directly left of `left_spine.pos`.
+    let left_tick_clear = if left_spine.density < 0.05 {
+        0
+    } else {
+        measure_tick_stub_clear_x(
+            &rgb,
+            left_spine.pos,
+            plot.y as usize,
+            plot.bottom() as usize,
+            ink_thresh,
+            true,
+        )
+    };
     let right_tick_clear = right_spine
         .map(|rs| {
             measure_tick_stub_clear_x(
@@ -169,7 +183,11 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
 
     // 1. Left Y-axis ticks/labels band (strictly left of tick stubs!)
     // Also strip a rotated y-axis title on the far left if there's a vertical text band
-    let left_x1 = left_spine.pos.saturating_sub(left_tick_clear + 2);
+    let left_x1 = if left_tick_clear == 0 {
+        left_spine.pos
+    } else {
+        left_spine.pos.saturating_sub(left_tick_clear + 2)
+    };
     if left_x1 > 16 {
         let ly0 = (plot.y as usize).saturating_sub(28);
         let ly1 = ((plot.bottom() as usize) + 28).min(h);
@@ -189,7 +207,7 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
         }
     }
 
-    // 2. Right Y2-axis ticks band (if right spine exists)
+    // 2. Right Y2-axis ticks band (if right spine exists) OR external right-side legend margin
     if let Some(rs) = right_spine {
         let rx0 = (rs.pos + right_tick_clear + 2).min(w.saturating_sub(1));
         if w > rx0 + 16 {
@@ -209,15 +227,61 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                 });
             }
         }
+    } else {
+        let rx0 = (plot.right() as usize + 6).min(w.saturating_sub(1));
+        if w > rx0 + 55 {
+            let ry0 = (plot.y as usize).saturating_sub(20);
+            let ry1 = ((plot.bottom() as usize) + 20).min(h);
+            if ry1 > ry0 + 24 {
+                let cleaned = erase_bars_and_swatches(&rgb, rx0, ry0, w, ry1, paper);
+                // Tight-crop around remaining text ink so Tesseract doesn't drop words in an empty tall strip
+                let (cw, ch) = (cleaned.width(), cleaned.height());
+                let (mut min_x, mut min_y, mut max_x, mut max_y) = (cw, ch, 0u32, 0u32);
+                for y in 0..ch {
+                    for x in 0..cw {
+                        let p = cleaned.get_pixel(x, y).0;
+                        if rgb_to_luma(p[0], p[1], p[2]) < 235.0 {
+                            min_x = min_x.min(x);
+                            min_y = min_y.min(y);
+                            max_x = max_x.max(x);
+                            max_y = max_y.max(y);
+                        }
+                    }
+                }
+                if max_x > min_x + 8 && max_y > min_y + 8 {
+                    let tx0 = min_x.saturating_sub(6);
+                    let ty0 = min_y.saturating_sub(6);
+                    let tx1 = (max_x + 7).min(cw);
+                    let ty1 = (max_y + 7).min(ch);
+                    let mut tight = RgbImage::new(tx1 - tx0, ty1 - ty0);
+                    for y in 0..(ty1 - ty0) {
+                        for x in 0..(tx1 - tx0) {
+                            tight.put_pixel(x, y, *cleaned.get_pixel(tx0 + x, ty0 + y));
+                        }
+                    }
+                    let scaled = upscale_and_pad(&tight, scale, pad);
+                    bands.push(OcrBand {
+                        kind: OcrBandKind::RightMarginClean,
+                        origin_x: rx0 as f32 + tx0 as f32,
+                        origin_y: ry0 as f32 + ty0 as f32,
+                        scale,
+                        pad,
+                        image: scaled,
+                        psm: 6,
+                    });
+                }
+            }
+        }
     }
 
-    // 3. Bottom category / x-tick band (strictly below bottom tick stubs!)
+    // 3. Bottom category / x-tick band (strictly below bottom tick stubs; also cleans bottom-external legend swatches)
     if !horiz_is_top {
         let by0 = (horiz_spine.pos + horiz_tick_clear + 2).min(h.saturating_sub(1));
         if h > by0 + 14 {
             let bx0 = (plot.x as usize).saturating_sub(40);
             let bx1 = ((plot.right() as usize) + 40).min(w);
-            let crop = extract_scaled_band(&rgb, bx0, by0, bx1, h, scale, pad);
+            let cleaned = erase_bars_and_swatches(&rgb, bx0, by0, bx1, h, paper);
+            let crop = upscale_and_pad(&cleaned, scale, pad);
             bands.push(OcrBand {
                 kind: OcrBandKind::BottomAxisLabels,
                 origin_x: bx0 as f32,
@@ -248,14 +312,15 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
         }
     }
 
-    // 4. Title band (above plot top)
+    // 4. Title + top-external legend band (above plot top; cleans any rectangular swatches)
     let title_y1 = if horiz_is_top {
         horiz_spine.pos.saturating_sub(horiz_tick_clear + 52)
     } else {
         (plot.y as usize).saturating_sub(4)
     };
     if title_y1 > 18 {
-        let crop = extract_scaled_band(&rgb, 0, 0, w, title_y1, scale, pad);
+        let cleaned = erase_bars_and_swatches(&rgb, 0, 0, w, title_y1, paper);
+        let crop = upscale_and_pad(&cleaned, scale, pad);
         bands.push(OcrBand {
             kind: OcrBandKind::TitleBand,
             origin_x: 0.0,
@@ -263,7 +328,7 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
             scale,
             pad,
             image: crop,
-            psm: 6,
+            psm: 11,
         });
     }
 
@@ -562,6 +627,7 @@ fn erase_bars_and_swatches(
             // Never erase 22-39 px touching capital-letter pairs (e.g. 'Fo', 'Ma')!
             let is_non_text = bh > 46
                 || (bw > 240 && bh <= 8)
+                || (bw >= 18 && bh <= 10 && fill > 0.40)
                 || is_framed_rect
                 || (bw >= 40 && bh >= 14 && fill > 0.56)
                 || (bw >= 18 && bh >= 14 && fill > 0.86);
@@ -596,9 +662,20 @@ fn extract_scaled_band(
 }
 
 fn upscale_and_pad(crop: &RgbImage, scale: u32, pad: u32) -> RgbImage {
-    let sw = crop.width() * scale;
-    let sh = crop.height() * scale;
-    let scaled = image::imageops::resize(crop, sw, sh, image::imageops::FilterType::Triangle);
+    // Strip flatbed scanner paper grain & uneven illumination gradients while preserving
+    // all dark and chromatic text glyphs (no-op on clean digital RGB=255 backgrounds).
+    let paper = estimate_paper_luma(crop);
+    let bg_cut = (paper * 0.85).clamp(185.0, 224.0);
+    let mut cleaned = crop.clone();
+    for p in cleaned.pixels_mut() {
+        let rgb = p.0;
+        if rgb_to_luma(rgb[0], rgb[1], rgb[2]) >= bg_cut && !is_chromatic(rgb) {
+            *p = Rgb([255, 255, 255]);
+        }
+    }
+    let sw = cleaned.width() * scale;
+    let sh = cleaned.height() * scale;
+    let scaled = image::imageops::resize(&cleaned, sw, sh, image::imageops::FilterType::Triangle);
     let mut out = RgbImage::from_pixel(sw + 2 * pad, sh + 2 * pad, Rgb([255, 255, 255]));
     for y in 0..sh {
         for x in 0..sw {

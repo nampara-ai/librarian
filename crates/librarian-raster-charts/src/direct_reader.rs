@@ -14,8 +14,9 @@
 //!    printed-vs-measured conflicts, and inset ink/hatching signature matching.
 
 use crate::ink::{
-    InkSignature, PxRect, SwatchSeparability, estimate_paper_luma, match_series_to_legend,
-    mean_signature, rgb_to_luma, sample_signature, signature_delta,
+    InkSignature, PxRect, SwatchSeparability, estimate_paper_luma,
+    match_series_to_legend_with_texture, mean_signature, rgb_to_luma, sample_signature,
+    signature_delta,
 };
 use crate::scale::{
     AxisCalibration, InputWord, TickCandidate, fit_axis_calibration, parse_numeric_token,
@@ -66,29 +67,53 @@ pub fn locate_chart_crops(img: &DynamicImage, words: &[InputWord]) -> Vec<PxRect
                 if plot.w < 100.0 || plot.h < 80.0 {
                     continue;
                 }
-                // Check for at least 3 numeric words along left or bottom of this L-frame
-                let left_nums = words
-                    .iter()
-                    .filter(|wd| {
-                        parse_numeric_token(&wd.text).is_some()
-                            && wd.bbox.right() <= plot.x + 12.0
-                            && wd.bbox.right() >= plot.x - 160.0
-                            && wd.bbox.cy() >= plot.y - 30.0
-                            && wd.bbox.cy() <= plot.bottom() + 30.0
-                    })
-                    .count();
-                let bottom_nums = words
-                    .iter()
-                    .filter(|wd| {
-                        parse_numeric_token(&wd.text).is_some()
-                            && wd.bbox.y >= plot.bottom() - 12.0
-                            && wd.bbox.y <= plot.bottom() + 90.0
-                            && wd.bbox.cx() >= plot.x - 30.0
-                            && wd.bbox.cx() <= plot.right() + 30.0
-                    })
-                    .count();
-                if left_nums < 3 && bottom_nums < 3 {
-                    continue;
+                if !words.is_empty() {
+                    // Check for at least 3 numeric words along left or bottom of this L-frame
+                    let left_nums = words
+                        .iter()
+                        .filter(|wd| {
+                            parse_numeric_token(&wd.text).is_some()
+                                && wd.bbox.right() <= plot.x + 12.0
+                                && wd.bbox.right() >= plot.x - 160.0
+                                && wd.bbox.cy() >= plot.y - 30.0
+                                && wd.bbox.cy() <= plot.bottom() + 30.0
+                        })
+                        .count();
+                    let bottom_nums = words
+                        .iter()
+                        .filter(|wd| {
+                            parse_numeric_token(&wd.text).is_some()
+                                && wd.bbox.y >= plot.bottom() - 12.0
+                                && wd.bbox.y <= plot.bottom() + 90.0
+                                && wd.bbox.cx() >= plot.x - 30.0
+                                && wd.bbox.cx() <= plot.right() + 30.0
+                        })
+                        .count();
+                    if left_nums < 3 && bottom_nums < 3 {
+                        continue;
+                    }
+                } else {
+                    // Pixel-only fast pre-filter: skip obvious ruled multi-column tables
+                    // and empty thin callout frames (require non-trivial interior ink inside plot)
+                    let inner_v = v_lines
+                        .iter()
+                        .filter(|l| {
+                            (l.pos as f32) > plot.x + 25.0
+                                && (l.pos as f32) < plot.right() - 25.0
+                                && (l.len as f32) >= plot.h * 0.65
+                        })
+                        .count();
+                    let inner_h = h_lines
+                        .iter()
+                        .filter(|l| {
+                            (l.pos as f32) > plot.y + 20.0
+                                && (l.pos as f32) < plot.bottom() - 20.0
+                                && (l.len as f32) >= plot.w * 0.65
+                        })
+                        .count();
+                    if inner_v >= 2 && inner_h >= 2 {
+                        continue;
+                    }
                 }
                 // Expand generously to include title, y-axis title, ticks, x-categories, and legend
                 let pad_left = (plot.w * 0.24).clamp(90.0, 260.0);
@@ -264,6 +289,133 @@ pub(crate) fn find_horizontal_runs(
     merge_nearby_runs(best_rows, 5)
 }
 
+/// Detect a frameless horizontal-gridline plot (Economist / Financial Times / ggplot2
+/// `theme_minimal()` style with no left vertical spine) from `>= 3` horizontally aligned
+/// gridlines or baseline rules spanning at least 42% of the image width.
+pub(crate) fn find_frameless_grid_plot(
+    rgb: &RgbImage,
+    paper_luma: f32,
+) -> Option<(LineRun, LineRun)> {
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    let min_len = ((w as f32) * 0.42) as usize;
+    let grid_thresh = paper_luma * 0.91;
+
+    // Scan horizontal runs using light-gray gridline threshold (bridging dashes up to 12 px)
+    let mut rows: Vec<LineRun> = Vec::new();
+    for y in (h / 25)..(h * 24 / 25) {
+        let mut active = false;
+        let mut start = 0usize;
+        let mut gap = 0usize;
+        let mut dark_cnt = 0usize;
+        let mut best: Option<LineRun> = None;
+        for x in 0..w {
+            let p = rgb.get_pixel(x as u32, y as u32).0;
+            let dark = rgb_to_luma(p[0], p[1], p[2]) < grid_thresh || is_chromatic(p);
+            if dark {
+                if !active {
+                    active = true;
+                    start = x;
+                    dark_cnt = 0;
+                }
+                gap = 0;
+                dark_cnt += 1;
+            } else if active {
+                gap += 1;
+                if gap > 4 {
+                    let end = x - gap;
+                    let len = end.saturating_sub(start);
+                    if len >= min_len {
+                        let cand = LineRun {
+                            pos: y,
+                            start,
+                            end,
+                            len,
+                            density: dark_cnt as f32 / len.max(1) as f32,
+                        };
+                        if best.is_none_or(|b| cand.len > b.len) {
+                            best = Some(cand);
+                        }
+                    }
+                    active = false;
+                    gap = 0;
+                }
+            }
+        }
+        if active {
+            let end = w - 1 - gap;
+            let len = end.saturating_sub(start);
+            if len >= min_len {
+                let cand = LineRun {
+                    pos: y,
+                    start,
+                    end,
+                    len,
+                    density: dark_cnt as f32 / len.max(1) as f32,
+                };
+                if best.is_none_or(|b| cand.len > b.len) {
+                    best = Some(cand);
+                }
+            }
+        }
+        if let Some(c) = best {
+            rows.push(c);
+        }
+    }
+    let merged = merge_nearby_runs(rows, 5);
+    if merged.len() < 3 {
+        return None;
+    }
+
+    // Find largest cluster of horizontal gridlines sharing aligned [start..end] endpoints
+    let mut best_cluster: Vec<LineRun> = Vec::new();
+    for seed in &merged {
+        let cl: Vec<LineRun> = merged
+            .iter()
+            .copied()
+            .filter(|r| {
+                (r.start as i32 - seed.start as i32).abs() <= 20
+                    && (r.end as i32 - seed.end as i32).abs() <= 20
+            })
+            .collect();
+        if cl.len() > best_cluster.len() {
+            best_cluster = cl;
+        }
+    }
+    if best_cluster.len() < 3 {
+        return None;
+    }
+    best_cluster.sort_by_key(|r| r.pos);
+    let top_y = best_cluster.first()?.pos;
+    let bot_y = best_cluster.last()?.pos;
+    let v_span = bot_y.saturating_sub(top_y);
+    if (v_span as f32) < (h as f32) * 0.24 {
+        return None;
+    }
+    // Check that gridline spacing is reasonably regular (rejects random prose underlines)
+    let mut starts: Vec<usize> = best_cluster.iter().map(|r| r.start).collect();
+    let mut ends: Vec<usize> = best_cluster.iter().map(|r| r.end).collect();
+    starts.sort_unstable();
+    ends.sort_unstable();
+    let left_x = starts[starts.len() / 2];
+    let right_x = ends[ends.len() / 2];
+
+    let synth_vl = LineRun {
+        pos: left_x,
+        start: top_y,
+        end: bot_y,
+        len: v_span,
+        density: 0.0,
+    };
+    let synth_hl = LineRun {
+        pos: bot_y,
+        start: left_x,
+        end: right_x,
+        len: right_x.saturating_sub(left_x),
+        density: best_cluster.last()?.density,
+    };
+    Some((synth_vl, synth_hl))
+}
+
 fn merge_nearby_runs(mut runs: Vec<LineRun>, tol: usize) -> Vec<LineRun> {
     runs.sort_by_key(|r| r.pos);
     let mut merged: Vec<LineRun> = Vec::new();
@@ -382,7 +534,307 @@ fn check_table_impostor(
     None
 }
 
-/// Detect legend box and swatches (small rectangular samples immediately left of short text labels).
+/// Probe for a compact rectangular legend swatch immediately to the left (`side_left=true`)
+/// or right (`side_left=false`, e.g. ReportLab) of `phrase`.
+#[allow(clippy::too_many_arguments)]
+fn probe_legend_swatch(
+    img: &RgbImage,
+    words: &[InputWord],
+    phrase: &WordPhrase,
+    plot: PxRect,
+    side_left: bool,
+    ink_thresh: f32,
+    paper_luma: f32,
+    transform: &CropTransform,
+) -> Option<LegendSwatch> {
+    let (iw, ih) = (img.width() as i32, img.height() as i32);
+    let pb = phrase.bbox;
+    // Right-aligned swatch columns (e.g. ReportLab) can have wider label-to-swatch gap for short words
+    let max_gap = if side_left {
+        (pb.h * 2.4).clamp(18.0, 56.0)
+    } else {
+        (pb.h * 4.5).clamp(24.0, 110.0)
+    };
+    let (mut search_x0, mut search_x1) = if side_left {
+        (
+            (pb.x - max_gap - 126.0).round().max(1.0) as i32,
+            (pb.x - 3.0).round().min((iw - 2) as f32) as i32,
+        )
+    } else {
+        (
+            (pb.right() + 3.0).round().max(1.0) as i32,
+            (pb.right() + max_gap + 126.0).round().min((iw - 2) as f32) as i32,
+        )
+    };
+    // Keep interior legend probes inside plot spines so a vertical spine is never merged with a swatch.
+    if side_left && pb.x > plot.x + 12.0 && pb.x < plot.right() {
+        search_x0 = search_x0.max((plot.x + 5.0).round() as i32);
+    } else if !side_left && pb.right() < plot.right() - 12.0 && pb.right() > plot.x {
+        search_x1 = search_x1.min((plot.right() - 5.0).round() as i32);
+    }
+    let cy = pb.cy().round() as i32;
+    let half_h = (pb.h * 0.95).round().clamp(10.0, 26.0) as i32;
+    let sy0 = (cy - half_h).max(1);
+    let sy1 = (cy + half_h).min(ih - 2);
+    if search_x1 <= search_x0 + 12 || sy1 <= sy0 + 6 {
+        return None;
+    }
+
+    let strip_h = (sy1 - sy0) as usize;
+    let n_cols = (search_x1 - search_x0) as usize;
+    let mut col_dark = vec![0usize; n_cols];
+    for x in search_x0..search_x1 {
+        let mut dark_in_col = 0;
+        for y in sy0..sy1 {
+            let p = img.get_pixel(x as u32, y as u32).0;
+            if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh || is_chromatic(p) {
+                dark_in_col += 1;
+            }
+        }
+        col_dark[(x - search_x0) as usize] = dark_in_col;
+    }
+    // Strip thin (1-4 px) vertical legend-box borders that span the full search strip height.
+    let mut is_vborder = vec![false; n_cols];
+    let mut ci = 0usize;
+    while ci < n_cols {
+        if col_dark[ci] + 2 >= strip_h {
+            let s = ci;
+            while ci < n_cols && col_dark[ci] + 2 >= strip_h {
+                ci += 1;
+            }
+            if ci - s <= 4 {
+                for flag in &mut is_vborder[s..ci] {
+                    *flag = true;
+                }
+            }
+        } else {
+            ci += 1;
+        }
+    }
+    let mut col_has_ink = vec![false; n_cols];
+    let mut max_col_dark = 0usize;
+    for i in 0..n_cols {
+        if !is_vborder[i] && col_dark[i] >= 2 {
+            col_has_ink[i] = true;
+            max_col_dark = max_col_dark.max(col_dark[i]);
+        }
+    }
+    // Thin line legend swatches can have 8-32 px dash gaps (`- - - -`); framed/hatched swatches tolerate up to 10 px scan blur gaps
+    let max_dash_gap = if max_col_dark <= 8 { 34 } else { 10 };
+
+    let mut runs: Vec<(i32, i32)> = Vec::new();
+    let mut idx = 0usize;
+    while idx < col_has_ink.len() {
+        if !col_has_ink[idx] {
+            idx += 1;
+            continue;
+        }
+        let start = idx;
+        let mut end = idx;
+        let mut gap = 0;
+        idx += 1;
+        while idx < col_has_ink.len() {
+            if col_has_ink[idx] {
+                end = idx;
+                gap = 0;
+            } else {
+                gap += 1;
+                if gap > max_dash_gap {
+                    break;
+                }
+            }
+            idx += 1;
+        }
+        runs.push((search_x0 + start as i32, search_x0 + end as i32));
+    }
+
+    let (sx0, sx1) = if side_left {
+        *runs.last()?
+    } else {
+        *runs.first()?
+    };
+    let sw = sx1 - sx0 + 1;
+    let gap_to_text = if side_left {
+        pb.x - sx1 as f32
+    } else {
+        sx0 as f32 - pb.right()
+    };
+    if !(14..=124).contains(&sw) || gap_to_text > max_gap || gap_to_text < 6.0 {
+        return None;
+    }
+
+    // Ensure no other legitimate word sits strictly between swatch and label
+    let swatch_approx = PxRect::from_edges(sx0 as f32, sy0 as f32, (sx1 + 1) as f32, sy1 as f32);
+    let (mid_x0, mid_x1) = if side_left {
+        (sx1 as f32 + 1.0, pb.x + 2.0)
+    } else {
+        (pb.right() - 2.0, sx0 as f32 - 1.0)
+    };
+    let blocked = words.iter().any(|w| {
+        !phrase
+            .word_indices
+            .iter()
+            .any(|&wi| words[wi].bbox == w.bbox)
+            && w.bbox.iou(swatch_approx) < 0.25
+            && w.bbox.x >= mid_x0
+            && w.bbox.right() <= mid_x1
+            && (w.bbox.cy() - pb.cy()).abs() < pb.h * 0.6
+    });
+    if blocked {
+        return None;
+    }
+
+    // Measure vertical extent of swatch inside [sx0..=sx1] by expanding contiguously from `cy`
+    // so closely stacked legend swatches never jump across white space into a neighbor entry,
+    // while framed hollow, light-gray, or sparse vertical-hatch swatches stay connected via their side borders.
+    let mut row_has_ink = vec![false; (sy1 - sy0) as usize];
+    for y in sy0..sy1 {
+        let mut row_ink = 0;
+        let mut left_edge = false;
+        let mut right_edge = false;
+        for x in sx0..=sx1 {
+            let p = img.get_pixel(x as u32, y as u32).0;
+            if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh || is_chromatic(p) {
+                row_ink += 1;
+                if x <= sx0 + 2 {
+                    left_edge = true;
+                }
+                if x >= sx1 - 2 {
+                    right_edge = true;
+                }
+            }
+        }
+        if row_ink as f32 >= sw as f32 * 0.25 || (sw >= 16 && left_edge && right_edge) {
+            row_has_ink[(y - sy0) as usize] = true;
+        }
+    }
+    let cy_rel = (cy - sy0).clamp(0, (sy1 - sy0 - 1).max(0)) as usize;
+    let seed_row = (0..row_has_ink.len())
+        .filter(|&i| row_has_ink[i])
+        .min_by_key(|&i| i.abs_diff(cy_rel))?;
+    let mut top_rel = seed_row;
+    let mut gap = 0usize;
+    let mut r = seed_row;
+    while r > 0 {
+        r -= 1;
+        if row_has_ink[r] {
+            top_rel = r;
+            gap = 0;
+        } else {
+            gap += 1;
+            if gap > 3 {
+                break;
+            }
+        }
+    }
+    let mut bot_rel = seed_row;
+    gap = 0;
+    r = seed_row;
+    while r + 1 < row_has_ink.len() {
+        r += 1;
+        if row_has_ink[r] {
+            bot_rel = r;
+            gap = 0;
+        } else {
+            gap += 1;
+            if gap > 3 {
+                break;
+            }
+        }
+    }
+    let top_y = sy0 + top_rel as i32;
+    let bot_y = sy0 + bot_rel as i32;
+    let sh = bot_y - top_y + 1;
+    // Allow thin horizontal line legend swatches (sh 2..=7) when wide enough (sw >= 22),
+    // and standard rectangular bar/hatch swatches (sh 8..=44).
+    if !(2..=44).contains(&sh) || (sh < 8 && sw < 22) || (sh as f32) > pb.h * 2.2 {
+        return None;
+    }
+    // Reject tall bars extending far above/below the search window
+    let probe_above = (top_y - 6).max(0);
+    let probe_below = (bot_y + 6).min(ih - 1);
+    let mut above_ink = 0;
+    let mut below_ink = 0;
+    for x in (sx0 + 2)..=(sx1 - 2).max(sx0 + 2) {
+        let pa = img.get_pixel(x as u32, probe_above as u32).0;
+        if rgb_to_luma(pa[0], pa[1], pa[2]) < ink_thresh || is_chromatic(pa) {
+            above_ink += 1;
+        }
+        let pb_px = img.get_pixel(x as u32, probe_below as u32).0;
+        if rgb_to_luma(pb_px[0], pb_px[1], pb_px[2]) < ink_thresh || is_chromatic(pb_px) {
+            below_ink += 1;
+        }
+    }
+    let inner_w = ((sx1 - sx0 - 3).max(1)) as f32;
+    if above_ink as f32 > inner_w * 0.6 && below_ink as f32 > inner_w * 0.6 {
+        return None;
+    }
+    // Reject words/letters masquerading as a right-side swatch (a swatch is solid, chromatic, or has clean top+bottom frame)
+    if !side_left {
+        let rect_tmp = PxRect::from_edges(
+            sx0 as f32,
+            top_y as f32,
+            (sx1 + 1) as f32,
+            (bot_y + 1) as f32,
+        );
+        let sig_tmp = sample_signature(img, rect_tmp, paper_luma);
+        if sig_tmp.ink_fraction < 0.22
+            && sig_tmp.chroma < 12.0
+            && sig_tmp.border_ink_fraction < 0.55
+        {
+            return None;
+        }
+    }
+
+    let swatch_rect = PxRect::from_edges(
+        sx0 as f32,
+        top_y as f32,
+        (sx1 + 1) as f32,
+        (bot_y + 1) as f32,
+    );
+    let sig = sample_signature(img, swatch_rect, paper_luma);
+    Some(LegendSwatch {
+        index: 0,
+        name: phrase.text.trim().to_owned(),
+        word_ids: phrase.word_ids.clone(),
+        swatch_bbox_px: swatch_rect,
+        swatch_bbox_page_pts: transform.px_rect_to_page_pts(swatch_rect),
+        label_bbox_px: pb,
+        ink: sig,
+    })
+}
+
+fn best_swatch_group(swatches: &[LegendSwatch], plot: PxRect) -> Vec<LegendSwatch> {
+    if swatches.len() < 2 {
+        return swatches.to_vec();
+    }
+    let mut best_group: Vec<LegendSwatch> = Vec::new();
+    for seed in swatches {
+        let group: Vec<LegendSwatch> = swatches
+            .iter()
+            .filter(|s| {
+                let size_ok = (s.swatch_bbox_px.w - seed.swatch_bbox_px.w).abs()
+                    <= seed.swatch_bbox_px.w * 0.30 + 6.0
+                    && (s.swatch_bbox_px.h - seed.swatch_bbox_px.h).abs()
+                        <= seed.swatch_bbox_px.h * 0.40 + 5.0;
+                // Real legends align entries either in a column (stacked vertically) OR in a row (horizontal ncol)
+                let col_aligned = (s.swatch_bbox_px.x - seed.swatch_bbox_px.x).abs() <= 45.0
+                    && (s.swatch_bbox_px.y - seed.swatch_bbox_px.y).abs() <= plot.h * 0.65;
+                let row_aligned = (s.swatch_bbox_px.cy() - seed.swatch_bbox_px.cy()).abs() <= 18.0
+                    && (s.swatch_bbox_px.x - seed.swatch_bbox_px.x).abs() <= plot.w * 0.85;
+                size_ok && (col_aligned || row_aligned)
+            })
+            .cloned()
+            .collect();
+        if group.len() > best_group.len() {
+            best_group = group;
+        }
+    }
+    best_group
+}
+
+/// Detect legend box and swatches (immediately left OR right of short text labels,
+/// inside the plot or in external top/right/bottom margins).
 pub(crate) fn discover_legend(
     img: &RgbImage,
     words: &[InputWord],
@@ -393,200 +845,61 @@ pub(crate) fn discover_legend(
     let (iw, ih) = (img.width() as i32, img.height() as i32);
     let ink_thresh = paper_luma * 0.72;
 
-    // Group words into horizontal phrases (tight word gap <= 0.85 * word_h)
     let phrases = group_phrases(words);
-    let mut swatches: Vec<LegendSwatch> = Vec::new();
+    let mut left_swatches: Vec<LegendSwatch> = Vec::new();
+    let mut right_swatches: Vec<LegendSwatch> = Vec::new();
 
     for phrase in &phrases {
         let text = phrase.text.trim();
+        let is_year_label = text.len() == 4
+            && text.chars().all(|c| c.is_ascii_digit())
+            && text
+                .parse::<u16>()
+                .is_ok_and(|yr| (1900..=2100).contains(&yr));
         if text.is_empty()
             || text.len() > 36
-            || parse_numeric_token(text).is_some()
-            || !text.chars().any(char::is_alphabetic)
+            || (!is_year_label
+                && (parse_numeric_token(text).is_some() || !text.chars().any(char::is_alphabetic)))
         {
             continue;
         }
-        // Exclude phrases below the bottom axis (category labels) or far left of y-axis (y-axis title)
         let pb = phrase.bbox;
+        // Skip primary category row immediately below bottom axis, but allow external legends further below
         if pb.y > plot.bottom() + 4.0
-            && pb.y < plot.bottom() + 90.0
+            && pb.y < plot.bottom() + 45.0
             && pb.cx() > plot.x
             && pb.cx() < plot.right()
         {
-            // Could be a legend below categories, only accept if well below or clearly has a swatch left of it
-            if pb.y < plot.bottom() + 45.0 {
-                continue;
-            }
+            continue;
         }
+        // Skip far-left y-axis tick/title margin
         if pb.right() < plot.x - 4.0 {
             continue;
         }
-        // Exclude title well above plot center if it's wide
+        // Exclude wide chart titles well above plot
         if pb.bottom() < plot.y - 6.0 && pb.w > plot.w * 0.35 {
             continue;
         }
 
-        // Scan immediately to the left of `pb` for a compact rectangular swatch (width 18..90 px, height 10..42 px)
-        let max_gap = (pb.h * 2.2).clamp(18.0, 48.0);
-        let search_x1 = (pb.x - 3.0).round() as i32;
-        let search_x0 = (pb.x - max_gap - 92.0).round().max(1.0) as i32;
-        let cy = pb.cy().round() as i32;
-        let half_h = (pb.h * 0.95).round().clamp(10.0, 26.0) as i32;
-        let sy0 = (cy - half_h).max(1);
-        let sy1 = (cy + half_h).min(ih - 2);
-        if search_x1 <= search_x0 + 12 || sy1 <= sy0 + 6 {
-            continue;
+        if let Some(sw) = probe_legend_swatch(
+            img, words, phrase, plot, true, ink_thresh, paper_luma, transform,
+        ) {
+            left_swatches.push(sw);
         }
-
-        // Compute column occupancy (any non-white pixel in [sy0..sy1]) to isolate swatch horizontally
-        let mut col_has_ink = vec![false; (search_x1 - search_x0) as usize];
-        for x in search_x0..search_x1 {
-            let mut dark_in_col = 0;
-            for y in sy0..sy1 {
-                let p = img.get_pixel(x as u32, y as u32).0;
-                if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh || is_chromatic(p) {
-                    dark_in_col += 1;
-                }
-            }
-            if dark_in_col >= 4 {
-                col_has_ink[(x - search_x0) as usize] = true;
-            }
+        if let Some(sw) = probe_legend_swatch(
+            img, words, phrase, plot, false, ink_thresh, paper_luma, transform,
+        ) {
+            right_swatches.push(sw);
         }
-
-        // Find rightmost contiguous run of ink columns (allowing 2-px interior gap for loose hatch)
-        let mut runs: Vec<(i32, i32)> = Vec::new();
-        let mut idx = 0usize;
-        while idx < col_has_ink.len() {
-            if !col_has_ink[idx] {
-                idx += 1;
-                continue;
-            }
-            let start = idx;
-            let mut end = idx;
-            let mut gap = 0;
-            idx += 1;
-            while idx < col_has_ink.len() {
-                if col_has_ink[idx] {
-                    end = idx;
-                    gap = 0;
-                } else {
-                    gap += 1;
-                    if gap > 3 {
-                        break;
-                    }
-                }
-                idx += 1;
-            }
-            runs.push((search_x0 + start as i32, search_x0 + end as i32));
-        }
-
-        let Some(&(sx0, sx1)) = runs.last() else {
-            continue;
-        };
-        let sw = sx1 - sx0 + 1;
-        let gap_to_text = pb.x - sx1 as f32;
-        if !(14..=96).contains(&sw) || gap_to_text > max_gap || gap_to_text < 6.0 {
-            continue;
-        }
-        // Make sure no other legitimate word sits strictly between swatch and label
-        // (ignoring OCR ghost words sitting on top of the swatch rectangle itself).
-        let swatch_approx =
-            PxRect::from_edges(sx0 as f32, sy0 as f32, (sx1 + 1) as f32, sy1 as f32);
-        let blocked = words.iter().any(|w| {
-            !phrase
-                .word_indices
-                .iter()
-                .any(|&wi| words[wi].bbox == w.bbox)
-                && w.bbox.iou(swatch_approx) < 0.25
-                && w.bbox.x >= sx1 as f32 + 1.0
-                && w.bbox.right() <= pb.x + 2.0
-                && (w.bbox.cy() - pb.cy()).abs() < pb.h * 0.6
-        });
-        if blocked {
-            continue;
-        }
-
-        // Measure vertical extent of swatch inside [sx0..=sx1]
-        let mut top_y = sy1;
-        let mut bot_y = sy0;
-        for y in sy0..sy1 {
-            let mut row_ink = 0;
-            for x in sx0..=sx1 {
-                let p = img.get_pixel(x as u32, y as u32).0;
-                if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh || is_chromatic(p) {
-                    row_ink += 1;
-                }
-            }
-            if row_ink as f32 >= sw as f32 * 0.25 {
-                top_y = top_y.min(y);
-                bot_y = bot_y.max(y);
-            }
-        }
-        let sh = bot_y - top_y + 1;
-        if !(8..=44).contains(&sh) || (sh as f32) > pb.h * 2.2 {
-            continue;
-        }
-        // Verify swatch isn't actually a tall bar extending far above/below the search window!
-        let probe_above = (top_y - 6).max(0);
-        let probe_below = (bot_y + 6).min(ih - 1);
-        let mut above_ink = 0;
-        let mut below_ink = 0;
-        for x in (sx0 + 2)..=(sx1 - 2).max(sx0 + 2) {
-            let pa = img.get_pixel(x as u32, probe_above as u32).0;
-            if rgb_to_luma(pa[0], pa[1], pa[2]) < ink_thresh || is_chromatic(pa) {
-                above_ink += 1;
-            }
-            let pb_px = img.get_pixel(x as u32, probe_below as u32).0;
-            if rgb_to_luma(pb_px[0], pb_px[1], pb_px[2]) < ink_thresh || is_chromatic(pb_px) {
-                below_ink += 1;
-            }
-        }
-        let inner_w = ((sx1 - sx0 - 3).max(1)) as f32;
-        // A tall bar continues strongly above or below; a swatch is bounded by white space on top & bottom
-        if above_ink as f32 > inner_w * 0.6 && below_ink as f32 > inner_w * 0.6 {
-            continue;
-        }
-
-        let swatch_rect = PxRect::from_edges(
-            sx0 as f32,
-            top_y as f32,
-            (sx1 + 1) as f32,
-            (bot_y + 1) as f32,
-        );
-        let sig = sample_signature(img, swatch_rect, paper_luma);
-        swatches.push(LegendSwatch {
-            index: 0,
-            name: text.to_owned(),
-            word_ids: phrase.word_ids.clone(),
-            swatch_bbox_px: swatch_rect,
-            swatch_bbox_page_pts: transform.px_rect_to_page_pts(swatch_rect),
-            label_bbox_px: pb,
-            ink: sig,
-        });
     }
 
-    // Keep swatches that belong to a consistent legend group (uniform swatch dimensions)
-    if swatches.len() >= 2 {
-        let mut best_group: Vec<LegendSwatch> = Vec::new();
-        for seed in &swatches {
-            let group: Vec<LegendSwatch> = swatches
-                .iter()
-                .filter(|s| {
-                    (s.swatch_bbox_px.w - seed.swatch_bbox_px.w).abs()
-                        <= seed.swatch_bbox_px.w * 0.28 + 4.0
-                        && (s.swatch_bbox_px.h - seed.swatch_bbox_px.h).abs()
-                            <= seed.swatch_bbox_px.h * 0.35 + 4.0
-                        && (s.swatch_bbox_px.x - seed.swatch_bbox_px.x).abs() <= plot.w * 0.6
-                        && (s.swatch_bbox_px.y - seed.swatch_bbox_px.y).abs() <= plot.h * 0.5
-                })
-                .cloned()
-                .collect();
-            if group.len() > best_group.len() {
-                best_group = group;
-            }
-        }
-        swatches = best_group;
-    }
+    let left_group = best_swatch_group(&left_swatches, plot);
+    let right_group = best_swatch_group(&right_swatches, plot);
+    let mut swatches = if right_group.len() > left_group.len() {
+        right_group
+    } else {
+        left_group
+    };
 
     swatches.sort_by(|a, b| {
         a.swatch_bbox_px
@@ -857,8 +1170,27 @@ fn detect_vertical_bars_direct(
             }
         }
 
-        // Refine exact bar height for each horizontal span by marching row-by-row from baseline in `dir`
+        // Split touching grouped bar spans (e.g. matplotlib `ax.bar(x-w/2)` + `ax.bar(x+w/2)` with 0-px gap)
+        let mut split_spans: Vec<(i32, i32)> = Vec::new();
         for (bx0, bx1) in raw_spans {
+            split_touching_bar_span_vertical(
+                img,
+                bx0,
+                bx1,
+                base_i,
+                dir,
+                y_top,
+                y_bot,
+                paper_luma,
+                grid_ys,
+                &mask_boxes,
+                0,
+                &mut split_spans,
+            );
+        }
+
+        // Refine exact bar height for each horizontal span by marching row-by-row from baseline in `dir`
+        for (bx0, bx1) in split_spans {
             let bw = (bx1 - bx0 + 1) as f32;
             let mut farthest = base_i;
             let mut empty_streak = 0usize;
@@ -954,6 +1286,195 @@ fn detect_vertical_bars_direct(
     }
 
     bars
+}
+
+/// Recursively split touching grouped vertical bar spans (0-px gap between adjacent bars,
+/// such as matplotlib `ax.bar(x - w/2, ...)` + `ax.bar(x + w/2, ...)`).
+/// Splits only at an interior column with either:
+/// - a crisp height step (`|h_left - h_right| >= 8 px`) accompanied by a dark vertical wall, OR
+/// - a solid dark internal vertical border wall (`>= 75%` dark) dividing two halves whose
+///   `InkSignature` differs by `>= 0.25` (handles equal-height touching bars with distinct fills/hatching).
+#[allow(clippy::too_many_arguments)]
+fn split_touching_bar_span_vertical(
+    img: &RgbImage,
+    bx0: i32,
+    bx1: i32,
+    base_i: i32,
+    dir: i32,
+    y_top: i32,
+    y_bot: i32,
+    paper_luma: f32,
+    grid_ys: &[f64],
+    mask_boxes: &[PxRect],
+    depth: usize,
+    out: &mut Vec<(i32, i32)>,
+) {
+    let bw = bx1 - bx0 + 1;
+    if bw < 56 || depth >= 3 {
+        out.push((bx0, bx1));
+        return;
+    }
+
+    let ink_thresh = paper_luma * 0.78;
+    let dark_wall_thresh = paper_luma * 0.65;
+    let is_grid_row = |py: i32| grid_ys.iter().any(|&gy| (py as f64 - gy).abs() <= 2.2);
+
+    // 1. Estimate per-column bar height (checking 3-px horizontal strip so hatched alleys stay connected,
+    // while masking out printed data labels and legend boxes so text never creates false height steps!)
+    let mut col_h = vec![0i32; bw as usize];
+    for dx in 0..bw {
+        let cx = bx0 + dx;
+        let mut farthest = base_i;
+        let mut empty_streak = 0usize;
+        let mut y = base_i + dir * 3;
+        while y >= y_top && y <= y_bot {
+            let mut hit = false;
+            for ox in -1..=1 {
+                let xx = (cx + ox).clamp(bx0, bx1);
+                if mask_boxes
+                    .iter()
+                    .any(|m| m.contains_point(xx as f32, y as f32))
+                {
+                    continue;
+                }
+                let p = img.get_pixel(xx as u32, y as u32).0;
+                let l = rgb_to_luma(p[0], p[1], p[2]);
+                let ok = if is_grid_row(y) {
+                    is_chromatic(p) || l < paper_luma * 0.50
+                } else {
+                    is_chromatic(p) || l < ink_thresh
+                };
+                if ok {
+                    hit = true;
+                    break;
+                }
+            }
+            if hit {
+                farthest = y;
+                empty_streak = 0;
+            } else {
+                empty_streak += 1;
+                if empty_streak > 22 {
+                    break;
+                }
+            }
+            y += dir;
+        }
+        col_h[dx as usize] = (farthest - base_i).abs();
+    }
+
+    let median_slice = |s: &[i32]| -> i32 {
+        let mut v = s.to_vec();
+        v.sort_unstable();
+        v[v.len() / 2]
+    };
+
+    // 2. Scan interior candidate split columns (>= 20 px from both ends)
+    let mut best_split: Option<(i32, f32)> = None;
+    let margin = 20i32;
+    for dx in margin..=(bw - margin) {
+        let l_start = (dx - 14).max(2) as usize;
+        let l_end = ((dx - 3).max(2) as usize).max(l_start + 1);
+        let r_start = (dx + 3).min(bw - 2) as usize;
+        let r_end = ((dx + 14).min(bw - 1) as usize).max(r_start + 1);
+        let hl = median_slice(&col_h[l_start..l_end]);
+        let hr = median_slice(&col_h[r_start..r_end]);
+        let min_h = hl.min(hr);
+        if min_h < 10 {
+            continue;
+        }
+        // Measure vertical dark wall density along cx ± 1 over the shared overlap height [3..min_h-2]
+        let cx = bx0 + dx;
+        let mut wall_hits = 0usize;
+        let mut wall_tot = 0usize;
+        let check_h = (min_h - 3).max(4);
+        for step in 3..=check_h {
+            let py = (base_i + dir * step).clamp(y_top, y_bot);
+            wall_tot += 1;
+            let dark = (-1..=1).any(|ox| {
+                let xx = (cx + ox).clamp(bx0, bx1);
+                let p = img.get_pixel(xx as u32, py as u32).0;
+                rgb_to_luma(p[0], p[1], p[2]) < dark_wall_thresh
+            });
+            if dark {
+                wall_hits += 1;
+            }
+        }
+        let wall_frac = wall_hits as f32 / wall_tot.max(1) as f32;
+        let h_diff = (hl - hr).abs();
+
+        // Case A: crisp height step (>= 8 px) with local stability on both sides
+        let left_iqr = (col_h[l_start..l_end].iter().max().unwrap_or(&0)
+            - col_h[l_start..l_end].iter().min().unwrap_or(&0))
+        .abs();
+        let right_iqr = (col_h[r_start..r_end].iter().max().unwrap_or(&0)
+            - col_h[r_start..r_end].iter().min().unwrap_or(&0))
+        .abs();
+        let height_step_ok = h_diff >= 8 && left_iqr <= 10 && right_iqr <= 10 && wall_frac >= 0.45;
+
+        // Case B: solid vertical internal border wall dividing two distinct ink/pattern halves
+        let mut ink_sep = 0.0f32;
+        let wall_sep_ok = if wall_frac >= 0.78 && min_h >= 22 {
+            let (ly0, ly1) = if dir < 0 {
+                ((base_i - hl) as f32, base_i as f32)
+            } else {
+                (base_i as f32, (base_i + hl) as f32)
+            };
+            let (ry0, ry1) = if dir < 0 {
+                ((base_i - hr) as f32, base_i as f32)
+            } else {
+                (base_i as f32, (base_i + hr) as f32)
+            };
+            let l_rect = PxRect::from_edges(bx0 as f32, ly0, (cx - 1) as f32, ly1);
+            let r_rect = PxRect::from_edges((cx + 1) as f32, ry0, (bx1 + 1) as f32, ry1);
+            let ls = sample_signature(img, l_rect, paper_luma);
+            let rs = sample_signature(img, r_rect, paper_luma);
+            ink_sep = signature_delta(&ls, &rs).combined;
+            ink_sep >= 0.28
+        } else {
+            false
+        };
+
+        if height_step_ok || wall_sep_ok {
+            let score = (h_diff as f32 * 0.05) + wall_frac * 2.0 + ink_sep * 2.5;
+            if best_split.is_none_or(|(_, bs)| score > bs) {
+                best_split = Some((cx, score));
+            }
+        }
+    }
+
+    if let Some((sx, _)) = best_split {
+        split_touching_bar_span_vertical(
+            img,
+            bx0,
+            sx,
+            base_i,
+            dir,
+            y_top,
+            y_bot,
+            paper_luma,
+            grid_ys,
+            mask_boxes,
+            depth + 1,
+            out,
+        );
+        split_touching_bar_span_vertical(
+            img,
+            sx,
+            bx1,
+            base_i,
+            dir,
+            y_top,
+            y_bot,
+            paper_luma,
+            grid_ys,
+            mask_boxes,
+            depth + 1,
+            out,
+        );
+    } else {
+        out.push((bx0, bx1));
+    }
 }
 
 /// Detect internal horizontal seam inside a stacked vertical bar where ink/pattern changes abruptly.
@@ -1312,6 +1833,104 @@ pub(crate) fn extract_categories(
     cats
 }
 
+/// General, domain-free sequential-axis OCR consistency normalization.
+///
+/// When `n >= 3` category labels lie along a sequential axis and at least `n - 1`
+/// labels parse as `<prefix><int>` sharing an identical prefix and unit arithmetic
+/// step (`k_i = k_0 + i`), check the remaining 1 label: if it shares `<prefix>`
+/// and its suffix matches the expected missing integer up to a single standard OCR
+/// digit-confusable glyph (`l`/`I`/`|`/`!` -> `1`, `O`/`D` -> `0`, `S` -> `5`,
+/// `B` -> `8`, `Z` -> `2`), repair the label and record an explicit warning with
+/// the original OCR token.
+pub(crate) fn normalize_sequential_categories(
+    cats: &mut [RecoveredCategory],
+    warnings: &mut Vec<String>,
+) {
+    if cats.len() < 3 {
+        return;
+    }
+    let split_prefix_num = |s: &str| -> Option<(String, i64)> {
+        let trimmed = s.trim();
+        let digit_start = trimmed.find(|c: char| c.is_ascii_digit())?;
+        let prefix = &trimmed[..digit_start];
+        let num_str = &trimmed[digit_start..];
+        if !num_str.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let val = num_str.parse::<i64>().ok()?;
+        Some((prefix.to_owned(), val))
+    };
+
+    let parsed: Vec<Option<(String, i64)>> =
+        cats.iter().map(|c| split_prefix_num(&c.text)).collect();
+    let valid_indices: Vec<usize> = parsed
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.as_ref().map(|_| i))
+        .collect();
+    // Require exactly n - 1 clean sequential labels (at least 2 peers)
+    if valid_indices.len() + 1 != cats.len() {
+        return;
+    }
+    let first_idx = valid_indices[0];
+    let (prefix, first_val) = parsed[first_idx].as_ref().unwrap();
+    let k0 = first_val - first_idx as i64;
+    // Verify EVERY valid peer shares identical prefix and exact arithmetic progression k0 + i
+    let all_consistent = valid_indices.iter().all(|&i| {
+        let (p, v) = parsed[i].as_ref().unwrap();
+        p == prefix && *v == k0 + i as i64
+    });
+    if !all_consistent {
+        return;
+    }
+
+    let Some(bad_idx) = (0..cats.len()).find(|i| parsed[*i].is_none()) else {
+        return;
+    };
+    let raw = cats[bad_idx].text.trim().to_owned();
+    let Some(raw_suffix) = raw.strip_prefix(prefix.as_str()) else {
+        return;
+    };
+    let expected_num = k0 + bad_idx as i64;
+    if expected_num < 0 {
+        return;
+    }
+    let expected_str = expected_num.to_string();
+    if raw_suffix.chars().count() != expected_str.chars().count() {
+        return;
+    }
+
+    let is_ocr_digit_confusable = |got: char, want: char| -> bool {
+        got == want
+            || matches!(
+                (got, want),
+                ('l' | 'I' | '|' | '!' | 'i', '1')
+                    | ('O' | 'o' | 'D', '0')
+                    | ('S' | 's', '5')
+                    | ('B', '8')
+                    | ('Z' | 'z', '2')
+                    | ('g' | 'q', '9')
+            )
+    };
+
+    let mut diffs = 0usize;
+    for (gc, wc) in raw_suffix.chars().zip(expected_str.chars()) {
+        if !is_ocr_digit_confusable(gc, wc) {
+            return;
+        }
+        if gc != wc {
+            diffs += 1;
+        }
+    }
+    if diffs == 1 {
+        let repaired = format!("{prefix}{expected_str}");
+        warnings.push(format!(
+            "Category {bad_idx} OCR token '{raw}' normalized to '{repaired}' by sequential axis consistency"
+        ));
+        cats[bad_idx].text = repaired;
+    }
+}
+
 /// Assemble categories, series slots, missing/zero states, printed data labels,
 /// conflicts, and legend ink matching into a `RecoveredChart`.
 #[allow(clippy::too_many_arguments)]
@@ -1330,6 +1949,7 @@ pub(crate) fn assemble_bar_chart(
     title: Option<String>,
     transform: CropTransform,
     paper_luma: f32,
+    use_texture: bool,
 ) -> Option<RecoveredChart> {
     if bars.len() < 2 || axes.is_empty() {
         return None;
@@ -1351,7 +1971,7 @@ pub(crate) fn assemble_bar_chart(
     }
 
     // Synthesize categories from bar clusters if OCR missed category text
-    let cats = if categories.is_empty() {
+    let mut cats = if categories.is_empty() {
         synthesize_categories_from_bars(&bars, kind, &transform)
     } else {
         categories
@@ -1359,6 +1979,8 @@ pub(crate) fn assemble_bar_chart(
     if cats.is_empty() {
         return None;
     }
+    let mut warnings = Vec::new();
+    normalize_sequential_categories(&mut cats, &mut warnings);
 
     // Assign each detected bar to its nearest category center
     let cat_pitch = if cats.len() >= 2 {
@@ -1494,7 +2116,13 @@ pub(crate) fn assemble_bar_chart(
     let swatch_sigs: Vec<InkSignature> = legend.iter().map(|l| l.ink.clone()).collect();
 
     let (assignment, separability) = if legend.len() >= 2 && k >= 2 {
-        match_series_to_legend(&cluster_sigs, &swatch_names, &swatch_sigs, &per_bar_sigs)
+        match_series_to_legend_with_texture(
+            &cluster_sigs,
+            &swatch_names,
+            &swatch_sigs,
+            &per_bar_sigs,
+            use_texture,
+        )
     } else if legend.len() == 1 && k == 1 {
         (
             vec![Some(0)],
@@ -1558,7 +2186,6 @@ pub(crate) fn assemble_bar_chart(
     let primary_axis = &axes[0];
     let secondary_axis = axes.iter().find(|a| a.side == "y2");
 
-    let mut warnings = Vec::new();
     if let Some(reason) = &separability.abstention_reason {
         warnings.push(reason.clone());
     }
@@ -2031,7 +2658,7 @@ pub fn read_direct(
     img: &DynamicImage,
     words: &[InputWord],
     transform: &CropTransform,
-    _config: &ReaderConfig,
+    config: &ReaderConfig,
 ) -> ChartExtraction {
     let start = Instant::now();
     let rgb = img.to_rgb8();
@@ -2042,35 +2669,35 @@ pub fn read_direct(
     let v_lines = find_vertical_runs(&rgb, ink_thresh, ((h * 0.25) as usize).max(45));
     let h_lines = find_horizontal_runs(&rgb, ink_thresh, ((w * 0.28) as usize).max(60));
 
-    // Find primary vertical spine (leftmost long vertical line in left half of crop)
-    let left_spine = v_lines
+    // Find primary vertical spine (leftmost long vertical line in left half that actually
+    // pairs with a horizontal axis spine, so a far-left scanner edge shadow cannot hijack it)
+    let mut left_candidates: Vec<LineRun> = v_lines
         .iter()
+        .copied()
         .filter(|l| (l.pos as f32) < w * 0.45 && (l.len as f32) >= h * 0.30)
-        .min_by_key(|l| l.pos)
-        .copied();
+        .collect();
+    left_candidates.sort_by_key(|l| l.pos);
 
-    // Find primary horizontal axis line (longest horizontal line touching left_spine, or bottom-most/top-most long line)
     let horiz_candidates: Vec<LineRun> = h_lines
         .iter()
         .copied()
         .filter(|l| (l.len as f32) >= w * 0.35)
         .collect();
 
-    let (Some(vl), Some(hl)) = (
-        left_spine,
-        left_spine.and_then(|v| {
-            // Prefer horizontal line whose left end meets `v.pos` and sits near `v.end` or `v.start`
-            horiz_candidates
-                .iter()
-                .copied()
-                .filter(|hl| (hl.start as f32 - v.pos as f32).abs() <= 24.0)
-                .max_by_key(|hl| {
-                    let touches_end = (hl.pos as i32 - v.end as i32).abs() <= 16
-                        || (hl.pos as i32 - v.start as i32).abs() <= 16;
-                    (touches_end as usize * 10_000) + hl.len
-                })
-        }),
-    ) else {
+    let paired = left_candidates.into_iter().find_map(|v| {
+        let h_match = horiz_candidates
+            .iter()
+            .copied()
+            .filter(|hl| (hl.start as f32 - v.pos as f32).abs() <= 28.0)
+            .max_by_key(|hl| {
+                let touches_end = (hl.pos as i32 - v.end as i32).abs() <= 18
+                    || (hl.pos as i32 - v.start as i32).abs() <= 18;
+                (touches_end as usize * 10_000) + hl.len
+            })?;
+        Some((v, h_match))
+    });
+
+    let Some((vl, hl)) = paired.or_else(|| find_frameless_grid_plot(&rgb, paper_luma)) else {
         return rejected(
             "direct_pixel",
             "No calibrated chart axis spines found",
@@ -2126,7 +2753,7 @@ pub fn read_direct(
 
     let (legend, legend_box) = discover_legend(&rgb, words, plot, paper_luma, &xform);
 
-    // Impostor check before bar recovery!
+    // Impostor check before bar/line recovery!
     if let Some(reason) = check_table_impostor(plot, words, &v_lines, &h_lines, legend_box) {
         return rejected("direct_pixel", &reason, start);
     }
@@ -2192,13 +2819,14 @@ pub fn read_direct(
             kind,
             baseline_px,
             baseline_val,
-            axes,
-            cats,
-            legend,
+            axes.clone(),
+            cats.clone(),
+            legend.clone(),
             bars,
-            title,
-            xform,
+            title.clone(),
+            xform.clone(),
             paper_luma,
+            config.use_texture,
         ) {
             return ChartExtraction {
                 schema: "gutenberg.chart.v1".to_owned(),
@@ -2209,9 +2837,35 @@ pub fn read_direct(
                 charts: vec![chart],
             };
         }
+
+        // Fall back to raster line-chart recovery when calibrated y-axis has curves instead of bars
+        if let Some(chart) = crate::line_reader::recover_line_chart(
+            "direct_pixel",
+            &rgb,
+            words,
+            plot,
+            axes,
+            cats,
+            legend,
+            legend_box,
+            title,
+            xform,
+            paper_luma,
+            config.use_texture,
+        ) {
+            return ChartExtraction {
+                schema: "gutenberg.chart.v1".to_owned(),
+                reader: "direct_pixel".to_owned(),
+                status: "ok".to_owned(),
+                rejection_reason: None,
+                elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
+                charts: vec![chart],
+            };
+        }
+
         return rejected(
             "direct_pixel",
-            "Calibrated y-axis found, but insufficient varying bar marks inside plot",
+            "Calibrated y-axis found, but insufficient varying bar or line marks inside plot",
             start,
         );
     }
@@ -2238,6 +2892,7 @@ pub fn read_direct(
             title,
             xform,
             paper_luma,
+            config.use_texture,
         ) {
             return ChartExtraction {
                 schema: "gutenberg.chart.v1".to_owned(),

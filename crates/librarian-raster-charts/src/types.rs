@@ -124,6 +124,7 @@ pub enum ChartKind {
     StackedBar,
     HorizontalBar,
     DualAxisBar,
+    Line,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -351,6 +352,10 @@ pub struct ChartExtraction {
 pub struct ReaderConfig {
     pub swatch_sep_floor: f32,
     pub mark_margin_floor: f32,
+    /// When `false`, series assignment and separability use CIE Lab color and
+    /// mean luminance/ink density only (no hatching texture, orientation, or
+    /// dash-occupancy features), enabling controlled texture ablations.
+    pub use_texture: bool,
 }
 
 impl Default for ReaderConfig {
@@ -358,6 +363,7 @@ impl Default for ReaderConfig {
         Self {
             swatch_sep_floor: crate::ink::SWATCH_SEP_FLOOR,
             mark_margin_floor: crate::ink::MARK_MARGIN_FLOOR,
+            use_texture: true,
         }
     }
 }

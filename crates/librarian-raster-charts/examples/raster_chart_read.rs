@@ -87,14 +87,40 @@ fn extract_words_band_isolated(img: &DynamicImage) -> Result<(Vec<InputWord>, &'
                 let band_path = tmp_dir.join(format!("band_{idx}.png"));
                 band.image.save(&band_path)?;
                 let mut raw = tesseract_tsv(&band_path, band.psm)?;
-                if raw.len() < 2
+                if matches!(
+                    band.kind,
+                    librarian_raster_charts::OcrBandKind::LeftAxisTicks
+                        | librarian_raster_charts::OcrBandKind::RightAxisTicks
+                ) {
+                    let raw_nums = raw
+                        .iter()
+                        .filter(|w| {
+                            librarian_raster_charts::scale::parse_numeric_token(&w.text).is_some()
+                        })
+                        .count();
+                    if raw_nums < 3 {
+                        let alt = tesseract_tsv(&band_path, 6)?;
+                        let alt_nums = alt
+                            .iter()
+                            .filter(|w| {
+                                librarian_raster_charts::scale::parse_numeric_token(&w.text)
+                                    .is_some()
+                            })
+                            .count();
+                        if alt_nums > raw_nums {
+                            raw = alt;
+                        }
+                    }
+                } else if raw.len() < 2
                     && matches!(
                         band.kind,
                         librarian_raster_charts::OcrBandKind::BottomAxisLabels
                             | librarian_raster_charts::OcrBandKind::TopAxisLabels
+                            | librarian_raster_charts::OcrBandKind::RightMarginClean
                     )
                 {
-                    let alt = tesseract_tsv(&band_path, 6)?;
+                    let alt_psm = if band.psm == 6 { 11 } else { 6 };
+                    let alt = tesseract_tsv(&band_path, alt_psm)?;
                     if alt.len() > raw.len() {
                         raw = alt;
                     }
@@ -140,6 +166,7 @@ fn main() -> Result<()> {
     let mut whole_page = false;
     let mut mode = "both".to_owned();
     let mut ocr_mode = "bands".to_owned();
+    let mut use_texture = true;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -161,6 +188,7 @@ fn main() -> Result<()> {
                 ));
             }
             "--whole-page" => whole_page = true,
+            "--no-texture" => use_texture = false,
             "--reader" => {
                 mode = args
                     .next()
@@ -176,15 +204,18 @@ fn main() -> Result<()> {
     let raw_img = image::open(&image_path)
         .with_context(|| format!("failed to open {}", image_path.display()))?;
     let raw_transform = CropTransform::identity_at_dpi(1, raw_img.width(), raw_img.height(), dpi);
-    let cfg = ReaderConfig::default();
+    let cfg = ReaderConfig {
+        use_texture,
+        ..ReaderConfig::default()
+    };
 
-    // Optional whole-page localization mode
+    // Optional whole-page localization mode (pixel-first: zero OCR on plain prose pages!)
     if whole_page {
-        let (page_words, _) = match &words_path {
-            Some(p) => (serde_json::from_slice(&std::fs::read(p)?)?, "supplied"),
-            None => extract_words_whole(&raw_img)?,
+        let supplied_words: Option<Vec<InputWord>> = match &words_path {
+            Some(p) => Some(serde_json::from_slice(&std::fs::read(p)?)?),
+            None => None,
         };
-        let crops = locate_chart_crops(&raw_img, &page_words);
+        let crops = locate_chart_crops(&raw_img, supplied_words.as_deref().unwrap_or(&[]));
         let mut results = Vec::new();
         for crop in &crops {
             let sub_raw = raw_img.crop_imm(
@@ -194,14 +225,31 @@ fn main() -> Result<()> {
                 crop.h.ceil().max(1.0) as u32,
             );
             let sub_xform_raw = raw_transform.for_subcrop(*crop);
-            let (sub_img, sub_xform) = deskew_image(&sub_raw, &sub_xform_raw);
-            let (sub_words, ocr_used) = if ocr_mode == "bands" {
+            let (sub_img, sub_xform) = if supplied_words.is_some() {
+                (sub_raw, sub_xform_raw)
+            } else {
+                deskew_image(&sub_raw, &sub_xform_raw)
+            };
+            let (sub_words, ocr_used) = if let Some(ref pw) = supplied_words {
+                let shifted = pw
+                    .iter()
+                    .filter(|w| crop.contains_point(w.bbox.cx(), w.bbox.cy()))
+                    .map(|w| InputWord {
+                        bbox: PxRect::new(w.bbox.x - crop.x, w.bbox.y - crop.y, w.bbox.w, w.bbox.h),
+                        ..w.clone()
+                    })
+                    .collect();
+                (shifted, "supplied")
+            } else if ocr_mode == "bands" {
                 extract_words_band_isolated(&sub_img)?
             } else {
                 extract_words_whole(&sub_img)?
             };
             let direct = read_direct(&sub_img, &sub_words, &sub_xform, &cfg);
             let contour = read_contour(&sub_img, &sub_words, &sub_xform, &cfg);
+            if direct.charts.is_empty() && contour.charts.is_empty() {
+                continue;
+            }
             let recon = reconcile(&direct, &contour);
             if let (Some(ep), Some(ch)) = (&evidence_path, direct.charts.first()) {
                 render_evidence_sheet(&sub_img, ch, ep)?;
@@ -220,7 +268,7 @@ fn main() -> Result<()> {
             serde_json::to_string_pretty(&serde_json::json!({
                 "mode": "whole_page",
                 "image": image_path,
-                "located_crops": crops.len(),
+                "located_crops": results.len(),
                 "results": results,
             }))?
         );

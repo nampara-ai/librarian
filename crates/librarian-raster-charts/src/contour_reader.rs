@@ -261,15 +261,18 @@ fn extract_bar_boxes_cc(
     //    OR flood-fill from top/left/right margins of ROI.
     let mut visited = vec![0u8; rw * rh];
     let mut queue = VecDeque::new();
+    let seed_bottom = horizontal || (baseline_y - y1 as f64).abs() > 12.0;
     for dx in 0..rw {
         if fg[dx] == 0 {
             visited[dx] = 1;
             queue.push_back((dx, 0usize));
         }
-        let bot = (rh - 1) * rw + dx;
-        if fg[bot] == 0 {
-            visited[bot] = 1;
-            queue.push_back((dx, rh - 1));
+        if seed_bottom {
+            let bot = (rh - 1) * rw + dx;
+            if fg[bot] == 0 {
+                visited[bot] = 1;
+                queue.push_back((dx, rh - 1));
+            }
         }
     }
     for dy in 0..rh {
@@ -353,7 +356,117 @@ fn extract_bar_boxes_cc(
             }
             let rect_area = (bw * bh) as f32;
             let fill_ratio = area as f32 / rect_area;
-            // Require reasonably rectangular silhouette (rejects tiny noise speckles or L-shaped artifacts)
+            if fill_ratio < 0.18 {
+                continue;
+            }
+
+            // Project `filled` mask onto columns within this component:
+            // - Inside any solid, hatched, OR hollow bar, `filled` column height equals full bar height (>= 10 px).
+            // - Along a horizontal gridline whisker or speckle bridge between two adjacent bars,
+            //   `filled` column height is <= 6 px (open to ROI boundary above/below!).
+            // Splitting into contiguous runs where `filled_col_h > 6` strips whiskers AND cleanly
+            // separates bridged adjacent bars in one pass!
+            if !horizontal {
+                let mut col_h = vec![0usize; bw];
+                for col in min_x..=max_x {
+                    let mut cnt = 0usize;
+                    for row in min_y..=max_y {
+                        if filled[row * rw + col] != 0 {
+                            cnt += 1;
+                        }
+                    }
+                    col_h[col - min_x] = cnt;
+                }
+                let mut idx = 0usize;
+                let mut emitted = 0usize;
+                while idx < bw {
+                    if col_h[idx] <= 6 {
+                        idx += 1;
+                        continue;
+                    }
+                    let start = idx;
+                    let mut end = idx;
+                    let mut gap = 0usize;
+                    idx += 1;
+                    while idx < bw {
+                        if col_h[idx] > 6 {
+                            end = idx;
+                            gap = 0;
+                        } else {
+                            gap += 1;
+                            if gap > 2 {
+                                break;
+                            }
+                        }
+                        idx += 1;
+                    }
+                    let sub_w = end - start + 1;
+                    if sub_w < 8 {
+                        continue;
+                    }
+                    let sc0 = min_x + start;
+                    let sc1 = min_x + end;
+                    let mut sub_spans: Vec<(usize, usize)> = Vec::new();
+                    split_contour_span_vertical(
+                        img,
+                        &filled,
+                        rw,
+                        x0,
+                        y0,
+                        min_y,
+                        max_y,
+                        sc0,
+                        sc1,
+                        paper_luma,
+                        0,
+                        &mut sub_spans,
+                    );
+                    for (ux0, ux1) in sub_spans {
+                        let uw = ux1 - ux0 + 1;
+                        if uw < 8 {
+                            continue;
+                        }
+                        // Measure exact vertical extent using rows with >= 33% horizontal occupancy in this sub-bar
+                        let mut s_min_y = max_y;
+                        let mut s_max_y = min_y;
+                        let mut s_area = 0usize;
+                        for row in min_y..=max_y {
+                            let mut row_cnt = 0usize;
+                            for col in ux0..=ux1 {
+                                if filled[row * rw + col] != 0 {
+                                    row_cnt += 1;
+                                }
+                            }
+                            s_area += row_cnt;
+                            if row_cnt * 3 >= uw {
+                                s_min_y = s_min_y.min(row);
+                                s_max_y = s_max_y.max(row);
+                            }
+                        }
+                        let s_h = s_max_y.saturating_sub(s_min_y) + 1;
+                        let sub_fill = (s_area as f32 / (uw * s_h).max(1) as f32).min(1.0);
+                        if s_h < 8 || s_area < 80 || sub_fill < 0.45 {
+                            continue;
+                        }
+                        let sub_bbox = PxRect::from_edges(
+                            (x0 + ux0 as i32) as f32,
+                            (y0 + s_min_y as i32) as f32,
+                            (x0 + ux1 as i32 + 1) as f32,
+                            (y0 + s_max_y as i32 + 1) as f32,
+                        );
+                        let sub_sig = sample_signature(img, sub_bbox, paper_luma);
+                        boxes.push(SceneBox {
+                            bbox: sub_bbox,
+                            fill_ratio: sub_fill,
+                            ink: sub_sig,
+                        });
+                        emitted += 1;
+                    }
+                }
+                if emitted > 0 {
+                    continue;
+                }
+            }
             if fill_ratio < 0.45 {
                 continue;
             }
@@ -374,6 +487,155 @@ fn extract_bar_boxes_cc(
         }
     }
     boxes
+}
+
+/// Recursively split touching grouped bars in Contour Reader B using its own
+/// flood-filled component column heights plus vertical border/ink separation.
+#[allow(clippy::too_many_arguments)]
+fn split_contour_span_vertical(
+    img: &RgbImage,
+    filled: &[u8],
+    rw: usize,
+    x0: i32,
+    y0: i32,
+    min_y: usize,
+    max_y: usize,
+    sc0: usize,
+    sc1: usize,
+    paper_luma: f32,
+    depth: usize,
+    out: &mut Vec<(usize, usize)>,
+) {
+    let bw = sc1 - sc0 + 1;
+    if bw < 56 || depth >= 3 {
+        out.push((sc0, sc1));
+        return;
+    }
+
+    let mut ch = vec![0i32; bw];
+    let mut top_y = vec![max_y; bw];
+    let mut bot_y = vec![min_y; bw];
+    for c in 0..bw {
+        let col = sc0 + c;
+        let mut cnt = 0i32;
+        for row in min_y..=max_y {
+            if filled[row * rw + col] != 0 {
+                cnt += 1;
+                top_y[c] = top_y[c].min(row);
+                bot_y[c] = bot_y[c].max(row);
+            }
+        }
+        ch[c] = cnt;
+    }
+
+    let median_i32 = |s: &[i32]| -> i32 {
+        let mut v = s.to_vec();
+        v.sort_unstable();
+        v[v.len() / 2]
+    };
+
+    let dark_wall = paper_luma * 0.65;
+    let margin = 20usize;
+    let mut best: Option<(usize, f32)> = None;
+
+    for dx in margin..=(bw - margin) {
+        let ls = dx.saturating_sub(14).max(2);
+        let le = dx.saturating_sub(3).max(ls + 1);
+        let rs = (dx + 3).min(bw - 2);
+        let re = (dx + 14).min(bw - 1).max(rs + 1);
+        let hl = median_i32(&ch[ls..le]);
+        let hr = median_i32(&ch[rs..re]);
+        let min_h = hl.min(hr);
+        if min_h < 10 {
+            continue;
+        }
+        let cx_img = x0 + (sc0 + dx) as i32;
+        let overlap_bot = y0 + max_y as i32;
+        let overlap_top = (overlap_bot - min_h + 3).max(y0 + min_y as i32);
+        let mut wall_hits = 0usize;
+        let mut wall_tot = 0usize;
+        for py in overlap_top..=overlap_bot.saturating_sub(3) {
+            wall_tot += 1;
+            let dark = (-1..=1).any(|ox| {
+                let xx = (cx_img + ox).clamp(x0 + sc0 as i32, x0 + sc1 as i32) as u32;
+                let p = img.get_pixel(xx, py as u32).0;
+                rgb_to_luma(p[0], p[1], p[2]) < dark_wall
+            });
+            if dark {
+                wall_hits += 1;
+            }
+        }
+        let wall_frac = wall_hits as f32 / wall_tot.max(1) as f32;
+        let h_diff = (hl - hr).abs();
+
+        let l_span =
+            (ch[ls..le].iter().max().unwrap_or(&0) - ch[ls..le].iter().min().unwrap_or(&0)).abs();
+        let r_span =
+            (ch[rs..re].iter().max().unwrap_or(&0) - ch[rs..re].iter().min().unwrap_or(&0)).abs();
+        let step_ok = h_diff >= 8 && l_span <= 10 && r_span <= 10 && wall_frac >= 0.45;
+
+        let mut ink_sep = 0.0f32;
+        let wall_ok = if wall_frac >= 0.78 && min_h >= 22 {
+            let l_rect = PxRect::from_edges(
+                (x0 + sc0 as i32) as f32,
+                (overlap_bot - hl) as f32,
+                (cx_img - 1) as f32,
+                overlap_bot as f32,
+            );
+            let r_rect = PxRect::from_edges(
+                (cx_img + 1) as f32,
+                (overlap_bot - hr) as f32,
+                (x0 + sc1 as i32 + 1) as f32,
+                overlap_bot as f32,
+            );
+            let ls_sig = sample_signature(img, l_rect, paper_luma);
+            let rs_sig = sample_signature(img, r_rect, paper_luma);
+            ink_sep = signature_delta(&ls_sig, &rs_sig).combined;
+            ink_sep >= 0.28
+        } else {
+            false
+        };
+
+        if step_ok || wall_ok {
+            let score = (h_diff as f32 * 0.05) + wall_frac * 2.0 + ink_sep * 2.5;
+            if best.is_none_or(|(_, bs)| score > bs) {
+                best = Some((sc0 + dx, score));
+            }
+        }
+    }
+
+    if let Some((sx, _)) = best {
+        split_contour_span_vertical(
+            img,
+            filled,
+            rw,
+            x0,
+            y0,
+            min_y,
+            max_y,
+            sc0,
+            sx,
+            paper_luma,
+            depth + 1,
+            out,
+        );
+        split_contour_span_vertical(
+            img,
+            filled,
+            rw,
+            x0,
+            y0,
+            min_y,
+            max_y,
+            sx,
+            sc1,
+            paper_luma,
+            depth + 1,
+            out,
+        );
+    } else {
+        out.push((sc0, sc1));
+    }
 }
 
 /// Split a tall vertical `SceneBox` if it contains two stacked segments with distinct inks.
@@ -416,7 +678,7 @@ pub fn read_contour(
     img: &DynamicImage,
     words: &[InputWord],
     transform: &CropTransform,
-    _config: &ReaderConfig,
+    config: &ReaderConfig,
 ) -> ChartExtraction {
     let start = Instant::now();
     let rgb = img.to_rgb8();
@@ -460,7 +722,31 @@ pub fn read_contour(
             .cloned()
     });
 
-    let (Some(vs), Some(hs)) = (left_spine, horiz_spine) else {
+    let paired_segs = left_spine.and_then(|vs| {
+        let hs = horiz_spine?;
+        Some((vs, hs))
+    });
+
+    let Some((vs, hs)) = paired_segs.or_else(|| {
+        crate::direct_reader::find_frameless_grid_plot(&rgb, paper_luma).map(|(vl, hl)| {
+            (
+                SceneSegment {
+                    horizontal: false,
+                    coord: vl.pos as f32,
+                    start: vl.start as f32,
+                    end: vl.end as f32,
+                    thickness: 1.0,
+                },
+                SceneSegment {
+                    horizontal: true,
+                    coord: hl.pos as f32,
+                    start: hl.start as f32,
+                    end: hl.end as f32,
+                    thickness: 1.0,
+                },
+            )
+        })
+    }) else {
         return rejected(
             "contour_scene",
             "Morphological spine opening found no paired axis segments",
@@ -662,13 +948,37 @@ pub fn read_contour(
             kind,
             baseline_px,
             baseline_val,
+            axes.clone(),
+            cats.clone(),
+            legend.clone(),
+            bars,
+            title.clone(),
+            transform.clone(),
+            paper_luma,
+            config.use_texture,
+        ) {
+            return ChartExtraction {
+                schema: "gutenberg.chart.v1".to_owned(),
+                reader: "contour_scene".to_owned(),
+                status: "ok".to_owned(),
+                rejection_reason: None,
+                elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
+                charts: vec![chart],
+            };
+        }
+        if let Some(chart) = crate::line_reader::recover_line_chart(
+            "contour_scene",
+            &rgb,
+            words,
+            plot,
             axes,
             cats,
             legend,
-            bars,
+            legend_box,
             title,
             transform.clone(),
             paper_luma,
+            config.use_texture,
         ) {
             return ChartExtraction {
                 schema: "gutenberg.chart.v1".to_owned(),
@@ -681,7 +991,7 @@ pub fn read_contour(
         }
         return rejected(
             "contour_scene",
-            "Contour vectorizer found axis but insufficient baseline-seated rectangular bars",
+            "Contour vectorizer found axis but insufficient baseline-seated bars or curves",
             start,
         );
     }
@@ -725,6 +1035,7 @@ pub fn read_contour(
             title,
             transform.clone(),
             paper_luma,
+            config.use_texture,
         ) {
             return ChartExtraction {
                 schema: "gutenberg.chart.v1".to_owned(),

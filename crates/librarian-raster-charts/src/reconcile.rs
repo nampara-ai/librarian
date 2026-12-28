@@ -33,6 +33,28 @@ pub struct MarkDisagreement {
     pub status: String,
 }
 
+/// Explicit accounting of which pipeline stages ran independently across Reader A
+/// and Reader B versus which stages were shared, so dual agreement is never
+/// over-counted as independent verification of shared steps.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReaderIndependence {
+    pub independent_stages: Vec<String>,
+    pub shared_stages: Vec<String>,
+    pub agreement_basis: String,
+}
+
+/// Answer-key-free intrinsic geometric quality signals for one recovered chart.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntrinsicQuality {
+    pub overall: f64,
+    pub axis_fit_score: f64,
+    pub mark_geometry_score: f64,
+    pub slot_coverage_score: f64,
+    pub ink_margin_score: f64,
+    pub mean_axis_rms_px: f64,
+    pub mark_width_cv: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ReconciliationReport {
     pub direct_status: String,
@@ -41,13 +63,145 @@ pub struct ReconciliationReport {
     pub max_graduation_delta_px: f64,
     pub max_value_delta_units: f64,
     pub series_agreement: bool,
+    /// `"agreed"`, `"adjudicated"`, `"abstain"`, `"review_required"`, or `"rejected"`.
+    pub adjudication_status: String,
+    /// Recommended reader (`"direct_pixel"` or `"contour_scene"`) when settled
+    /// without an answer key; `None` when abstaining, rejected, or routing to review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_reader: Option<String>,
+    pub adjudication_reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_quality: Option<IntrinsicQuality>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour_quality: Option<IntrinsicQuality>,
+    pub independence: ReaderIndependence,
     pub graduations: Vec<GraduationDisagreement>,
     pub marks: Vec<MarkDisagreement>,
     pub summary: String,
 }
 
-/// Compare two independent readers (`direct_pixel` vs `contour_scene`) down to
-/// every individual graduation and every individual mark.
+fn independence_for_kind(kind: Option<crate::types::ChartKind>) -> ReaderIndependence {
+    match kind {
+        Some(crate::types::ChartKind::Line) => ReaderIndependence {
+            independent_stages: vec![
+                "axis_spine_detection".to_owned(),
+                "tick_gridline_crosscheck".to_owned(),
+            ],
+            shared_stages: vec![
+                "word_ocr".to_owned(),
+                "legend_discovery".to_owned(),
+                "line_trace_recovery".to_owned(),
+                "series_assignment".to_owned(),
+            ],
+            agreement_basis: "Axis calibration and tick geometry are independent; line curve tracing and legend matching are shared.".to_owned(),
+        },
+        _ => ReaderIndependence {
+            independent_stages: vec![
+                "axis_spine_detection".to_owned(),
+                "tick_gridline_crosscheck".to_owned(),
+                "bar_segmentation".to_owned(),
+                "bar_height_measurement".to_owned(),
+            ],
+            shared_stages: vec![
+                "word_ocr".to_owned(),
+                "legend_discovery".to_owned(),
+                "series_assignment".to_owned(),
+                "bar_table_assembly".to_owned(),
+            ],
+            agreement_basis: "Axis geometry, bar segmentation, and bar height measurements are independent; OCR words, legend discovery, and ink-to-legend matching are shared.".to_owned(),
+        },
+    }
+}
+
+/// Score a recovered chart purely from intrinsic geometric consistency, with no answer key.
+pub fn score_intrinsic_quality(chart: &RecoveredChart) -> IntrinsicQuality {
+    // 1. Axis calibration fit precision (lower RMS residual + higher R^2 is better)
+    let (mean_rms, axis_fit_score) = if chart.axes.is_empty() {
+        (99.0, 0.0)
+    } else {
+        let rms: f64 =
+            chart.axes.iter().map(|a| a.rms_residual_px).sum::<f64>() / chart.axes.len() as f64;
+        let r2: f64 = chart.axes.iter().map(|a| a.r_squared).sum::<f64>() / chart.axes.len() as f64;
+        let s = (1.0 / (1.0 + rms / 1.5)) * r2.clamp(0.0, 1.0);
+        (rms, s)
+    };
+
+    // 2. Mark geometry uniformity (bar width CV catches merged bars & gridline whiskers!)
+    let is_horiz = matches!(chart.kind, crate::types::ChartKind::HorizontalBar);
+    let is_line = matches!(chart.kind, crate::types::ChartKind::Line);
+    let (mark_width_cv, mark_geometry_score) = if is_line {
+        let total = (chart.series.len() * chart.categories.len()).max(1);
+        let present = chart
+            .series
+            .iter()
+            .flat_map(|s| s.values.iter())
+            .filter(|v| v.state != ObservationState::Missing)
+            .count();
+        (None, (present as f64 / total as f64).clamp(0.0, 1.0))
+    } else {
+        let breadths: Vec<f64> = chart
+            .series
+            .iter()
+            .flat_map(|s| s.values.iter())
+            .filter_map(|v| {
+                v.mark_bbox_px
+                    .map(|r| if is_horiz { r.h as f64 } else { r.w as f64 })
+            })
+            .filter(|&b| b > 1.0)
+            .collect();
+        if breadths.len() >= 2 {
+            let mean = breadths.iter().sum::<f64>() / breadths.len() as f64;
+            let var =
+                breadths.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / breadths.len() as f64;
+            let cv = var.sqrt() / mean.max(1.0);
+            // CV <= 0.06 -> ~1.0; CV = 0.25 -> ~0.55; CV = 0.60 -> ~0.18
+            let score = (1.0 / (1.0 + (cv / 0.22).powi(2))).clamp(0.0, 1.0);
+            (Some((cv * 1000.0).round() / 1000.0), score)
+        } else {
+            (None, 0.5)
+        }
+    };
+
+    // 3. Slot coverage (penalize empty/dropped cells without rewarding hallucinated extra series)
+    let expected_slots = (chart.series.len() * chart.categories.len()).max(1);
+    let filled_slots = chart
+        .series
+        .iter()
+        .flat_map(|s| s.values.iter())
+        .filter(|v| v.state != ObservationState::Missing)
+        .count();
+    let mut slot_coverage_score = (filled_slots as f64 / expected_slots as f64).clamp(0.0, 1.0);
+    if !chart.legend.is_empty() && chart.series.len() != chart.legend.len() {
+        slot_coverage_score *= 0.85;
+    }
+
+    // 4. Ink assignment margin (higher margin between assigned swatch & competitor is cleaner)
+    let ink_margin_score = if chart.series.len() <= 1 {
+        1.0
+    } else if chart.series_assignment_status == "ambiguous" {
+        0.0
+    } else {
+        (chart.separability.median_mark_margin as f64).clamp(0.0, 1.0)
+    };
+
+    let overall = 0.30 * axis_fit_score
+        + 0.35 * mark_geometry_score
+        + 0.20 * slot_coverage_score
+        + 0.15 * ink_margin_score;
+
+    IntrinsicQuality {
+        overall: (overall * 1000.0).round() / 1000.0,
+        axis_fit_score: (axis_fit_score * 1000.0).round() / 1000.0,
+        mark_geometry_score: (mark_geometry_score * 1000.0).round() / 1000.0,
+        slot_coverage_score: (slot_coverage_score * 1000.0).round() / 1000.0,
+        ink_margin_score: (ink_margin_score * 1000.0).round() / 1000.0,
+        mean_axis_rms_px: (mean_rms * 1000.0).round() / 1000.0,
+        mark_width_cv,
+    }
+}
+
+/// Compare two readers (`direct_pixel` vs `contour_scene`) down to every
+/// individual graduation and mark, and adjudicate using intrinsic geometry alone.
 pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> ReconciliationReport {
     let dc = direct.charts.first();
     let cc = contour.charts.first();
@@ -60,6 +214,12 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
             max_graduation_delta_px: 0.0,
             max_value_delta_units: 0.0,
             series_agreement: true,
+            adjudication_status: "rejected".to_owned(),
+            recommended_reader: None,
+            adjudication_reason: "Both readers rejected input as non-chart".to_owned(),
+            direct_quality: None,
+            contour_quality: None,
+            independence: independence_for_kind(None),
             graduations: Vec::new(),
             marks: Vec::new(),
             summary: format!(
@@ -68,21 +228,50 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
                 contour.rejection_reason.as_deref().unwrap_or("none")
             ),
         },
-        (Some(_), None) | (None, Some(_)) => ReconciliationReport {
+        (Some(a), None) => ReconciliationReport {
             direct_status: direct.status.clone(),
             contour_status: contour.status.clone(),
             both_agreed: false,
             max_graduation_delta_px: 0.0,
             max_value_delta_units: 0.0,
             series_agreement: false,
+            adjudication_status: "review_required".to_owned(),
+            recommended_reader: None,
+            adjudication_reason:
+                "Only direct_pixel detected a chart; route one-sided detection to human review"
+                    .to_owned(),
+            direct_quality: Some(score_intrinsic_quality(a)),
+            contour_quality: None,
+            independence: independence_for_kind(Some(a.kind)),
             graduations: Vec::new(),
             marks: Vec::new(),
             summary: format!(
-                "One-sided detection: direct={} ({}), contour={} ({})",
-                direct.status,
-                direct.rejection_reason.as_deref().unwrap_or("ok"),
+                "One-sided detection: direct=ok, contour={} ({})",
                 contour.status,
                 contour.rejection_reason.as_deref().unwrap_or("ok"),
+            ),
+        },
+        (None, Some(b)) => ReconciliationReport {
+            direct_status: direct.status.clone(),
+            contour_status: contour.status.clone(),
+            both_agreed: false,
+            max_graduation_delta_px: 0.0,
+            max_value_delta_units: 0.0,
+            series_agreement: false,
+            adjudication_status: "review_required".to_owned(),
+            recommended_reader: None,
+            adjudication_reason:
+                "Only contour_scene detected a chart; route one-sided detection to human review"
+                    .to_owned(),
+            direct_quality: None,
+            contour_quality: Some(score_intrinsic_quality(b)),
+            independence: independence_for_kind(Some(b.kind)),
+            graduations: Vec::new(),
+            marks: Vec::new(),
+            summary: format!(
+                "One-sided detection: direct={} ({}), contour=ok",
+                direct.status,
+                direct.rejection_reason.as_deref().unwrap_or("ok"),
             ),
         },
         (Some(a), Some(b)) => reconcile_charts(a, b),
@@ -218,13 +407,76 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
         }
     }
 
+    let dq = score_intrinsic_quality(a);
+    let cq = score_intrinsic_quality(b);
+
+    let (adjudication_status, recommended_reader, adjudication_reason) = if a
+        .series_assignment_status
+        == "ambiguous"
+        || b.series_assignment_status == "ambiguous"
+    {
+        (
+            "abstain".to_owned(),
+            None,
+            format!(
+                "Conservative abstention preserved (direct={}, contour={}); neither reader's guess overrides an indistinguishable ink signal",
+                a.series_assignment_status, b.series_assignment_status
+            ),
+        )
+    } else if all_ok {
+        let pref = if dq.overall >= cq.overall {
+            "direct_pixel"
+        } else {
+            "contour_scene"
+        };
+        (
+            "agreed".to_owned(),
+            Some(pref.to_owned()),
+            format!(
+                "Both readers agreed (max mark delta {:.2} units); intrinsic quality direct={:.3} vs contour={:.3}",
+                max_val_delta, dq.overall, cq.overall
+            ),
+        )
+    } else if (dq.overall - cq.overall).abs() >= 0.06 {
+        let (winner, wq, lq) = if dq.overall > cq.overall {
+            ("direct_pixel", &dq, &cq)
+        } else {
+            ("contour_scene", &cq, &dq)
+        };
+        (
+            "adjudicated".to_owned(),
+            Some(winner.to_owned()),
+            format!(
+                "Selected {winner} without answer key (intrinsic quality {:.3} vs {:.3}; axis RMS {:.2} vs {:.2} px; mark_geom {:.2} vs {:.2}; coverage {:.2} vs {:.2})",
+                wq.overall,
+                lq.overall,
+                wq.mean_axis_rms_px,
+                lq.mean_axis_rms_px,
+                wq.mark_geometry_score,
+                lq.mark_geometry_score,
+                wq.slot_coverage_score,
+                lq.slot_coverage_score,
+            ),
+        )
+    } else {
+        (
+            "review_required".to_owned(),
+            None,
+            format!(
+                "Readers disagreed with close intrinsic quality (direct={:.3} vs contour={:.3}); routing to human review",
+                dq.overall, cq.overall
+            ),
+        )
+    };
+
     let summary = format!(
-        "Graduations max delta: {:.2} px | Marks max delta: {:.2} units | Series agreement: {} | Status: direct={} contour={}",
+        "Graduations max delta: {:.2} px | Marks max delta: {:.2} units | Series agreement: {} | Status: direct={} contour={} | Adjudication: {}",
         max_grad_px,
         max_val_delta,
         series_agreement,
         a.series_assignment_status,
         b.series_assignment_status,
+        adjudication_status,
     );
 
     ReconciliationReport {
@@ -234,6 +486,12 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
         max_graduation_delta_px: (max_grad_px * 1000.0).round() / 1000.0,
         max_value_delta_units: (max_val_delta * 1000.0).round() / 1000.0,
         series_agreement,
+        adjudication_status,
+        recommended_reader,
+        adjudication_reason,
+        direct_quality: Some(dq),
+        contour_quality: Some(cq),
+        independence: independence_for_kind(Some(a.kind)),
         graduations,
         marks,
         summary,
