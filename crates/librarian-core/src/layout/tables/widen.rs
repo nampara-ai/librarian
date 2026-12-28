@@ -460,6 +460,10 @@ fn stacked(
         } else {
             table.bbox.bottom()
         };
+        let mut placed: std::collections::HashSet<u32> = fitting
+            .iter()
+            .flat_map(|(row, _)| row.cells.iter().flat_map(|c| c.words.iter().copied()))
+            .collect();
         for (index, (row, places)) in fitting.into_iter().enumerate() {
             let at = if above {
                 (kept - 1 - index) as u32
@@ -493,7 +497,10 @@ fn stacked(
                         bottom,
                     );
                     words.extend((0..ctx.page.words.len() as u32).filter(|&id| {
-                        !own[id as usize] && free(id) && place.contains_center(&ctx.word(id).bbox)
+                        !own[id as usize]
+                            && free(id)
+                            && place.contains_center(&ctx.word(id).bbox)
+                            && placed.insert(id)
                     }));
                 }
             }
