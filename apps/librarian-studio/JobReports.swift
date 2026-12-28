@@ -205,14 +205,20 @@ enum JobReports {
               let structure = raw["structure"] as? Object,
               let installedStructure = structure["installed"] as? NSNumber,
               CFGetTypeID(installedStructure) == CFBooleanGetTypeID(),
-              let apple = (raw["ocr"] as? Object)?["apple"] as? Object else { return nil }
+              let ocr = raw["ocr"] as? Object, let apple = ocr["apple"] as? Object else { return nil }
         func installed(_ name: String) -> Bool {
             guard let engine = raw[name] as? Object else { return false }
             return engine["sibling_present"] as? Bool == true && engine["execute_bit"] as? Bool == true
         }
-        return ["rip_ready": ready, "vision_present": apple["status"] as? String == "present_not_run",
-                "structure_installed": installedStructure.boolValue,
-                "ranker_present": installed("ranker"), "server_present": installed("llama_server")]
+        var result: Object = ["rip_ready": ready, "vision_present": apple["status"] as? String == "present_not_run",
+                              "structure_installed": installedStructure.boolValue,
+                              "ranker_present": installed("ranker"), "server_present": installed("llama_server")]
+        // Doctor checks the staged files without starting an OCR session.
+        if let assets = (ocr["paddle"] as? Object)?["assets_present"] as? NSNumber,
+           CFGetTypeID(assets) == CFBooleanGetTypeID() {
+            result["paddle_assets_present"] = assets.boolValue
+        }
+        return result
     }
 
     static func recovery(_ raw: Object?, kind: String) -> String? {
@@ -255,7 +261,11 @@ enum JobReports {
 /// A fresh check is bound to the displayed review and its human marks.
 /// Keep the disputed OCR word local. Never forward file paths or raw diagnostics.
 struct HeldRequest {
+    enum Reader: String { case vision, paddle }
+
+    let reader: Reader
     let revision: String
+    let sourceDigest: String
     let plan: String
     let marks: String
     let pageCount: Int
@@ -273,16 +283,18 @@ struct HeldRequest {
     func summary(_ raw: Object) -> Object? {
         guard raw["schema"] as? String == "librarian.held.v1",
               raw["revision"] as? String == revision,
+              raw["source_blake3"] as? String == sourceDigest,
               raw["plan_id"] as? String == plan,
               raw["mark_revision"] as? String == marks,
               Self.flag(raw["plan_only"]) == false,
               let values = raw["pages"] as? [Any],
               let pages = OCRRequest.indices(values, through: pageCount),
+              let used = raw["reader"],
               let questions = raw["questions"] as? Object else { return nil }
         if pages.isEmpty {
-            guard raw["reader"] is NSNull else { return nil }
+            guard used is NSNull else { return nil }
         } else {
-            guard raw["reader"] as? String == "vision" else { return nil }
+            guard used as? String == reader.rawValue else { return nil }
         }
 
         let scanned = Set(pages)
@@ -331,7 +343,8 @@ struct HeldRequest {
             records[key] = record
         }
         guard scanned == accounted else { return nil }
-        return ["revision":revision, "plan_id":plan, "mark_revision":marks,
+        return ["revision":revision, "source_blake3":sourceDigest, "reader":used,
+                "plan_id":plan, "mark_revision":marks,
                 "pages":pages, "questions":records]
     }
 }

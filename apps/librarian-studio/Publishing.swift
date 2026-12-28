@@ -52,13 +52,21 @@ extension Workspace {
             return reply(nil, "Project revision changed. Refresh and inspect it before continuing.")
         }
         if kind == "check-held" {
-            guard let edition = project.edition, isDigest(pin),
+            guard let edition = project.edition, isDigest(pin), isDigest(sourceDigest),
                   let plan = data["plan_id"] as? String, isDigest(plan),
                   let marks = data["mark_revision"] as? String, isDigest(marks) else {
                 return reply(nil,"Attach a clean edition and refresh the review before checking these words.")
             }
-            let held = HeldRequest(revision:pin, plan:plan, marks:marks, pageCount:pageCount)
-            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader","vision",
+            guard let name = (data["reader"] ?? "vision") as? String,
+                  let reader = HeldRequest.Reader(rawValue: name) else {
+                return reply(nil,"Choose macOS Vision or Paddle OCR to check held words.")
+            }
+            guard reader != .paddle || paddleAssetsPresent else {
+                return reply(nil,"Run System check to confirm this copy of Studio includes Paddle OCR.")
+            }
+            let held = HeldRequest(reader:reader, revision:pin, sourceDigest:sourceDigest,
+                                   plan:plan, marks:marks, pageCount:pageCount)
+            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader",reader.rawValue,
                                          "--plan-id",plan,"--mark-revision",marks,"--include-reading","--progress"], held:held, reply:reply)
         }
         if kind == "image" {
@@ -330,7 +338,12 @@ extension Workspace {
             let inventory = kind == "doctor" && outcome["exit"] as? Int == 1 && raw?["rip_ready"] as? Bool == false
             var rereadChild: OCRRequest.Child?
             let report: Object? = completed || inventory ? raw.flatMap {
-                if let held { return cancelled ? nil : held.summary($0) }
+                if let held {
+                    guard !cancelled, let origin, current?.ticket == origin.ticket,
+                          revision == held.revision, sourceDigest == held.sourceDigest,
+                          pageCount == held.pageCount else { return nil }
+                    return held.summary($0)
+                }
                 guard let report = publicReport(kind, $0, planOnly: output == nil,
                                                 ocr: ocr, imageRevision: imageRevision) else { return nil }
                 if kind == "reread", output != nil {
@@ -351,6 +364,7 @@ extension Workspace {
             } : nil
             if kind == "doctor" {
                 structureInstalled = cancelled ? nil : report?["structure_installed"] as? Bool
+                paddleAssetsPresent = completed && !cancelled && report?["paddle_assets_present"] as? Bool == true
             }
             let success = completed && report != nil
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
