@@ -56,6 +56,7 @@ enum ProbeKind {
     Margin,
     Raised,
     Subject,
+    Locator { anchor: u32, number: u32 },
 }
 
 impl PhraseProbe {
@@ -66,6 +67,16 @@ impl PhraseProbe {
 
     pub fn subject(self) -> bool {
         self.kind == ProbeKind::Subject
+    }
+
+    /// Only the last source slot may carry this second reading.
+    /// The adjacent label is read-only context for a single OCR observation.
+    pub fn locator(self) -> Option<(usize, u32)> {
+        if let ProbeKind::Locator { anchor, number } = self.kind {
+            Some((anchor as usize, number))
+        } else {
+            None
+        }
     }
 
     pub fn slot(self) -> usize {
@@ -79,7 +90,7 @@ impl PhraseProbe {
                 ProbeKind::Spelling => spelling::plausible_reading(&w.text, reading),
                 // Reject even a second difference. Context never gets a vote.
                 ProbeKind::Margin => w.text.strip_prefix('[') == Some(reading),
-                ProbeKind::Raised | ProbeKind::Subject => false,
+                ProbeKind::Raised | ProbeKind::Subject | ProbeKind::Locator { .. } => false,
             })
     }
 }
@@ -224,7 +235,38 @@ pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u
                 }
             }
         }
-        subjects::append(map, &selected, &mut out, spare);
+        let mut spare = subjects::append(map, &selected, &mut out, spare);
+        // Directory checks use only the remaining slots, after subjects.
+        if spare > 0 {
+            for (line, number) in super::contents::locators::backward(map) {
+                if spare == 0 {
+                    break;
+                }
+                let n = line.page.number;
+                if !selected(n) || !line.needed() {
+                    continue;
+                }
+                let Some((anchor, _)) = line.terminal() else {
+                    continue;
+                };
+                let crops = out.get(&n).map(Vec::as_slice).unwrap_or_default();
+                if crops.len() >= MAX_GROUPS
+                    || crops
+                        .iter()
+                        .any(|prior| prior.bbox.intersection_area(&line.crop) > 0.)
+                {
+                    continue;
+                }
+                out.entry(n).or_default().push(Check {
+                    bbox: line.crop,
+                    probe: Some(PhraseProbe {
+                        slot: line.slot,
+                        kind: ProbeKind::Locator { anchor, number },
+                    }),
+                });
+                spare -= 1;
+            }
+        }
         return out;
     }
     as_checks(out)

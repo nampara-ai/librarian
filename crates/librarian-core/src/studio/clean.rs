@@ -683,11 +683,41 @@ fn build_inner(
             missing.push(line);
         }
     }
+    // This second reading must remain addressable after manual choices.
+    // Use the immutable print and conflict slots, never the inferred title.
+    let terminals: BTreeMap<_, _> = super::contents::locators::checked_numbers(map)
+        .map(|line| ((line.page.number, line.slot), line))
+        .collect();
     let references: BTreeMap<_, _> = super::contents::locators::index_lines(map)
         .map(|(line, expected)| ((line.page.number, line.slot), (line, expected)))
         .collect();
     for (page, readings) in disagreements::collect(&map.input) {
         for d in readings {
+            if let ([last], [other]) = (d.active.as_slice(), d.displaced.as_slice())
+                && let Some(line) = terminals.get(&(page, *last))
+                && let Some(slots) = line.terminal_over(*other)
+            {
+                // If OCR read two fragments as a whole, replace both or
+                // neither. The same ownership and offset checks apply.
+                let current = slots
+                    .iter()
+                    .map(|&i| line.page.words[i as usize].text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                offer(
+                    page,
+                    slots.to_vec(),
+                    d.displaced,
+                    current,
+                    d.alternative,
+                    "Check the page number at the end of this contents entry",
+                    0,
+                    SourceKind::AlternativeOcr,
+                    true,
+                    Check::PageNumber,
+                );
+                continue;
+            }
             // A number occupying a single old slot can have a taller OCR box.
             // Leave merged words and ambiguous matches in unresolved evidence.
             let locator = match (d.active.as_slice(), d.displaced.as_slice()) {
