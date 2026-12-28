@@ -1162,7 +1162,7 @@ Job statuses are returned by `clean`, `run`, `prepare`, `resume --start`, `retry
 | `--learn FOLDER` | Folder of an earlier run whose reports you corrected. See below. Requires `--schema` or `--fields` |
 | `-o`, `--output FOLDER` | Folder for the results. It is created if it does not exist. Required for several documents, unless `--json` is given |
 | `-r`, `--recursive` | Include subfolders when a source is a folder |
-| `--fast` | Read only the text that is in the files. Without it, scanned pages are read with the bundled OCR engine and every page with the structure models, when they are installed. A note says when they are not |
+| `--fast` | Read only the text that is in the files. A note says how many pages hold none, as a scan does, or none that can be relied on. Without the option, scanned pages are read with the bundled OCR engine and every page with the structure models, when they are installed. A note says when they are not |
 | `--certain N` | Withhold single values with a confidence below N, from 0 to 1, and table cells with a confidence below half of N. The default is 0.5 |
 | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256 |
 | `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
@@ -1184,16 +1184,16 @@ In a JSON Schema the names, titles, types, formats, enumerations, examples and d
 | File | Contents |
 | --- | --- |
 | `NAME.EXT.json` | The report of one document |
-| `records.jsonl` | One line per document with its name and its data |
-| `documents.csv` | One row per document with its single values |
-| `LIST.csv` | For each list of records in the schema, one row per record. `document` and `record` say where it belongs, `page` where it begins, and `lowest_confidence` is that of its least certain value |
-| `values.csv` | One row per value: its path, the printed words, the status, the confidence, the page and position, the caption and the origin of the words. For a file without page positions, the element and the cell |
+| `records.jsonl` | One line per document: `document`, its name; `data`; `review`, the paths of the values to look at; and `needs_ocr`, the pages without usable text |
+| `documents.csv` | One row per document with its single values. `review` names the fields to look at |
+| `LIST.csv` | For each list of records in the schema, one row per record. `document` and `record` say where it belongs, `review` which of its fields to look at, `page` where it begins, and `lowest_confidence` is that of its least certain value |
+| `values.csv` | One row per value: its path, the printed words, the status, the confidence, the reasons for a review, the page and position, the caption and the origin of the words. For a file without page positions, the element and the cell |
 | `learned.csv` | With `--learn`: the captions that were learned, by field, with the trust given to each |
 | `layouts` | The Markdown and layout of each document, as `parse` writes them. A verified layout is used again by the next run |
 
-A name in a report is the name of the source file. A second document of the same name receives a number. Text in a CSV cell that a spreadsheet would run as a formula begins with an apostrophe.
+A name in a report is the name of the source file. A second document of the same name receives a number. Text in a CSV cell that a spreadsheet would run as a formula begins with an apostrophe. When a field of the schema has the name of a column in this table, the second column of that name ends in `_`.
 
-The report of a document holds `document`, its name; `layout`, the path of its layout in the output folder; `data`, which has the shape of the schema; and `fields`, which says for each value where it was found. Section 3.5 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes it. The exit status is 1 if a document failed or was read without OCR or the models because the reader was stopped with them. A line that begins with `Degraded` then names the document.
+The report of a document holds `document`, its name; `layout`, the path of its layout in the output folder; `data`, which has the shape of the schema; `fields`, which says for each value where it was found; `tables`, the tables with something to check; and `needs_ocr`, the pages whose text is missing or cannot be relied on and that OCR did not read. Section 3.5 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes it. The exit status is 1 if a document failed or was read without OCR or the models because the reader was stopped with them. A line that begins with `Degraded` then names the document.
 
 **Learning from corrections.** Where a document calls a field by a name that the schema does not contain, correct the value by hand and let the next run learn from it:
 
@@ -1201,7 +1201,9 @@ The report of a document holds `document`, its name; `layout`, the path of its l
 2. Correct `data` in the JSON reports. Remove reports that you have not checked, or copy the checked ones with `layouts` to another folder. A corrected value must be printed in the document.
 3. Run `extract` with the same schema, `--learn` and the folder of the corrected reports, and with a new output folder.
 
-The program looks for every corrected value in the layout of its document and keeps the print that names it there as a caption of the field: the words before it, to its left or above it, or the header of its column. Captions that most of the corrected documents confirm are kept. Where the new document is a copy of the same printed form, the program also lays its print over that of the corrected copies and reads what stands in the same place. This gives more right values and also more wrong ones, as section 7.17 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) shows. No model is trained, and `learned.csv` shows every caption that was learned. Checkboxes teach nothing.
+The program looks for every corrected value in the layout of its document and keeps the print that names it there as a caption of the field: the words before it, to its left or above it, or the header of its column. Captions that most of the corrected documents confirm are kept. A caption that names several fields goes to the one whose name it resembles most. Where the new document is a copy of the same printed form, the program also lays its print over that of the corrected copies and reads what stands in the same place. This fills fields that would stay empty, and it confirms values that were found by their caption. Where caption and place disagree, neither is given, and `offers` holds both. No model is trained, and `learned.csv` shows every caption that was learned. Checkboxes teach nothing.
+
+**Review.** A single value with a confidence below 0.8, a table cell below 0.7, and a cell in a column whose printed total is not the sum of its rows carry the reason in `review`. For every document the command prints on standard error how many values were found, how many of the fields are to be reviewed, and how many pages have no usable text. When it finds nothing in readable text, it says that no caption or table matches the fields. Section 3.5 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) lists the reasons.
 
 Read every value that matters on the page it names. A confidence is an estimate, and section 7.17 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states how often it was right in our measurements.
 

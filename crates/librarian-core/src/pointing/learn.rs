@@ -339,20 +339,130 @@ pub(super) fn teach(field: &mut Field, data: &[(usize, Vec<&Value>)], pages: &[P
     }
 }
 
+/// How much a caption looks like the name of a field: what each says of the other.
+fn resembles(name: &str, caption: &str) -> f32 {
+    let words = |s: &str| -> Vec<String> {
+        let all = text::tokens(s).into_iter();
+        all.filter(|t| !text::light(t) && t.len() > 1).collect()
+    };
+    let (a, b) = (words(name), words(caption));
+    let share = |a: &[String], b: &[String]| -> f32 {
+        let best = |x: &String| b.iter().map(|y| text::alike(x, y)).fold(0., f32::max);
+        a.iter().map(best).sum::<f32>() / a.len().max(1) as f32
+    };
+    share(&a, &b) * share(&b, &a)
+}
+
+/// One amount may stand in several boxes, and every field that holds it learns the
+/// captions of all of them. A caption belongs to the field that it resembles most.
+pub(super) fn settle(shape: &mut Field) {
+    let mut all = Vec::new();
+    learned(shape, "", &mut all);
+    let mut owners: BTreeMap<Vec<String>, (usize, f32)> = BTreeMap::new();
+    for (path, l) in &all {
+        let name = path.rsplit('.').next().unwrap_or(path);
+        let own = owners.entry(text::tokens(&l.caption)).or_insert((0, 0.));
+        own.0 += 1;
+        own.1 = own.1.max(resembles(name, &l.caption));
+    }
+    fn prune(field: &mut Field, owners: &BTreeMap<Vec<String>, (usize, f32)>) {
+        match &mut field.kind {
+            Kind::Object(fields) => fields.iter_mut().for_each(|f| prune(f, owners)),
+            Kind::List(item) => prune(item, owners),
+            _ => {
+                let name = field.name.clone();
+                field.learned.retain(|l| {
+                    let own = owners.get(&text::tokens(&l.caption));
+                    own.is_none_or(|&(fields, best)| {
+                        fields == 1 || best < 0.2 || resembles(&name, &l.caption) >= best - 0.01
+                    })
+                });
+            }
+        }
+    }
+    prune(shape, &owners);
+}
+
+/// For every field, the right values less the wrong ones.
+#[derive(Default)]
+pub(super) struct Balance(BTreeMap<String, i32>);
+
+impl Balance {
+    pub fn add(&mut self, given: &Value, truth: &Value) {
+        let (mut ours, mut theirs) = (BTreeMap::new(), BTreeMap::new());
+        gather(given, "", &mut ours);
+        gather(truth, "", &mut theirs);
+        for (path, values) in ours {
+            let sum = self.0.entry(path.clone()).or_default();
+            // The rows of a list may be shifted, so their order does not count.
+            let left = theirs.entry(path).or_default();
+            for value in values {
+                *sum += match left.iter().position(|v| *v == value) {
+                    Some(i) => {
+                        left.swap_remove(i);
+                        1
+                    }
+                    None => -1,
+                };
+            }
+        }
+    }
+}
+
+/// The values under every field, without the numbers of the records.
+fn gather(data: &Value, path: &str, out: &mut BTreeMap<String, Vec<String>>) {
+    let value = match data {
+        Value::Object(map) => {
+            for (key, value) in map {
+                gather(value, &under(path, key), out);
+            }
+            return;
+        }
+        Value::Array(list) => return list.iter().for_each(|v| gather(v, path, out)),
+        Value::Null => return,
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => format!("{:.4}", n.as_f64().unwrap_or_default()),
+        Value::String(s) => plain(s),
+    };
+    if !value.is_empty() {
+        out.entry(path.to_owned()).or_default().push(value);
+    }
+}
+
+fn under(path: &str, name: &str) -> String {
+    if path.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{path}.{name}")
+    }
+}
+
+/// Take away the captions that did not make their field better.
+pub(super) fn prove(field: &mut Field, path: &str, before: &Balance, after: &Balance) {
+    match &mut field.kind {
+        Kind::Object(fields) => {
+            for f in fields {
+                let path = under(path, &f.name);
+                prove(f, &path, before, after);
+            }
+        }
+        Kind::List(item) => prove(item, path, before, after),
+        _ => {
+            let of = |b: &Balance| b.0.get(path).copied().unwrap_or(0);
+            if of(after) <= of(before) {
+                field.learned.clear();
+            }
+        }
+    }
+}
+
 /// The captions that were learned, by field, for a person to read.
 pub fn learned<'a>(field: &'a Field, path: &str, out: &mut Vec<(String, &'a Learned)>) {
-    let here = |name: &str| {
-        if path.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{path}.{name}")
-        }
-    };
     match &field.kind {
         Kind::Object(fields) => {
             let mut seen = BTreeSet::new();
             for f in fields.iter().filter(|f| seen.insert(&f.name)) {
-                learned(f, &here(&f.name), out);
+                learned(f, &under(path, &f.name), out);
             }
         }
         Kind::List(item) => learned(item, path, out),

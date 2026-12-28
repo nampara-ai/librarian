@@ -175,6 +175,8 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
     let mut tables = Tables::default();
     let mut lines: Vec<u8> = Vec::new();
     let (mut done, mut failed, mut degraded) = (0, 0, 0);
+    // Documents with pages that no text could be read from, and these pages.
+    let mut unread = (0, 0);
     let start = Instant::now();
     let mut names: BTreeMap<String, usize> = BTreeMap::new();
     let mut fill = |layout: &Path, name: String| -> Result<()> {
@@ -212,13 +214,22 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
                 let path = folder.join(file);
                 std::fs::write(&path, &line)
                     .with_context(|| format!("Cannot write {}", path.display()))?;
-                lines.extend(printed(&json!({"document": name, "data": report.data}))?);
+                let review: Vec<&str> = marked(&report).map(|f| f.path.as_str()).collect();
+                lines.extend(printed(&json!({
+                    "document": name,
+                    "data": report.data,
+                    "review": review,
+                    "needs_ocr": report.needs_ocr,
+                }))?);
                 tables.add(&name, &report);
-                let given = report.fields.iter().filter(|f| f.status == Status::Found);
-                eprintln!("{name}: {} values found", given.count());
             }
             None => std::io::stdout().lock().write_all(&line)?,
         }
+        if !report.needs_ocr.is_empty() {
+            unread.0 += 1;
+            unread.1 += report.needs_ocr.len();
+        }
+        eprintln!("{name}: {}", summary(&report));
         Ok(())
     };
     for source in request.sources {
@@ -280,6 +291,19 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
             }
         }
     }
+    if unread.0 > 0 {
+        eprintln!(
+            "Note: {} of the documents have pages whose text is missing or cannot be relied on, {} pages in all. {}",
+            unread.0,
+            unread.1,
+            match (request.fast, ocr) {
+                (true, _) => "Without --fast, they are read with OCR.",
+                (_, false) =>
+                    "OCR reads them once it is installed: `librarian engines install --structure`.",
+                _ => "OCR gave no text for them.",
+            }
+        );
+    }
     if let Some(folder) = request.output {
         std::fs::write(folder.join("records.jsonl"), lines)?;
         let written = tables.write(folder, shape.as_ref())?;
@@ -293,12 +317,34 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
     Ok(u8::from(failed + degraded > 0))
 }
 
+/// The values that a person should look at.
+fn marked(report: &Report) -> impl Iterator<Item = &Found> {
+    report.fields.iter().filter(|f| !f.review.is_empty())
+}
+
+/// What was found in a document, and why it is nothing when it is nothing.
+fn summary(report: &Report) -> String {
+    let given = report.fields.iter().filter(|f| f.status == Status::Found);
+    let (given, marked) = (given.count(), marked(report).count());
+    let unread = report.needs_ocr.len();
+    let mut out = format!("{given} values found");
+    if marked > 0 {
+        out += &format!(", {marked} to review");
+    }
+    if unread > 0 {
+        out += &format!(", {unread} pages without usable text");
+    } else if given == 0 {
+        out += ", no caption or table of the document matches the fields";
+    }
+    out
+}
+
 /// Rows for a spreadsheet: one table for the single values of the documents, one
 /// for every list of records, and one with every value and its place.
 #[derive(Default)]
 struct Tables {
     kept: BTreeMap<String, Table>,
-    places: Vec<[String; 15]>,
+    places: Vec<[String; 16]>,
 }
 
 #[derive(Default)]
@@ -359,6 +405,7 @@ impl Tables {
                 f.printed.clone().unwrap_or_default(),
                 word(json!(f.status)),
                 format!("{:.2}", f.confidence),
+                f.review.join("; "),
                 f.page.map(|p| p.to_string()).unwrap_or_default(),
                 x,
                 y,
@@ -380,6 +427,10 @@ impl Tables {
         };
         let mut row = Map::from_iter([("document".to_owned(), json!(document))]);
         self.record(document, Place::default(), root, &mut row, &said);
+        // The rows of the lists name their own.
+        let own = said.values().filter(|f| !listed(&report.data, &f.path));
+        let own: Vec<&&Found> = own.collect();
+        put(&mut row, "review", json!(named(&own, "")));
         self.row("documents", row);
     }
 
@@ -427,11 +478,10 @@ impl Tables {
                 .map(|(_, f)| f)
                 .collect();
             let sure = own.iter().map(|f| f.confidence).reduce(f32::min);
-            row.insert("page".into(), json!(own.iter().find_map(|f| f.page)));
-            row.insert(
-                "lowest_confidence".into(),
-                json!(sure.map(|c| format!("{c:.2}"))),
-            );
+            put(&mut row, "review", json!(named(&own, &here)));
+            put(&mut row, "page", json!(own.iter().find_map(|f| f.page)));
+            let sure = json!(sure.map(|c| format!("{c:.2}")));
+            put(&mut row, "lowest_confidence", sure);
             self.row(name, row);
         }
     }
@@ -460,9 +510,7 @@ impl Tables {
                         };
                         self.list(document, &list_name, &here, place.number, list, said);
                     }
-                    other => {
-                        row.insert(title, json!(plain(other)));
-                    }
+                    other => put(row, &title, json!(plain(other))),
                 }
             }
         }
@@ -479,9 +527,9 @@ impl Tables {
     }
 
     fn write(&self, folder: &Path, shape: Option<&Field>) -> Result<Vec<String>> {
-        let mut order: Vec<String> = Vec::new();
+        let (mut order, mut lists) = (Vec::new(), Vec::new());
         if let Some(shape) = shape {
-            ordered(shape, "", &mut order);
+            ordered(shape, "", &mut order, &mut lists);
         }
         let mut written = Vec::new();
         for (name, Table { columns, rows }) in &self.kept {
@@ -491,9 +539,15 @@ impl Tables {
             } else {
                 format!("{name}.")
             };
+            // A list of records has its own table, also where a document has none.
+            columns.retain(|c| {
+                let own = format!("{prefix}{c}");
+                !lists.contains(&own) && !self.kept.contains_key(&own)
+            });
             columns.sort_by_key(|c| match c.as_str() {
                 "document" => 0,
                 "record" => 1,
+                "review" => usize::MAX - 2,
                 "page" if name != "documents" => usize::MAX - 1,
                 "lowest_confidence" => usize::MAX,
                 c => {
@@ -522,6 +576,7 @@ impl Tables {
             "printed",
             "status",
             "confidence",
+            "review",
             "page",
             "x",
             "y",
@@ -541,16 +596,49 @@ impl Tables {
     }
 }
 
-/// The columns in the order of the schema.
-fn ordered(field: &Field, lead: &str, out: &mut Vec<String>) {
+/// Add a column to a row. A field of the schema and a column of ours may share a
+/// name, and then the second one gets a mark.
+fn put(row: &mut Map<String, Value>, name: &str, value: Value) {
+    let mut name = name.to_owned();
+    while row.contains_key(&name) {
+        name.push('_');
+    }
+    row.insert(name, value);
+}
+
+/// Whether a value belongs to a record of a list and not to the document itself.
+fn listed(data: &Value, path: &str) -> bool {
+    let ends = path.match_indices('/').skip(1).map(|(i, _)| i);
+    ends.into_iter().any(|end| {
+        let holder = data.pointer(&path[..end]);
+        holder.is_some_and(|v| v.as_array().is_some_and(|l| l.iter().any(Value::is_object)))
+    })
+}
+
+/// The fields of a record that a person should look at.
+fn named(fields: &[&&Found], path: &str) -> String {
+    let own = fields.iter().filter(|f| !f.review.is_empty());
+    let name = |f: &&&Found| {
+        f.path[path.len()..]
+            .trim_start_matches('/')
+            .replace('/', ".")
+    };
+    own.map(name).collect::<Vec<_>>().join("; ")
+}
+
+/// The columns in the order of the schema, and which of them are lists of records.
+fn ordered(field: &Field, lead: &str, out: &mut Vec<String>, lists: &mut Vec<String>) {
     let inner = match &field.kind {
         Kind::Object(fields) => fields,
-        Kind::List(item) => return ordered(item, lead, out),
+        Kind::List(item) => return ordered(item, lead, out, lists),
         _ => return,
     };
     for f in inner {
         let title = format!("{lead}{}", f.name);
         out.push(title.clone());
-        ordered(f, &format!("{title}."), out);
+        if matches!(&f.kind, Kind::List(item) if matches!(item.kind, Kind::Object(_))) {
+            lists.push(title.clone());
+        }
+        ordered(f, &format!("{title}."), out, lists);
     }
 }

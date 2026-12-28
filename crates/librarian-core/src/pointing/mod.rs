@@ -133,6 +133,9 @@ pub struct Found {
     /// confidence of each. For a reviewer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<(String, f32)>,
+    /// Why a person should look at this value. Empty for the others.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub review: Vec<String>,
     /// What the confidence rests on, when a run records it for fitting.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signals: Vec<f32>,
@@ -157,6 +160,7 @@ impl Found {
             confidence,
             origin: None,
             offers: vec![],
+            review: vec![],
             signals: vec![],
         }
     }
@@ -168,9 +172,50 @@ pub struct Report {
     pub source_blake3: String,
     pub data: Value,
     pub fields: Vec<Found>,
+    /// Tables of the document with something to check: what the table records
+    /// say about them, whether or not their rows are in `data`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Checked>,
+    /// Pages whose text is missing or cannot be relied on, and that OCR did not
+    /// read. Values printed there are not found, or found wrong.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_ocr: Vec<u32>,
     /// Every value the captions point to, when asked for. For fitting a chooser.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claims: Vec<Claim>,
+}
+
+/// What the table records find in a table. The rows and columns are those of the
+/// layout.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Checked {
+    pub element: String,
+    pub page: u32,
+    pub review: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<records::Check>,
+}
+
+fn needs_ocr(document: &layout::Document) -> Vec<u32> {
+    let pages = document.pages.iter();
+    pages
+        .filter(|p| p.tier == layout::Tier::Ocr)
+        .map(|p| p.number)
+        .collect()
+}
+
+fn checked(document: &layout::Document) -> Vec<Checked> {
+    let tables = document.elements.iter().filter(|e| e.role == Role::Table);
+    tables
+        .filter_map(records::of)
+        .filter(|t| !t.review.is_empty())
+        .map(|t| Checked {
+            element: t.element,
+            page: t.page,
+            review: t.review,
+            checks: t.checks,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -299,6 +344,27 @@ fn believe(found: &mut [Found], data: &mut Value, certain: f32) {
         {
             *slot = Value::Null;
             f.status = Status::Unsure;
+        }
+    }
+}
+
+/// Below this confidence a value was wrong too often on the pages it was measured
+/// on to be used unseen. The columns of a table support each other, so its cells
+/// are right more often at the same confidence.
+pub fn review_below(place: Option<Place>) -> f32 {
+    if place == Some(Place::Cell) { 0.7 } else { 0.8 }
+}
+
+/// Say which of the given values a person should look at. A printed total that its
+/// rows do not add up to lowers the confidence of these rows and changes nothing
+/// else.
+fn review(found: &mut [Found]) {
+    for f in found.iter_mut().filter(|f| f.status == Status::Found) {
+        if f.review.iter().any(|r| r == "total_disagrees") {
+            f.confidence *= 0.7;
+        }
+        if f.confidence < review_below(f.place) {
+            f.review.push("low_confidence".into());
         }
     }
 }
@@ -450,9 +516,7 @@ pub fn teach(
     examples: &[Example],
     chooser: &dyn Chooser,
 ) -> Result<Vec<Taught>, String> {
-    let mut pages = Vec::new();
-    let mut slots = Vec::new();
-    for e in examples {
+    let read = |e: &Example, shape: &Field| -> Result<(Report, learn::Page), String> {
         let input = input(&e.layout)?;
         let forms: Forms = serde_json::from_slice(&e.layout).map_err(|e| e.to_string())?;
         let own = DocumentInput {
@@ -462,21 +526,23 @@ pub fn teach(
             outline: vec![],
         };
         let answers = &forms.document.fields;
-        let page = look(&own, &input.document, answers).1;
+        let task = Task {
+            shape,
+            chooser,
+            certain: CERTAIN,
+            record: false,
+            taught: &[],
+        };
+        let report = fill(&own, &input.document, answers, "", &task)?;
+        Ok((report, look(&own, &input.document, answers).1))
+    };
+    let mut pages = Vec::new();
+    let mut slots = Vec::new();
+    let mut before = learn::Balance::default();
+    for e in examples {
         // A value that is given right without any help says where it stands.
-        let report = fill(
-            &own,
-            &input.document,
-            answers,
-            "",
-            &Task {
-                shape,
-                chooser,
-                certain: CERTAIN,
-                record: false,
-                taught: &[],
-            },
-        )?;
+        let (report, page) = read(e, shape)?;
+        before.add(&report.data, &e.data);
         slots.push(learn::slots(shape, &e.data, &page, &report));
         pages.push(page);
     }
@@ -486,6 +552,13 @@ pub fn teach(
         .map(|(i, e)| (i, vec![&e.data]))
         .collect();
     learn::teach(shape, &data, &pages);
+    learn::settle(shape);
+    // What was learned has to prove itself on the documents it was learned from.
+    let mut after = learn::Balance::default();
+    for e in examples {
+        after.add(&read(e, shape)?.0.data, &e.data);
+    }
+    learn::prove(shape, "", &before, &after);
     let taught = pages.into_iter().zip(slots);
     Ok(taught.map(|(page, slots)| Taught { page, slots }).collect())
 }
@@ -539,7 +612,6 @@ pub fn fill(
     match &shape.kind {
         Kind::Object(fields) => {
             reader.object(fields, "", &mut data, Region::ALL);
-            reader.recall(fields, taught, &mut data);
         }
         Kind::List(_) => {
             data = Value::Array(vec![]);
@@ -549,6 +621,10 @@ pub fn fill(
     }
     fullness(&mut reader.found);
     believe(&mut reader.found, &mut data, certain);
+    if let Kind::Object(fields) = &shape.kind {
+        reader.recall(fields, taught, &mut data);
+    }
+    review(&mut reader.found);
     emptied(shape, &mut data);
     if !record {
         reader.found.iter_mut().for_each(|f| f.signals.clear());
@@ -558,6 +634,8 @@ pub fn fill(
         source_blake3: source.into(),
         data,
         fields: reader.found,
+        tables: checked(document),
+        needs_ocr: needs_ocr(document),
         claims: reader.claims,
     })
 }
@@ -862,9 +940,9 @@ impl Reader<'_> {
         ]
     }
 
-    /// A field that asks for a title takes the title of the document, or the
-    /// nearest heading or caption of its region.
-    /// Values from the places where corrected copies of the form hold theirs.
+    /// Values from the places where corrected copies of the form hold theirs. They
+    /// fill a field that has none and confirm or question one that has. Nothing is
+    /// replaced: where caption and place disagree, neither is given.
     fn recall(&mut self, fields: &[Field], taught: &[Taught], data: &mut Value) {
         let mut by: BTreeMap<String, Vec<twin::Seen>> = BTreeMap::new();
         for seen in taught.iter().flat_map(|t| twin::seen(t, &self.sheets)) {
@@ -919,20 +997,22 @@ impl Reader<'_> {
                 continue;
             };
             // Print that does not read as the field asks proves nothing, and so
-            // does a box for a mark that was not read.
-            let empty = seen.words.is_empty();
-            if meaning.is_none() && (!empty || sort == value::Sort::Mark) {
+            // does an empty place.
+            let Some(meaning) = meaning.filter(|_| !words.is_empty()) else {
                 continue;
-            }
+            };
             let sheet = &self.sheets[seen.sheet];
             let own: Vec<u32> = words.iter().map(|&w| sheet.words[w].index).collect();
-            self.found.retain(|f| f.path != *at);
-            if let Some(slot) = data.pointer_mut(at) {
-                *slot = meaning.clone().unwrap_or(Value::Null);
-            }
-            let status = if empty { Status::Blank } else { Status::Found };
-            self.found.push(Found {
-                printed: Some(printed).filter(|p| !p.is_empty()),
+            let doubt = self.doubt(seen.sheet, &own);
+            // Of several copies most have to point to the same print.
+            let alone = all.len() > 1 && votes * 2 <= all.len();
+            let sure = match doubt {
+                d if alone || d >= 0.3 => 0.35,
+                d if d >= 0.1 => 0.65,
+                _ => 0.8,
+            };
+            let at_place = Found {
+                printed: Some(printed.clone()),
                 page: Some(sheet.number),
                 bbox: find::area(sheet, &words),
                 origin: own
@@ -940,12 +1020,52 @@ impl Reader<'_> {
                     .map(|&w| self.pages[seen.sheet].words[w as usize].origin),
                 words: own,
                 place: Some(Place::Learned),
-                ..Found::empty(
-                    at.clone(),
-                    status,
-                    (seen.sure + 0.02 * votes as f32).min(0.96),
-                )
-            });
+                ..Found::empty(at.clone(), Status::Found, sure)
+            };
+            let known = self.found.iter_mut().find(|f| f.path == *at);
+            match known.filter(|f| f.status == Status::Found) {
+                // Caption and place agree.
+                Some(f) if f.printed.as_ref() == Some(&printed) => {
+                    f.confidence = f.confidence.max(0.93);
+                }
+                // They do not, and either is as often wrong as right.
+                Some(f) if !alone => {
+                    let caption = (f.printed.take().unwrap_or_default(), 0.4);
+                    f.offers.retain(|o| o.0 != caption.0 && o.0 != printed);
+                    f.offers.insert(0, (printed, 0.4));
+                    f.offers.insert(0, caption);
+                    f.confidence = 0.4;
+                    f.review.push("place_disagrees".into());
+                    if self.certain > 0.4 {
+                        f.status = Status::Unsure;
+                        if let Some(slot) = data.pointer_mut(at) {
+                            *slot = Value::Null;
+                        }
+                    }
+                    f.printed = f.offers.first().map(|o| o.0.clone());
+                }
+                Some(_) => {}
+                None if sure >= self.certain => {
+                    self.found.retain(|f| f.path != *at);
+                    self.found.push(at_place);
+                    if let Some(slot) = data.pointer_mut(at) {
+                        *slot = meaning;
+                    }
+                }
+                None => {
+                    // Too weak to give, and worth showing to a reviewer.
+                    match self.found.iter_mut().find(|f| f.path == *at) {
+                        Some(f) if !f.offers.iter().any(|o| o.0 == printed) => {
+                            f.offers.insert(0, (printed, sure));
+                        }
+                        Some(_) => {}
+                        None => self.found.push(Found {
+                            status: Status::Unsure,
+                            ..at_place
+                        }),
+                    }
+                }
+            }
         }
     }
 
@@ -1023,6 +1143,8 @@ impl Reader<'_> {
         }
     }
 
+    /// A field that asks for a title takes the title of the document, or the
+    /// nearest heading or caption of its region.
     fn titled(
         &mut self,
         leaves: &Leaves<'_>,
@@ -2339,7 +2461,12 @@ impl Reader<'_> {
         } else {
             Status::Unsure
         };
+        let disputed = rows::disputed(table, cell);
         said.push(Found {
+            review: disputed
+                .then(|| "total_disagrees".into())
+                .into_iter()
+                .collect(),
             printed: Some(printed),
             page: Some(table.page),
             bbox: Some(cell.bbox),
@@ -2708,6 +2835,15 @@ fn trimmed(printed: &str) -> &str {
         s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('-') && !s.contains('.')
     };
     let printed = led(printed).trim();
+    // Leaders in front of it belong to the line above: . . . . Widowed.
+    let after = printed.trim_start_matches(['.', '·', '…', ' ']);
+    let dots = printed[..printed.len() - after.len()].split_whitespace();
+    let (runs, dots) = dots.fold((0, 0), |(r, n), run| (r + 1, n + run.chars().count()));
+    let printed = if runs >= 2 || dots >= 3 {
+        after
+    } else {
+        printed
+    };
     printed
         .strip_prefix('.')
         .filter(speck)
