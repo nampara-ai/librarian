@@ -3,6 +3,8 @@
 use super::*;
 #[path = "grid.rs"]
 mod grid;
+#[path = "panels.rs"]
+mod panels;
 
 #[derive(Serialize)]
 pub(super) struct Evidence {
@@ -183,6 +185,34 @@ fn corroborate_dots(gs: &[Glyph], values: &mut [Option<char>], caps: &[f32], ima
     }
 }
 
+// A hairline in an isolated padded amount can be thinner than the
+// normalized ink sampler resolves. Require an uninterrupted horizontal
+// stroke between two strips of lighter paper at the mark's own position.
+fn hairline(g: &Glyph, image: &Raster, base: f32, cap: f32) -> bool {
+    let b = g.bbox;
+    if g.object_end.is_none()
+        || !(0.19..=0.76).contains(&((base - b.cy()) / cap))
+        || !(0.18..=1.58).contains(&(b.w / cap))
+        || b.h >= 0.3 * cap
+        || b.w < 1.75 * b.h
+    {
+        return false;
+    }
+    let l = (b.x * image.sx).ceil() as usize;
+    let r = (b.right() * image.sx) as usize;
+    let y0 = (b.y * image.sy) as usize;
+    let y1 = (b.bottom() * image.sy).ceil() as usize;
+    if r < l + 4 || r > image.width || y0 < 3 || y1 + 3 >= image.height {
+        return false;
+    }
+    (y0..y1).any(|y| {
+        (l..r).all(|x| {
+            let ink = |k: usize| image.pixels[k * image.stride + x];
+            ink(y).saturating_add(65) < ink(y0 - 3).min(ink(y1 + 3))
+        })
+    })
+}
+
 fn line(mut glyphs: Vec<Glyph>, image: &Raster) -> Option<Line> {
     glyphs.sort_by(|a, b| a.bbox.cx().total_cmp(&b.bbox.cx()));
     let anchors: Vec<_> = glyphs
@@ -204,10 +234,10 @@ fn line(mut glyphs: Vec<Glyph>, image: &Raster) -> Option<Line> {
         }
         let d = &glyphs[anchors[nearest]];
         caps.push(d.bbox.h);
-        values.push(
-            read_glyph(g, image, d.baseline, d.bbox.h)
-                .or_else(|| short_bar(g, image, d.baseline, d.bbox.h).then_some('-')),
-        );
+        values.push(read_glyph(g, image, d.baseline, d.bbox.h).or_else(|| {
+            (short_bar(g, image, d.baseline, d.bbox.h) || hairline(g, image, d.baseline, d.bbox.h))
+                .then_some('-')
+        }));
     }
     corroborate_dots(&glyphs, &mut values, &caps, image);
     let mut pieces = Vec::new();
@@ -1000,6 +1030,10 @@ fn assemble(
                 last = last.max(j);
             }
             Some(Owner::Unresolved)
+                if j == pos + 1
+                    && ownership == "padded"
+                    && grid::outside_signed(row, near, pos) => {}
+            Some(Owner::Unresolved)
                 if gap(p, body) < 12. * body.cap
                     || (matches!(p.kind, Kind::Mark('-' | '+'))
                         && !separate_slot(row, near, p, body)) =>
@@ -1315,6 +1349,7 @@ pub(super) fn read(
         })
         .map(|g| Glyph {
             padded: g.padded,
+            object_end: g.object_end,
             index: g.index,
             raw: g.raw,
             digit: g.digit,
@@ -1329,6 +1364,7 @@ pub(super) fn read(
         status.skipped = Some("row_limit");
         return Vec::new();
     }
+    let panels = panels::Panels::detect(image, &lines, &centers);
     let mut accepted = Vec::new();
     let mut claims = std::collections::HashMap::<usize, usize>::new();
     for (n, row) in lines.iter().enumerate() {
@@ -1370,9 +1406,11 @@ pub(super) fn read(
     let mut changed = Vec::new();
     for a in accepted {
         if a.cell.as_ref().is_some_and(|cell| {
-            cell.indices
-                .iter()
-                .any(|id| claims[id] != 1 || unresolved.contains(id))
+            panels.incomplete(cell)
+                || cell
+                    .indices
+                    .iter()
+                    .any(|id| claims[id] != 1 || unresolved.contains(id))
         }) {
             status.withheld_boundaries += 1;
             continue;
@@ -1417,6 +1455,7 @@ mod tests {
             glyphs: (0..3)
                 .map(|index| Glyph {
                     padded: false,
+                    object_end: None,
                     index,
                     raw: '-',
                     digit: None,
@@ -1590,6 +1629,7 @@ mod tests {
                 for _ in 0..count {
                     glyphs.push(Glyph {
                         padded: false,
+                        object_end: None,
                         index: glyphs.len(),
                         raw: ch,
                         digit: ch.is_ascii_digit().then_some(ch),
@@ -1648,6 +1688,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, p)| Glyph {
                     padded: false,
+                    object_end: None,
                     index,
                     raw: if index == 0 { '£' } else { '4' },
                     digit: (index == 1).then_some('4'),
@@ -1700,6 +1741,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, p)| Glyph {
                     padded: false,
+                    object_end: None,
                     index,
                     raw: if index == 0 { '-' } else { '5' },
                     digit: (index == 1).then_some('5'),
@@ -1736,6 +1778,7 @@ mod tests {
             .enumerate()
             .map(|(index, raw)| Glyph {
                 padded: false,
+                object_end: None,
                 index,
                 raw,
                 digit: raw.is_ascii_digit().then_some(raw),

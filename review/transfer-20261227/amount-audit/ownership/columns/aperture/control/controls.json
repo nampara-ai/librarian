@@ -1,0 +1,826 @@
+[
+  {
+    "id": "v002",
+    "page": 8,
+    "targets": [
+      {
+        "rect": [
+          61,
+          120.018,
+          88.2,
+          129.098
+        ],
+        "amount": "401-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          136.576,
+          88.2,
+          145.656
+        ],
+        "amount": "405-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          145.993,
+          88.2,
+          155.073
+        ],
+        "amount": "410-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          155.409,
+          88.2,
+          164.489
+        ],
+        "amount": "430-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          164.826,
+          88.2,
+          173.906
+        ],
+        "amount": "431-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          174.242,
+          88.2,
+          183.322
+        ],
+        "amount": "435-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          190.745,
+          88.2,
+          199.825
+        ],
+        "amount": "440-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          200.161,
+          88.2,
+          209.241
+        ],
+        "amount": "445-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          209.578,
+          88.2,
+          218.658
+        ],
+        "amount": "450-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          218.994,
+          88.2,
+          228.074
+        ],
+        "amount": "451-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          228.431,
+          88.2,
+          237.511
+        ],
+        "amount": "455-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          270.917,
+          88.2,
+          279.997
+        ],
+        "amount": "605-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          280.333,
+          88.2,
+          289.413
+        ],
+        "amount": "610-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          289.749,
+          88.2,
+          298.829
+        ],
+        "amount": "615-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          299.166,
+          88.2,
+          308.246
+        ],
+        "amount": "620-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          308.582,
+          88.2,
+          317.662
+        ],
+        "amount": "621-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          317.998,
+          88.2,
+          327.078
+        ],
+        "amount": "625-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          327.415,
+          88.2,
+          336.495
+        ],
+        "amount": "630-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          336.831,
+          88.2,
+          345.911
+        ],
+        "amount": "635-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          346.248,
+          88.2,
+          355.328
+        ],
+        "amount": "640-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          355.664,
+          88.2,
+          364.744
+        ],
+        "amount": "645-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          372.167,
+          88.2,
+          381.247
+        ],
+        "amount": "650-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          381.583,
+          88.2,
+          390.663
+        ],
+        "amount": "655-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          390.999,
+          88.2,
+          400.079
+        ],
+        "amount": "660-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          400.416,
+          88.2,
+          409.496
+        ],
+        "amount": "661-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          409.832,
+          88.2,
+          418.912
+        ],
+        "amount": "665-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          426.391,
+          88.2,
+          435.471
+        ],
+        "amount": "668-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          435.807,
+          88.2,
+          444.887
+        ],
+        "amount": "670-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          445.223,
+          88.2,
+          454.303
+        ],
+        "amount": "675-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          454.64,
+          88.2,
+          463.72
+        ],
+        "amount": "680-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          464.056,
+          88.2,
+          473.136
+        ],
+        "amount": "683-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          480.559,
+          88.2,
+          489.639
+        ],
+        "amount": "685-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          489.975,
+          88.2,
+          499.055
+        ],
+        "amount": "686-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          499.392,
+          88.2,
+          508.472
+        ],
+        "amount": "703-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          515.894,
+          88.2,
+          524.974
+        ],
+        "amount": "795-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          61,
+          525.371,
+          88.2,
+          534.451
+        ],
+        "amount": "800-00",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          390.5,
+          735,
+          424.9,
+          746.7
+        ],
+        "amount": "GASB-87,",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "v008",
+    "page": 6,
+    "targets": [
+      {
+        "rect": [
+          315,
+          743,
+          333,
+          759
+        ],
+        "amount": "-4-",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "v026",
+    "page": 3,
+    "targets": [
+      {
+        "rect": [
+          45,
+          164.992,
+          68,
+          173.932
+        ],
+        "amount": "5700",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          174.232,
+          68,
+          183.172
+        ],
+        "amount": "5800",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          183.472,
+          68,
+          192.412
+        ],
+        "amount": "5900",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          251.392,
+          68,
+          260.332
+        ],
+        "amount": "35",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          260.632,
+          68,
+          269.572
+        ],
+        "amount": "51",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          302.032,
+          68,
+          310.972
+        ],
+        "amount": "7900",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          311.272,
+          68,
+          320.212
+        ],
+        "amount": "8900",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          399.472,
+          68,
+          408.322
+        ],
+        "amount": "6100",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          408.322,
+          68,
+          417.172
+        ],
+        "amount": "6200",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          417.472,
+          68,
+          426.412
+        ],
+        "amount": "6300",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          426.712,
+          68,
+          435.652
+        ],
+        "amount": "6400",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          436.552,
+          68,
+          445.492
+        ],
+        "amount": "6500",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          45,
+          445.792,
+          68,
+          454.732
+        ],
+        "amount": "6600",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          253,
+          109.5,
+          382,
+          120
+        ],
+        "amount": "PercentageofYearComplete-83%",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "v027",
+    "page": 23,
+    "targets": [
+      {
+        "rect": [
+          40,
+          131.468,
+          88,
+          142.768
+        ],
+        "amount": "3.010",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          153.908,
+          88,
+          165.208
+        ],
+        "amount": "3.020",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          176.228,
+          88,
+          187.528
+        ],
+        "amount": "3.010+3.020",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          188.948,
+          88,
+          200.248
+        ],
+        "amount": "3.030",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          201.668,
+          88,
+          212.968
+        ],
+        "amount": "3.040",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          214.388,
+          88,
+          225.688
+        ],
+        "amount": "3.050",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          239.828,
+          380,
+          251.128
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          239.828,
+          88,
+          251.128
+        ],
+        "amount": "4.020",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          252.548,
+          380,
+          263.848
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          252.548,
+          88,
+          263.848
+        ],
+        "amount": "4.055",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          269.588,
+          380,
+          280.888
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          269.588,
+          88,
+          280.888
+        ],
+        "amount": "4.060",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          286.628,
+          88,
+          297.928
+        ],
+        "amount": "4.300",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          299.348,
+          88,
+          310.648
+        ],
+        "amount": "4.500",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          337.508,
+          380,
+          348.808
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          337.508,
+          88,
+          348.808
+        ],
+        "amount": "5.010",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          350.228,
+          380,
+          361.528
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          350.228,
+          88,
+          361.528
+        ],
+        "amount": "5.020",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          362.228,
+          380,
+          373.528
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          532,
+          362.228,
+          579,
+          373.528
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          362.228,
+          88,
+          373.528
+        ],
+        "amount": "5.030",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          332,
+          374.948,
+          380,
+          386.248
+        ],
+        "amount": "N/A",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          374.948,
+          88,
+          386.248
+        ],
+        "amount": "5.040",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          392.806,
+          88,
+          404.106
+        ],
+        "amount": "5.050",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          424.748,
+          88,
+          436.048
+        ],
+        "amount": "6.010",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          452.468,
+          88,
+          463.768
+        ],
+        "amount": "7.010",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          40,
+          464.566,
+          88,
+          475.866
+        ],
+        "amount": "7.020",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          241,
+          49,
+          431,
+          62
+        ],
+        "amount": "MonthofMarch2025-FiscalYear2025",
+        "style": "reference"
+      }
+    ]
+  }
+]

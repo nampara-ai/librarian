@@ -1,0 +1,281 @@
+{
+  "authored": {
+    "bands": {
+      "ferry_row": [
+        0,
+        0,
+        0,
+        18
+      ],
+      "glass_row": [
+        36,
+        36,
+        36,
+        36
+      ],
+      "linen_row": [
+        24,
+        36,
+        36,
+        24
+      ],
+      "orchid_row": [
+        33,
+        33,
+        33,
+        33
+      ]
+    },
+    "runs": [
+      "288",
+      "216",
+      "144",
+      "288_margin"
+    ],
+    "summary": {
+      "all": [
+        {
+          "absent": 47,
+          "blank": 8,
+          "isolated": 89
+        },
+        {
+          "absent": 41,
+          "blank": 8,
+          "isolated": 84,
+          "no_ink_flag": 11
+        },
+        {
+          "absent": 41,
+          "blank": 8,
+          "isolated": 82,
+          "no_ink_flag": 13
+        },
+        {
+          "absent": 29,
+          "blank": 8,
+          "isolated": 107
+        }
+      ],
+      "far": [
+        {
+          "absent": 12,
+          "isolated": 24
+        },
+        {
+          "absent": 12,
+          "isolated": 24
+        },
+        {
+          "absent": 12,
+          "isolated": 24
+        },
+        {
+          "absent": 5,
+          "isolated": 31
+        }
+      ],
+      "unsafe": [
+        {
+          "isolated": 6
+        },
+        {
+          "isolated": 6
+        },
+        {
+          "isolated": 6
+        },
+        {
+          "isolated": 6
+        }
+      ],
+      "withheld_far": [
+        {
+          "absent": 3,
+          "isolated": 18
+        },
+        {
+          "absent": 3,
+          "isolated": 18
+        },
+        {
+          "absent": 3,
+          "isolated": 18
+        },
+        {
+          "absent": 2,
+          "isolated": 19
+        }
+      ]
+    }
+  },
+  "dpi": [
+    288,
+    216,
+    144
+  ],
+  "pdfium": "153.0.7999.0",
+  "previous": {
+    "bands": {
+      "f011": [
+        0,
+        0,
+        0
+      ],
+      "f024": [
+        0,
+        0,
+        0
+      ],
+      "f105": [
+        97,
+        97,
+        85
+      ],
+      "f131": [
+        0,
+        0,
+        0
+      ],
+      "f305": [
+        0,
+        0,
+        0
+      ],
+      "f315": [
+        366,
+        366,
+        366
+      ]
+    },
+    "runs": [
+      "288",
+      "216",
+      "144"
+    ],
+    "summary": {
+      "all": [
+        {
+          "absent": 151,
+          "isolated": 86,
+          "no_ink_flag": 6
+        },
+        {
+          "absent": 151,
+          "isolated": 86,
+          "no_ink_flag": 6
+        },
+        {
+          "absent": 151,
+          "isolated": 88,
+          "no_ink_flag": 4
+        }
+      ],
+      "far": [
+        {
+          "absent": 24,
+          "isolated": 15
+        },
+        {
+          "absent": 24,
+          "isolated": 15
+        },
+        {
+          "absent": 24,
+          "isolated": 15
+        }
+      ],
+      "unsafe": [
+        {},
+        {},
+        {}
+      ],
+      "withheld_far": [
+        {
+          "absent": 3
+        },
+        {
+          "absent": 3
+        },
+        {
+          "absent": 3
+        }
+      ]
+    }
+  },
+  "pypdfium2": "5.13.0",
+  "reserve": {
+    "bands": {
+      "u002": [
+        0,
+        0,
+        0
+      ],
+      "u205": [
+        0,
+        0,
+        0
+      ],
+      "u228": [
+        0,
+        0,
+        0
+      ],
+      "u405": [
+        0,
+        0,
+        0
+      ],
+      "u411": [
+        0,
+        0,
+        0
+      ]
+    },
+    "runs": [
+      "288",
+      "216",
+      "144"
+    ],
+    "summary": {
+      "all": [
+        {
+          "absent": 333
+        },
+        {
+          "absent": 333
+        },
+        {
+          "absent": 333
+        }
+      ],
+      "far": [
+        {
+          "absent": 68
+        },
+        {
+          "absent": 68
+        },
+        {
+          "absent": 68
+        }
+      ],
+      "unsafe": [
+        {},
+        {},
+        {}
+      ],
+      "withheld_far": [
+        {
+          "absent": 52
+        },
+        {
+          "absent": 52
+        },
+        {
+          "absent": 52
+        }
+      ]
+    }
+  }
+}

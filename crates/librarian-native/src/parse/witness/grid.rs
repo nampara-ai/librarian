@@ -320,6 +320,193 @@ fn padded_column(row: &Line, near: &[Line], i: usize) -> bool {
     signed >= 1 && plain >= 2
 }
 
+// A padded amount object must end exactly on this complete number.
+// Exclude dash columns established independently by the neighboring rows.
+fn object_prefix(row: &Line, near: &[Line], i: usize) -> bool {
+    if !prefix(row, i) {
+        return false;
+    }
+    let m = &row.glyphs[row.pieces[i].start];
+    let b = &row.pieces[i + 1];
+    let body = &row.glyphs[b.start..b.end];
+    body.len() >= 3
+        && m.index + 2 == body[0].index
+        && m.object_end == Some(body[body.len() - 1].index)
+        && body.windows(2).all(|w| w[1].index == w[0].index + 1)
+        && (m.em - body[0].em).abs() <= 0.1 * b.cap
+        && near.iter().any(|l| {
+            (l.baseline - row.baseline).abs() >= b.cap
+                && at(l, b.bbox.right(), b.cap).is_some_and(|k| number(l, k))
+        })
+        && !near.iter().any(|l| at(l, m.bbox.right(), b.cap).is_some())
+}
+
+// A row of detached marks is ambiguous under a one-column shift. Anchor
+// the phase at a prefix without a competing number on the left. Require
+// that phase on a second signed row and the same endpoints on plain rows.
+fn detached_prefix(row: &Line, i: usize) -> bool {
+    // The short_bar test can admit a smaller solid horizontal stroke.
+    // Only normal aspect marks may serve as independent witnesses below.
+    if !row.pieces.get(i).is_some_and(|p| {
+        p.kind == Kind::Mark('-')
+            && p.bbox.w >= 1.5 * p.bbox.h
+            && !matches!(row.glyphs[p.start].raw, '\u{2013}' | '\u{2014}')
+    }) || !number(row, i + 1)
+        || row.rules[i].is_some()
+    {
+        return false;
+    }
+    let m = &row.pieces[i];
+    let b = &row.pieces[i + 1];
+    let sign = &row.glyphs[m.start];
+    let body = &row.glyphs[b.start..b.end];
+    body.len() >= 3
+        && gap(m, b) > 0.65 * b.cap
+        && (i == 0 || row.rules[i - 1].is_some() || gap(&row.pieces[i - 1], m) > 0.65 * b.cap)
+        && (sign.em - body[0].em).abs() <= 0.1 * b.cap
+        && sign.index + 2 == body[0].index
+        && body.windows(2).all(|w| w[1].index == w[0].index + 1)
+}
+
+fn anchored(row: &Line, mut i: usize) -> bool {
+    for _ in 0..8 {
+        if !detached_prefix(row, i) {
+            return false;
+        }
+        if i == 0 || row.rules[i - 1].is_some() {
+            return true;
+        }
+        let previous = &row.pieces[i - 1];
+        if previous.kind == Kind::Other && gap(previous, &row.pieces[i]) > row.pieces[i].cap {
+            return true;
+        }
+        if i < 2 || !number(row, i - 1) {
+            return false;
+        }
+        i -= 2;
+    }
+    false
+}
+
+fn aligned_pair(row: &Line, near: &[Line], i: usize) -> bool {
+    if !detached_prefix(row, i) || !detached_prefix(row, i + 2) {
+        return false;
+    }
+    let x = row.pieces[i].bbox.cx();
+    let y = row.pieces[i + 2].bbox.cx();
+    let a = &row.pieces[i + 1];
+    let b = &row.pieces[i + 3];
+    let cap = a.cap;
+    let dx = b.bbox.right() - a.bbox.right();
+    if dx < 4. * cap || (y - x - dx).abs() > cap || (a.cap - b.cap).abs() > 0.2 * cap {
+        return false;
+    }
+    let mut phase = anchored(row, i);
+    let (mut signed, mut plain) = (0, 0);
+    let mut prev = f32::NEG_INFINITY;
+    for peer in near {
+        if (peer.baseline - row.baseline).abs() < cap || peer.baseline - prev < cap {
+            continue;
+        }
+        let Some(l) = at(peer, a.bbox.right(), cap) else {
+            continue;
+        };
+        let site = |k: usize, x: f32| {
+            k > 0
+                && minus(peer, k - 1)
+                && detached_prefix(peer, k - 1)
+                && (peer.pieces[k - 1].bbox.cx() - x).abs() < 0.55 * cap
+        };
+        if site(l, x) && anchored(peer, l - 1) {
+            phase = true;
+        }
+        let Some(r) = at(peer, b.bbox.right(), cap) else {
+            continue;
+        };
+        if peer.pieces.iter().any(|p| {
+            [x, y].iter().any(|&z| match p.kind {
+                Kind::Body => p.bbox.x < z + 0.5 * cap && p.bbox.right() > z - 0.5 * cap,
+                Kind::Mark('+') => (p.bbox.cx() - z).abs() < cap,
+                _ => false,
+            })
+        }) {
+            return false;
+        }
+        if !number(peer, l) || !number(peer, r) {
+            continue;
+        }
+        if r == l + 2 && site(l, x) && site(r, y) {
+            signed += 1;
+        } else if r == l + 1 && (l == 0 || peer.pieces[l - 1].bbox.right() < x - cap) {
+            plain += 1;
+        } else {
+            continue;
+        }
+        prev = peer.baseline;
+    }
+    phase && signed >= 1 && plain >= 2
+}
+
+fn chain(row: &Line, near: &[Line], owners: &mut [Option<Owner>]) {
+    for i in 0..row.pieces.len().saturating_sub(3) {
+        let eligible = |j| {
+            matches!(owners[j], Some(Owner::Unresolved))
+                || matches!(owners[j],Some(Owner::Assigned(k,_)) if k==j+1)
+        };
+        if !eligible(i) || !eligible(i + 2) || !aligned_pair(row, near, i) {
+            continue;
+        }
+        for j in [i, i + 2] {
+            if matches!(owners[j], Some(Owner::Unresolved)) {
+                owners[j] = Some(Owner::Assigned(j + 1, "sequence"));
+            }
+        }
+    }
+}
+
+// A padded prefix already owns the sign of this field. A distant
+// dash beyond its right edge can belong to another column. Require
+// two independent rows with the same endpoint and dash lane, including
+// one where a second isolated dash follows. This never grants the dash
+// to a number on its right.
+pub(super) fn outside_signed(row: &Line, near: &[Line], pos: usize) -> bool {
+    if pos == 0 || !padded(row, pos - 1) || !minus(row, pos + 1) || !isolated(row, pos + 1) {
+        return false;
+    }
+    let body = &row.pieces[pos];
+    let dash = &row.pieces[pos + 1];
+    let cap = body.cap;
+    let x = dash.bbox.cx();
+    if gap(body, dash) < 3. * cap {
+        return false;
+    }
+    let mut prev = f32::NEG_INFINITY;
+    let mut peers = 0;
+    let mut pair = false;
+    for other in near {
+        if (row.baseline - other.baseline).abs() < cap || other.baseline - prev < cap {
+            continue;
+        }
+        let Some(j) = at(other, body.bbox.right(), cap) else {
+            continue;
+        };
+        if j == 0
+            || !padded(other, j - 1)
+            || !minus(other, j + 1)
+            || !isolated(other, j + 1)
+            || (other.pieces[j + 1].bbox.cx() - x).abs() > 0.55 * cap
+        {
+            continue;
+        }
+        prev = other.baseline;
+        peers += 1;
+        pair |= minus(other, j + 2)
+            && isolated(other, j + 2)
+            && (j + 3 == other.pieces.len() || minus(other, j + 3));
+    }
+    peers >= 2 && pair
+}
+
 pub(super) fn resolve(row: &Line, near: &[Line], owners: &mut [Option<Owner>]) {
     for i in 0..row.pieces.len() {
         if !matches!(owners[i], Some(Owner::Unresolved)) || !minus(row, i) {
@@ -339,8 +526,11 @@ pub(super) fn resolve(row: &Line, near: &[Line], owners: &mut [Option<Owner>]) {
             owners[i] = Some(Owner::Assigned(i + 1, "reversed"));
         } else if padded_column(row, near, i) {
             owners[i] = Some(Owner::Assigned(i + 1, "padded"));
+        } else if object_prefix(row, near, i) {
+            owners[i] = Some(Owner::Assigned(i + 1, "object"));
         }
     }
+    chain(row, near, owners);
 }
 
 #[cfg(test)]
@@ -367,6 +557,7 @@ mod tests {
                 for ch in s.chars() {
                     row.glyphs.push(Glyph {
                         padded: false,
+                        object_end: None,
                         index: row.glyphs.len(),
                         bbox,
                         baseline: y,
@@ -391,6 +582,42 @@ mod tests {
         }
         row.rules.resize(row.pieces.len() - 1, None);
         row
+    }
+
+    fn spaced(y: f32) -> Line {
+        let mut row = baseline(y, true);
+        for (i, g) in row.glyphs.iter_mut().enumerate() {
+            g.index = i + usize::from(i >= 1) + usize::from(i >= 7);
+        }
+        row
+    }
+
+    #[test]
+    fn one_object_requires_the_full_body_and_a_second_endpoint() {
+        let mut row = spaced(100.);
+        let peers = [baseline(60., false)];
+        row.glyphs[0].object_end = Some(6);
+        assert!(object_prefix(&row, &peers, 0));
+        assert!(!object_prefix(&row, &[], 0));
+        row.glyphs[0].object_end = Some(5);
+        assert!(!object_prefix(&row, &peers, 0));
+        row.glyphs[0].object_end = Some(6);
+        row.glyphs[3].index += 1;
+        assert!(!object_prefix(&row, &peers, 0));
+    }
+
+    #[test]
+    fn spaced_pairs_need_a_signed_peer_two_plain_rows_and_clear_prefixes() {
+        let mut row = spaced(100.);
+        let peers = [spaced(20.), baseline(40., false), baseline(60., false)];
+        assert!(aligned_pair(&row, &peers, 0));
+        assert!(!aligned_pair(&row, &peers[1..], 0));
+        assert!(!aligned_pair(&row, &peers[..2], 0));
+        row.rules[0] = Some((52., 53.));
+        assert!(!aligned_pair(&row, &peers, 0));
+        row.rules[0] = None;
+        row.glyphs[6].raw = '\u{2013}';
+        assert!(!aligned_pair(&row, &peers, 0));
     }
 
     #[test]

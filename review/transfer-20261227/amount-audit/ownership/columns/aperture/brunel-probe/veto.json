@@ -1,0 +1,123 @@
+{
+  "authored": {
+    "ferry_row": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 24,
+      "vetoes": 0
+    },
+    "glass_row": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 0,
+      "vetoes": 0
+    },
+    "linen_row": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 0,
+      "vetoes": 0
+    },
+    "orchid_row": {
+      "addresses": [
+        [
+          1,
+          "sign"
+        ],
+        [
+          9,
+          "sign"
+        ],
+        [
+          19,
+          "fragment"
+        ],
+        [
+          26,
+          "fragment"
+        ],
+        [
+          31,
+          "fragment"
+        ],
+        [
+          33,
+          "fragment"
+        ]
+      ],
+      "eligible": 21,
+      "readings": 22,
+      "vetoes": 6
+    }
+  },
+  "previous": {
+    "f011": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 38,
+      "vetoes": 0
+    },
+    "f024": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 17,
+      "vetoes": 0
+    },
+    "f105": {
+      "addresses": [],
+      "eligible": 54,
+      "readings": 66,
+      "vetoes": 0
+    },
+    "f131": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 44,
+      "vetoes": 0
+    },
+    "f305": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 39,
+      "vetoes": 0
+    },
+    "f315": {
+      "addresses": [],
+      "eligible": 88,
+      "readings": 89,
+      "vetoes": 0
+    }
+  },
+  "reserve": {
+    "u002": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 138,
+      "vetoes": 0
+    },
+    "u205": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 101,
+      "vetoes": 0
+    },
+    "u228": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 47,
+      "vetoes": 0
+    },
+    "u405": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 28,
+      "vetoes": 0
+    },
+    "u411": {
+      "addresses": [],
+      "eligible": 0,
+      "readings": 50,
+      "vetoes": 0
+    }
+  }
+}

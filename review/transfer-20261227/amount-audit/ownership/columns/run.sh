@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replay a pair of compiled readers on previously prepared inputs.
 # Run with bash run.sh GROUP BEFORE AFTER PREPARED OUTPUT
-# GROUP is first, second, distance, long, bookend, grid or grid/reserve.
+# GROUP is first, second, distance, long, bookend, grid, grid/reserve or aperture.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 group=$1
@@ -13,7 +13,7 @@ output=$5
 : "${PDFIUM:?set PDFIUM to the PDFium library}"
 case "$group" in
     first)    flags=(); panels="$here" ;;
-    second|distance|long|bookend|grid|grid/reserve) flags=("--$group"); panels="$here/$group" ;;
+    second|distance|long|bookend|grid|grid/reserve|aperture) flags=("--$group"); panels="$here/$group" ;;
     *) exit 2 ;;
 esac
 mkdir -p "$output"
@@ -30,7 +30,7 @@ arm() {
 }
 arm original "$inputs/public/original"
 arm altered "$inputs/public/altered"
-if [[ "$group" == first || "$group" == second || "$group" == grid || "$group" == grid/reserve ]]; then
+if [[ "$group" == first || "$group" == second || "$group" == grid || "$group" == grid/reserve || "$group" == aperture ]]; then
     arm control "$inputs/control/original"
     arm full "$inputs/control/pdfs"
 fi

@@ -1,0 +1,44 @@
+{
+  "sources": [
+    {
+      "id": "v002",
+      "url": "https://www.c800.org/wp-content/uploads/C800-Board-Packet-2025-02-19.pdf",
+      "host": "c800.org",
+      "sha256": "91fa8cdc6cf6946f414edbbb34886f69a0978f39423ba32c9600844995ddb93b",
+      "pages": 17,
+      "size": 1367442,
+      "label_page": 8,
+      "isolation": "select"
+    },
+    {
+      "id": "v008",
+      "url": "https://liveandlearnaz.org/wp-content/uploads/2025/06/LL-Audited-FS-2023-Final-Signed.pdf",
+      "host": "liveandlearnaz.org",
+      "sha256": "977fbe06e6badd4453912137074daa54523def257df1e23094736f3e8ebd7e6b",
+      "pages": 16,
+      "size": 309178,
+      "label_page": 6,
+      "isolation": "select"
+    },
+    {
+      "id": "v026",
+      "url": "https://resources.finalsite.net/images/v1779114865/huffmanisdnet/miobf5kophnikvspwria/MonthlyFinancialReportsasof20260430.pdf",
+      "host": "resources.finalsite.net",
+      "sha256": "4ac1edd081589f4ad31cb600ba2dd3669c612d746dcb9cea4024c2adad9c7d58",
+      "pages": 8,
+      "size": 1714669,
+      "label_page": 3,
+      "isolation": "insert"
+    },
+    {
+      "id": "v027",
+      "url": "https://resources.finalsite.net/images/v1758195794/ccsohus/nbpbvm6jmlxwafjuzfqs/FY25Q3QuarterlyFinancialReportandFinancialReportsCombined.pdf",
+      "host": "resources.finalsite.net",
+      "sha256": "19bc6e06beff4c5ffa854291608379347a8b6cc9cae91f2e90a1eb6d27774de5",
+      "pages": 25,
+      "size": 1603977,
+      "label_page": 23,
+      "isolation": "select"
+    }
+  ]
+}

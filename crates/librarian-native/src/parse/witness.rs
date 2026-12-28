@@ -583,6 +583,37 @@ mod tests {
     }
 
     #[test]
+    fn width_veto_requires_both_views_and_respects_boundary() {
+        let shape = |aspect| Shape {
+            cells: [0.5; COLS * ROWS],
+            aspect,
+        };
+        let samples = Specimens(vec![(1, shape(0.3)), (7, shape(0.75))]);
+        let rect = |w| Rect::from_edges(0., 0., w, 10.);
+        assert!(samples.width_conflict('1', 7, 0.3, rect(3.)));
+        assert!(!samples.width_conflict('1', 7, 0.75, rect(3.)));
+        assert!(!samples.width_conflict('1', 7, 0.3, rect(7.5)));
+        assert!(!samples.width_conflict('1', 7, 0.3, rect(5.)));
+        assert!(!samples.width_conflict('1', 7, 0.1, rect(3.)));
+    }
+
+    #[test]
+    fn vetoed_votes_stay_in_the_denominator_and_out_of_the_results() {
+        let proposals = |n| {
+            (0..n)
+                .map(|i| Observation {
+                    width_conflict: i == 0,
+                    ..read(i, 7)
+                })
+                .collect()
+        };
+        assert!(corroborate(proposals(4), 1, false).is_empty());
+        let accepted = corroborate(proposals(5), 1, false);
+        assert_eq!(accepted.len(), 4);
+        assert!(accepted.iter().all(|f| f.index != 0 && f.support == 4));
+    }
+
+    #[test]
     fn a_shift_needs_distinct_values_repetition_and_unique_base() {
         let series = |base: u8, start: usize| {
             (0..6).map(move |i| Observation {

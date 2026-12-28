@@ -183,7 +183,7 @@ if __name__=='__main__':
     totals={}
     args=sys.argv[4:]
     root=HERE
-    if args and args[0] in ['--second','--distance','--long','--bookend','--grid','--grid/reserve']:
+    if args and args[0] in ['--second','--distance','--long','--bookend','--grid','--grid/reserve','--aperture']:
         root=HERE/args[0][2:]
         fault=run_path(str(root/'public/prepare.py'))['FAULT']
         args=args[1:]

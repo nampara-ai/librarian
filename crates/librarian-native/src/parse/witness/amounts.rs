@@ -45,6 +45,8 @@ struct Change {
 struct Glyph {
     // Explicit source space immediately following this glyph.
     padded: bool,
+    // Inclusive source index at the end of an isolated mark and value.
+    object_end: Option<usize>,
     index: usize,
     bbox: Rect,
     baseline: f32,
@@ -488,7 +490,8 @@ fn inspect_page(
     // PDFium may reload the text page when reading an individual object.
     // Bound this optional probe even on a pathological page.
     let mut probes = 0;
-    for c in chars.iter() {
+    let mut stream = chars.iter().peekable();
+    while let Some(c) = stream.next() {
         if !matches!(c.is_generated(), Ok(false))
             || unpainted(&c)
             || !c.angle_degrees().is_ok_and(|a| horizontal_text(a, cells))
@@ -501,13 +504,33 @@ fn inspect_page(
             && prev.bbox.w >= 1.75 * prev.bbox.h
             && c.unicode_char() == Some(' ')
             && prev.index + 1 == c.index()
+            // Labels and adjacent placeholders must not spend the probe budget.
+            && stream.peek().is_some_and(|d| {
+                d.index() == c.index()+1 && (d.unicode_char().is_some_and(|v| v.is_ascii_digit())
+                    || supported.contains_key(&d.index()))
+            })
         {
-            // A space inside a whole row or attached to a following
-            // amount says nothing about who owns the intervening dash.
             probes += 1;
-            prev.padded = c
-                .text_object()
-                .is_ok_and(|t| isolated_padding(&t.text(), prev.raw));
+            if let Ok(t) = c.text_object() {
+                let value = t.text();
+                prev.padded = isolated_padding(&value, prev.raw);
+                // A single PDF object can also contain the complete signed
+                // field. Check actual source membership before trusting it.
+                if !prev.padded
+                    && let Some(tail) = value
+                        .strip_prefix(prev.raw)
+                        .and_then(|s| s.strip_prefix(' '))
+                    && !tail.trim_end_matches(' ').is_empty()
+                    && !tail.trim_end_matches(' ').contains(char::is_whitespace)
+                    && let Ok(members) = text.chars_for_object(&t)
+                    && members.first_char_index() == Some(prev.index)
+                    && let Some(last) = members.last_char_index()
+                    && last + 1 - prev.index == members.len()
+                    && value.chars().count() == members.len()
+                {
+                    prev.object_end = Some(last - (tail.len() - tail.trim_end_matches(' ').len()));
+                }
+            }
         }
         let (Ok(b), Ok((ox, oy))) = (c.tight_bounds(), c.origin()) else {
             continue;
@@ -549,6 +572,7 @@ fn inspect_page(
             .or_else(|| raw.is_ascii_digit().then_some(raw));
         glyphs.push(Glyph {
             padded: false,
+            object_end: None,
             index,
             bbox,
             baseline,
@@ -726,6 +750,7 @@ mod tests {
     fn italic_overlap_is_contiguous_and_spaced_currency_is_separate() {
         let glyph = |index, x, raw: char| Glyph {
             padded: false,
+            object_end: None,
             index,
             raw,
             em: 12.,
@@ -753,6 +778,7 @@ mod tests {
         };
         let mut g = Glyph {
             padded: false,
+            object_end: None,
             index: 0,
             bbox: Rect::new(2., 14., 6., 1.),
             raw: 'Q',
