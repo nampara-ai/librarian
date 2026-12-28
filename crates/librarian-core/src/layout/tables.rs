@@ -14,6 +14,7 @@ pub(super) mod periods;
 pub(super) mod printed_groups;
 pub(crate) mod refine;
 pub(super) mod schedules;
+pub(super) mod sections;
 mod series;
 pub(super) mod shaped;
 mod siblings;

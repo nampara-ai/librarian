@@ -1101,7 +1101,15 @@ fn page_elements(
                 taken[id as usize] = true;
             }
             table_boxes.push(table.bbox);
-            atoms.push(Node::Table(table));
+            if !region.spelled()
+                && let Some((head, title, body)) = super::tables::sections::restart(ctx, &table)
+            {
+                panel_labels.push((body.bbox, title));
+                atoms.push(Node::Table(head));
+                atoms.push(Node::Table(body));
+            } else {
+                atoms.push(Node::Table(table));
+            }
         }
     }
 
