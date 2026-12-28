@@ -1,0 +1,7 @@
+# Finance transfer and whole-source checks
+
+Base 6894428a98d287415d721a1454b1f048fd7fc2b2. Keep the annual continuation reader and the separate dot pilot frozen on their next independent trials. Select examples from the PDF structure without access to reader output. Preserve misses, excluded documents, abstentions, conflicts and activation counts. Report each panel separately.
+
+A second test uses complete publisher PDFs. A checked statement should keep the same owner and signed amount when it is surrounded by other pages. Put every source from fresh and pages through the parser as a complete file first. Use replication and parallel for the next comparison. Reserve finalfresh and finalpages for a further check. The previously scored slices supply the physical keys. This tests context stability on known material. Count parser failures and failed checks. Never silently drop a source. Score the marked pages alone, count all claims outside the marked rows on those pages, and separate evidence from ungraded surrounding pages.
+
+If full-file context suppresses a page decision, test whether a local reading can safely restore the missing evidence. Require the original page word locations, preserve existing valid claims and keep conflicting readings available for review. Check the sensitivity of the evidence to swapped ownership, wrong years and absent markers. Keep aggregate results in the repository and raw documents and row-level records in private storage.
