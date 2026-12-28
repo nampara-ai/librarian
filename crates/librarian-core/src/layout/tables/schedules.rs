@@ -242,3 +242,60 @@ pub(in crate::layout) fn panels(ctx: &Ctx, available: &[bool]) -> Vec<(Rect, [Ta
     }
     out
 }
+
+// A section heading printed to the left of two schedules names both.
+// Reserve it before whitespace segmentation can group the entire left
+// margin into a separate reading column. Restore it with its own flow.
+pub(in crate::layout) fn side_heading(
+    ctx: &Ctx,
+    panel: Rect,
+    available: &[bool],
+) -> Option<Vec<u32>> {
+    let p = ctx.page;
+    let mut labels = p.regions.as_ref()?.iter().filter(|r| {
+        let b = r.bbox;
+        r.kind == RegionKind::SectionHeader
+            && b.right() <= panel.x
+            && b.w <= panel.w * 0.33
+            && panel.x - b.right() <= panel.w * 0.15
+            && b.y >= panel.y
+            && b.bottom() <= panel.bottom()
+            && (b.cy() - panel.cy()).abs() <= 0.15 * panel.h
+    });
+    let region = labels.next()?.bbox;
+    if labels.next().is_some()
+        || p.regions.iter().flatten().any(|r| {
+            (r.tabular() || r.kind == RegionKind::Picture || r.spelled())
+                && r.bbox.intersection_area(&region) > 0.0
+        })
+    {
+        return None;
+    }
+    let bounds = region.grow(2.0);
+    let mut words = Vec::new();
+    for (id, w) in p.words.iter().enumerate() {
+        let b = w.bbox;
+        if !region.contains_center(&b) {
+            continue;
+        }
+        if !available[id]
+            || w.origin != Origin::Native
+            || w.rotated
+            || w.leftward
+            || w.hidden
+            || w.reread
+            || w.excluded.is_some()
+            || !bounds.contains_point(b.x, b.y)
+            || !bounds.contains_point(b.right(), b.bottom())
+            || w.size < ctx.stats.body
+        {
+            return None;
+        }
+        words.push(id as u32);
+    }
+    ((1..=12).contains(&words.len())
+        && words
+            .iter()
+            .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic)))
+    .then_some(words)
+}

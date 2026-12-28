@@ -1040,6 +1040,7 @@ fn page_elements(
     }
     // A full-panel prediction can conflate two independent schedules.
     // Try the painted rows after spelled cells and ruled tables have priority.
+    let mut panel_labels = Vec::new();
     for (panel, schedules) in super::tables::schedules::panels(ctx, &available) {
         if figure_caption(&panel) == Some(true)
             || figures
@@ -1052,6 +1053,13 @@ fn page_elements(
                 .any(|id| !available[id as usize])
         {
             continue;
+        }
+        if let Some(ids) = super::tables::schedules::side_heading(ctx, panel, &available) {
+            for &id in &ids {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            panel_labels.push((schedules[0].bbox, ids));
         }
         for table in schedules {
             for id in table.words() {
@@ -1263,7 +1271,7 @@ fn page_elements(
         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
         .copied()
         .collect();
-    let nodes = segment(
+    let mut nodes = segment(
         ctx,
         &free,
         atoms,
@@ -1271,6 +1279,13 @@ fn page_elements(
         learned.then_some(expected.as_slice()),
     );
 
+    for (first, words) in panel_labels {
+        let at = nodes
+            .iter()
+            .position(|n| matches!(n,Node::Table(t) if t.bbox==first))
+            .unwrap_or(nodes.len());
+        nodes.insert(at, Node::Flow(words));
+    }
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
