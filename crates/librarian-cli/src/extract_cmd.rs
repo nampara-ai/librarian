@@ -174,7 +174,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
     }
     let mut tables = Tables::default();
     let mut lines: Vec<u8> = Vec::new();
-    let (mut done, mut failed) = (0, 0);
+    let (mut done, mut failed, mut degraded) = (0, 0, 0);
     let start = Instant::now();
     let mut names: BTreeMap<String, usize> = BTreeMap::new();
     let mut fill = |layout: &Path, name: String| -> Result<()> {
@@ -265,6 +265,10 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
         }
         failed += outcome.skipped;
         for file in &outcome.files {
+            if let Some(warning) = file.warning() {
+                eprintln!("{warning}");
+            }
+            degraded += usize::from(file.degraded);
             let Some(layout) = &file.json else { continue };
             let name = file.source.file_name().unwrap_or_default();
             match fill(layout, name.to_string_lossy().into_owned()) {
@@ -286,7 +290,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
             folder.display()
         );
     }
-    Ok(u8::from(failed > 0))
+    Ok(u8::from(failed + degraded > 0))
 }
 
 /// Rows for a spreadsheet: one table for the single values of the documents, one

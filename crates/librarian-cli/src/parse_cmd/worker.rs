@@ -326,6 +326,7 @@ impl Bench {
         let started = Instant::now();
         inference::slim(job.lean);
         let mut note = None;
+        let mut degraded = false;
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
         let engines = if job.reduced {
@@ -336,7 +337,9 @@ impl Bench {
                 && parse::drawn(source)
                 && !matches!(self.reader, Some(Some(_)))
             {
-                note = Some("no local OCR engine was installed".to_owned());
+                note =
+                    Some("read without OCR, because no local OCR engine is installed".to_owned());
+                degraded = true;
             }
             parse::Engines {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
@@ -429,6 +432,7 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
+            degraded,
             images: saved,
             attachments: attached,
             ..Parsed::default()

@@ -291,7 +291,7 @@ impl Destination {
                 }
             };
             match line.status.as_str() {
-                "parsed" if line.result.is_some() && line.error.is_none() => {
+                "parsed" | "degraded" if line.result.is_some() && line.error.is_none() => {
                     // Only the last successful writer of a pair can reuse it.
                     // A failure neither transfers ownership nor loses a retry.
                     if let Some(old) = known.remove(&line.source) {
@@ -403,7 +403,7 @@ impl Ledger {
         for (item, result) in lines {
             let line = Line {
                 source: key(&item.source),
-                status: if result.is_ok() { "parsed" } else { "failed" }.into(),
+                status: result.map_or("failed", Parsed::status).into(),
                 program: env!("CARGO_PKG_VERSION").into(),
                 settings: self.settings.clone(),
                 name: item.name.to_string_lossy().into_owned(),

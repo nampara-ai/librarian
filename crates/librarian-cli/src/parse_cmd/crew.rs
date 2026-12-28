@@ -494,6 +494,7 @@ impl<'a> Crew<'a> {
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
             if trouble.reduced {
+                record.degraded = true;
                 let last = trouble.losses.last().map_or("", String::as_str);
                 record.note = Some(format!(
                     "read without OCR, models or saved pictures, because the reader was stopped with them: {last}"
@@ -939,5 +940,98 @@ impl Queue {
             return self.lane;
         }
         self.waiting.pop_front()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scan_read_without_ocr_after_its_reader_was_stopped_is_degraded() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let (output, source) = (folder.path().join("out"), folder.path().join("scan.pdf"));
+        std::fs::create_dir(&output)?;
+        let request = Request {
+            root: folder.path(),
+            source: &source,
+            output: Some(&output),
+            create_output: false,
+            recursive: false,
+            options: Default::default(),
+            words: false,
+            pdfium: None,
+            ocr: Some("en"),
+            selective: false,
+            automatic: true,
+            multilingual: false,
+            server: None,
+            careful: Default::default(),
+            structure: None,
+            attachments: false,
+            redlines: false,
+            json: true,
+            jobs: Some(1),
+            patience: 300,
+            replace: false,
+            stop: None,
+        };
+        let items = [Item {
+            source: source.clone(),
+            name: "scan.pdf".into(),
+            bytes: 1,
+        }];
+        let digest = || Some("0".repeat(64));
+        let read = Parsed {
+            source_blake3: digest(),
+            markdown_blake3: digest(),
+            layout_blake3: digest(),
+            ..Parsed::default()
+        };
+        let held = || Held {
+            item: 0,
+            since: Instant::now(),
+            markdown: output.join("0.md"),
+            layout: None,
+            images: None,
+            attachments: None,
+        };
+        let ledger = Ledger::open(Some(&output), "settings".into())?;
+        let mut crew = Crew::new(&request, &items, ledger, None, output.clone(), 1, GIB);
+        let first = crew.finish(held(), read.clone()).record;
+        assert_eq!((first.status(), first.warning()), ("parsed", None));
+
+        let killed = || "it ended with signal: 9 (SIGKILL)".to_owned();
+        assert_eq!(crew.lost(0, killed(), false), Ok(false));
+        assert_eq!(crew.lost(0, killed(), false), Ok(false));
+        let last = crew.finish(held(), read).record;
+        let line = last.line();
+        assert_eq!(
+            (&line["status"], &line["attempts"]),
+            (&"degraded".into(), &3.into())
+        );
+        assert!(
+            last.warning()
+                .is_some_and(|text| text.contains("signal: 9"))
+        );
+
+        let (mut outcome, mut told) = (Vec::new(), 0);
+        crew.settle(vec![(0, Ok(last.clone()))], &mut outcome, &mut |_| {
+            told += 1
+        })?;
+        assert_eq!(told, 1);
+        let whole = Outcome {
+            files: vec![last],
+            ..Outcome::default()
+        };
+        assert!(!whole.whole(), "the exit status is not 0");
+        drop(crew);
+        let ledger = Ledger::open(Some(&output), "settings".into())?;
+        assert!(ledger.earlier(&source).is_some_and(|old| old.degraded));
+        assert!(
+            ledger.settled(&source).is_none(),
+            "the next run reads it again"
+        );
+        Ok(())
     }
 }

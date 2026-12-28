@@ -134,6 +134,9 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// A reading that the options ask for did not take place. The note says why.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub degraded: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -143,9 +146,21 @@ pub struct Parsed {
 }
 
 impl Parsed {
+    pub fn status(&self) -> &'static str {
+        if self.degraded { "degraded" } else { "parsed" }
+    }
+
+    /// What the reader of the results has to know, for the error stream.
+    pub fn warning(&self) -> Option<String> {
+        let kind = if self.degraded { "Degraded" } else { "Note on" };
+        let note = self.note.as_ref()?;
+        Some(format!("{kind} {}: {note}", self.source.display()))
+    }
+
     fn line(&self) -> serde_json::Value {
         let mut line = self.summary();
         if let Some(line) = line.as_object_mut() {
+            line.insert("status".into(), self.status().into());
             line.insert("format".into(), self.format.clone().into());
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
@@ -226,6 +241,15 @@ impl Outcome {
             }
         }
         found
+    }
+
+    /// Files that were read without a reading that the options ask for.
+    pub fn degraded(&self) -> usize {
+        self.files.iter().filter(|file| file.degraded).count()
+    }
+
+    fn whole(&self) -> bool {
+        self.failures.is_empty() && self.skipped == 0 && self.degraded() == 0
     }
 
     pub fn pages(&self) -> u64 {
@@ -646,11 +670,14 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         io::stdout()
             .lock()
             .write_all(markdown.unwrap_or_default().as_bytes())?;
-        if let Some(note) = &parsed.note {
-            eprintln!("Note: {note}");
+        if let Some(warning) = parsed.warning() {
+            eprintln!("{warning}");
         }
-        eprintln!("{}", serde_json::to_string(&parsed.summary())?);
-        return Ok(u8::from(request.stopping()));
+        let mut summary = parsed.summary();
+        summary["status"] = parsed.status().into();
+        summary["note"] = parsed.note.clone().into();
+        eprintln!("{summary}");
+        return Ok(u8::from(request.stopping() || !outcome.whole()));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
@@ -671,17 +698,19 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             _ => aside(line.to_owned()),
         },
         |result| match result {
-            Ok(parsed) if json => println!("{}", parsed.line()),
             Err((source, error)) if json => {
                 println!(
                     "{}",
-                    serde_json::json!({"source": source.display().to_string(), "error": error})
+                    serde_json::json!({"source": source.display().to_string(), "status": "failed", "error": error})
                 );
             }
             Err((source, error)) => aside(format!("Failed {}: {error}", source.display())),
             Ok(parsed) => {
-                if let Some(note) = &parsed.note {
-                    aside(format!("Note on {}: {note}", parsed.source.display()));
+                if json {
+                    println!("{}", parsed.line());
+                }
+                if let Some(warning) = parsed.warning() {
+                    aside(warning);
                 }
             }
         },
@@ -729,9 +758,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             }
         }
     }
-    Ok(u8::from(
-        request.stopping() || !outcome.failures.is_empty() || outcome.skipped > 0,
-    ))
+    Ok(u8::from(request.stopping() || !outcome.whole()))
 }
 
 fn tell(outcome: &Outcome) {
@@ -759,7 +786,13 @@ fn tell(outcome: &Outcome) {
     if attachments > 0 {
         println!("Attachments saved: {attachments}");
     }
-    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
+    let degraded = outcome.degraded();
+    if degraded > 0 {
+        println!(
+            "{degraded} file(s) were read without a reading that was asked for; see the lines with \"Degraded\" above"
+        );
+    }
+    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count() - degraded;
     if noted > 0 {
         println!("{noted} file(s) were parsed with a limitation; see the notes above");
     }
