@@ -1,0 +1,945 @@
+{
+  "control": {
+    "ac00": {
+      "candidate_pages": 33,
+      "candidate_runs": 1210,
+      "flagged": 0,
+      "glyphs": 56220,
+      "pages": 33,
+      "readable_pages": 31,
+      "readable_runs": 890
+    },
+    "ac03": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 0,
+      "pages": 20,
+      "readable_pages": 0,
+      "readable_runs": 0,
+      "skipped_page_rotation": 20
+    },
+    "ac04": {
+      "candidate_pages": 7,
+      "candidate_runs": 63,
+      "flagged": 0,
+      "glyphs": 12292,
+      "pages": 8,
+      "readable_pages": 3,
+      "readable_runs": 26
+    },
+    "ac06": {
+      "candidate_pages": 14,
+      "candidate_runs": 209,
+      "flagged": 0,
+      "glyphs": 19462,
+      "pages": 18,
+      "readable_pages": 7,
+      "readable_runs": 163
+    },
+    "ac09": {
+      "candidate_pages": 23,
+      "candidate_runs": 662,
+      "flagged": 0,
+      "glyphs": 54029,
+      "pages": 25,
+      "readable_pages": 19,
+      "readable_runs": 427,
+      "skipped_page_rotation": 1
+    },
+    "ac10": {
+      "candidate_pages": 23,
+      "candidate_runs": 344,
+      "flagged": 0,
+      "glyphs": 45821,
+      "pages": 26,
+      "readable_pages": 18,
+      "readable_runs": 266,
+      "skipped_page_rotation": 3
+    },
+    "ac11": {
+      "candidate_pages": 26,
+      "candidate_runs": 573,
+      "flagged": 0,
+      "glyphs": 39064,
+      "pages": 27,
+      "readable_pages": 24,
+      "readable_runs": 479,
+      "skipped_page_rotation": 1
+    },
+    "ac14": {
+      "candidate_pages": 22,
+      "candidate_runs": 471,
+      "flagged": 0,
+      "glyphs": 47584,
+      "pages": 24,
+      "readable_pages": 17,
+      "readable_runs": 391,
+      "skipped_page_rotation": 1
+    },
+    "ac16": {
+      "candidate_pages": 16,
+      "candidate_runs": 399,
+      "flagged": 0,
+      "glyphs": 27869,
+      "pages": 17,
+      "readable_pages": 9,
+      "readable_runs": 339
+    },
+    "ac19": {
+      "candidate_pages": 30,
+      "candidate_runs": 1029,
+      "flagged": 0,
+      "glyphs": 52138,
+      "pages": 34,
+      "readable_pages": 29,
+      "readable_runs": 877
+    },
+    "ac22": {
+      "candidate_pages": 13,
+      "candidate_runs": 207,
+      "flagged": 0,
+      "glyphs": 18564,
+      "pages": 13,
+      "readable_pages": 8,
+      "readable_runs": 124
+    },
+    "ac23": {
+      "candidate_pages": 25,
+      "candidate_runs": 292,
+      "flagged": 0,
+      "glyphs": 34382,
+      "pages": 32,
+      "readable_pages": 21,
+      "readable_runs": 210
+    }
+  },
+  "shifted": {
+    "0987ca4800cf10632003": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "13478d5785958b9d0230": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 15,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "1364b0a28419af069e85": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "13b676b507268107aa6b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "210d14136c27dbd49f90": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "227f1695e533483e8d7b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "2a72d26f94bea484d75b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 11,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "3af9774cc39e32d60e22": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 19,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "3b2e4269c3513d79ff94": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "43130ab2f8befc5f7849": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "4479584eb3b88e3e606b": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "45e47365d0d11e905071": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 14,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "47a1fb08d801e29fcc58": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "47aa979ca1071ca33c40": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 186,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 14
+    },
+    "49a58894ad6b9c5b4633": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "50f6b276c59de7cb827c": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 213,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 18
+    },
+    "54a7fb5090087e61e7cf": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 19,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "6090f2f75015a7daf7cc": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 0,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "6806fcaffdf193e23a88": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 15,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "6e82607f2c77762001b2": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "72368cf636791154e917": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 5,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 5
+    },
+    "7447a5e501805e9b5cf0": {
+      "candidate_pages": 1,
+      "candidate_runs": 18,
+      "flagged": 4,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 4
+    },
+    "77794e8d62f7bfb69b8b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "9db70407fa148095a4e6": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "adeb4656923caa93841e": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "b0cd0f9adeac3f458941": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "ba995457748651ed238e": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 5,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "bf37a35aa16db5b9f43b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "c33da85cfeb1397574ff": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 16
+    },
+    "c4c8d8ee89a14efbcef5": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "caf2dee76aeea153305a": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "d02cc87c93efcef5d452": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 2,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "d43ea74098c83db1bd0d": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "dced444fa843f068936f": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "e27ba2e03b40d9183a20": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    }
+  },
+  "signaltered": {
+    "p005": {
+      "candidate_pages": 1,
+      "candidate_runs": 60,
+      "flagged": 2,
+      "glyphs": 1307,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "p006": {
+      "candidate_pages": 1,
+      "candidate_runs": 125,
+      "flagged": 78,
+      "glyphs": 3349,
+      "outside": 62,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 114
+    },
+    "p020": {
+      "candidate_pages": 1,
+      "candidate_runs": 129,
+      "flagged": 93,
+      "glyphs": 2242,
+      "outside": 77,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 93
+    },
+    "p025": {
+      "candidate_pages": 1,
+      "candidate_runs": 97,
+      "flagged": 75,
+      "glyphs": 1299,
+      "outside": 59,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 75
+    },
+    "p029": {
+      "candidate_pages": 1,
+      "candidate_runs": 99,
+      "flagged": 59,
+      "glyphs": 1226,
+      "outside": 43,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 87
+    },
+    "p033": {
+      "candidate_pages": 1,
+      "candidate_runs": 58,
+      "flagged": 40,
+      "glyphs": 1215,
+      "outside": 24,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 54
+    }
+  },
+  "signblind": {
+    "0987ca4800cf10632003": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "13478d5785958b9d0230": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 15,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "1364b0a28419af069e85": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "13b676b507268107aa6b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "210d14136c27dbd49f90": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "227f1695e533483e8d7b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "2a72d26f94bea484d75b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 11,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "3af9774cc39e32d60e22": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 0,
+      "readable_runs": 0
+    },
+    "3b2e4269c3513d79ff94": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "43130ab2f8befc5f7849": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "4479584eb3b88e3e606b": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "45e47365d0d11e905071": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 14,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "47a1fb08d801e29fcc58": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "47aa979ca1071ca33c40": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 186,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 14
+    },
+    "49a58894ad6b9c5b4633": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "50f6b276c59de7cb827c": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 213,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 18
+    },
+    "54a7fb5090087e61e7cf": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 0,
+      "readable_runs": 0
+    },
+    "6090f2f75015a7daf7cc": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 0,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "6806fcaffdf193e23a88": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 15,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "6e82607f2c77762001b2": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 0,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "72368cf636791154e917": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 0,
+      "readable_runs": 0
+    },
+    "7447a5e501805e9b5cf0": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 0,
+      "readable_runs": 0
+    },
+    "77794e8d62f7bfb69b8b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "9db70407fa148095a4e6": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "adeb4656923caa93841e": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 325,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "b0cd0f9adeac3f458941": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 13,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "ba995457748651ed238e": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 5,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "bf37a35aa16db5b9f43b": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "c33da85cfeb1397574ff": {
+      "candidate_pages": 0,
+      "candidate_runs": 0,
+      "flagged": 0,
+      "glyphs": 253,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 0,
+      "readable_runs": 0
+    },
+    "c4c8d8ee89a14efbcef5": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 9,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "caf2dee76aeea153305a": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    },
+    "d02cc87c93efcef5d452": {
+      "candidate_pages": 1,
+      "candidate_runs": 21,
+      "flagged": 2,
+      "glyphs": 372,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 10
+    },
+    "d43ea74098c83db1bd0d": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 18,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "dced444fa843f068936f": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 17,
+      "glyphs": 214,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "e27ba2e03b40d9183a20": {
+      "candidate_pages": 1,
+      "candidate_runs": 19,
+      "flagged": 16,
+      "glyphs": 191,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 17
+    }
+  },
+  "signoriginal": {
+    "p005": {
+      "candidate_pages": 1,
+      "candidate_runs": 60,
+      "flagged": 0,
+      "glyphs": 1307,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 19
+    },
+    "p006": {
+      "candidate_pages": 1,
+      "candidate_runs": 125,
+      "flagged": 0,
+      "glyphs": 3349,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 114
+    },
+    "p020": {
+      "candidate_pages": 1,
+      "candidate_runs": 129,
+      "flagged": 0,
+      "glyphs": 2242,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 93
+    },
+    "p025": {
+      "candidate_pages": 1,
+      "candidate_runs": 97,
+      "flagged": 0,
+      "glyphs": 1299,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 75
+    },
+    "p029": {
+      "candidate_pages": 1,
+      "candidate_runs": 99,
+      "flagged": 0,
+      "glyphs": 1226,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 87
+    },
+    "p033": {
+      "candidate_pages": 1,
+      "candidate_runs": 58,
+      "flagged": 0,
+      "glyphs": 1215,
+      "outside": 0,
+      "pages": 1,
+      "readable_pages": 1,
+      "readable_runs": 54
+    }
+  }
+}

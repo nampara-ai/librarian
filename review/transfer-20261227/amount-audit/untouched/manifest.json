@@ -1,0 +1,218 @@
+{
+  "protocol": "Fresh full publisher PDFs on four preselected sectors. Freeze candidate list before acquisition. Skip domains or hashes previously seen or shared with the hand-labelled team. Exclude files over 2.5 MB or more than 62 pages, fewer than 5 pages, encrypted, or unreadable. Round-robin by source sector and then lowest SHA256, cap 400 pages and 12 domains. No detector or page reading prior to lock.",
+  "candidate_sha256": "8f4fb9ec25b830ef3b42e45c1bc7988b661721ee4bf1c4fff82936e2fef681aa",
+  "sources": [
+    {
+      "id": "ac04",
+      "sector": "water",
+      "url": "https://rchwater.myruralwater.com/documents/1407/FINAL_-_RCH_Water_Supply_Corporation_-_December_2023_Financial_Statements.pdf",
+      "host": "rchwater.myruralwater.com",
+      "bytes": 269771,
+      "sha256": "130d63fd46ba6318f7a8fe5bf09a548afb3cdfd3dd43e0142a928ef5cbcba5e6",
+      "pages": 8
+    },
+    {
+      "id": "ac14",
+      "sector": "land",
+      "url": "https://www.conservationfund.org/wp-content/uploads/2024/08/The-Conservation-Fund_23-FS_Final.pdf",
+      "host": "conservationfund.org",
+      "bytes": 326477,
+      "sha256": "4f099212ad01e14a6026a2874fea316aabaae4ce13fd78260567ff679ad8f34b",
+      "pages": 24
+    },
+    {
+      "id": "ac16",
+      "sector": "library",
+      "url": "https://fwlibraryfoundation.org/assets/2024-Audit-FINAL.pdf",
+      "host": "fwlibraryfoundation.org",
+      "bytes": 464124,
+      "sha256": "9bdac9426daf867d0b82b5919f6ebbb41ae1549ab00c11e748c06f1668f7a393",
+      "pages": 17
+    },
+    {
+      "id": "ac19",
+      "sector": "river",
+      "url": "https://www.nycwatershed.org/wp-content/uploads/2024/12/2023_2024_audited_WAC_FinancialStatement.pdf",
+      "host": "nycwatershed.org",
+      "bytes": 601164,
+      "sha256": "0f57a4c342380576e841ad01b8e0056a89c14a4e6b2e2398c7d0cd8677a09566",
+      "pages": 34
+    },
+    {
+      "id": "ac00",
+      "sector": "water",
+      "url": "https://www.nwcwd.org/files/b7ac86c35/2023%2BAudit.pdf",
+      "host": "nwcwd.org",
+      "bytes": 741862,
+      "sha256": "7a24a176c42114ab6859e8c104372b8be60e856a6744e4a69ab140a302cddbc2",
+      "pages": 33
+    },
+    {
+      "id": "ac11",
+      "sector": "land",
+      "url": "https://theconservationfoundation.org/wp-content/uploads/2025/03/0624-23-Audit-Final-1.pdf",
+      "host": "theconservationfoundation.org",
+      "bytes": 360480,
+      "sha256": "5102c599975ab068729422ac49219f4a0c5753a60a6ae70ed82678161930594a",
+      "pages": 27
+    },
+    {
+      "id": "ac23",
+      "sector": "river",
+      "url": "https://mwawater.org/wp-content/uploads/2025/09/FY24-Millennium-Water-Alliance-Single-Audit-Report-FINAL.pdf",
+      "host": "mwawater.org",
+      "bytes": 383987,
+      "sha256": "25872b05fcf0249d185f787743945cd077bc045487f8150c27f960ac915405ce",
+      "pages": 32
+    },
+    {
+      "id": "ac06",
+      "sector": "water",
+      "url": "https://bartonwatersupply.com/documents/445/Barton_WSC_audit_report_2023.pdf",
+      "host": "bartonwatersupply.com",
+      "bytes": 177707,
+      "sha256": "c0694e7d30c058e70a661339e91eabf6e8eae41b6d08cc205f55bf1aeed2f2a1",
+      "pages": 18
+    },
+    {
+      "id": "ac10",
+      "sector": "land",
+      "url": "https://ctland.org/wp-content/uploads/2025/12/NCLC-12-31-24-Financial-Statements.pdf",
+      "host": "ctland.org",
+      "bytes": 352839,
+      "sha256": "8b4b9ae269b1a382690fabd289db18ae1281b4490a68975bda01464e3daf0e20",
+      "pages": 26
+    },
+    {
+      "id": "ac22",
+      "sector": "river",
+      "url": "https://brodheadwatershed.org/wp-content/uploads/AuditBWA2018.pdf",
+      "host": "brodheadwatershed.org",
+      "bytes": 256240,
+      "sha256": "3d0beafe5b80978b41e1484a7b17a7f1e77c8f8e5d13e4c1857d6428f4a4da2a",
+      "pages": 13
+    },
+    {
+      "id": "ac03",
+      "sector": "water",
+      "url": "https://manvillewsc.org/documents/523/Audit_Final_2023.pdf",
+      "host": "manvillewsc.org",
+      "bytes": 1009217,
+      "sha256": "c30d5a216d7292bd38f2238be42d52e33773e7463f9c1a8905a517d67e1ebff9",
+      "pages": 20
+    },
+    {
+      "id": "ac09",
+      "sector": "land",
+      "url": "https://columbialand.org/wp-content/uploads/2024/12/2024-Audited-Financial-Statments-ISSUED.pdf",
+      "host": "columbialand.org",
+      "bytes": 277802,
+      "sha256": "945f1e09bd7bcb6680c19b0c457a8bc8b6f01d40a6722a74abaa7e922b9b18b4",
+      "pages": 25
+    }
+  ],
+  "remaining_candidates": [
+    {
+      "id": "ac01",
+      "sector": "water",
+      "url": "https://www.auditor.state.oh.us/Auditsearch/Reports/2024/Allen_Water_District_23_Allen_Report_FINAL.pdf",
+      "host": "auditor.state.oh.us",
+      "status": "CalledProcessError"
+    },
+    {
+      "id": "ac02",
+      "sector": "water",
+      "url": "https://ohioauditor.gov/auditsearch/Reports/2024/Northwestern_Water_and_Sewer_District_2023_Wood_FINAL.pdf",
+      "host": "ohioauditor.gov",
+      "status": "CalledProcessError"
+    },
+    {
+      "id": "ac05",
+      "sector": "water",
+      "url": "https://lakelivingstonwatersupply.ruralwaterusa.com/documents/391/LLWS_Report_-_Final_2023.pdf",
+      "host": "lakelivingstonwatersupply.ruralwaterusa.com",
+      "status": "invalid"
+    },
+    {
+      "id": "ac07",
+      "sector": "land",
+      "url": "https://lglc.org/wp-content/uploads/2025/06/LGLC-2024-Final-Audited-FS.pdf",
+      "host": "lglc.org",
+      "bytes": 1303309,
+      "sha256": "a983dbc5ef889c16f7057597f582543eb6e2bb51114a1e015247128f4b0b6408",
+      "pages": 26,
+      "status": "unused"
+    },
+    {
+      "id": "ac08",
+      "sector": "land",
+      "url": "https://legacylandconservancy.org/wp-content/uploads/2025/01/Issued-Legacy-Land-Conservancy-063024-Financial-Statements.pdf",
+      "host": "legacylandconservancy.org",
+      "status": "CalledProcessError"
+    },
+    {
+      "id": "ac12",
+      "sector": "land",
+      "url": "https://www.njconservation.org/wp-content/uploads/2025/10/2024-23-AUDIT-NJCF-Financial-Stmts.pdf",
+      "host": "njconservation.org",
+      "bytes": 472635,
+      "sha256": "ba012ddcf149c35c9fe68db606143c3e365693aeab9128d29041846a310e3da2",
+      "pages": 28,
+      "status": "unused"
+    },
+    {
+      "id": "ac13",
+      "sector": "land",
+      "url": "https://www.clf.org/wp-content/uploads/2026/02/Conservation-Law-Foundation-Inc.-FY23-22-audited-financial-statements.pdf",
+      "host": "clf.org",
+      "bytes": 1155690,
+      "sha256": "ad6228bde82e545947d43ae456c7b892ad83906ade9039c5a094c6397eab31d8",
+      "pages": 35,
+      "status": "unused"
+    },
+    {
+      "id": "ac15",
+      "sector": "library",
+      "url": "https://cuyahogalibrary.org/uploads/pdfs/Annual-Reports/Cuyahoga-County-Public-Library-2024-Annual-Comprehensive-Financial-Report.pdf",
+      "host": "cuyahogalibrary.org",
+      "status": "CalledProcessError"
+    },
+    {
+      "id": "ac17",
+      "sector": "library",
+      "url": "https://www.toledolibrary.org/wp-content/uploads/The-Library-Legacy-Foundation-2022-Audit.pdf",
+      "host": "toledolibrary.org",
+      "status": "CalledProcessError"
+    },
+    {
+      "id": "ac18",
+      "sector": "river",
+      "url": "https://crwp.org/wp-content/uploads/2025/05/12-31-24-CHAGRIN-RIVER-WATERSHED-PARTNERS-AUDIT.pdf",
+      "host": "crwp.org",
+      "bytes": 379977,
+      "sha256": "57d7ada82a846a16a004ac71f00346148270d39d1beb6dd36af42ea705b91a01",
+      "pages": 14,
+      "status": "unused"
+    },
+    {
+      "id": "ac20",
+      "sector": "river",
+      "url": "https://thewatershed.org/wp-content/uploads/2025/04/Watershed-FS-12312023-Finalized-Audit.pdf",
+      "host": "thewatershed.org",
+      "bytes": 494934,
+      "sha256": "f0377a0441b9ee9735eaf8557d58a706d5eaf5d2d4a2248a2834329ec04acf97",
+      "pages": 23,
+      "status": "unused"
+    },
+    {
+      "id": "ac21",
+      "sector": "river",
+      "url": "https://waterkeeper.org/wp-content/uploads/2025/07/FY24-Audited-Financial-Statements.pdf",
+      "host": "waterkeeper.org",
+      "bytes": 1487674,
+      "sha256": "fffa6c73ba33ce5481699f1d6556c40fd38471f16cca2001165befaba4ed6eff",
+      "pages": 15,
+      "status": "unused"
+    }
+  ]
+}
