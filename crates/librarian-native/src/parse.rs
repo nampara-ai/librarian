@@ -1118,6 +1118,20 @@ fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     digit({ before }.find(printed)) || digit({ after }.find(printed))
 }
 
+/// The name of a typeface without that of the subset and the style.
+fn family(name: &str) -> &str {
+    let name = match name.split_once('+') {
+        Some((tag, name)) if tag.len() == 6 => name,
+        _ => name,
+    };
+    name.split(['-', ',']).next().unwrap_or(name)
+}
+
+/// Ideographs, kana and the signs set among them.
+fn unspaced(c: char) -> bool {
+    matches!(u32::from(c), 0x3000..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0xFF01..=0xFF60)
+}
+
 fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
     matches!(
         c.render_mode(),
@@ -1137,6 +1151,8 @@ struct Pending {
     cell: Rect,
     baseline: f32,
     font: u32,
+    /// The font of its last ideograph or kana.
+    last: u32,
     size: f32,
     hyphen: bool,
     hidden: bool,
@@ -2532,7 +2548,7 @@ fn mine_with(
                     let lean = m.c() / m.d();
                     m.b().abs() <= 0.02 * m.a().abs() && (0.12..=0.45).contains(&lean)
                 });
-            let mut font_of = |character: &PdfPageTextChar<'_>| {
+            let mut font_of = |character: &PdfPageTextChar<'_>, fonts: &mut Vec<Font>| {
                 let traced = !studio
                     && matches!(
                         character.render_mode(),
@@ -2560,10 +2576,26 @@ fn mine_with(
                     }
                 }
             };
+            // Scripts without spaces have no word to keep whole. The weights of two
+            // typefaces do not compare, so that after a letter of another one the
+            // neighbour decides.
+            let own = (!studio && unspaced(glyph)).then(|| font_of(&character, &mut fonts));
+            if let (Some(own), Some(p)) = (own, current.as_ref())
+                && !p.rotated
+                && p.text.ends_with(unspaced)
+            {
+                let font = |id: u32| &fonts[id as usize];
+                let related = family(&font(own).name) == family(&font(p.font).name);
+                let before = font(if related { p.font } else { p.last });
+                if (font(own).bold, font(own).italic) != (before.bold, before.italic) {
+                    flush(&mut current, &mut words, line);
+                }
+            }
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
                 // glyph describes it.
                 Some(p) => {
+                    p.last = own.unwrap_or(p.last);
                     p.small_digit_end = (glyph.is_ascii_digit() && size <= 0.8 * p.size)
                         .then(|| character.index() + 1);
                     if p.runs.last().is_none_or(|(_, height, level)| {
@@ -2574,7 +2606,7 @@ fn mine_with(
                     }
                     if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
                     {
-                        p.font = font_of(&character);
+                        p.font = font_of(&character, &mut fonts);
                     }
                     p.text.push(glyph);
                     p.text.push_str(tail);
@@ -2592,7 +2624,7 @@ fn mine_with(
                     if !hidden && ink.is_some_and(|c| c.into_iter().all(|v| v >= 252)) {
                         pale.push(words.len());
                     }
-                    let font = font_of(&character);
+                    let font = font_of(&character, &mut fonts);
                     let baseline = foot;
                     let angle =
                         (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
@@ -2613,6 +2645,7 @@ fn mine_with(
                         cell: cell.unwrap_or(bbox),
                         baseline,
                         font,
+                        last: font,
                         size,
                         hyphen: soft,
                         hidden,

@@ -235,6 +235,12 @@ pub(crate) struct Line {
     pub drop_cap: bool,
 }
 
+/// Characters that fill a square each, with the signs set among them. Such a sign
+/// can leave half of its square empty.
+fn square(c: char) -> bool {
+    wide(c) || matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff01}'..='\u{ff60}')
+}
+
 pub(super) fn wide(c: char) -> bool {
     matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
 }
@@ -913,8 +919,8 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     let left = ctx.word(before);
                     let gap = word.bbox.x - left.bbox.right();
                     let stretched = gap < 0.6 * word_size(word)
-                        && left.text.ends_with(wide)
-                        && word.text.starts_with(wide);
+                        && left.text.ends_with(square)
+                        && word.text.starts_with(square);
                     let gap = gap.max(left.bbox.x - word.bbox.right());
                     let trailing = gap < 0.15 * word_size(word)
                         && word.text.starts_with([',', ';', '.', ')'])
