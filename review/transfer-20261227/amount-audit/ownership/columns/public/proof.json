@@ -1,0 +1,125 @@
+{
+  "truth_sha256": "7701d035609905f4816efaf090ab3ae4f692cca730fe562d5d2085ac389488b9",
+  "pymupdf": "1.26.6",
+  "poppler": "pdftoppm version 26.05.0",
+  "cases": [
+    {
+      "id": "r063",
+      "original_sha256": "ff356449c2372f0a6677be6bebe90585bfe957b0589654026813afcb73135d25",
+      "altered_sha256": "2567215f2b3b27235359acfada230a2d00eb571e972ce5f7a9076f24b292221a",
+      "changed_ToUnicode_xrefs": [],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        6,
+        10,
+        14
+      ],
+      "verified_complete_pairs": 32,
+      "source_rgb144_sha256": "2d99b6520c206c03f7dde4b946b31ca89892eef37806005521e755d88ab3516d",
+      "max_isolation_delta": 0,
+      "content_sha256": "5b2a434a9a08c5db0208e3a1f46629373ce8304b0311a6b45368a953c5c6df9f",
+      "mupdf_noicc_pair_rgb144_sha256": "2d99b6520c206c03f7dde4b946b31ca89892eef37806005521e755d88ab3516d",
+      "mupdf_managed_pair_rgb144_sha256": "2d99b6520c206c03f7dde4b946b31ca89892eef37806005521e755d88ab3516d",
+      "poppler_pair_ppm144_sha256": "80bd4edad0ef3cdd7daf5a195bcc0dd2cee5be29992a96b966b9a25b426274c2"
+    },
+    {
+      "id": "r101",
+      "original_sha256": "4819dca81ecbb287ac1551eba6dc1d0abf995671311efbf219a7bb3d34be52ee",
+      "altered_sha256": "c15d3f0f5963c003c7e62ce4ae404a162dc1aa45a675400aece0612b3842cbfb",
+      "changed_ToUnicode_xrefs": [
+        12,
+        20
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [],
+      "verified_complete_pairs": 15,
+      "source_rgb144_sha256": "05998c59c778208d2c58652b3a00fc251ef49974c55d8ae1708ccdfe30d0f42d",
+      "max_isolation_delta": 0,
+      "content_sha256": "5e2b1846eaebf7df9387c2762408c3794bad05e80aa84c1b58f2392107079505",
+      "mupdf_noicc_pair_rgb144_sha256": "05998c59c778208d2c58652b3a00fc251ef49974c55d8ae1708ccdfe30d0f42d",
+      "mupdf_managed_pair_rgb144_sha256": "05998c59c778208d2c58652b3a00fc251ef49974c55d8ae1708ccdfe30d0f42d",
+      "poppler_pair_ppm144_sha256": "be8369197c2054ff8cb320932823057c756ad12ebf1e8f1a2ca1df74de0e0c36"
+    },
+    {
+      "id": "r102",
+      "original_sha256": "3c748473b9a957fa2d9636638e7b8bbd5ab7b5a1f464161f8dec4f01864f0422",
+      "altered_sha256": "3584a7fb6ec03665c8377efc0a72ba4e565f7760aaafbcff91144f0a4f77d62f",
+      "changed_ToUnicode_xrefs": [
+        20,
+        24
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [],
+      "verified_complete_pairs": 11,
+      "source_rgb144_sha256": "ab865b9a8ae7014e0ac2ca62164ccefaa8685a1e4cd2491fd40ab5f30d97e7fc",
+      "max_isolation_delta": 0,
+      "content_sha256": "6c5574b04194336359b12096dc26a9e7162edfef8cae2f18033c5099c93b73b7",
+      "mupdf_noicc_pair_rgb144_sha256": "ab865b9a8ae7014e0ac2ca62164ccefaa8685a1e4cd2491fd40ab5f30d97e7fc",
+      "mupdf_managed_pair_rgb144_sha256": "ab865b9a8ae7014e0ac2ca62164ccefaa8685a1e4cd2491fd40ab5f30d97e7fc",
+      "poppler_pair_ppm144_sha256": "f39b07619a1d7c8b5047910fb659752719caf33b705c67edbe5ac0dead6a9b5b"
+    },
+    {
+      "id": "r354",
+      "original_sha256": "5ca0897e55be1839900f62c22fb8366064335a433f990f405da3415daddfad2c",
+      "altered_sha256": "b3b515321aff753776c8da9ea2c4bfc2f4454f62d3653c350cda744bdba36b5f",
+      "changed_ToUnicode_xrefs": [],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        4,
+        9,
+        14,
+        19,
+        24
+      ],
+      "verified_complete_pairs": 18,
+      "source_rgb144_sha256": "592475b3fdf7d61bc77003a2399bbf40c174eea1fe2add3ad857f68a9a0ac391",
+      "max_isolation_delta": 2,
+      "content_sha256": "b497797be8bdd7466707eacb50db4b212bbd1542ced68c621c35b6835bccd50f",
+      "mupdf_noicc_pair_rgb144_sha256": "09f3eac4dd302ee84e122435b4bac989240c420b2ec0b95499ac800f8b85710f",
+      "mupdf_managed_pair_rgb144_sha256": "09f3eac4dd302ee84e122435b4bac989240c420b2ec0b95499ac800f8b85710f",
+      "poppler_pair_ppm144_sha256": "b6543b48f89ae1b6b2f95742453db4e1320e88d35b76839c0fb94a0ac779fadb"
+    },
+    {
+      "id": "r557",
+      "original_sha256": "17ece8fe599ce14f930664cfd8f99b0c2af96356e9b27f70ff4a0471bca323de",
+      "altered_sha256": "105460db9dffa19c2b407ff03408b1fc6b4e55682f3e6af613458110ecfedaeb",
+      "changed_ToUnicode_xrefs": [
+        13
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        22,
+        26,
+        29,
+        36,
+        40
+      ],
+      "verified_complete_pairs": 16,
+      "source_rgb144_sha256": "ecae2684a3c8257ec8e5adaf9f0032bc3f5e9968c247c508976450c6d5e05531",
+      "max_isolation_delta": 0,
+      "content_sha256": "ecbf242d4abb9c0630bd7512e45f1e73e4bb4b622c51a92801fca291448090f0",
+      "mupdf_noicc_pair_rgb144_sha256": "ecae2684a3c8257ec8e5adaf9f0032bc3f5e9968c247c508976450c6d5e05531",
+      "mupdf_managed_pair_rgb144_sha256": "8344b925639cf8b72b11644a29584e2a8d8fb5e9998885b691fc4742a56d8af8",
+      "poppler_pair_ppm144_sha256": "ee2273b60facd2fcd66b93e9bb1ceaeee7a3aabeb31ffc009ecd07f695493e0a"
+    },
+    {
+      "id": "r559",
+      "original_sha256": "8bd45525652329063ebfdf14b289fb93a0064cc70378d1832666c704332728c1",
+      "altered_sha256": "040364ef909db1203d674d118041bc68db8e9bea3136874bb02ba9b56378c7cb",
+      "changed_ToUnicode_xrefs": [],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        6,
+        10,
+        14,
+        17,
+        20,
+        25,
+        29,
+        33,
+        37
+      ],
+      "verified_complete_pairs": 30,
+      "source_rgb144_sha256": "5a7fa08704e306fd2247b5336a961075f517a264ff8d0b4f3563095c2eeb5711",
+      "max_isolation_delta": 4,
+      "content_sha256": "6faf9509b16d95ffaa425ac0b53c682ee8d83b5268f50cb0015bfd4390ddf49f",
+      "mupdf_noicc_pair_rgb144_sha256": "c92afad86052e51879f808432af76886747ffcc85f766782afa84d89613681f7",
+      "mupdf_managed_pair_rgb144_sha256": "c92afad86052e51879f808432af76886747ffcc85f766782afa84d89613681f7",
+      "poppler_pair_ppm144_sha256": "089ff1b5786b6f6aeb8919766ffd6e7be2cd8ffe03c6b8a541badb3d0f92be04"
+    }
+  ]
+}
