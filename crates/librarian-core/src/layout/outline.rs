@@ -631,6 +631,28 @@ fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     marked as usize * 10 >= element.text.trim().len() * 8
 }
 
+// A plain section number can take most of a short label's width.
+// Rank the type of the title itself, leaving the number's actual face intact.
+fn bold_heading(element: &Element) -> bool {
+    if element.bold {
+        return true;
+    }
+    let text = element.text.trim_end();
+    if !super::text::section_number(text) {
+        return false;
+    }
+    let Some((_, rest)) = text.split_once(char::is_whitespace) else {
+        return false;
+    };
+    let title = rest.trim_start();
+    let start = text.len() - title.len();
+    title.contains(char::is_alphabetic)
+        && element
+            .spans
+            .iter()
+            .any(|s| s.bold && (s.start as usize) <= start && (s.end as usize) >= text.len())
+}
+
 fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
     let mut sizes: Vec<(f32, bool)> = headings
         .iter()
@@ -773,7 +795,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
                 counter.unwrap_or(0),
                 label.depth,
                 acronym || !capitals(&element.text),
-                !element.bold,
+                !bold_heading(element),
                 covered(element, |span| span.italic),
                 !covered(element, |span| span.underline),
             )
