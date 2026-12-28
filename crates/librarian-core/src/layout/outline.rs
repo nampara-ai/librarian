@@ -663,12 +663,17 @@ fn numbered_top_margin_requires_a_matching_subsection() {
     assert_eq!(repeated[0].role, Role::Header);
 }
 
-pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+pub(super) fn detect_headings(elements: &mut [Element], pages: usize) {
     if pages == 1 {
         section_at_margin(elements);
     }
     title_groups(elements);
     display_lines(elements);
+}
+
+// Pages that carry their own order, such as Office files, are ranked by style alone.
+pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+    detect_headings(elements, pages);
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();

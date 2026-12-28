@@ -605,6 +605,8 @@ impl Builder {
             },
             elements: self.elements,
             reading_figures: Vec::new(),
+            hierarchy: None,
+            references: Vec::new(),
             routing,
         }
     }

@@ -704,6 +704,8 @@ fn list_labels_keep_their_printed_styles() {
         pages: vec![],
         elements: vec![item("II. Appeals"), item("• Notice")],
         reading_figures: vec![],
+        hierarchy: None,
+        references: vec![],
         routing: vec![],
         stats: Stats::default(),
     };
