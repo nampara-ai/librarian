@@ -1102,11 +1102,14 @@ fn page_elements(
             }
             table_boxes.push(table.bbox);
             if !region.spelled()
-                && let Some((head, title, body)) = super::tables::sections::restart(ctx, &table)
+                && let Some(parts) = super::tables::sections::divide(ctx, &table)
             {
-                panel_labels.push((body.bbox, title));
-                atoms.push(Node::Table(head));
-                atoms.push(Node::Table(body));
+                for (title, part) in parts {
+                    if !title.is_empty() {
+                        panel_labels.push((part.bbox, title));
+                    }
+                    atoms.push(Node::Table(part));
+                }
             } else {
                 atoms.push(Node::Table(table));
             }

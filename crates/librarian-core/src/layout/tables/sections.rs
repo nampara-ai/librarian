@@ -55,10 +55,7 @@ fn start_at(t: &mut TableNode, y: f32) -> Option<()> {
 /// A carried heading at the top of a sheet can have no data under it.
 /// Keep it as a header-only table. The following schedule has its own
 /// caption and labels, which can differ from the carried ones.
-pub(in crate::layout) fn restart(
-    ctx: &Ctx,
-    t: &TableNode,
-) -> Option<(TableNode, Vec<u32>, TableNode)> {
+fn restart(ctx: &Ctx, t: &TableNode) -> Option<(TableNode, Vec<u32>, TableNode)> {
     if t.cols < 3 || t.rows < 4 {
         return None;
     }
@@ -154,4 +151,160 @@ pub(in crate::layout) fn restart(
     };
     start_at(&mut body, y)?;
     Some((head, caption.words.clone(), body))
+}
+
+// The top rule tracks the panel width, not the length of its title.
+// Require a bold, left-aligned label directly below it.
+fn overline(ctx: &Ctx, frame: Rect, label: &Line) -> bool {
+    let size = label.size;
+    label.bold
+        && label.words.len() > 1
+        && (label.bbox.x - frame.x).abs() < size
+        && ctx.page.rules.iter().any(|r| {
+            r.h <= 1.5
+                && (r.x - frame.x).abs() < size
+                && (r.right() - frame.right()).abs() < size
+                && r.cy() <= label.bbox.y
+                && label.bbox.y - r.cy() < size
+        })
+}
+
+// A bold title can share the first model cell with a column label.
+// The other columns need their own underlined labels on that line.
+fn titled(ctx: &Ctx, t: &TableNode) -> Option<Panel> {
+    if t.cols < 3 || t.rows < 3 {
+        return None;
+    }
+    let row = t.cells.get(..t.cols as usize)?;
+    let first = row.first()?;
+    if !row.iter().all(|c| c.header) {
+        return None;
+    }
+    let lines = lines_from(ctx, &first.words);
+    let [title, field] = lines.as_slice() else {
+        return None;
+    };
+    if field.bbox.x - title.bbox.x < title.size
+        || field.bbox.y - title.bbox.bottom() < title.size
+        || !overline(ctx, t.bbox, title)
+        || !labels(ctx, row, 0)
+    {
+        return None;
+    }
+    let mut table = t.clone();
+    table.cells[0].words = field.words.clone();
+    let y = bounds(ctx, &table.cells).y;
+    if y - title.bbox.bottom() < title.size {
+        return None;
+    }
+    start_at(&mut table, y)?;
+    Some((title.words.clone(), table))
+}
+
+// A different layout stacks short label/value lists under separate
+// rules. Both labels and figures must survive as unspanned pairs.
+fn paired(ctx: &Ctx, t: &TableNode) -> Option<Vec<Panel>> {
+    if t.cols != 2 || t.rows < 6 || t.cells.iter().any(|c| c.rowspan != 1) {
+        return None;
+    }
+    let mut panels: Vec<Panel> = Vec::new();
+    let mut rows = t
+        .cells
+        .chunk_by(|a, b| a.row == b.row)
+        .enumerate()
+        .peekable();
+    while let Some((index, heading)) = rows.next() {
+        let label = match heading {
+            [a] if a.colspan == 2 => a,
+            [a, b] if b.words.is_empty() => a,
+            _ => return None,
+        };
+        let lines = lines_from(ctx, &label.words);
+        let [title] = lines.as_slice() else {
+            return None;
+        };
+        if panels
+            .last()
+            .is_some_and(|(_, p)| p.bbox.bottom() > title.bbox.y)
+            || index != label.row as usize
+            || label.col != 0
+            || !overline(ctx, t.bbox, title)
+        {
+            return None;
+        }
+        let mut cells = Vec::new();
+        while let Some((i, [key, value])) = rows.peek().copied() {
+            if value.words.is_empty() {
+                break;
+            }
+            if key.col != 0
+                || value.col != 1
+                || key.colspan != 1
+                || value.colspan != 1
+                || key.row as usize != i
+                || key.header
+                || value.header
+            {
+                return None;
+            }
+            let keys = lines_from(ctx, &key.words);
+            let [name] = keys.as_slice() else { return None };
+            if name.bold
+                || name.bbox.x - title.bbox.x < title.size
+                || !name.text(ctx).ends_with(':')
+                || !value
+                    .words
+                    .iter()
+                    .any(|&id| ctx.word(id).text.contains(|c: char| c.is_ascii_digit()))
+                || value
+                    .words
+                    .iter()
+                    .any(|&id| ctx.word(id).text.contains(char::is_alphabetic))
+            {
+                return None;
+            }
+            let row = (cells.len() / 2) as u32;
+            cells.push(TableCell { row, ..key.clone() });
+            cells.push(TableCell {
+                row,
+                ..value.clone()
+            });
+            rows.next();
+        }
+        if cells.len() < 4 {
+            return None;
+        }
+        let ink = bounds(ctx, &cells);
+        if ink.y - title.bbox.bottom() < title.size {
+            return None;
+        }
+        let mut part = TableNode {
+            rows: (cells.len() / 2) as u32,
+            cells,
+            ..*t
+        };
+        start_at(&mut part, ink.y)?;
+        let bottom = part.cells.last()?.rect.bottom().min(t.bbox.bottom());
+        if bottom < ink.bottom() {
+            return None;
+        }
+        part.bbox.h = bottom - part.bbox.y;
+        panels.push((title.words.clone(), part))
+    }
+    (panels.len() > 1).then_some(panels)
+}
+
+type Panel = (Vec<u32>, TableNode);
+
+pub(in crate::layout) fn divide(ctx: &Ctx, t: &TableNode) -> Option<Vec<Panel>> {
+    if ctx.page.rules.is_empty() {
+        return None;
+    }
+    if t.cols == 2 {
+        return paired(ctx, t);
+    }
+    if let Some((carry, caption, body)) = restart(ctx, t) {
+        return Some(vec![(Vec::new(), carry), (caption, body)]);
+    }
+    titled(ctx, t).map(|panel| vec![panel])
 }
