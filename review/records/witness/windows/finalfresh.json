@@ -1,0 +1,147 @@
+{
+  "code": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "39dfdd58ff4fd81dad75a7de714405fdc15cf28fa0399f6c1f0d59a7bb2f7f6d",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "counts": {
+    "candidate_opening": {
+      "absent": 118,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 605,
+      "exact": 605,
+      "held": 0,
+      "missing": 0,
+      "negative": 276,
+      "negative_exact": 276,
+      "pages": 6,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 241,
+      "targets": 605,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "prior_opening": {
+      "absent": 118,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 537,
+      "exact": 537,
+      "held": 0,
+      "missing": 68,
+      "negative": 276,
+      "negative_exact": 241,
+      "pages": 6,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 241,
+      "targets": 605,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "documents": {
+    "z000": {
+      "decisions": {},
+      "first": "a12e887a3b6f95ab4f45c9fb778ed04e480f6871e4df9a0bb810676b2630f5c3",
+      "pages": 93,
+      "updated": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "z001": {
+      "decisions": {},
+      "first": "fed741f58fc7e8f95ea286d2d6bd074098b83a34a9034d8e539e6a76111d3a9c",
+      "pages": 111,
+      "updated": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "z002": {
+      "decisions": {
+        "corrected_tables": 1,
+        "currency_hole": 2,
+        "leader_tokens": 13,
+        "new_rows": 1
+      },
+      "first": "ae27529f24807f3e8d5fc011bfb7a2902ea1a904de6a35c0bca8d78a43d89144",
+      "pages": 266,
+      "updated": "caf8ce2fa85e249583ffc044e3bc0f659fbeb29fe365ac386a59e972f28c2398"
+    },
+    "z003": {
+      "decisions": {},
+      "first": "2b0af51f2102307c9056a7bcdc94ec7259e026353f7849b0305b140851f15bc8",
+      "pages": 108,
+      "updated": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "z004": {
+      "decisions": {},
+      "first": "0baad18fd2e3df8ef662e17bec55012d5b77b2bdd42dc67b090df542aa958432",
+      "pages": 136,
+      "updated": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "z005": {
+      "decisions": {},
+      "first": "2e3daa7d4c6b47075a5adf4c7fc2a02ace6df3fcffe0343416b1af634b06ca69",
+      "pages": 124,
+      "updated": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "manifest": "821fd32accf85319bd2b2490bf6dd05b99fa74d41a11defa98a32a90b9e8fcee",
+  "reader": "0dc4c097bc67f62f0ad0b0b379c4619322e1eaa0d3ec8da3a2c84e0685df600c",
+  "script": "2146a0d0e49da096f10ac31f0ffb00ce569144f3ee6bf631bf5acc2a71ba931f",
+  "stats": {
+    "corrected_tables": 1,
+    "currency_hole": 2,
+    "documents": 6,
+    "leader_tokens": 13,
+    "limits": 0,
+    "new_rows": 1,
+    "pages": 838,
+    "pages_lost": 0,
+    "proposed_marked_pages": 1,
+    "proposed_pages": 1,
+    "words": 443443
+  },
+  "study": "finalfresh",
+  "upstream": {
+    "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+    "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+    "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+    "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+    "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+    "election.py": "ce954248d97d4a1e9ff6abbcc4143f89db7bd978062dc62b748ea85778c79520",
+    "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+    "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+    "fragments.py": "e55473118d26286919a0e5362b6bb12f98fc5782c2e0e45823ce456f0ea37779",
+    "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+    "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+    "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+    "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+    "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+    "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+    "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+    "ruled.py": "85098b4fd7e5c8ccbc537e4f05084687c21d5fdd77053934c902a1621eecf920",
+    "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+    "run.py": "bf3be53d9148c7357e5132f2585b7dc37f31e1e63179fa9577308c6861b1986d",
+    "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+    "strips.py": "60ba4262d4546381cc7d34f30dceb8ef63e2d20f146a29926b82aaff01266930"
+  }
+}

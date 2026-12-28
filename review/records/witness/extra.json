@@ -1,0 +1,124 @@
+{
+  "checks": {
+    "d2@129": {
+      "source": "7410f99b02951cad68b521f33defffbd6a6ff41b2a8a0a7c05a4bf40d87a0af3",
+      "stats": {
+        "amounts": 14,
+        "full_amounts": 12,
+        "full_lines": 4,
+        "held": 0,
+        "pages": 1,
+        "placeholder_amounts": 2,
+        "placeholder_lines": 2,
+        "rows": 6
+      }
+    },
+    "g001@90": {
+      "source": "bde2400707db8d15f0dbf6868926af640f2339c98fdc9eeaf0d9404b5447d546",
+      "stats": {
+        "amounts": 53,
+        "full_amounts": 51,
+        "full_lines": 17,
+        "held": 0,
+        "pages": 1,
+        "placeholder_amounts": 1,
+        "placeholder_lines": 1,
+        "rows": 19
+      }
+    },
+    "h3@134": {
+      "source": "9746ef844991d7fa3add1c6e296b19da29ab05c017592775cee9966365432511",
+      "stats": {
+        "amounts": 26,
+        "full_amounts": 24,
+        "full_lines": 8,
+        "held": 0,
+        "pages": 1,
+        "placeholder_amounts": 1,
+        "placeholder_lines": 1,
+        "rows": 10
+      }
+    },
+    "h3@82": {
+      "source": "9746ef844991d7fa3add1c6e296b19da29ab05c017592775cee9966365432511",
+      "stats": {
+        "amounts": 18,
+        "full_amounts": 18,
+        "full_lines": 6,
+        "held": 0,
+        "pages": 1,
+        "rows": 6
+      }
+    },
+    "r5@118": {
+      "source": "77083be283a44a0beb16dfd41ce7b885a896ad95601ea8b81b9ab7b2e26631d1",
+      "stats": {
+        "amounts": 87,
+        "full_amounts": 63,
+        "full_lines": 21,
+        "held": 0,
+        "pages": 1,
+        "placeholder_amounts": 24,
+        "placeholder_lines": 14,
+        "rows": 35
+      }
+    },
+    "r5@119": {
+      "source": "77083be283a44a0beb16dfd41ce7b885a896ad95601ea8b81b9ab7b2e26631d1",
+      "stats": {
+        "amounts": 42,
+        "full_amounts": 30,
+        "full_lines": 10,
+        "held": 0,
+        "pages": 1,
+        "placeholder_amounts": 12,
+        "placeholder_lines": 9,
+        "rows": 19
+      }
+    },
+    "t000@22": {
+      "source": "bb1cc94ca16c2a11e685139425bb7dcab89ca92b660858fe610d45588fdd23de",
+      "stats": {
+        "amounts": 39,
+        "full_amounts": 39,
+        "full_lines": 13,
+        "held": 0,
+        "pages": 1,
+        "rows": 13
+      }
+    },
+    "t000@72": {
+      "source": "bb1cc94ca16c2a11e685139425bb7dcab89ca92b660858fe610d45588fdd23de",
+      "stats": {
+        "amounts": 39,
+        "full_amounts": 39,
+        "full_lines": 13,
+        "held": 0,
+        "pages": 1,
+        "rows": 13
+      }
+    },
+    "t000@99": {
+      "source": "bb1cc94ca16c2a11e685139425bb7dcab89ca92b660858fe610d45588fdd23de",
+      "stats": {
+        "amounts": 45,
+        "full_amounts": 45,
+        "full_lines": 15,
+        "held": 0,
+        "pages": 1,
+        "rows": 15
+      }
+    }
+  },
+  "script": "c9ba8cc1c1d190ebdac17d759dd8f82ec3664b9daa2fadd51eb0a29e9de8fa40",
+  "stats": {
+    "amounts": 363,
+    "full_amounts": 321,
+    "full_lines": 107,
+    "held": 0,
+    "pages": 9,
+    "placeholder_amounts": 40,
+    "placeholder_lines": 27,
+    "rows": 136
+  }
+}
