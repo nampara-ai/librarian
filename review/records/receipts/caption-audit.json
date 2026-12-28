@@ -1,0 +1,167 @@
+{
+  "details": {
+    "current/grade-confirm": {
+      "changed": [],
+      "counts": {
+        "documents": 4,
+        "rows": 182
+      },
+      "projection": "a9f5e14ca46cbe24714fcd3f6d5ba249116f619b9f8e7cef083fe22e30251e78"
+    },
+    "current/grade-first": {
+      "changed": [],
+      "counts": {
+        "documents": 5,
+        "rows": 221
+      },
+      "projection": "c61b0f57e9cbeeec93e8cc03c44d6f3ae3dacd6a910c4ac0a7a77feca8e64a69"
+    },
+    "current/grade-last": {
+      "changed": [],
+      "counts": {
+        "documents": 3,
+        "rows": 125
+      },
+      "projection": "ac9d5801f1f783a13bfa6b65dbcc9d45a70bed3ac5a44a23d665a2624f9b9d08"
+    },
+    "final-archive/dotrep9": {
+      "changed": [],
+      "counts": {
+        "documents": 4,
+        "rows": 132
+      },
+      "projection": "94484d0f090201343372d384eabfe5603107ef88d0fd2aaffef79d0d1ae6cacf"
+    },
+    "final-archive/dots9": {
+      "changed": [],
+      "counts": {
+        "documents": 5,
+        "rows": 181
+      },
+      "projection": "193e1dfbfc9be701277422cd9e5b87d722603a5011ab6f1ad1f99f6f33a8e1cc"
+    },
+    "final-archive/finalfresh": {
+      "changed": [],
+      "counts": {
+        "documents": 6,
+        "rows": 241
+      },
+      "projection": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89"
+    },
+    "final-archive/finalpages": {
+      "changed": [],
+      "counts": {
+        "documents": 4,
+        "rows": 197
+      },
+      "projection": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78"
+    },
+    "final-archive/fresh": {
+      "changed": [],
+      "counts": {
+        "documents": 10,
+        "rows": 372
+      },
+      "projection": "718b918d61109d60e5335436979a2172a73d1af95bcd373d60578040c1d2b729"
+    },
+    "final-archive/header9": {
+      "changed": [],
+      "counts": {
+        "documents": 5,
+        "rows": 303
+      },
+      "projection": "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47"
+    },
+    "final-archive/headlast9": {
+      "changed": [],
+      "counts": {
+        "documents": 2,
+        "rows": 91
+      },
+      "projection": "bb27645d4e5cf8544a564ee470199a0b519803e07aa07670bf3fe3484d768028"
+    },
+    "final-archive/headrep9": {
+      "changed": [],
+      "counts": {
+        "documents": 8,
+        "rows": 488
+      },
+      "projection": "18cd6c39da94f7adb79fc911b1b33e532443287a0204f381b6b955cdd3744f66"
+    },
+    "final-archive/pages": {
+      "changed": [],
+      "counts": {
+        "documents": 4,
+        "rows": 221
+      },
+      "projection": "42f7ec305ff2e0e866942ac443cdb77c29e3eb6be0a5e719a10c711ecc7eeb52"
+    },
+    "final-archive/parallel": {
+      "changed": [],
+      "counts": {
+        "documents": 4,
+        "rows": 177
+      },
+      "projection": "018e3b68450e21a2c29df1c00ebd537757805e3c96a0904837b0d256a7a6440b"
+    },
+    "final-archive/replication": {
+      "changed": [],
+      "counts": {
+        "documents": 9,
+        "rows": 342
+      },
+      "projection": "d978e49caccc2cdeacb9ecb87d829f6127b2f3194fff68aa2b8a3e06866b24c4"
+    },
+    "scale": {
+      "changed": [
+        "s1"
+      ],
+      "counts": {
+        "documents": 2,
+        "rows": 87
+      },
+      "projection": "6f2f490088cde7d7a7f38a70a465948ccd736255e178bdd23ab6fd36e192419f"
+    }
+  },
+  "proof_tests": {
+    "s1": {
+      "cross_page": false,
+      "displaced_issuer": false,
+      "issuer_origin": false,
+      "missing_issuer_suffix": false,
+      "overlap": false,
+      "ownership": false,
+      "prior_context": false,
+      "prior_title": false,
+      "prior_unit": false,
+      "scale_origin": false,
+      "spurious_label": false,
+      "synthetic_issuer": true,
+      "unshared_period": false,
+      "unshared_unit": false,
+      "wrong_schedule": false
+    }
+  },
+  "reader": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  },
+  "script": "d6357a4e305064fb2ef4d498dc21ab1d2a531f841cd5a57d2abdbf47f69349e3",
+  "selector": "00392ef17b71aa50a8b9e0ee3bb581098f30fd640d25a36627146056a1d2ab0b"
+}

@@ -1,0 +1,98 @@
+{
+  "baseline": "d92795cd8449f8bfb64385731346f58042e639cd99f46526fbedcde2ab25e50c",
+  "cases": {
+    "u0": {
+      "index": "4362f8512a03ca7e8a02c39943969369e6e66dfcb28b360e593960a071bcaf44",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    },
+    "u1": {
+      "index": "3401197a3ae83dd047767233d253aae781439242e927c7a98b1e140941cc11c2",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    },
+    "u2": {
+      "index": "b91902b05e3627f4398b14cf76f02f6fcccb56323b1e0767d89bfa6a0550f350",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    },
+    "u3": {
+      "index": "6641db236e667cf7cc3bfc81b7a323521cc5000a6d471325a870c2ee091fbaa9",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    }
+  },
+  "changed": [],
+  "evaluator": "7560fcc5d5ca6fd739d10d31049869a3212debff24c36b34b6914f0ba482db2d",
+  "projection": "c58e8fc92ca2ccefec302a9cece643469d0fe5be2a3556dc77df28954690fc97",
+  "script": "b974615fda658ae9bec07d91b0d2b5424b6dda1d0c4321b34db86129a18e4f67",
+  "selected": {
+    "attempts": 4,
+    "complete_scoped": 4,
+    "complete_signed": 4,
+    "emitted": 12,
+    "issuer_verified": 4,
+    "physical_issuer": 4,
+    "physical_scale": 4,
+    "physical_scoped": 12,
+    "released": 4,
+    "scale_verified": 4,
+    "scoped_exact": 12,
+    "signed_exact": 12,
+    "targets": 12
+  },
+  "selector": "00392ef17b71aa50a8b9e0ee3bb581098f30fd640d25a36627146056a1d2ab0b",
+  "study": "receiptguard"
+}

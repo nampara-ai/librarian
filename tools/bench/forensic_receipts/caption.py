@@ -1,7 +1,6 @@
 """Isolated caption recovery for unambiguous single-sheet annual cash statements."""
 
 import re
-
 import sys
 from pathlib import Path
 

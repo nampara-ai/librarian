@@ -1,0 +1,238 @@
+{
+  "label_boxes": "e186a1c6b015976b3ca8cf4a7a847aa80d73e6c942366456bdf7f4e67d570b01",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  },
+  "sources": {
+    "u0": {
+      "anchors": {
+        "scale": [
+          488.406,
+          127.836,
+          537.094,
+          136.692
+        ],
+        "schedule": [
+          230.565,
+          83.925,
+          467.835,
+          94.995
+        ],
+        "title": [
+          187.093,
+          72.426,
+          511.303,
+          83.496
+        ],
+        "years": [
+          428.9,
+          117.937,
+          596.6,
+          126.793
+        ]
+      },
+      "archive": "instance_dotrep9",
+      "caption": "(in thousands)",
+      "cuts": [
+        400,
+        477,
+        552
+      ],
+      "entity": "PennyMac Mortgage Investment Trust and Subsidiaries",
+      "entry": 56,
+      "joins": {},
+      "label": "Net income (loss)",
+      "line": "below",
+      "page": 116,
+      "sha256": "f74a8f8623a459031758fe5bd980ef5fbce34fd7a66788d932a88694a840abe6",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/624760726/files/doc_financials/2024/ar/PMT-2024-Annual-Report.pdf",
+      "y": [
+        147,
+        157
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "u1": {
+      "anchors": {
+        "scale": [
+          450.447,
+          155.823,
+          491.287,
+          164.596
+        ],
+        "schedule": [
+          188.192,
+          85.549,
+          423.863,
+          96.565
+        ],
+        "title": [
+          246.233,
+          62.249,
+          365.65,
+          73.265
+        ],
+        "years": [
+          409.092,
+          145.037,
+          532.553,
+          153.81
+        ]
+      },
+      "archive": "instance_dotrep9",
+      "caption": "(in millions)",
+      "cuts": [
+        389,
+        443,
+        497
+      ],
+      "entity": "TE Connectivity Ltd.",
+      "entry": 81,
+      "joins": {},
+      "label": "Net income",
+      "line": "below",
+      "page": 68,
+      "sha256": "d1e141e737864c12d1d2a5518b2b517b93411b13d2842d8acd3f4f1c47de9b42",
+      "unit": "millions",
+      "url": "https://s25.q4cdn.com/722218489/files/doc_financials/2024/ar/2024-TEL-Annual-Report.pdf",
+      "y": [
+        174,
+        184
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "u2": {
+      "anchors": {
+        "scale": [
+          43.13,
+          56.338,
+          87.482,
+          65.655
+        ],
+        "schedule": [
+          202.208,
+          30.59,
+          391.927,
+          41.678
+        ],
+        "title": [
+          243.28,
+          20.99,
+          350.816,
+          32.078
+        ],
+        "years": [
+          394.62,
+          55.122,
+          532.388,
+          65.77
+        ]
+      },
+      "archive": "instance_dots9",
+      "caption": "(in thousands)",
+      "cuts": [
+        372,
+        432,
+        492
+      ],
+      "entity": "Bank of Marin Bancorp",
+      "entry": 16,
+      "joins": {},
+      "label": "Net (loss) income",
+      "line": "inline",
+      "page": 68,
+      "sha256": "d661f48a8ff191585fca684652b1dda5ee2d10ed95f8d6b436468b57751d063d",
+      "unit": "thousands",
+      "url": "https://s25.q4cdn.com/573256535/files/doc_financials/2025/ar/Bank-of-Marin-Bancorp-2025-Annual-Report.pdf",
+      "y": [
+        74,
+        81
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "u3": {
+      "anchors": {
+        "scale": [
+          51.363,
+          82.98,
+          100.842,
+          93.721
+        ],
+        "schedule": [
+          48.772,
+          53.525,
+          282.268,
+          64.533
+        ],
+        "title": [
+          48.772,
+          41.701,
+          247.822,
+          52.709
+        ],
+        "years": [
+          390.139,
+          82.98,
+          532.838,
+          93.721
+        ]
+      },
+      "archive": "instance_dots9",
+      "caption": "($ in millions)",
+      "cuts": [
+        368,
+        431,
+        493
+      ],
+      "entity": "Huntington Ingalls Industries, Inc.",
+      "entry": 68,
+      "joins": {},
+      "label": "Net earnings",
+      "line": "inline",
+      "page": 77,
+      "sha256": "0bf3bf5654066f946b5d4eacb565158ef17929740550faa1880ac4cb3c356d06",
+      "unit": "millions",
+      "url": "https://s25.q4cdn.com/753252112/files/doc_financials/2025/ar/HII-2025-Annual-Report-Final.pdf",
+      "y": [
+        109,
+        118
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "cd94e3af30737d70449f5bc2ecc567f26bea49863fed5808369f44ac28da78bf"
+}
