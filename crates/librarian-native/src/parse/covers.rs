@@ -716,6 +716,7 @@ mod tests {
         };
         let mark = |word| Mark {
             text: 'x',
+            sign: None,
             index: word,
             word,
         };

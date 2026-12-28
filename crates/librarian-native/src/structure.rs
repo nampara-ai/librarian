@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, RgbImage, imageops::FilterType};
 use librarian_core::layout::{
-    ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, table_extent,
+    BAR, ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, table_extent,
 };
 use ndarray::ArrayView5;
 use ort::{
@@ -144,6 +144,20 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
     area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
 }
 
+/// The model takes a blackened passage for a picture. Its mark belongs to the
+/// sentence around it.
+fn blackened(page: &PageInput, region: &ModelRegion) -> bool {
+    use RegionKind::{Chart, Form, Picture, Seal, Table};
+    let mut inside = page
+        .words
+        .iter()
+        .filter(|word| word.excluded.is_none() && region.bbox.contains_center(&word.bbox))
+        .peekable();
+    matches!(region.kind, Picture | Chart | Seal | Table | Form)
+        && inside.peek().is_some()
+        && inside.all(|word| word.text == BAR)
+}
+
 /// Whether the processor adds up products of 8-bit numbers without cutting them
 /// off. Older x86 processors need the slower exact way for the same result.
 fn whole_products() -> bool {
@@ -186,6 +200,7 @@ impl Structure {
         let rgb = image.to_rgb8();
         let (width, height) = (page.width, page.height);
         let mut regions = sheet::find(&mut self.layout, &rgb, width, height)?;
+        regions.retain(|region| !blackened(page, region));
         page.regions = Some(regions.clone());
         for bbox in measured {
             let known = regions.iter().any(|r| {

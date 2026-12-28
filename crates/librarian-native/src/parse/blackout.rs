@@ -14,10 +14,20 @@ const MARGIN: f32 = 1.5;
 const OUTSIDE: f32 = 0.4;
 const WHOLE: f32 = 0.93;
 const SMALL: f32 = 4.0;
+/// A stroke of a marker pen, in squares of this share of the size of the type.
+const SQUARE: f32 = 0.16;
+const INKED: f32 = 0.85;
+/// The least block of squares that no letter fills.
+const BLOCK: (usize, usize) = (6, 3);
+const FILLED: f32 = 0.6;
+const STROKE: f32 = 1.5;
 
 pub struct Found {
     bar: Rect,
+    /// The word that lends the mark its type.
     beside: usize,
+    /// The mark stands in no line of the words read.
+    alone: bool,
 }
 
 struct Page<'a> {
@@ -109,6 +119,162 @@ impl Page<'_> {
             && self.dark(start..end, top..bottom) >= WHOLE;
         (free && shaped).then_some(bar)
     }
+
+    /// The places that a marker pen has blackened. Their edges are ragged, so
+    /// that they fill no rectangle. No letter has ink as wide and high as this.
+    fn strokes(&self, size: f32) -> Vec<Rect> {
+        let side = SQUARE * size;
+        let (width, height) = (
+            self.gray.width() as f32 / self.across,
+            self.gray.height() as f32 / self.down,
+        );
+        if side * self.across.min(self.down) < 1.0 {
+            return Vec::new();
+        }
+        let (columns, rows) = ((width / side) as usize, (height / side) as usize);
+        let inked: Vec<bool> = (0..rows * columns)
+            .map(|at| {
+                let (x, y) = ((at % columns) as f32 * side, (at / columns) as f32 * side);
+                self.dark(self.columns(x, x + side), self.rows(y, y + side)) >= INKED
+            })
+            .collect();
+        let (across, down) = BLOCK;
+        let mut solid = vec![false; inked.len()];
+        for y in 0..rows.saturating_sub(down - 1) {
+            for x in 0..columns.saturating_sub(across - 1) {
+                let block =
+                    || (y..y + down).flat_map(|y| (x..x + across).map(move |x| y * columns + x));
+                if block().all(|at| inked[at]) {
+                    block().for_each(|at| solid[at] = true);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        for start in 0..solid.len() {
+            if !std::mem::take(&mut solid[start]) {
+                continue;
+            }
+            let (mut open, mut count) = (vec![start], 0);
+            let (mut left, mut right, mut top, mut bottom) = (columns, 0, rows, 0);
+            while let Some(at) = open.pop() {
+                let (x, y) = (at % columns, at / columns);
+                count += 1;
+                (left, right) = (left.min(x), right.max(x + 1));
+                (top, bottom) = (top.min(y), bottom.max(y + 1));
+                for y in y.saturating_sub(1)..(y + 2).min(rows) {
+                    for x in x.saturating_sub(1)..(x + 2).min(columns) {
+                        if std::mem::take(&mut solid[y * columns + x]) {
+                            open.push(y * columns + x);
+                        }
+                    }
+                }
+            }
+            let bar = Rect::from_edges(
+                left as f32 * side,
+                top as f32 * side,
+                right as f32 * side,
+                bottom as f32 * side,
+            );
+            let within = left > 1 && top > 1 && right + 1 < columns && bottom + 1 < rows;
+            let filled = count as f32 >= FILLED * ((right - left) * (bottom - top)) as f32;
+            let above = self.rows(bar.y - 0.6 * size, bar.y - 0.3 * size);
+            let below = self.rows(bar.bottom() + 0.3 * size, bar.bottom() + 0.6 * size);
+            let along = self.columns(bar.x, bar.right());
+            let free = [above, below]
+                .into_iter()
+                .all(|rows| self.dark(along.clone(), rows) <= OUTSIDE);
+            if within
+                && filled
+                && free
+                && bar.w >= STROKE * bar.h.max(size)
+                && (LOW..=HIGH).contains(&(bar.h / size))
+            {
+                found.push(bar);
+            }
+        }
+        found
+    }
+
+    /// Adds the strokes of a pen that stand beside a word. If the page has one,
+    /// those that stand alone between its margins are marked as well: such a
+    /// line is black from end to end.
+    fn pen(&self, words: &mut [Word], found: &mut Vec<Found>) {
+        let plain = |word: &Word| {
+            word.excluded.is_none() && !word.rotated && word.size > 0.0 && word.bbox.finite()
+        };
+        let mut sizes: Vec<f32> = words.iter().filter(|w| plain(w)).map(|w| w.size).collect();
+        if sizes.is_empty() {
+            return;
+        }
+        sizes.sort_by(f32::total_cmp);
+        let size = sizes[sizes.len() / 2];
+        let known = |bar: &Rect, found: &[Found]| {
+            let shared = |other: &Found| bar.intersection_area(&other.bar);
+            found.iter().any(|other| shared(other) >= 0.3 * bar.area())
+        };
+        let mut left = Vec::new();
+        for bar in self.strokes(size) {
+            if known(&bar, found) {
+                continue;
+            }
+            let inside = |word: &Word| bar.intersection_area(&word.bbox) >= 0.5 * word.bbox.area();
+            let black = |word: &Word| {
+                let columns = self.columns(word.bbox.x, word.bbox.right());
+                self.dark(columns, self.rows(word.bbox.y, word.bbox.bottom())) >= WHOLE
+            };
+            for word in words.iter_mut().filter(|word| plain(word) && inside(word)) {
+                if black(word) {
+                    word.excluded = Some(Exclusion::Covered);
+                }
+            }
+            // White letters on black are printed.
+            if words.iter().any(|word| plain(word) && inside(word)) {
+                continue;
+            }
+            let gap = |word: &Word| (word.bbox.x - bar.right()).max(bar.x - word.bbox.right());
+            let near = words
+                .iter()
+                .enumerate()
+                .filter(|(_, word)| {
+                    plain(word)
+                        && bar.overlap_y(&word.bbox) >= 0.5 * word.bbox.h
+                        && gap(word) <= NEAR * word.size
+                        && word.text.chars().any(char::is_alphanumeric)
+                })
+                .min_by(|a, b| gap(a.1).total_cmp(&gap(b.1)));
+            match near {
+                Some((beside, _)) => found.push(Found {
+                    bar,
+                    beside,
+                    alone: false,
+                }),
+                None => left.push(bar),
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        let text = words
+            .iter()
+            .filter(|word| plain(word))
+            .map(|word| word.bbox)
+            .chain(found.iter().map(|other| other.bar));
+        let Some(text) = text.reduce(|a, b| a.union(&b)) else {
+            return;
+        };
+        let text = text.grow(3.0 * size);
+        for bar in left.into_iter().filter(|bar| text.contains_center(bar)) {
+            let far = |word: &Word| (word.bbox.cy() - bar.cy()).abs();
+            let near = words.iter().enumerate().filter(|(_, word)| plain(word));
+            if let Some((beside, _)) = near.min_by(|a, b| far(a.1).total_cmp(&far(b.1))) {
+                found.push(Found {
+                    bar,
+                    beside,
+                    alone: true,
+                });
+            }
+        }
+    }
 }
 
 pub fn find(gray: &GrayImage, width: f32, height: f32, words: &mut [Word]) -> Vec<Found> {
@@ -154,19 +320,33 @@ pub fn find(gray: &GrayImage, width: f32, height: f32, words: &mut [Word]) -> Ve
                 .iter()
                 .any(|other| bar.intersection_area(&other.bar) >= 0.5 * bar.area());
             if !taken && !known {
-                found.push(Found { bar, beside: at });
+                found.push(Found {
+                    bar,
+                    beside: at,
+                    alone: false,
+                });
             }
         }
     }
+    page.pen(words, &mut found);
     found
 }
 
 pub fn write(found: Vec<Found>, words: &mut Vec<Word>) {
-    for Found { bar, beside } in found {
+    for Found { bar, beside, alone } in found {
         let near = &words[beside];
+        let (bbox, line, baseline) = if alone {
+            let last = words.iter().map(|word| word.line).max().unwrap_or(0);
+            (bar, last + 1, 0.0)
+        } else {
+            let bbox = Rect::new(bar.x, near.bbox.y, bar.w, near.bbox.h);
+            (bbox, near.line, near.baseline)
+        };
         let mark = Word {
             text: BAR.to_owned(),
-            bbox: Rect::new(bar.x, near.bbox.y, bar.w, near.bbox.h),
+            bbox,
+            line,
+            baseline,
             hyphen: false,
             superscript_start: None,
             scripts: Vec::new(),
@@ -213,5 +393,11 @@ mod tests {
         assert_eq!(marks(&[[100, 0, 200, 200]]), (0, true));
         assert_eq!(marks(&[[100, 108, 200, 4]]), (0, false));
         assert_eq!(marks(&[]), (0, false));
+        // A pen leaves ragged ends, and covers a line of its own.
+        let pen = [[100, 96, 190, 24], [104, 92, 90, 34], [260, 100, 60, 22]];
+        assert_eq!(marks(&pen), (1, true));
+        let below = [[60, 150, 200, 24], [80, 146, 100, 32]];
+        assert_eq!(marks(&[&pen[..], &below[..]].concat()), (2, true));
+        assert_eq!(marks(&below), (0, false));
     }
 }
