@@ -1,0 +1,101 @@
+{
+  "sources": {
+    "w198cba091": {
+      "baselines": [
+        173,
+        253
+      ],
+      "cuts": [
+        393,
+        475
+      ],
+      "entity": "California BanCorp",
+      "entity_page": 1,
+      "file": "r.pdf",
+      "note": "California BanCorp (Parent Company Only)",
+      "page": 172,
+      "scope": "parent",
+      "sha256": "cfccf14e2153a53a45e02f1276c3d8b92b15b4cc3076b7735a935212971ad6d0",
+      "statement": "Condensed Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/192956001/files/doc_financials/2025/ar/2025-Annual-Report-BCAL.pdf",
+      "years": [
+        "2025",
+        "2024"
+      ]
+    },
+    "w784efef9f": {
+      "baselines": [
+        156,
+        219
+      ],
+      "cuts": [
+        415,
+        496
+      ],
+      "entity": "UNITEDBANCORP INC.",
+      "entity_page": 1,
+      "file": "s.pdf",
+      "note": "Note 20: Condensed Financial Information (Parent Company Only)",
+      "page": 67,
+      "scope": "parent",
+      "sha256": "e5182677897f7fe93ca9510d530c66b82617b1ae1d4ca6cb8bf197614fb639b6",
+      "statement": "Condensed Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s25.q4cdn.com/995473976/files/doc_financials/2024/ar/UBI-Annual-Report-2024-Final-with-Cover.pdf",
+      "years": [
+        "2024",
+        "2023"
+      ]
+    },
+    "w78a3a9f2f": {
+      "baselines": [
+        133,
+        364
+      ],
+      "cuts": [
+        427,
+        515
+      ],
+      "entity": "UNITEDBANCORP INC.",
+      "entity_page": 2,
+      "file": "s.pdf",
+      "note": "",
+      "page": 32,
+      "scope": "consolidated",
+      "sha256": "e5182677897f7fe93ca9510d530c66b82617b1ae1d4ca6cb8bf197614fb639b6",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s25.q4cdn.com/995473976/files/doc_financials/2024/ar/UBI-Annual-Report-2024-Final-with-Cover.pdf",
+      "years": [
+        "2024",
+        "2023"
+      ]
+    },
+    "wcbd2645e5": {
+      "baselines": [
+        152,
+        409
+      ],
+      "cuts": [
+        428,
+        504
+      ],
+      "entity": "California BanCorp and Subsidiary",
+      "entity_page": 2,
+      "file": "r.pdf",
+      "note": "",
+      "page": 103,
+      "scope": "consolidated",
+      "sha256": "cfccf14e2153a53a45e02f1276c3d8b92b15b4cc3076b7735a935212971ad6d0",
+      "statement": "Consolidated Statements of Cash Flows",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/192956001/files/doc_financials/2025/ar/2025-Annual-Report-BCAL.pdf",
+      "years": [
+        "2025",
+        "2024"
+      ]
+    }
+  },
+  "truth": "d371b99df0c5482edfc1865855f227c2b530a08d07003ac91aa02057dce37c39"
+}

@@ -1,0 +1,410 @@
+{
+  "attribution": "415b6d297860032ce3e34de82cc850897aa704bce553a732e9b227365929ff44",
+  "context_pdf": "4392f1f22722095c2af9d73ccf445fe69fbc7fd7cbec90d24b20d648d0eb7d80",
+  "layout": "88f438568d3fdf3e34282983ad2c200008f4d98e5969c2fd79e4b2b7c33aa58e",
+  "original": "c13c66174455c2db311daa4bd27e31d7b3ba85be91b8da52b55b7a6641395463",
+  "probe": "38b1a6a6ee8613fa3ae47e7b49a280f168e035b4a04be34633d2227c69c29788",
+  "records": {
+    "w0": {
+      "caption": {
+        "issuer": "CLARIVATE PLC",
+        "issuer_words": [
+          357,
+          358
+        ],
+        "page": 1,
+        "parent_only": false,
+        "period_words": [
+          333,
+          334,
+          335,
+          336
+        ],
+        "previous": null,
+        "running_words": [
+          359,
+          360,
+          361
+        ],
+        "scale": "(In millions)",
+        "scale_words": [
+          337,
+          338
+        ],
+        "statement": "Consolidated Statements of Cash Flows",
+        "statement_words": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "uniform": true,
+        "year_words": [
+          339,
+          340,
+          341
+        ],
+        "years": [
+          "2025",
+          "2024",
+          "2023"
+        ]
+      },
+      "index": "10c9f485bb9ad91c6e67dd3b941d00a3a9b1b5553b64f2fb7e1badd140352935",
+      "stats": {
+        "absent": 9,
+        "accepted": 99,
+        "accepted_rows": 36,
+        "claimed_absent": 0,
+        "rows": 36,
+        "signed": 99,
+        "single": 99,
+        "targets": 99
+      }
+    },
+    "w1": {
+      "caption": {
+        "issuer": "LCI INDUSTRIES",
+        "issuer_words": [
+          0,
+          1
+        ],
+        "page": 1,
+        "scale": "(In thousands)",
+        "scale_words": [
+          11,
+          12
+        ],
+        "statement": "CONSOLIDATED STATEMENTS OF CASH FLOWS",
+        "statement_words": [
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "uniform": true,
+        "years": [
+          "2025",
+          "2024",
+          "2023"
+        ]
+      },
+      "index": "640ee78864012c411e70501281b0ff6929218afb1cc3ec31126de472da5beddc",
+      "stats": {
+        "absent": 19,
+        "accepted": 86,
+        "accepted_rows": 35,
+        "claimed_absent": 0,
+        "prior": 86,
+        "rows": 36,
+        "signed": 89,
+        "single": 86,
+        "targets": 89,
+        "withheld": 3,
+        "withheld_rows": 1
+      }
+    },
+    "w2": {
+      "caption": {
+        "issuer": "Merchants Bancorp (Parent Company Only)",
+        "issuer_words": [
+          0,
+          1
+        ],
+        "page": 2,
+        "parent_only": true,
+        "period_words": [
+          13,
+          14,
+          15,
+          16
+        ],
+        "previous": {
+          "current_folio": [
+            7
+          ],
+          "current_net": [
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31
+          ],
+          "declaration_words": [
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            89,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99,
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115,
+            116,
+            117,
+            118,
+            119,
+            120,
+            121,
+            122,
+            123,
+            124,
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
+            131
+          ],
+          "income_header": [
+            132,
+            133,
+            134,
+            135,
+            136,
+            137,
+            138,
+            139,
+            140,
+            141,
+            142,
+            143,
+            144,
+            145,
+            146,
+            147
+          ],
+          "note": "Note 24: Condensed Financial Information (Parent Company Only)",
+          "note_words": [
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "number": 24,
+          "page": 1,
+          "prior_folio": [
+            7
+          ],
+          "prior_net": [
+            239,
+            240,
+            241,
+            242,
+            243,
+            244,
+            245,
+            246
+          ],
+          "running_words": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "running_words": [
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "scale": "(In thousands)",
+        "scale_words": [
+          20,
+          21
+        ],
+        "statement": "Condensed Statements of Cash Flows",
+        "statement_words": [
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "uniform": true,
+        "year_words": [
+          17,
+          18,
+          19
+        ],
+        "years": [
+          "2025",
+          "2024",
+          "2023"
+        ]
+      },
+      "index": "53776325405c32781098c5ca6ca4d88ac6958ae2a17b45efc4943e3f4f1e9489",
+      "stats": {
+        "absent": 21,
+        "accepted": 48,
+        "accepted_rows": 23,
+        "claimed_absent": 0,
+        "rows": 23,
+        "signed": 48,
+        "targets": 48,
+        "with_parent_note": 48
+      }
+    }
+  },
+  "refused": {
+    "changed_banner": 1,
+    "consolidated": 1,
+    "declaration_year": 1,
+    "folio_gap": 1,
+    "hidden_note": 1,
+    "income_date": 1,
+    "income_scale": 1,
+    "income_year": 1,
+    "intervening_section": 1,
+    "missing_previous": 1,
+    "net_income_changed": 1,
+    "other_company": 1,
+    "other_entity": 3,
+    "page_gap": 1,
+    "replaced_note": 1,
+    "unqualified": 1,
+    "wrong_parent": 2,
+    "wrong_scale": 3
+  },
+  "rendering": [
+    {
+      "identical_contents_texttrace_and_bounds": true,
+      "identical_native_words": 255,
+      "mupdf_144dpi_same": false,
+      "mupdf_144dpi_with_group": true,
+      "page": 134,
+      "registered_raster": "47f39d1e9be4a4633b08c3c7c9ab9569cff616f7755fd3557ec24677c9913f2f"
+    },
+    {
+      "identical_contents_texttrace_and_bounds": true,
+      "identical_native_words": 500,
+      "mupdf_144dpi_same": false,
+      "mupdf_144dpi_with_group": true,
+      "page": 135,
+      "registered_raster": "dcd8418073a67301622c21140f32d1219fbef2678356bb3d41c6ff735877a6c9"
+    }
+  ],
+  "scope_extra": "862fc7adc5b0820334bb113a7265a16c88d5bdbe1d90e6c0a061c3022252387e",
+  "script": "adda76d52212430d08355c9fd98cfa3b81633303fb6748054796064984eb6ec6",
+  "source": "f7e71c057fb2eee0882f371c935a3315cd213f9b8e5e63b215c3bbfbaa6216b5",
+  "totals": {
+    "absent": 49,
+    "accepted": 233,
+    "accepted_rows": 94,
+    "claimed_absent": 0,
+    "prior": 86,
+    "rows": 95,
+    "signed": 236,
+    "single": 185,
+    "targets": 236,
+    "with_parent_note": 48,
+    "withheld": 3,
+    "withheld_rows": 1
+  }
+}
