@@ -193,6 +193,9 @@ type Bank = [Vec<Sample>; 12];
 fn bank(gray: &GrayImage, page: &PageInput, cells: &[Cell]) -> Bank {
     let mut set: Bank = std::array::from_fn(|_| Vec::new());
     for (id, c) in cells.iter().enumerate() {
+        if c.warning.is_some() {
+            continue;
+        }
         let [i] = c.words.as_slice() else {
             continue;
         };
@@ -356,7 +359,8 @@ pub(super) fn check(gray: &GrayImage, page: &PageInput, cells: &[Cell]) -> Vec<P
             continue;
         };
         let text = a.text.as_str();
-        if c.proposal.is_some()
+        if c.warning.is_some()
+            || c.proposal.is_some()
             || text != b.text
             || !plain(text)
             || a.confidence.max(b.confidence) < 0.65
@@ -471,6 +475,7 @@ mod tests {
                     }
                 }
                 let mut cell = Cell {
+                    warning: None,
                     group: 0,
                     row,
                     col,
@@ -509,6 +514,12 @@ mod tests {
                 .examples,
             [[0, 0], [10, 0]]
         );
+        cells[20].warning = Some(super::super::Warning::RaisedDigit);
+        assert!(check(&gray, &page, &cells).is_empty());
+        cells[20].warning = None;
+        cells[10].warning = Some(super::super::Warning::FaintMark);
+        assert!(check(&gray, &page, &cells).is_empty());
+        cells[10].warning = None;
         cells[10].row = 0;
         assert!(check(&gray, &page, &cells).is_empty());
         cells[10].row = 1;

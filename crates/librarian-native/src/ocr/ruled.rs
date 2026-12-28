@@ -3,6 +3,7 @@
 //! address the unchanged first reading. A proposal needs human review.
 mod digits;
 mod grid;
+mod marks;
 mod strips;
 use anyhow::{Result, ensure};
 pub use digits::{GlyphMatch, Hold, PageMatch};
@@ -11,8 +12,19 @@ use librarian_core::layout::{Origin, PageInput};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+/// Pixel evidence that prevents a new reading. Never remove the mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Warning {
+    RaisedDigit,
+    FaintMark,
+    UnaccountedMark,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Cell {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<Warning>,
     pub group: usize,
     pub row: usize,
     pub col: usize,
@@ -117,6 +129,7 @@ pub fn locate(gray: &GrayImage, page: &PageInput) -> Result<Vec<Cell>> {
                 cols.insert(b.col);
             }
             part.push(Cell {
+                warning: None,
                 group,
                 row: b.row,
                 col: b.col,
@@ -149,6 +162,16 @@ fn prior(c: &Cell, page: &PageInput) -> String {
         .iter()
         .map(|&i| page.words[i].text.as_str())
         .collect()
+}
+
+// Check both the original (a possible training label) and a new
+// agreement. A box can cover punctuation that the text omits entirely.
+fn warning(gray: &GrayImage, c: &Cell, page: &PageInput) -> Option<Warning> {
+    let ink = c.ink?;
+    let bare = |s: &str| !s.is_empty() && s.bytes().all(|v| v.is_ascii_digit());
+    let digits = matches!(&c.readings[..], [a, b] if a.text == b.text && bare(&a.text))
+        || (!c.words.is_empty() && c.words.iter().all(|&i| bare(&page.words[i].text)));
+    marks::inspect(gray, c.rect, ink, digits)
 }
 
 fn eligible(c: &Cell, page: &PageInput, gray: &GrayImage) -> bool {
@@ -229,7 +252,9 @@ fn supported(c: &Cell, text: &str, cells: &[Cell], page: &PageInput) -> bool {
         if observed != pattern {
             return false;
         }
-        matches += 1;
+        // Preserve a contradictory pattern as a veto. A warned
+        // amount cannot supply one of the three affirmative votes.
+        matches += usize::from(other.warning.is_none());
     }
     matches >= 3
 }
@@ -238,7 +263,8 @@ fn propose(c: &Cell, cells: &[Cell], page: &PageInput) -> Option<String> {
     let [a, b] = c.readings.as_slice() else {
         return None;
     };
-    if a.text != b.text
+    if c.warning.is_some()
+        || a.text != b.text
         || !a.covered
         || !b.covered
         || a.confidence.min(b.confidence) < 0.65
@@ -273,6 +299,15 @@ fn propose(c: &Cell, cells: &[Cell], page: &PageInput) -> Option<String> {
 /// Review at most 256 occupied cells per page, prioritizing omissions.
 /// The two observations use the same engine and are correlated.
 pub fn review(gray: &GrayImage, page: &PageInput, language: &str) -> Result<Vec<Cell>> {
+    collect(gray, page, language, strips::Mode::Mixed)
+}
+
+fn collect(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+    mode: strips::Mode,
+) -> Result<Vec<Cell>> {
     let mut cells = locate(gray, page)?;
     let mut queue: Vec<_> = cells
         .iter()
@@ -282,17 +317,23 @@ pub fn review(gray: &GrayImage, page: &PageInput, language: &str) -> Result<Vec<
     queue.sort_by_key(|&i| !cells[i].words.is_empty());
     queue.truncate(256);
     for batch in queue.chunks(64) {
-        strips::read(gray, &mut cells, batch, language)?;
+        strips::read(gray, &mut cells, batch, language, mode)?;
         for &i in batch {
             cells[i].attempted = true;
-            cells[i].proposal = propose(&cells[i], &cells, page);
         }
+    }
+    // Finish all warnings before consulting any other row for support.
+    for c in &mut cells {
+        c.warning = warning(gray, c, page);
+    }
+    for i in queue {
+        cells[i].proposal = propose(&cells[i], &cells, page);
     }
     Ok(cells)
 }
 
 /// Add independent, page-local visual evidence for withheld rereads.
-/// The original cells, including all proposals and warnings, are unchanged.
+/// The two paths share the same pixel warnings. No original words change.
 /// Match indices address the returned cells. All matches need human review.
 pub fn review_with_digits(
     gray: &GrayImage,
@@ -300,6 +341,18 @@ pub fn review_with_digits(
     language: &str,
 ) -> Result<(Vec<Cell>, Vec<PageMatch>)> {
     let cells = review(gray, page, language)?;
+    let matches = digits::check(gray, page, &cells);
+    Ok((cells, matches))
+}
+
+/// Experimental comparison using separate thresholds for each crop.
+/// The sheet layout, OCR budget and warning rules match the default review.
+pub fn review_with_local_thresholds(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+) -> Result<(Vec<Cell>, Vec<PageMatch>)> {
+    let cells = collect(gray, page, language, strips::Mode::Local)?;
     let matches = digits::check(gray, page, &cells);
     Ok((cells, matches))
 }
@@ -367,6 +420,24 @@ mod tests {
             propose(&cells[target], &cells, &page).as_deref(),
             Some("1,278")
         );
+        let mut suspect = cells
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| *i != target && c.col == 1)
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+        while suspect.len() > 2 {
+            cells[suspect.pop().unwrap()].warning = Some(Warning::RaisedDigit);
+        }
+        assert!(propose(&cells[target], &cells, &page).is_none());
+        for c in &mut cells {
+            c.warning = None;
+        }
+        for warning in [Warning::RaisedDigit, Warning::FaintMark] {
+            cells[target].warning = Some(warning);
+            assert!(propose(&cells[target], &cells, &page).is_none());
+        }
+        cells[target].warning = None;
         cells[target].readings[1].covered = false;
         assert!(propose(&cells[target], &cells, &page).is_none());
         cells[0].readings = both("34,56");

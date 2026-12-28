@@ -27,10 +27,16 @@ struct Input {
 }
 
 fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let local = args
+        .last()
+        .is_some_and(|a| a.as_os_str() == "--local-thresholds");
+    if local {
+        args.pop();
+    }
     ensure!(
         (2..=3).contains(&args.len()),
-        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE]"
+        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE] [--local-thresholds]"
     );
     let language = match args.get(2) {
         Some(arg) => arg.to_str().context("Language must be UTF-8")?,
@@ -58,16 +64,22 @@ fn main() -> Result<()> {
         "Expected an opaque page"
     );
     let gray = image.into_luma8();
-    let (cells, page_matches) = ruled::review_with_digits(&gray, page, language)?;
-    serde_json::to_writer(
-        io::stdout().lock(),
-        &serde_json::json!({
-            "source_blake3": input.source_blake3,
-            "width": gray.width(),
-            "height": gray.height(),
-            "cells": cells,
-            "page_matches": page_matches,
-        }),
-    )?;
+    let read = if local {
+        ruled::review_with_local_thresholds
+    } else {
+        ruled::review_with_digits
+    };
+    let (cells, page_matches) = read(&gray, page, language)?;
+    let mut output = serde_json::json!({
+        "source_blake3": input.source_blake3,
+        "width": gray.width(),
+        "height": gray.height(),
+        "cells": cells,
+        "page_matches": page_matches,
+    });
+    if local {
+        output["local_thresholds"] = true.into();
+    }
+    serde_json::to_writer(io::stdout().lock(), &output)?;
     Ok(())
 }
