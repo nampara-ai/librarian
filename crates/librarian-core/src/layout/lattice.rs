@@ -408,9 +408,120 @@ fn open_ends(
     ]
 }
 
+/// The edges of cells that are shaded instead of ruled. A cell counts when it
+/// is one tile of a pattern: at least three tiles that touch side by side, one
+/// above the other, or as stripes with blank rows between them, or a band that
+/// ends at a drawn line of its own width. Most tiles must hold text.
+fn painted_edges(page: &PageInput) -> Vec<Rect> {
+    const APART: f32 = 4.0;
+    if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
+        return Vec::new();
+    }
+    let sheet = page.width * page.height;
+    let mut tiles: Vec<(Rect, u32)> = page
+        .fills
+        .iter()
+        .copied()
+        .zip(page.tones.iter().copied())
+        .filter(|(r, _)| r.finite() && r.w >= 6.0 && r.h >= 6.0 && r.area() < 0.5 * sheet)
+        .collect();
+    // Shading is often painted once for the cell and again for every line of
+    // text in it. Pieces of one colour are one surface.
+    tiles.sort_by(|a, b| b.0.area().total_cmp(&a.0.area()));
+    let mut whole: Vec<(Rect, u32)> = Vec::new();
+    for (rect, tone) in tiles {
+        let inside = whole.iter().any(|(r, t)| {
+            let frame = r.grow(1.0);
+            *t == tone
+                && frame.contains_point(rect.x, rect.y)
+                && frame.contains_point(rect.right(), rect.bottom())
+        });
+        if !inside {
+            whole.push((rect, tone));
+        }
+    }
+    let same_width =
+        |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
+    whole.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
+    let mut tiles: Vec<(Rect, u32)> = Vec::new();
+    for (rect, tone) in whole {
+        match tiles.iter_mut().rev().find(|(r, t)| {
+            *t == tone && same_width(r, &rect, 1.0) && (rect.y - r.bottom()).abs() <= 1.0
+        }) {
+            Some((r, _)) => *r = r.union(&rect),
+            None => tiles.push((rect, tone)),
+        }
+    }
+    let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
+    let painted = tiles.len();
+    let mut pairs = Vec::new();
+    for i in 0..painted {
+        for j in i + 1..painted {
+            let (a, b) = (tiles[i], tiles[j]);
+            let gap = b.y - a.bottom();
+            let beside = (a.right() - b.x).abs().min((b.right() - a.x).abs()) <= APART
+                && a.overlap_y(&b) >= 0.6 * a.h.min(b.h);
+            let stacked = (-1.5..=APART).contains(&gap) && a.overlap_x(&b) >= 0.6 * a.w.min(b.w);
+            if beside || stacked {
+                pairs.push((i, j));
+            } else if gap > APART && gap <= 1.6 * a.h.max(b.h) && same_width(&a, &b, 2.0) {
+                // Every second row is left white.
+                let blank = Rect::from_edges(a.x, a.bottom(), a.right(), b.y);
+                if !tiles[..painted]
+                    .iter()
+                    .any(|t| t.intersection_area(&blank) > 0.1 * blank.area())
+                {
+                    pairs.push((i, tiles.len()));
+                    pairs.push((tiles.len(), j));
+                    tiles.push(blank);
+                }
+            }
+        }
+    }
+    let mut parent: Vec<usize> = (0..tiles.len()).collect();
+    for (i, j) in pairs {
+        let (a, b) = (find(&mut parent, i), find(&mut parent, j));
+        parent[a] = b;
+    }
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for index in 0..tiles.len() {
+        let root = find(&mut parent, index);
+        groups.entry(root).or_default().push(index);
+    }
+    let holds = |r: &Rect| page.words.iter().any(|w| r.contains_center(&w.bbox));
+    let mut out = Vec::new();
+    for group in groups.values() {
+        let own: Vec<usize> = group.iter().copied().filter(|&i| i < painted).collect();
+        let pattern = group.len() >= 3
+            && 2 * own.iter().filter(|&&i| holds(&tiles[i])).count() >= own.len();
+        for &index in group {
+            let tile = tiles[index];
+            let framed = || {
+                holds(&tile)
+                    && page.rules.iter().any(|r| {
+                        r.h <= 1.5
+                            && same_width(r, &tile, SNAP)
+                            && (r.cy() - tile.y).abs().min((r.cy() - tile.bottom()).abs()) <= SNAP
+                    })
+            };
+            if pattern || framed() {
+                out.extend([
+                    Rect::new(tile.x, tile.y, tile.w, 0.0),
+                    Rect::new(tile.x, tile.bottom(), tile.w, 0.0),
+                    Rect::new(tile.x, tile.y, 0.0, tile.h),
+                    Rect::new(tile.right(), tile.y, 0.0, tile.h),
+                ]);
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
-    let (mut horizontal, h_breaks) = strokes(&page.rules, true);
-    let (mut vertical, v_breaks) = strokes(&page.rules, false);
+    let mut rules = page.rules.clone();
+    rules.extend(painted_edges(page));
+    let (mut horizontal, h_breaks) = strokes(&rules, true);
+    let (mut vertical, v_breaks) = strokes(&rules, false);
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
