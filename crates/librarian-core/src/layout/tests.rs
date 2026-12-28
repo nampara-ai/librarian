@@ -704,6 +704,54 @@ fn group_heading_preserves_adjacent_spans_in_an_open_grid() {
 }
 
 #[test]
+fn shaded_and_framed_cells_form_a_grid() {
+    let shape = |input: &PageInput| {
+        lattice::grids(input, &[])
+            .iter()
+            .map(|g| (g.rows, g.cols, g.solid))
+            .collect::<Vec<_>>()
+    };
+    let words: Vec<_> = (0..12)
+        .map(|i| {
+            word(
+                "Entry",
+                110. + 100. * (i % 3) as f32,
+                104. + 20. * (i / 3) as f32,
+                10.,
+            )
+        })
+        .collect();
+    let cell = |i: usize, space: f32| {
+        Rect::new(
+            100. + 100. * (i % 3) as f32,
+            100. + 20. * (i / 3) as f32,
+            100. - space,
+            20. - space,
+        )
+    };
+    // Cells painted in two colours in turn, without any line.
+    let mut input = page(1, words.clone());
+    for i in 0..12 {
+        input.fills.push(cell(i, 0.));
+        input.tones.push([0xdddddd, 0xeeeecc][(i % 3 + i / 3) % 2]);
+    }
+    assert_eq!(shape(&input), [(4, 3, true)]);
+    // White boxes cannot be seen on white paper.
+    input.tones.fill(0xffffff);
+    assert!(shape(&input).iter().all(|grid| !grid.2));
+    // A frame around every cell, with a space of three points between them.
+    let mut input = page(1, words);
+    for i in 0..12 {
+        let r = cell(i, 3.);
+        input.rules.push(Rect::new(r.x, r.y, r.w, 0.));
+        input.rules.push(Rect::new(r.x, r.bottom(), r.w, 0.));
+        input.rules.push(Rect::new(r.x, r.y, 0., r.h));
+        input.rules.push(Rect::new(r.right(), r.y, 0., r.h));
+    }
+    assert_eq!(shape(&input), [(4, 3, true)]);
+}
+
+#[test]
 fn a_group_can_take_two_separate_bands_on_one_line() {
     use super::finder::Sheet;
     use super::text::{Ctx, DocStats};

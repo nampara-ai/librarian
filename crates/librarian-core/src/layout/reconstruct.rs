@@ -4,6 +4,7 @@ use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
+use super::labels::Label;
 use super::lattice::grids;
 use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
@@ -38,6 +39,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         cells: Vec::new(),
         rows: 0,
         cols: 0,
+        chart: None,
         continues: false,
         tight: false,
         stacked: false,
@@ -211,7 +213,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
     e.rows = table.rows;
     e.cols = table.cols;
     e.confidence = table.confidence;
-    e.evidence = if table.modelled {
+    e.evidence = if table.modelled && table.words().any(|id| super::tags::celled(ctx.page, id)) {
+        Evidence::Declared
+    } else if table.modelled {
         Evidence::Model
     } else if table.ruled {
         Evidence::Ruling
@@ -403,23 +407,27 @@ fn plain(ctx: &Ctx, ids: &[u32]) -> String {
 fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
     let mut captions: Vec<(Rect, bool)> = Vec::new();
     for (index, word) in page.words.iter().enumerate() {
-        let label = word.text.trim_end_matches(['.', ':']).to_lowercase();
-        let figure = matches!(label.as_str(), "figure" | "fig" | "abbildung" | "abb");
-        let table = matches!(label.as_str(), "table" | "tabelle" | "tab");
-        if !(figure || table) || !available[index] {
+        let Some((label, rest)) = super::labels::label(&word.text) else {
+            continue;
+        };
+        if label == Label::Other || !available[index] {
             continue;
         }
-        let numbered = page
-            .words
-            .get(index + 1)
-            .is_some_and(|next| next.text.chars().next().is_some_and(|c| c.is_ascii_digit()));
+        let rest = rest.trim_start_matches(['.', ':']);
+        let numbered = if rest.is_empty() {
+            page.words
+                .get(index + 1)
+                .is_some_and(|next| super::labels::number(&next.text))
+        } else {
+            super::labels::number(rest)
+        };
         let starts_line = !page.words.iter().any(|other| {
             other.bbox.overlap_y(&word.bbox) > 0.5 * word.bbox.h
                 && other.bbox.right() <= word.bbox.x
                 && word.bbox.x - other.bbox.right() < 2.0 * word.size
         });
         if numbered && starts_line {
-            captions.push((word.bbox, figure));
+            captions.push((word.bbox, label == Label::Figure));
         }
     }
     captions
@@ -555,6 +563,34 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let mut atoms: Vec<Node> = Vec::new();
     let mut uncertain_tables: Vec<Rect> = Vec::new();
 
+    // 0. Charts whose data was read from the drawing.
+    let open: Vec<bool> = page
+        .words
+        .iter()
+        .zip(available.iter().zip(&taken))
+        .map(|(w, (&free, &taken))| {
+            free || (w.rotated
+                && !taken
+                && w.bbox.finite()
+                && visible.contains_center(&w.bbox)
+                && page.readable(w, ocr_layer))
+        })
+        .collect();
+    let drawn = super::charts::claim(ctx, &open);
+    for (at, chart) in drawn.iter().enumerate() {
+        for &id in chart.title.iter().chain(&chart.words) {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        atoms.push(Node::Chart(chart.whole(ctx), at));
+    }
+    // Rules, shades and shapes of a chart are not those of a table or a figure.
+    let charted = |r: &Rect| {
+        drawn
+            .iter()
+            .any(|d| d.rect.intersection_area(&r.grow(0.5)) > 0.5 * r.grow(0.5).area())
+    };
+
     // 1. Pictures: raster images first, since they bound what a grid can be.
     let mut figures: Vec<Rect> = Vec::new();
     let mut backgrounds: Vec<Rect> = Vec::new();
@@ -586,13 +622,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .iter()
             .filter(|line| {
                 let text = line.text(ctx);
-                let label = text
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .trim_end_matches('.')
-                    .to_ascii_lowercase();
-                matches!(label.as_str(), "figure" | "fig") && super::text::caption_like(&text)
+                let first = text.split_whitespace().next().unwrap_or("");
+                super::labels::label(first).is_some_and(|(label, _)| label == Label::Figure)
+                    && super::text::caption_like(&text)
             })
             .collect();
         for group in merge_rects(&recognized, 4.0 * ctx.stats.body) {
@@ -627,7 +659,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
     for region in merge_rects(&images, 1.0) {
-        if region.area() < 0.0015 * page_area {
+        if region.area() < 0.0015 * page_area || charted(&region) {
             continue;
         }
         if region.area() >= 0.6 * page_area
@@ -710,7 +742,25 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    for region in super::tags::tables(page) {
+        if let Some(table) = super::tables::shaped::declared(ctx, &region, &available) {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
+    let declared = table_boxes.len();
     for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
+        let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
+        if table_boxes
+            .iter()
+            .any(|t| t.intersection_area(&region.bbox) > smaller(t))
+        {
+            continue;
+        }
         if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
             for id in table.words() {
                 available[id as usize] = false;
@@ -725,10 +775,16 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         if table_boxes[..proposed]
             .iter()
             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+            // Rules that cut through a table the author declared frame the page.
+            || table_boxes[..declared].iter().any(|t| {
+                t.intersection_area(&grid.bbox) > 0.1 * t.area().min(grid.bbox.area())
+            })
+            || charted(&grid.bbox)
         {
             continue;
         }
         let mut check_occupancy = false;
+        let mut wider: Vec<usize> = Vec::new();
         let caption = figure_caption(&grid.bbox);
         if learned
             && caption != Some(true)
@@ -764,6 +820,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
             continue;
         }
+        let drawn = grid.solid && grid.rows >= 2 && grid.cols >= 2;
         if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
@@ -773,7 +830,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             // For one band between rules with a numbered table caption, let
             // framed() verify the header gaps and repeated row alignment.
             let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
-            if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
+            if !drawn && !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
                 // Multiline text in a drawn matrix can score as prose. Require
                 // two physical axes and enough occupied rows before trusting it.
                 if grid.rows_only
@@ -792,16 +849,19 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 inside[field] += 1;
             }
             let (mut gathered, mut covered) = (0, 0);
-            for (field, &inside) in fields.iter().zip(&inside) {
+            for (index, (field, &inside)) in fields.iter().zip(&inside).enumerate() {
                 if 2 * inside > held.len().min(field.words) {
                     gathered += field.words;
                     covered += inside;
+                    if inside < field.words {
+                        wider.push(index);
+                    }
                 }
             }
             if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
-            if gathered as f32 >= held.len() as f32 * WIDER {
+            if !drawn && gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
             // Short horizontal rules can frame a strip through several
@@ -863,9 +923,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         // Lines drawn over a picture annotate it; they are not a table.
-        if figures
-            .iter()
-            .any(|f| f.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area())
+        // A drawn grid with text in its cells lies on a background.
+        let printed = drawn
+            && 2 * grid
+                .cells
+                .iter()
+                .filter(|cell| {
+                    (0..total)
+                        .any(|i| available[i] && cell.rect.contains_center(&page.words[i].bbox))
+                })
+                .count()
+                > grid.cells.len();
+        if !printed
+            && figures
+                .iter()
+                .any(|f| f.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area())
         {
             continue;
         }
@@ -898,12 +970,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 !(learned
                     && table.crowded(ctx)
                     && fields.iter().any(|field| {
-                        field.bbox.intersection_area(&grid.bbox) > 0.8 * grid.bbox.area()
+                        field.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
                     }))
             })
         {
             split_columns(ctx, &mut table);
-            if finer(page, &table) {
+            if grid.stacked || finer(page, &table) {
                 split_rows(ctx, &mut table);
             }
             if let Some(mut body) = super::tables::paint::records(ctx, &table, &usable)
@@ -916,6 +988,29 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .any(|f| f.intersection_area(&body.bbox) > 0.0)
             {
                 super::tables::grouped::join(ctx, &mut table, &mut body, true);
+            }
+            if let Some(sheet) = &sheet
+                && grid.solid
+            {
+                let free = |id: u32| {
+                    let at = &page.words[id as usize].bbox;
+                    available[id as usize]
+                        && !grids.iter().enumerate().any(|(other, g)| {
+                            // One row of boxes is a row of this table, not a rival.
+                            other != index
+                                && (g.rows > 1 || g.cols == 1)
+                                && g.bbox.contains_center(at)
+                        })
+                };
+                let readings: Vec<_> = wider
+                    .iter()
+                    .flat_map(|&field| super::tables::open::from_field(ctx, sheet, &fields[field]))
+                    .collect();
+                super::tables::widen::widen(ctx, &mut table, &readings, &free);
+                super::tables::widen::crowned(ctx, &mut table, &free);
+                if super::tables::widen::partial(ctx, &table, &readings, &free) {
+                    continue;
+                }
             }
             for id in table.words() {
                 available[id as usize] = false;
@@ -962,7 +1057,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     super::tables::open::statements(ctx, sheet, field, &fields, &available)
                 });
             for table in tables {
-                if !table.words().all(|id| available[id as usize]) {
+                if !table.words().all(|id| available[id as usize])
+                    || super::tags::prose(page, table.words())
+                {
                     continue;
                 }
                 for id in table.words() {
@@ -997,6 +1094,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let shapes: Vec<Rect> = page
         .drawings
         .iter()
+        .filter(|d| !charted(d))
         .filter(|d| {
             d.area() < 0.02 * page_area
                 || (0..total)
@@ -1040,6 +1138,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         let bbox = region.bbox;
         if bbox.area() < 0.0015 * page_area
             || bbox.area() >= 0.6 * page_area
+            || charted(&bbox)
             || table_boxes
                 .iter()
                 .any(|t| t.intersection_area(&bbox) > 0.5 * bbox.area())
@@ -1180,6 +1279,34 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 elements.push(from_table(ctx, number, table, tally));
                 flows.push(flow as u32);
             }
+            Node::Chart(_, at) => {
+                let chart = &drawn[at];
+                let mut lines = vec![(Role::Caption, None, &chart.title)];
+                lines.push((Role::Picture, Some(chart.rect), &chart.words));
+                for (role, rect, words) in lines {
+                    if rect.is_none() && words.is_empty() {
+                        continue;
+                    }
+                    let composed = figure_text(ctx, words);
+                    tally.hyphens_kept += composed.hyphens_kept;
+                    tally.hyphens_removed += composed.hyphens_removed;
+                    let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+                    let area = union_all(words.iter().map(|id| ctx.word(*id).bbox));
+                    let mut e = element(number, role, rect.unwrap_or(area));
+                    e.text = composed.text;
+                    e.spans = composed.spans;
+                    e.font_size = super::geom::median(&mut sizes);
+                    e.words = words.clone();
+                    if role == Role::Picture {
+                        let data = super::charts::noted(ctx, chart);
+                        e.evidence = Evidence::Geometry;
+                        e.confidence = data.confidence;
+                        e.chart = Some(Box::new(data));
+                    }
+                    elements.push(e);
+                    flows.push(flow as u32);
+                }
+            }
             Node::Figure(rect, words) => {
                 let mut e = element(number, Role::Picture, rect);
                 let composed = figure_text(ctx, &words);
@@ -1225,7 +1352,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     );
     for draft in super::aside::blocks(ctx, &sideways) {
         let label = draft.bbox.grow(2.0 * draft.size);
-        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) {
+        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) || charted(&draft.bbox) {
             continue;
         }
         for &id in &draft.words {
@@ -2336,6 +2463,10 @@ pub fn observe(
             element.bbox = view(element.bbox);
             for cell in &mut element.cells {
                 cell.bbox = view(cell.bbox);
+            }
+            if let Some(chart) = &mut element.chart {
+                let r = element.bbox;
+                chart.frame = librarian_charts::Frame::new(r.x, r.y, r.right(), r.bottom());
             }
         }
         for (i, route) in routing.iter_mut().enumerate() {

@@ -19,15 +19,18 @@ mod refinement;
 mod residue;
 mod rows;
 mod scans;
+pub mod scene;
 mod shapes;
 mod sheets;
 mod spacing;
+mod standby;
 pub(crate) mod symbols;
 mod transcript;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
 pub(crate) use scans::read_page_from_ink;
+pub use standby::Standby;
 
 use crate::{
     hands::Stock,
@@ -37,8 +40,9 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
-    Rect, ScriptRun, Word,
+    Rect, ScriptRun, Tag, Word,
 };
+use librarian_tags::{Owner, Tagged};
 pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -292,9 +296,14 @@ pub(crate) fn raster_document(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
+    /// The pages whose words come from OCR.
+    Scanned,
     Routed,
     Every,
 }
+
+pub const UNLOADED: &str =
+    "The page structure models could not be loaded. Run `librarian engines install --structure`";
 
 pub struct Modelled {
     engines: PathBuf,
@@ -323,14 +332,27 @@ fn measured_tables(document: &Document, number: u32) -> Vec<Rect> {
 
 impl Modelled {
     pub fn load(engines: PathBuf, scope: Scope) -> Result<Self> {
-        let readers = Stock::default();
-        readers.put(Structure::load(&engines, inference::threads())?);
-        Ok(Self {
+        let modelled = Self::standby(engines, scope);
+        let first = Structure::load(&modelled.engines, inference::threads())?;
+        modelled.readers.put(first);
+        Ok(modelled)
+    }
+
+    /// The installed models, loaded for the first page that wants them.
+    pub fn find(engines: PathBuf, scope: Scope) -> Result<Self> {
+        for folder in crate::assets::STRUCTURE {
+            crate::assets::pinned(&engines, folder).context(UNLOADED)?;
+        }
+        Ok(Self::standby(engines, scope))
+    }
+
+    fn standby(engines: PathBuf, scope: Scope) -> Self {
+        Self {
             engines,
-            readers,
+            readers: Stock::default(),
             scope,
             vision: None,
-        })
+        }
     }
 
     pub fn consult(&mut self, vision: crate::ocr::Vision) {
@@ -376,12 +398,20 @@ impl Modelled {
     }
 
     fn wants(&self, page: &PageInput, document: &Document) -> bool {
-        self.scope == Scope::Every
-            || !page.images.is_empty()
-            || document
-                .elements
-                .iter()
-                .any(|e| e.page == page.number && e.role == layout::Role::Table)
+        match self.scope {
+            Scope::Every => true,
+            Scope::Scanned => {
+                let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
+                read.count() * 2 > page.words.len()
+            }
+            Scope::Routed => {
+                !page.images.is_empty()
+                    || document
+                        .elements
+                        .iter()
+                        .any(|e| e.page == page.number && e.role == layout::Role::Table)
+            }
+        }
     }
 
     fn read(
@@ -416,7 +446,7 @@ impl Modelled {
             || {
                 let threads = inference::threads();
                 let share = threads / inference::hands().clamp(1, count.max(1));
-                Structure::load(&self.engines, share)
+                Structure::load(&self.engines, share).context(UNLOADED)
             },
             |reader, (page, image, measured)| {
                 reader.read(&image, page, &measured)?;
@@ -499,14 +529,25 @@ pub fn parse_file(
     engines: Engines<'_>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
-    parse_file_with_routing(pdfium, path, engines, false, progress)
+    read_file(pdfium, path, engines, false, progress)
 }
 
-/// Selective OCR leaves small illustrations on text-rich sheets for review.
+/// As `parse_file`, with an engine that starts at the first picture it has to
+/// read. Selective OCR leaves small illustrations on text-rich sheets for review.
 pub fn parse_file_with_routing(
     pdfium: impl FnOnce() -> Result<Pdfium>,
     path: &Path,
-    engines: Engines<'_>,
+    engines: Engines<'_, Standby>,
+    selective: bool,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
+    read_file(pdfium, path, engines, selective, progress)
+}
+
+fn read_file<R: ReadRaster>(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_, R>,
     selective: bool,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
@@ -660,6 +701,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
+    let again = input.try_clone();
     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
@@ -684,13 +726,17 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+        let studio = pass != RasterPass::Legacy;
+        let tagged = again.ok().filter(|_| !studio);
+        let tagged = tagged.and_then(|file| Tagged::open(pdfium, file));
+        let mut mined = mine_pdf(&pdf, studio, tagged.as_ref())?;
         if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
         mined
     };
     let mut tilts: HashMap<usize, f32> = HashMap::new();
+    let counts: Vec<usize> = input.pages.iter().map(|page| page.words.len()).collect();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
@@ -822,6 +868,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
+    scene::again(&mut input.pages, &input.fonts, &counts);
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
@@ -1079,6 +1126,8 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    angle: f32,
+    ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
 }
 
@@ -1351,10 +1400,12 @@ struct Drawn {
     images: Vec<Rect>,
     rules: Vec<Rect>,
     fills: Vec<Rect>,
+    tones: Vec<u32>,
     drawings: Vec<Rect>,
     outlined: Vec<Rect>,
     tints: Vec<Rect>,
     paths: usize,
+    sketch: scene::Sketch,
 }
 
 fn tint(object: &PdfPageObject<'_>) -> bool {
@@ -1440,6 +1491,9 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
+                drawn
+                    .sketch
+                    .add(&object, path, filled, stroked, chain, display);
                 if rect.h <= 1.5 && rect.w >= 4.0 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
@@ -1518,6 +1572,13 @@ fn walk<'a>(
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);
+                    let [r, g, b] = object
+                        .fill_color()
+                        .ok()
+                        .and_then(scene::ink)
+                        .unwrap_or([255; 3])
+                        .map(u32::from);
+                    drawn.tones.push(r << 16 | g << 8 | b);
                     if tint(&object) {
                         drawn.tints.push(rect);
                     }
@@ -1974,7 +2035,12 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false)
+    mine_pdf(pdf, false, None)
+}
+
+/// The same with the shapes of every page, for work on the chart reader.
+pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
+    mine_with(pdf, false, None, scene::Hold::All)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2064,7 +2130,57 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
     }
 }
 
-fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+/// Put the author's structure tags on the words of a page. The tree is read
+/// from a second view of the page, so its characters must be the same ones.
+fn declared(
+    tagged: Option<&Tagged>,
+    index: u32,
+    chars: &PdfPageTextChars<'_>,
+    cells: &[spacing::Cell],
+    words: &mut [Word],
+) -> Vec<Tag> {
+    let Some(sheet) = tagged.and_then(|tagged| tagged.page(index)) else {
+        return Vec::new();
+    };
+    if words.len() != cells.len() {
+        return Vec::new();
+    }
+    let mut owners = Vec::with_capacity(words.len());
+    for cell in cells {
+        let Some((letter, owner)) = sheet.chars.get(cell.first) else {
+            return Vec::new();
+        };
+        let here = chars.get(cell.first).ok().and_then(|c| c.unicode_char());
+        if here.unwrap_or('\0') != *letter {
+            return Vec::new();
+        }
+        owners.push(match owner {
+            Owner::Node(node) => Some(*node),
+            Owner::Artifact | Owner::None => None,
+        });
+    }
+    for (word, owner) in words.iter_mut().zip(owners) {
+        word.tag = owner;
+    }
+    let tag = |node: librarian_tags::Node| Tag {
+        kind: node.kind,
+        parent: node.parent,
+        rowspan: node.rowspan,
+        colspan: node.colspan,
+    };
+    sheet.nodes.into_iter().map(tag).collect()
+}
+
+fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Result<DocumentInput> {
+    mine_with(pdf, studio, tagged, scene::Hold::default())
+}
+
+fn mine_with(
+    pdf: &PdfDocument<'_>,
+    studio: bool,
+    tagged: Option<&Tagged>,
+    mut hold: scene::Hold,
+) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
@@ -2146,6 +2262,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     origin: Origin::Native,
                     confidence: 1.0,
                     reread: false,
+                    tag: None,
+                    ink: p.ink,
+                    angle: p.angle,
                 });
             }
         };
@@ -2349,11 +2468,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     p.hyphen = soft;
                 }
                 None => {
-                    if !hidden
-                        && character
-                            .fill_color()
-                            .is_ok_and(|c| c.red().min(c.green()).min(c.blue()) >= 252)
-                    {
+                    let ink = character
+                        .fill_color()
+                        .ok()
+                        .map(|c| [c.red(), c.green(), c.blue()]);
+                    if !hidden && ink.is_some_and(|c| c.into_iter().all(|v| v >= 252)) {
                         pale.push(words.len());
                     }
                     let font = font_of(&character);
@@ -2382,6 +2501,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
+                        angle: if rotated { angle } else { 0.0 },
+                        ink,
                         runs: vec![(0, size, foot)],
                     });
                 }
@@ -2390,10 +2511,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         flush(&mut current, &mut words, line);
 
         check_pale_text(&page, width, height, &mut words, &pale);
+        let mut tags = Vec::new();
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
             }
+            tags = declared(tagged, index as u32, &chars, &cells, &mut words);
             spacing::mend(&mut words, &cells, |first| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
@@ -2466,6 +2589,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             }
         }
         let mut input = PageInput {
+            tags,
             regions: None,
             number: index as u32 + 1,
             pdf_to_view: Some(display.matrix()),
@@ -2479,8 +2603,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             overlays,
             rules: drawn.rules,
             fills: drawn.fills,
+            tones: drawn.tones,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
+            shapes: drawn.sketch.finish(studio),
+            charts: Vec::new(),
             residue: None,
             frames: added.fills,
             unopened: false,
@@ -2509,6 +2636,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 word.superscript_start = None;
             }
         }
+        scene::chart(&mut input, &fonts, &mut hold);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

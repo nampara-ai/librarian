@@ -1,0 +1,10 @@
+[package]
+name = "librarian-tags"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+pdfium-render.workspace = true

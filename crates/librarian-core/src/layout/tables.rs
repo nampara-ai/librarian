@@ -10,6 +10,7 @@ pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
 mod tracks;
+pub(super) mod widen;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
 use super::text::{Ctx, Line, lines_from};
@@ -263,9 +264,19 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
     if filled < 2 || cells.len() < 2 {
         return None;
     }
-    // A grid whose text sits in very few cells is chart scaffolding.
+    // A grid whose text sits in very few cells is chart scaffolding, unless
+    // that text names the rows or the columns: then it is a sheet to fill in.
     if cells.len() >= 12 && filled * 5 < cells.len() {
-        return None;
+        let named = |of: fn(&TableCell) -> u32, all: u32| {
+            (0..all).any(|line| {
+                let own: Vec<&TableCell> = cells.iter().filter(|c| of(c) == line).collect();
+                let named = own.iter().filter(|c| !c.words.is_empty()).count();
+                own.len() >= 3 && 5 * named >= 4 * own.len()
+            })
+        };
+        if grid.ambiguous || !(named(|c| c.row, grid.rows) || named(|c| c.col, grid.cols)) {
+            return None;
+        }
     }
     Some(TableNode {
         bbox: match extra_left {
@@ -292,7 +303,9 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     let mut table = ruled(ctx, grid, available, inside)?;
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
+    refine::unstack(ctx, &mut table);
     drop_empty_tracks(&mut table);
+    refine::join_signs(ctx, &mut table);
     if table.cols == 1 {
         let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();
         if written_across(lines_from(ctx, &words).iter(), table.bbox.w) {

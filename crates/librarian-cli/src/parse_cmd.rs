@@ -32,6 +32,8 @@ pub struct Request<'a> {
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
     pub selective: bool,
+    /// Read scans when an engine is installed. The choice of regions is the selective one.
+    pub automatic: bool,
     pub multilingual: bool,
     pub server: Option<&'a Path>,
     pub careful: Careful,
@@ -422,16 +424,23 @@ fn visual_runtimes(request: &Request<'_>) -> Result<BTreeMap<String, Option<Stri
         library.as_deref().map(runtime_digest).transpose()?,
     );
     let root = request.root.join("engines");
+    if request.automatic {
+        let scans = ["onnxruntime", "det", "rec"].iter();
+        for folder in scans.chain(assets::LANGUAGES).chain(assets::STRUCTURE) {
+            values.insert((*folder).into(), assets::pinned(&root, folder).ok());
+        }
+    }
     let mut add = |folder: &str, name: &str| -> Result<()> {
         let path = assets::locate(&root, folder, name).ok();
         let digest = path.as_deref().map(runtime_digest).transpose()?;
         values.insert(format!("{folder}/{name}"), digest);
         Ok(())
     };
-    if request.structure.is_some() || request.ocr.is_some() {
+    let read = request.ocr.is_some() && !request.automatic;
+    if request.structure.is_some() || read {
         add("onnxruntime", assets::runtime_name())?;
     }
-    if request.ocr.is_some() {
+    if read {
         for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
             add(folder, "inference.onnx")?;
             add(folder, "inference.yml")?;
@@ -470,6 +479,9 @@ fn work(
     ];
     if request.selective {
         settings.push("selective".into());
+    }
+    if request.automatic {
+        settings.push("automatic".into());
     }
     if request.multilingual {
         settings.push("multilingual".into());

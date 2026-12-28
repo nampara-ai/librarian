@@ -1,6 +1,7 @@
 //! Lines, document statistics and text composition.
 use super::bidi::{self, Kind};
 use super::geom::{median, quantile, union_all};
+use super::labels;
 use super::{Font, PageInput, Rect, Span, Word};
 use crate::lexicon::recognized;
 use std::collections::{HashMap, HashSet};
@@ -492,31 +493,26 @@ pub(crate) fn sentence_end(text: &str) -> bool {
 /// then a separator or a capitalised title. "Table 3 lists the pins" is prose.
 pub(crate) fn caption_like(text: &str) -> bool {
     let trimmed = text.trim_start();
-    let lower = trimmed.to_lowercase();
-    if ["source:", "sources:", "table:", "figure:"]
-        .iter()
-        .any(|p| lower.starts_with(p))
-    {
+    if labels::source(trimmed) {
         return true;
     }
-    let labels = [
-        "figure",
-        "fig.",
-        "fig",
-        "table",
-        "chart",
-        "exhibit",
-        "image",
-        "plate",
-        "scheme",
-        "listing",
-        "algorithm",
-    ];
-    let Some(label) = labels.iter().find(|l| lower.starts_with(**l)) else {
-        return false;
+    let first = trimmed.split_whitespace().next().unwrap_or_default();
+    let Some((_, glued)) = labels::label(first) else {
+        // Hungarian puts the number first: "3. táblázat".
+        let mut words = trimmed.split_whitespace();
+        return words.next().is_some_and(labels::number)
+            && words
+                .next()
+                .and_then(|word| labels::label(word))
+                .is_some_and(|(_, rest)| rest.starts_with(['.', ':']));
     };
-    let rest = &trimmed[label.len()..];
-    if !rest.starts_with(char::is_whitespace) {
+    if glued == ":" {
+        return true;
+    }
+    let rest = &trimmed[first.len() - glued.len()..];
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let apart = rest.starts_with(char::is_whitespace);
+    if !apart && first.is_ascii() {
         return false;
     }
     let rest = rest.trim_start();
@@ -524,10 +520,7 @@ pub(crate) fn caption_like(text: &str) -> bool {
         .chars()
         .take_while(|c| c.is_alphanumeric() || ".-–".contains(*c))
         .collect();
-    if number.is_empty()
-        || number.chars().count() > 7
-        || !number.chars().any(|c| c.is_ascii_digit())
-    {
+    if number.is_empty() || number.chars().count() > 7 || !labels::number(&number) {
         return false;
     }
     let after = &rest[number.len()..];
@@ -536,11 +529,12 @@ pub(crate) fn caption_like(text: &str) -> bool {
     }
     match after.chars().next() {
         Some(':' | '|' | '—') => true,
-        Some(c) if c.is_whitespace() => after
-            .trim_start()
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || "\"“(:—–-".contains(c)),
+        Some(c) if c.is_whitespace() => after.trim_start().chars().next().is_some_and(|c| {
+            c.is_uppercase()
+                || c.is_ascii_digit()
+                || c.is_alphabetic() && !c.is_lowercase()
+                || "\"“«„(:—–-".contains(c)
+        }),
         _ => false,
     }
 }

@@ -11,10 +11,12 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod charts;
 pub mod finder;
 mod geom;
 mod guide;
 mod judge;
+mod labels;
 mod lattice;
 mod marks;
 mod numbering;
@@ -23,6 +25,7 @@ mod reconstruct;
 mod regions;
 pub(crate) mod render;
 pub mod tables;
+pub mod tags;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -135,6 +138,15 @@ pub struct Word {
     pub origin: Origin,
     #[serde(default = "full_confidence")]
     pub confidence: f32,
+    /// Index into [`PageInput::tags`] of the innermost element that holds the word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<u32>,
+    /// Colour of the first glyph.
+    #[serde(skip)]
+    pub ink: Option<[u8; 3]>,
+    /// Text direction in degrees clockwise from upright.
+    #[serde(skip)]
+    pub angle: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -341,6 +353,19 @@ pub struct Overlays {
     pub items: Vec<PageOverlay>,
 }
 
+/// One element of a PDF structure tree. A parent comes before its children.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Tag {
+    /// Standard structure type, for example `P`, `H1`, `LI` or `TD`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rowspan: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub colspan: u32,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -360,6 +385,9 @@ pub struct PageInput {
     pub raster_regions: Vec<RasterRegion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regions: Option<Vec<ModelRegion>>,
+    /// Structure that the author of a tagged PDF declared for this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Tag>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list_markers: Vec<ListMarker>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -369,11 +397,21 @@ pub struct PageInput {
     /// Filled rectangles (cell shading, callout boxes).
     #[serde(default)]
     pub fills: Vec<Rect>,
+    /// The colour of each filled rectangle on white paper, `0xRRGGBB`, in the order of `fills`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tones: Vec<u32>,
     /// Bounds of vector artwork that is not a rule or a plain fill.
     #[serde(default)]
     pub drawings: Vec<Rect>,
     #[serde(skip)]
     pub outlined: Vec<Rect>,
+    /// Everything painted on the page, for the chart reader. `None` when the
+    /// page has no charts to look for or too many shapes.
+    #[serde(skip)]
+    pub shapes: Option<Vec<librarian_charts::Shape>>,
+    /// Charts read from the drawing, with word indices of this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<librarian_charts::Chart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residue: Option<Vec<Rect>>,
     #[serde(skip)]
@@ -664,8 +702,10 @@ pub enum Evidence {
     Layout,
     /// Lines drawn in the file (table grids).
     Ruling,
-    /// Declared by the author in the file's bookmarks.
+    /// Declared by the author in the file's bookmarks or structure tags.
     Declared,
+    /// Worked out from the drawing of a chart.
+    Geometry,
     Model,
 }
 
@@ -698,6 +738,9 @@ pub struct Element {
     pub rows: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cols: u32,
+    /// The data of a drawn chart. `text` keeps the printed words of the drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Box<librarian_charts::Chart>>,
     /// The element continues in the next body element (often across a page break).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues: bool,
@@ -867,6 +910,9 @@ impl Document {
             element.words.clear();
             for cell in &mut element.cells {
                 cell.words.clear();
+            }
+            if let Some(chart) = &mut element.chart {
+                chart.revise(Vec::clear);
             }
         }
         self

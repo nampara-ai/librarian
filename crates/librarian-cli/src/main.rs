@@ -334,16 +334,20 @@ enum Command {
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
-        /// Read pages that have no text with local OCR: the bundled engine when
-        /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// The bundled reader can recheck the script on later lines of a mixed scan.
-        /// Verify amounts and language changes against the original.
+        /// Read pictures of text with local OCR: the bundled engine when it is
+        /// installed, otherwise Tesseract. Pages without text of their own are
+        /// routed `review`. Verify amounts and language changes against the original.
+        /// `auto` is what happens without this option: scans and large regions
+        /// without text are read when an engine is installed, with the installed
+        /// page structure models on pages that come from OCR. The engine starts
+        /// only for a file that needs it. `off` reads no picture. `--ocr` alone
+        /// is `standard`, which also reads small illustrations.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
         /// doubtful lines with a local vision model, which is much slower.
-        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
-        ocr: Option<OcrEffort>,
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard", default_value = "auto", hide_default_value = true)]
+        ocr: OcrEffort,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
@@ -403,6 +407,8 @@ enum ConfigCommand {
 }
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
+    Auto,
+    Off,
     Selective,
     Multilingual,
     Standard,
@@ -615,12 +621,13 @@ async fn run(cli: Cli) -> Result<u8> {
                 recursive,
                 options,
                 words,
-                ocr: ocr.map(|_| language.as_str()),
-                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
-                multilingual: ocr == Some(OcrEffort::Multilingual),
+                ocr: (ocr != OcrEffort::Off).then_some(language.as_str()),
+                selective: matches!(ocr, OcrEffort::Selective | OcrEffort::Multilingual),
+                automatic: ocr == OcrEffort::Auto,
+                multilingual: ocr == OcrEffort::Multilingual,
                 server: llama_server.as_deref(),
                 careful: parse_cmd::Careful {
-                    lines: ocr == Some(OcrEffort::Careful),
+                    lines: ocr == OcrEffort::Careful,
                     tables: structure == Some(StructureScope::Careful),
                 },
                 structure: structure.map(|scope| match scope {

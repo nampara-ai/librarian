@@ -384,6 +384,7 @@ fn read(
                         origin: Origin::Ocr,
                         confidence: word.score,
                         reread: word.reread,
+                        tag: None,
                         ..Default::default()
                     };
                     if let Policy::Corroborate(Some(probe)) = policy {
@@ -505,6 +506,7 @@ fn read(
                     origin: Origin::Ocr,
                     confidence: word.score,
                     reread: word.reread,
+                    tag: None,
                     ..Default::default()
                 });
             }
