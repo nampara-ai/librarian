@@ -12,7 +12,7 @@ exe=$4
 pdfium=$5
 records=$6
 case "$study" in
-    fiscal|economic|hard|adverse|repeat|quarterly|interventions) scorer="$bench/arb_$study/score.py" ;;
+    fiscal|economic|hard|adverse|repeat|quarterly|interventions|beyond|lastmarks|close) scorer="$bench/arb_$study/score.py" ;;
     external|holdout|future|final|period|review|issuers|counter) scorer="$bench/forensic_$study/score.py" ;;
     blind|confirmation|safety|audit) scorer="$bench/forensics_$study/score.py" ;;
     signcheck) scorer="$bench/forensics_sign_check/score.py" ;;
@@ -38,7 +38,7 @@ out="$dest/$study"
 "$exe" --library "$dest/library" parse "$pdfs" --words --plain --furniture --jobs 2 --pdfium "$pdfium" --json --create-output -o "$layouts" > "$dest/parse.log"
 python -B "$here/run.py" "$layouts" "$pdfs" "$out" "$records" > "$out.json"
 case "$study" in
-    interventions|adverse|safety|audit|signcheck|blind|confirmation|counter)
+    lastmarks|interventions|adverse|safety|audit|signcheck|blind|confirmation|counter)
         for arm in native finance decision; do
             python -B "$scorer" "$root" "$layouts" "$out/$arm" > "$out/$arm.json"
         done ;;
@@ -50,9 +50,9 @@ case "$study" in
         python -B "$scorer" "$root" "${arms[@]}" > "$out/paired.json" ;;
 esac
 case "$study" in
-    repeat|fiscal|hard|final|review|issuers|future)
+    close|repeat|fiscal|hard|final|review|issuers|future)
         python -B "$here/company_pair.py" "$study" "$root" "$layouts" "$out" > "$out/transitions.json" ;;
-    economic|quarterly)
+    economic|quarterly|beyond)
         python -B "$bench/arb_$study/econ_pair.py" "$root" "${arms[@]}" > "$out/transitions.json" ;;
 esac
 identity > "$dest/end"

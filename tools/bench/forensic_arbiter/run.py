@@ -9,12 +9,15 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import continuity
 import election
 import evidence
+import folio
 import fragments
 import mirror
 import recheck
 import safety
+import strips
 
 bridge = evidence.bridge
 reader = bridge.reader
@@ -35,6 +38,9 @@ def pins(binary):
         election,
         safety,
         recheck,
+        folio,
+        strips,
+        continuity,
         fragments,
         mirror,
         evidence,

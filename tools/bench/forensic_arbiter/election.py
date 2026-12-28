@@ -4,9 +4,12 @@ from collections import defaultdict
 from decimal import Decimal
 from itertools import pairwise
 
+import continuity
+import folio
 import fragments
 import mirror
 import recheck
+import strips
 from evidence import boxes, bridge, p, period_paths, positions
 from safety import check_rows, marker_proof, prior_holds
 
@@ -330,7 +333,7 @@ def compatible(old, new, lookup, which, hidden):
 
 def choose(page, base, native, stats):
     if (
-        not native
+        not (base or native)
         or len(page["words"]) > p.MAX_WORDS
         or len(page["rules"]) > p.MAX_WORDS
         or len(native) > 128
@@ -340,6 +343,12 @@ def choose(page, base, native, stats):
     lookup = {w.i: w for row in ls for w in row}
     current = base[:]
     changed = False
+    for idx, earlier in enumerate(current):
+        recovered = folio.recover(page, earlier, ls, which, lookup)
+        if recovered:
+            current[idx] = recovered
+            stats["margin_sequence"] += 1
+            changed = True
     for n in fragments.sections(native, lookup):
         item = proposal(page, n, ls, which, lookup, stats)
         if not item:
@@ -380,6 +389,13 @@ def choose(page, base, native, stats):
         changed = True
         stats[item["election"]["route"]] += 1
     current, restored = fragments.annual(page, current, native, ls, which, lookup, stats)
+    if len(current) == 1:
+        verified = continuity.annual(
+            current[0], ls, which, lookup, bridge.rulings.rail_index(page), stats, page["rules"]
+        )
+        if verified:
+            current = [verified]
+            changed = True
     return current, changed or restored
 
 
@@ -401,6 +417,8 @@ def decide(doc, native, base, stats):
         modified |= changed
         new[i], adjusted = recheck.audit(page, new[i], stats)
         modified |= adjusted
+        new[i], checked = strips.audit(page, new[i], stats)
+        modified |= checked
     if not modified:
         return base
     # Preserve the input artifact for independent comparison. Recompute

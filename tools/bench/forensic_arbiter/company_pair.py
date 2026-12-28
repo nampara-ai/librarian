@@ -15,7 +15,7 @@ from pathlib import Path
 
 ARMS = ("finance", "native", "decision")
 STUDIES = {k: "forensic_" + k for k in ("final", "review", "issuers", "future")}
-STUDIES.update(fiscal="arb_fiscal", hard="arb_hard", repeat="arb_repeat")
+STUDIES.update(fiscal="arb_fiscal", hard="arb_hard", repeat="arb_repeat", close="arb_close")
 
 
 def scorer(study):
