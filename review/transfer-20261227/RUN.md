@@ -72,3 +72,15 @@ python3 "$E/audit_papers.py"
 The last command requires the included paper annotations and papers/scopes.json. That file is a list parallel to the paper pages. Each entry has ranges containing the exclusive end row, minimum and maximum normalized vertical table center, and optional errata containing zero-based row and value column, original and corrected value. These annotations were made after observing failures. The script reports the original check, the corrected key alone and the manually constrained table region. No information from it enters the parser.
 
 The tested PDFium shared library SHA-256 was 7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9. Local source builds used project codegen units 32 for 9c409af and 8 for the Unicode change. Production validation should build both normally from the same toolchain. The 894abf5 layout replay reproduced the primary associations of that executable on these targets. Receipt memory is a host process reading, not a combined process tree.
+
+## Quick Unicode regression
+
+Run this test with the candidate binary from a writable directory. It is independent of the uploaded papers. It needs Python 3.12, ReportLab, Poppler pdftotext, PDFium and three fonts. The test searches /usr/share/fonts for DejaVuSerif.ttf, NotoSansMath-Regular.ttf and NotoSansSymbols-Regular.ttf. Pass --fonts to select a different font directory.
+
+```sh
+python3 "$E/unicode_gate.py" "$WORK/bin/fixed" --pdfium "$PDFIUM"
+```
+
+An exit status of 0 requires the native words and Markdown to agree with the entire expected character sequence. It also requires each printed amount and glyph sequence to occupy the correct physical row in the layout. The fourth PDF uses deliberately malformed Unicode maps for adjacent characters in different ink boxes, lone surrogate halves and reversed units. These must stay unresolved and the amounts must survive.
+
+For a negative control, run the same command on bin/9c409af. That binary returns 1 and reports its losses. The test creates independent temporary inputs for each run. Font or source validation errors stop execution. The additional eight file attempts are recorded separately from the original 54 batches.

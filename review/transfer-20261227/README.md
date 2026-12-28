@@ -76,3 +76,9 @@ For the six image-only derivatives from two sources per cohort, Selective and Se
 ### Next acceptance decision
 
 Keep the reconstruction bundle with a detached-period check. Keep the glyph correction isolated for native integration testing. Test the financial heuristics again with independent publishing systems and the exported records as the primary outcome. Run a fresh evaluation after any change to the routing rules. Preserve the original page, region and header coordinates at handoff. A consumer should be able to verify each proposed value in its printed context.
+
+## Follow-up after branch review
+
+The [Unicode regression](unicode_gate.py) exercises three more fonts, adjacent and repeated symbols, and independent numeric row anchors. In the [original build](results/gate-9c409af.json) none of the 180 supplementary symbols survived. The [candidate](results/gate-fixed.json) preserved all 180 in sequence in both native words and Markdown. All 36 numeric anchors and glyph groups stayed on the correct physical rows. The test also verifies that six deliberately malformed code units still require review. It uses a separate seed and three fonts absent from the initial glyph control.
+
+At the time of the review, the Studio second-reading branch at 37bee72 and financial records at 42f45c2 each merged cleanly in Git's in-memory merge simulation. The three other parser lines at 50445e7, ac17a93 and 170a368 conflicted on exactly the same paths against both a95de6b and this branch. This is a source-level integration check. Rerun the glyph and source-position checks when incorporating any font recovery or table adjudication work.

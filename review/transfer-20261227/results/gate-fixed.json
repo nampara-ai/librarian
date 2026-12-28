@@ -1,0 +1,36 @@
+{
+  "binary_sha256": "874c4d0bd548993dde9abfcf12a633affb069c517f421bbdaf7a987b3b1ba217",
+  "seed": 8430217,
+  "cases": {
+    "DejaVuSerif": {
+      "expected": 60,
+      "matched_occurrences": 60,
+      "native_sequence": true,
+      "markdown_sequence": true,
+      "matched_rows": 12,
+      "passed": true
+    },
+    "NotoSansMath-Regular": {
+      "expected": 60,
+      "matched_occurrences": 60,
+      "native_sequence": true,
+      "markdown_sequence": true,
+      "matched_rows": 12,
+      "passed": true
+    },
+    "NotoSansSymbols-Regular": {
+      "expected": 60,
+      "matched_occurrences": 60,
+      "native_sequence": true,
+      "markdown_sequence": true,
+      "matched_rows": 12,
+      "passed": true
+    },
+    "malformed": {
+      "unexpected_supplementary": 0,
+      "held_units": 6,
+      "passed": true
+    }
+  },
+  "passed": true
+}
