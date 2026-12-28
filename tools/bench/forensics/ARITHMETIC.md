@@ -1,0 +1,19 @@
+# Printed arithmetic diagnostics
+
+The research reader passes one projection to `arithmetic.check(table)`. A projection has ordered column paths and labeled rows. Each row has normalized signed decimal strings retaining the printed fractional length, with null for missing values. Optional formats identify amounts, currency symbols and percentages. The reader retains source word IDs in the projection. Each output event locates the target then every operand by zero-based row and column. Resolve the addresses against that exact projection. The check never edits a reading or authorizes posting.
+
+## Scope and evidence
+
+The checker forms hypotheses from explicit labels before examining values. A total closes the current contiguous run of at least two terms. Empty labels and prior aggregates bound a run. Opening and closing balance labels delimit a signed rollforward. The same rules operate down a column and across sibling columns with a common header parent. Named balance-sheet checks compare assets to liabilities plus equity and to a combined liabilities-and-equity line. They require unique recognized labels. The English vocabulary is intentionally narrow. There is no subset search.
+
+All operands are signed fixed-point integers with a spare place for half units. The input limit is 38 whole digits and 18 decimal places. Residual equals the sum of displayed operands minus the displayed target. The rounding bound adds half of each printed least-significant unit, including the target. A nonzero residual inside or on that bound yields an ambiguous result. The test assumes nearest rounding. Missing values, unrecognized numbers, duplicate or empty owners, rate markers, explicit percent formats and incompatible recognized scales or currencies also produce abstentions. The text checks cover a limited vocabulary. Hidden units and omitted qualifiers can still invalidate an equation.
+
+A match records equality of displayed numbers. A generic equality requires at least two nonzero operands and a nonzero target. For a generic conflict, withhold the tested lane and require a strict majority of the eligible remaining lanes to match exactly. A lane is a parallel row or column in this group. Summary labels and closing balances provide no votes. Equal numeric operand vectors count once toward support. Each operand position must have nonzero exposure in at least one witness. The event includes a supporting target address where available. The named identities derive their relationship directly from the labels. They require no companion period. Every relationship assumes the same reporting scope.
+
+A compatible pair of conflicting row and column equations can share a diagnostic intersection. The code adjusts the residual sign for the target's negative coefficient and requires a unique compatible counterpart in each direction. Other cells may be responsible. A lone intersection gives a reviewer a starting point.
+
+Missing hypotheses return an empty list. The limits are 100,000 rectangular positions, 100,000 equation addresses, 64 components per header path and 4,096 characters per label, path or combined title and unit. A limit breach or ragged matrix returns one ambiguous scope event. Partial results are discarded.
+
+## Development controls
+
+Run `python -B tools/bench/forensics/test_arithmetic.py` from the repository root. Six development tests exercise exact arithmetic, sparse input, abstention, rounding, units, duplicate evidence, grouped rollforwards and cross-footing. Both signs of a one-unit change at each of nine positions yielded two intersecting conflicts at the altered cell in all 18 trials. Four coordinated offsetting changes preserved all six equations. A separate control with two excluded lines that cancel in one period produced a false alarm in the next. These failure cases illustrate the need for independent source and scope checks. The tests use invented inputs and make no claim about publisher accuracy.
