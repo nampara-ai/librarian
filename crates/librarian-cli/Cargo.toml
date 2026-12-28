@@ -45,6 +45,7 @@ tempfile.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rustix = { version = "1", features = ["event", "fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
