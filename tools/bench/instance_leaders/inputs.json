@@ -1,0 +1,71 @@
+{
+  "label_lock": "8dd97a6138c8723b5795d5ddcf5e1cf9639540640dc51e258ad898f0772155a1",
+  "lock": "4d6633b4a1c014112f2947c9441b3b27ffb662a90d2780c7e87b5d44497aaf5a",
+  "sources": {
+    "w000": {
+      "cuts": [
+        319.2,
+        398.1,
+        479.9
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 83,
+      "sha256": "7ba556e30fb615c6f772d2c0c7a6d0049fd096c7a4d3d909eb5c60b791ed9df3",
+      "url": "https://s1.q4cdn.com/751481880/files/doc_financials/2025/q4/2025_Form-10-K.pdf",
+      "y": [
+        111,
+        688
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w001": {
+      "cuts": [
+        352.1,
+        412.8,
+        474.1
+      ],
+      "file": "f03.pdf",
+      "joins": {},
+      "page": 173,
+      "sha256": "c9430a6d0950daa4c772abb234c73b71f8934cf44869b9fa7fea3cac1b62c358",
+      "url": "https://s206.q4cdn.com/953769211/files/doc_financials/2025/ar/2025-Annual-Report-Texas-Roadhouse.pdf",
+      "y": [
+        147,
+        521
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "w002": {
+      "cuts": [
+        386,
+        450.2,
+        512.5
+      ],
+      "file": "f04.pdf",
+      "joins": {
+        "28": 2
+      },
+      "page": 62,
+      "sha256": "6f07e94338022ad962ed9816df4e3781f56fad72ffae5abe91bc4bf0da3a61eb",
+      "url": "https://s204.q4cdn.com/176394273/files/doc_financials/2025/ar/2025_Annual_Report_DIGITAL-01282026.pdf",
+      "y": [
+        73,
+        590
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}

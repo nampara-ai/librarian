@@ -1,0 +1,51 @@
+{
+  "pages": {
+    "w000": {
+      "absences": 2,
+      "at_repeated_name": 18,
+      "dots_ge_10": 28,
+      "dots_ge_20": 27,
+      "dots_ge_3": 31,
+      "dots_ge_6": 30,
+      "on_leaders_ge_6": 88,
+      "rows": 32,
+      "same_caption_year_value": 6,
+      "targets": 94
+    },
+    "w001": {
+      "at_repeated_name": 12,
+      "dots_ge_10": 24,
+      "dots_ge_20": 22,
+      "dots_ge_3": 25,
+      "dots_ge_6": 24,
+      "on_leaders_ge_6": 72,
+      "rows": 25,
+      "same_caption_year_value": 0,
+      "targets": 75
+    },
+    "w002": {
+      "absences": 3,
+      "at_repeated_name": 12,
+      "dots_ge_10": 35,
+      "dots_ge_20": 35,
+      "dots_ge_3": 35,
+      "dots_ge_6": 35,
+      "on_leaders_ge_6": 102,
+      "rows": 35,
+      "same_caption_year_value": 0,
+      "targets": 102
+    }
+  },
+  "total": {
+    "absences": 5,
+    "at_repeated_name": 42,
+    "dots_ge_10": 87,
+    "dots_ge_20": 84,
+    "dots_ge_3": 91,
+    "dots_ge_6": 89,
+    "on_leaders_ge_6": 262,
+    "rows": 92,
+    "same_caption_year_value": 6,
+    "targets": 271
+  }
+}
