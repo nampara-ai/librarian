@@ -1,5 +1,9 @@
 //! What the font program embedded in a PDF file says about its own glyphs.
-use super::{super::outlines::Outlines, cambria, signs, sketch::Sketch};
+use super::{
+    super::{outlines::Outlines, symbols},
+    cambria, signs,
+    sketch::Sketch,
+};
 use std::{collections::HashMap, ops::Range, sync::LazyLock};
 use ttf_parser::{GlyphId, OutlineBuilder};
 use unicode_normalization::UnicodeNormalization;
@@ -138,7 +142,8 @@ fn table(data: &[u8], face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
     let tables = tables.flat_map(|cmap| cmap.subtables.into_iter());
     for table in tables.filter(|t| t.is_unicode()) {
         table.codepoints(|code| {
-            let Some(c) = char::from_u32(code).filter(|c| usable(*c)) else {
+            let sound = |c: &char| usable(*c) || symbols::thai(*c).is_some();
+            let Some(c) = char::from_u32(code).filter(sound) else {
                 return;
             };
             if let Some(GlyphId(id)) = table.glyph_index(code) {
@@ -148,6 +153,17 @@ fn table(data: &[u8], face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
                 }
             }
         });
+    }
+    // Icons have the same private codes.
+    let thai = found
+        .values()
+        .flatten()
+        .any(|c| ('\u{e01}'..='\u{e5b}').contains(c));
+    for known in found.values_mut() {
+        known.retain(|c| thai || symbols::thai(*c).is_none());
+        for c in known.iter_mut() {
+            *c = symbols::thai(*c).unwrap_or(*c);
+        }
     }
     found
 }

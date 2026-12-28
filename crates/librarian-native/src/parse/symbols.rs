@@ -283,8 +283,18 @@ fn adobe(c: char) -> Option<char> {
     }
 }
 
+/// Thai fonts of Windows keep their raised and shifted marks, and two letters without
+/// their foot, at private codes.
+pub(crate) fn thai(c: char) -> Option<char> {
+    const SHIFTED: &str = "\u{e10}\u{e34}\u{e35}\u{e36}\u{e37}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e0d}\u{e31}\u{e4d}\u{e47}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e38}\u{e39}\u{e3a}";
+    let place = u32::from(c).checked_sub(0xf700)?;
+    SHIFTED.chars().nth(place as usize)
+}
+
 pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
-    adobe(c).or_else(|| Set::of(font)?.read(c))
+    let set = Set::of(font);
+    let icons = set == Some(Set::Icons);
+    adobe(c).filter(|_| !icons).or_else(|| set?.read(c))
 }
 
 /// Word processors draw the hollow bullet of a list as the letter `o` of a
@@ -321,6 +331,10 @@ mod tests {
             assert_eq!(decoded("Times", code), Some(c));
         }
         assert_eq!(decoded("Times", '\u{f700}'), None);
+        assert_ne!(decoded("FontAwesome5Free-Solid", '\u{f6d9}'), Some('©'));
+        assert_eq!(super::thai('\u{f70a}'), Some('\u{e48}'));
+        assert_eq!(super::thai('\u{f71a}'), Some('\u{e3a}'));
+        assert_eq!(super::thai('\u{f71b}'), None);
     }
 
     use super::{Font, SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, Word, decoded, letter_bullets};
