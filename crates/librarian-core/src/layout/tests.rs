@@ -334,6 +334,56 @@ fn ranked_regions_hold_whole_lines_and_lead_the_reading() {
     );
 }
 
+/// The model may rank the regions of a column out of place. A column is read
+/// downwards all the same, and a numbered line in the margin is the heading of
+/// the clause beside it.
+#[test]
+fn a_column_is_read_downwards_with_the_side_headings_before_their_clauses() {
+    let mut words = Vec::new();
+    let mut regions = Vec::new();
+    let mut region = |kind, x: f32, y: f32, w: f32, order| {
+        regions.push(ModelRegion {
+            kind,
+            bbox: Rect::new(x, y - 12.0, w, 16.0),
+            score: 0.9,
+            order: Some(order),
+            also: vec![Rival {
+                kind: RegionKind::SectionHeader,
+                score: 0.2,
+            }],
+            table: None,
+        });
+    };
+    for (at, (clause, order)) in [("16.", 5), ("17.", 3), ("18.", 4)].into_iter().enumerate() {
+        let y = 100.0 + 60.0 * at as f32;
+        line(&mut words, &[clause, "Payment"], 80.0, y, 10.0);
+        region(RegionKind::Aside, 78.0, y, 80.0, at as u32);
+        let text = ["In", clause, "the", "buyer", "shall", "pay", "in", "full"];
+        line(&mut words, &text, 200.0, y, 10.0);
+        region(RegionKind::Text, 198.0, y, 320.0, order);
+    }
+    let mut sheet = page(1, words);
+    sheet.regions = Some(regions);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let read: Vec<(Role, &str)> = document
+        .elements
+        .iter()
+        .map(|e| (e.role, &e.text[..6]))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Role::Heading, "16. Pa"),
+            (Role::Paragraph, "In 16."),
+            (Role::Heading, "17. Pa"),
+            (Role::Paragraph, "In 17."),
+            (Role::Heading, "18. Pa"),
+            (Role::Paragraph, "In 18."),
+        ]
+    );
+}
+
 /// A page header in large type that the model half takes for a title is one,
 /// but not a line that runs on over the pages.
 #[test]

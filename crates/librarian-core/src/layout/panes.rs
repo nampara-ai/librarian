@@ -27,12 +27,18 @@ pub(super) fn ordered(page: &PageInput) -> bool {
 /// parts of it side by side. The parts divide the block if there are several of
 /// them, they fill at least half of it and the model is about as sure of them.
 /// Otherwise the block stands and the parts do not.
+///
+/// A text that takes up most of the page is the page itself: the model says so
+/// of pages that it cannot read. The measured segmentation divides them.
 fn settled(page: &PageInput) -> Vec<&ModelRegion> {
+    const PAGE: f32 = 0.6;
+    let sheet = page.width * page.height;
     let regions: Vec<&ModelRegion> = page
         .regions
         .iter()
         .flatten()
         .filter(|region| region.order.is_some() && !region.tabular() && region.bbox.finite())
+        .filter(|region| region.kind != RegionKind::Text || region.bbox.area() < PAGE * sheet)
         .collect();
     let within = |inner: &ModelRegion, outer: &ModelRegion| {
         !inner.kind.pictorial()
@@ -306,9 +312,81 @@ pub(super) fn arrange(
             }
         })
         .collect();
-    let mut placed: Vec<(u32, Node)> = keys.into_iter().zip(nodes).collect();
-    placed.sort_by_key(|(key, _)| *key);
-    placed.into_iter().map(|(_, node)| node).collect()
+    let beside: Vec<bool> = nodes
+        .iter()
+        .map(|node| match node {
+            Node::Pane(at, _) => {
+                panes[*at].kind == RegionKind::Aside && panes[*at].role(ctx).is_none()
+            }
+            _ => false,
+        })
+        .collect();
+    let mut nodes: Vec<Option<Node>> = nodes.into_iter().map(Some).collect();
+    downward(&boxes, &keys, &beside)
+        .into_iter()
+        .filter_map(|at| nodes[at].take())
+        .collect()
+}
+
+/// The reading order by the ranks of the parts, except that a column is read
+/// downwards and a note in the margin is read just before the text beside it.
+fn downward(boxes: &[Rect], keys: &[u32], beside: &[bool]) -> Vec<usize> {
+    let count = boxes.len();
+    let column = |a: &Rect, b: &Rect| a.overlap_x(b) > 0.8 * a.w.min(b.w);
+    let over = |a: &Rect, b: &Rect| a.cy() < b.cy() && a.overlap_y(b) < 0.2 * a.h.min(b.h);
+    // What is read after a part, and how many parts it waits for itself.
+    let mut then: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut waits: Vec<usize> = vec![0; count];
+    let mut link = |first: usize, second: usize| {
+        then[first].push(second);
+        waits[second] += 1;
+    };
+    for first in 0..count {
+        for second in 0..count {
+            let (a, b) = (&boxes[first], &boxes[second]);
+            if column(a, b) && over(a, b) {
+                link(first, second);
+            }
+        }
+    }
+    let mut keys = keys.to_vec();
+    for at in (0..count).filter(|&at| beside[at]) {
+        let note = boxes[at];
+        let gap = |other: usize| {
+            let near = &boxes[other];
+            (near.x - note.right()).max(note.x - near.right())
+        };
+        let Some(text) = (0..count)
+            .filter(|&other| !beside[other] && gap(other) >= 0.0)
+            .filter(|&other| {
+                let spot = note.y + 0.5 * note.h.min(boxes[other].h);
+                boxes[other].y <= spot && spot <= boxes[other].bottom()
+            })
+            .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+        else {
+            continue;
+        };
+        for other in 0..count {
+            let above = column(&boxes[other], &boxes[text]) && over(&boxes[other], &note);
+            if other != at && other != text && above {
+                link(other, at);
+            }
+        }
+        link(at, text);
+        keys[at] = keys[text];
+    }
+    let mut left: Vec<usize> = (0..count).collect();
+    left.sort_by_key(|&at| keys[at]);
+    let mut order = Vec::with_capacity(count);
+    while !left.is_empty() {
+        let ready = left.iter().position(|&at| waits[at] == 0).unwrap_or(0);
+        let next = left.remove(ready);
+        for &later in &then[next] {
+            waits[later] = waits[later].saturating_sub(1);
+        }
+        order.push(next);
+    }
+    order
 }
 
 fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
