@@ -172,6 +172,8 @@ pub struct Cipher {
     page: Vec<Option<(usize, u32)>>,
     /// The characters of the page that stand in a font of pictures.
     pictures: HashMap<usize, Set>,
+    /// What was found of glyphs that could be bullets.
+    bullets: std::cell::RefCell<HashMap<(usize, u32), Option<char>>>,
     /// The font that was looked up last.
     open: Option<usize>,
 }
@@ -549,7 +551,25 @@ impl Cipher {
     /// The picture or the Greek letter that a font such as Wingdings draws for a
     /// character of the file.
     pub fn picture(&self, index: usize, c: char) -> Option<char> {
-        self.pictures.get(&index)?.read(c)
+        let read = self.pictures.get(&index).and_then(|set| set.read(c));
+        let unknown = read.unwrap_or(c);
+        let bullet =
+            (astray(unknown) || super::symbols::private(unknown)).then(|| self.bullet(index));
+        bullet.flatten().or(read)
+    }
+
+    /// The bullet that a glyph is by its outline.
+    fn bullet(&self, index: usize) -> Option<char> {
+        let (face, id) = (*self.page.get(index)?)?;
+        let mut known = self.bullets.borrow_mut();
+        *known.entry((face, id)).or_insert_with(|| {
+            let face = &self.faces[face];
+            let [place] = face.sightings.get(id as usize)?.places[..] else {
+                return None;
+            };
+            let cage = face.program.as_ref()?.glyph(place)?.cage;
+            sketches(&face.data, &[place]).pop()??.bullet(cage)
+        })
     }
 
     /// The text of a drawn character, where the font is known to say better.
