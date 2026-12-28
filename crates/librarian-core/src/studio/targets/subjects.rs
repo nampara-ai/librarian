@@ -5,7 +5,7 @@ use super::{
     Block, Check, Layer, PageInput, PhraseProbe, ProbeKind, RasterStatus, Rect, Role, SourceMap,
     embedded, placed,
 };
-use crate::layout::Exclusion;
+use crate::layout::{Exclusion, Origin};
 use std::collections::{BTreeMap, HashMap};
 
 const MAX_WORD: usize = 32;
@@ -41,12 +41,7 @@ fn region(page: &PageInput, b: &Block, slot: u32) -> Option<Rect> {
             .text
             .strip_prefix(&w.text)?
             .starts_with(char::is_whitespace)
-        || !b
-            .element
-            .text
-            .rsplit_once(char::is_whitespace)?
-            .1
-            .contains(|c: char| c.is_ascii_digit())
+        || !crate::studio::index::separated_locator(&b.element.text)
         || page.images.len() > 32
         || page.raster_regions.len() > 1024
         || !page.images.iter().any(|img| {
@@ -194,11 +189,21 @@ impl SubjectWords {
             else {
                 continue;
             };
-            for id in &e.words {
+            // Reconstruct the visible words. A fragment on either side of
+            // a joined line or a drop capital is not independent evidence.
+            let Some(spans) = crate::studio::clean::ranges(map, b) else {
+                continue;
+            };
+            for (i, id) in e.words.iter().enumerate() {
+                let span = &spans[i];
                 let Some(w) = p.words.get(*id as usize) else {
                     continue;
                 };
                 if w.excluded.is_some()
+                    || w.origin == Origin::Model
+                    || e.text.get(span.clone()) != Some(w.text.as_str())
+                    || (i > 0 && !spans[i - 1].is_empty() && spans[i - 1].end == span.start)
+                    || spans.get(i + 1).is_some_and(|next| span.end == next.start)
                     || w.rotated
                     || w.leftward
                     || w.quarter_turns != 0
@@ -234,10 +239,10 @@ impl SubjectWords {
         if !damaged(damaged_word)
             || !(3..=MAX_WORD).contains(&reading.len())
             || !reading.bytes().all(|c| c.is_ascii_alphabetic())
-            || !self
+            || self
                 .0
                 .get(&reading.to_ascii_lowercase())
-                .is_some_and(|&n| n != page)
+                .is_none_or(|&n| n == page)
         {
             return false;
         }

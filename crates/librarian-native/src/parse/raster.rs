@@ -742,6 +742,17 @@ pub(crate) fn read_subject(
         && vocabulary.supports(page.number, &current.text, &word.text)
     {
         let [x, y, w, h] = word.ink.unwrap_or(word.rect);
+        // Both fresh and cached observations can provide tighter ink
+        // bounds than the word rectangle. Check the coordinates we use.
+        if !(x >= 0.
+            && y >= 0.
+            && w > 0.
+            && h > 0.
+            && x + w <= image.width() as f32
+            && y + h <= image.height() as f32)
+        {
+            return Ok(());
+        }
         let rect = Rect::new(window.x + x * sx, window.y + y * sy, w * sx, h * sy);
         if valid_box(rect)
             && rect.contains_center(&original)
@@ -753,9 +764,11 @@ pub(crate) fn read_subject(
             })
         {
             keep_reading(page, slot, word, rect, font);
+            // A rejected suggestion must not prevent another reader
+            // from trying the same crop on the child.
+            finish_crop(page, bbox, &words);
         }
     }
-    finish_crop(page, bbox, &words);
     Ok(())
 }
 

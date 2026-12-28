@@ -330,7 +330,7 @@ impl Evidence {
 
 // A digit run embedded in a damaged word counts for page detection, but
 // does not establish a boundary at the end of a full line.
-fn separated_locator(text: &str) -> bool {
+pub(super) fn separated_locator(text: &str) -> bool {
     let text = text.trim_end_matches(['.', ',', ';', ')']);
     locator(text)
         .and_then(|tail| text.strip_suffix(tail))
