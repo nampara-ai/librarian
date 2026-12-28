@@ -731,6 +731,44 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }
 
+/// First parts that English sets off with a hyphen before a word of its own.
+const PREFIXES: [&str; 10] = [
+    "anti", "co", "ex", "mid", "multi", "non", "post", "pre", "self", "semi",
+];
+
+/// Whether no program that divides words at line ends could have set the hyphen.
+fn compound(left: &str, right: &str, english: bool) -> bool {
+    let (head, tail) = (core_token(left), core_token(right));
+    let last = head.rsplit(hyphen_char).next().unwrap_or(&head);
+    // Capitals do not turn into small letters inside a word, as in `PCR-based`.
+    let stem = left.trim_end_matches(hyphen_char);
+    if stem.ends_with(char::is_uppercase) || last.chars().nth(1).is_none() {
+        return true;
+    }
+    // Malay repeats words, also within a longer one.
+    let ends = tail.char_indices().map(|(at, c)| at + c.len_utf8());
+    let repeated = ends.skip(3).any(|end| last.ends_with(&tail[..end]));
+    if repeated || (last == tail && tail.chars().nth(2).is_some()) {
+        return true;
+    }
+    let next = tail.split(hyphen_char).next().unwrap_or(&tail);
+    let inner = head.len() > last.len() && (last.len() < 3 || recognized(last));
+    english && recognized(next) && (inner || PREFIXES.contains(&last))
+}
+
+#[test]
+fn a_hyphen_that_no_program_sets_stays_at_the_line_end() {
+    for (left, right) in [("PCR-", "based"), ("e-", "mail"), ("masing-", "masing")] {
+        assert!(compound(left, right, false), "{left}{right}");
+    }
+    for (left, right) in [("agent-to-", "agent"), ("non-", "gas")] {
+        assert!(compound(left, right, true), "{left}{right}");
+    }
+    for (left, right) in [("mass-pro-", "duced"), ("Hobo-", "ken"), ("enter-", "tain")] {
+        assert!(!compound(left, right, true), "{left}{right}");
+    }
+}
+
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
 /// a compound, `false` removes it as a typesetter's word break.
 pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
@@ -765,7 +803,7 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
             return true;
         }
     }
-    !stats.hyphenating
+    !stats.hyphenating || compound(left, right, stats.english)
 }
 
 fn english_evidence(vocab: &HashSet<String>) -> usize {
