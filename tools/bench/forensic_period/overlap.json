@@ -1,0 +1,71 @@
+{
+  "bls": {
+    "empty_pages": 0,
+    "files": 12,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 12
+  },
+  "canada": {
+    "empty_pages": 0,
+    "files": 19,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 19
+  },
+  "dp": {
+    "empty_pages": 0,
+    "files": 200,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 200
+  },
+  "monthly_bea": {
+    "empty_pages": 0,
+    "files": 12,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 12
+  },
+  "parsebench": {
+    "empty_pages": 94,
+    "files": 1010,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 1012
+  },
+  "prior_bea": {
+    "empty_pages": 0,
+    "files": 1,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 17
+  },
+  "reserve": {
+    "empty_pages": 0,
+    "files": 15,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 182
+  },
+  "slices": {
+    "empty_pages": 0,
+    "files": 8,
+    "pages": 8
+  },
+  "treasury": {
+    "empty_pages": 11,
+    "files": 10,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slices": 0,
+    "pages": 400
+  }
+}

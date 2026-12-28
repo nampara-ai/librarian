@@ -1,0 +1,53 @@
+{
+  "answers": "c4b1ce58a2a7f9b29048b7a171b36684c23e48dd3d3ba52c339f3327ff0a3710",
+  "sources": {
+    "1q24": {
+      "components": {
+        "page": 11,
+        "table": 4
+      },
+      "pdf": "6de49cb43a65c095ed4959f3c493c264a7a0bdde20af5927ce2ba4a48ec1fcee",
+      "periods": {
+        "page": 10,
+        "table": 3
+      },
+      "workbook": "cca6d886a21390d25e2d7c7a6b325e88cb2b3e521a35cadc8eb604649d8c2a2a"
+    },
+    "1q25": {
+      "components": {
+        "page": 9,
+        "table": 4
+      },
+      "pdf": "1945a88acce01c34882bd02950cea61e4b961c89633ce5efb4d7897898d68f04",
+      "periods": {
+        "page": 8,
+        "table": 3
+      },
+      "workbook": "f969f37ee1abf6fe7ce528cf11b2be9c18223038b5a4ddc99a2cc7a4672b2503"
+    },
+    "2q24": {
+      "components": {
+        "page": 11,
+        "table": 4
+      },
+      "pdf": "6490c657601269b6b665faf79cca5ebb23dbe6a6ad44b72e50a58a2af4a9f17b",
+      "periods": {
+        "page": 10,
+        "table": 3
+      },
+      "workbook": "1980bd2928bfe202f1afa576508c37f40e3c7cb3e75fede55e85591e228d2393"
+    },
+    "3q24": {
+      "components": {
+        "page": 11,
+        "table": 4
+      },
+      "pdf": "10e47a7742cd4cdbd0dba3c5142f70d514d0934100c74f66123c221d403d3e31",
+      "periods": {
+        "page": 10,
+        "table": 3
+      },
+      "workbook": "9e82cb387ac5c0eb7895a473f69a313630e4fd7998e173d17a173a9dece9b001"
+    }
+  }
+}
