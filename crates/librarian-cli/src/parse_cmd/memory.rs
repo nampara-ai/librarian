@@ -64,8 +64,7 @@ pub fn available() -> Option<u64> {
     match (ceiling, reclaimable()) {
         (Some(max), Some(free)) => Some(max.min(free)),
         (None, Some(free)) => Some(free),
-        // Missing system tools must not grant unlimited parser concurrency.
-        (_, None) => Some(ceiling.unwrap_or(u64::MAX).min(2 << 30)),
+        (_, None) => None,
     }
 }
 

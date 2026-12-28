@@ -178,7 +178,7 @@ pub struct Crew<'a> {
     crowd: usize,
 }
 
-fn need(request: &Request<'_>, items: &[Item]) -> u64 {
+pub(super) fn need(request: &Request<'_>, items: &[Item]) -> u64 {
     let pdf = items.iter().any(|item| parse::drawn(&item.source));
     match (pdf, request.ocr.is_some(), request.structure.is_some()) {
         (true, _, true) => 9 * GIB / 4,
@@ -206,7 +206,8 @@ pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
     };
     request
         .jobs
-        .unwrap_or(cores().min(fits))
+        .unwrap_or_else(cores)
+        .min(fits)
         .clamp(1, items.len().max(1))
 }
 
@@ -269,6 +270,13 @@ impl<'a> Crew<'a> {
         self
     }
 
+    // A replacement must get the same allowance as the reader it replaces,
+    // including any slots it gained as the last ordinary jobs finished.
+    fn reader_limit(&self) -> u64 {
+        self.request
+            .ceiling((self.room / self.crowd as u64).max(2 * GIB))
+    }
+
     fn widen(&mut self, queue: &mut Queue) {
         if !queue.last() {
             return;
@@ -279,6 +287,7 @@ impl<'a> Crew<'a> {
             return;
         }
         self.crowd = crowd;
+        let limit = self.reader_limit();
         self.settings.spread = spread(self.request, self.items, self.room, crowd);
         let Ok(mut line) = serde_json::to_vec(&Order::Spread(self.settings.spread)) else {
             return;
@@ -288,9 +297,7 @@ impl<'a> Crew<'a> {
             if worker.isolated || worker.fault.is_some() {
                 continue;
             }
-            worker.limit = worker
-                .limit
-                .max(self.request.ceiling(self.room / crowd as u64));
+            worker.limit = limit;
             let _ = worker.input.write_all(&line);
         }
     }
@@ -655,12 +662,8 @@ impl<'a> Crew<'a> {
         progress: &mut impl FnMut(&str),
         each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
     ) -> Result<Outcome> {
-        let workers = self.crowd;
         let mut queue = Queue::new(self.items);
         let mut outcome = Vec::new();
-        let limit = self
-            .request
-            .ceiling((self.room / workers as u64).max(2 * GIB));
         let pause = Duration::from_millis(
             if cfg!(target_os = "linux") || self.request.worker_memory.is_some() {
                 250
@@ -671,7 +674,7 @@ impl<'a> Crew<'a> {
         let mut looked = Instant::now();
         let mut heard = Heard::default();
         let status = 'run: loop {
-            if let Err(error) = self.give(&mut queue, workers, limit, progress) {
+            if let Err(error) = self.give(&mut queue, progress) {
                 break Err(error);
             }
             if self.workers.iter().all(|worker| worker.held.is_none()) {
@@ -727,13 +730,9 @@ impl<'a> Crew<'a> {
         Ok(whole)
     }
 
-    fn give(
-        &mut self,
-        queue: &mut Queue,
-        workers: usize,
-        limit: u64,
-        progress: &mut impl FnMut(&str),
-    ) -> Result<()> {
+    fn give(&mut self, queue: &mut Queue, progress: &mut impl FnMut(&str)) -> Result<()> {
+        let workers = self.crowd;
+        let limit = self.reader_limit();
         loop {
             if self.request.stopping() {
                 return Ok(());

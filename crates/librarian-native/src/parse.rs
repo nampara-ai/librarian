@@ -857,9 +857,17 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let done = if let Some((recruit, first)) = crew {
             let readers = Stock::default();
             readers.put(Hand::Lent(first));
+            let structure = modelled.as_deref().map(|m| &m.readers);
             readers.share(
                 plans,
-                || recruit(inference::share()).map(Hand::Own),
+                || {
+                    // Both stages share the same budget for extra readers. Keep
+                    // warm structures until a second OCR reader is actually needed.
+                    if let Some(pool) = structure {
+                        pool.release_spare();
+                    }
+                    recruit(inference::share()).map(Hand::Own)
+                },
                 |hand, sheet| sheets::read(sheet, Some(hand.reader()), None),
             )?
         } else {

@@ -391,7 +391,7 @@ enum Command {
         /// `careful` keeps the initial tables and adds an advisory local vision check. Verify flagged pages against the source. Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
-        /// Parse this many files at the same time. The default follows the processor and the free memory
+        /// Parse at most this many files at a time. Memory and shared reader limits can reduce concurrency
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Lower the sampled memory threshold for each reader, including retries. Requires working memory measurements. Excludes separate servers.
