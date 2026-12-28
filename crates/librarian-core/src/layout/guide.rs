@@ -48,17 +48,25 @@ pub(crate) fn titled(page: &PageInput, bbox: &Rect) -> bool {
     })
 }
 
-pub(crate) fn role(page: &PageInput, bbox: &Rect, current: Role, text: &str, clause: bool) -> Role {
+pub(crate) fn role(
+    page: &PageInput,
+    bbox: &Rect,
+    current: Role,
+    text: &str,
+    clause: bool,
+    heading: bool,
+) -> Role {
     let numbered = section_number(text);
     let Some((_, region)) = region_of(page, bbox) else {
         return current;
     };
     match (region.kind, current) {
         (RegionKind::Title | RegionKind::SectionHeader, Role::Paragraph) => Role::Heading,
+        (RegionKind::Text, Role::Paragraph) if heading && titled(page, bbox) => Role::Heading,
         (_, Role::Heading) if titled(page, bbox) => Role::Heading,
         (RegionKind::ListItem, Role::Heading) if clause => Role::Heading,
         (_, Role::ListItem) if clause && titled(page, bbox) => Role::Heading,
-        (RegionKind::Title | RegionKind::SectionHeader, Role::ListItem) if numbered => {
+        (RegionKind::Title | RegionKind::SectionHeader, Role::ListItem) if numbered || heading => {
             Role::Heading
         }
         (RegionKind::ListItem, Role::Heading) => Role::ListItem,

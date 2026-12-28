@@ -1117,7 +1117,47 @@ pub(super) fn flow_with_bookmarks(
         if pictured {
             draft.role = Role::Paragraph;
         }
-        draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
+        // In a close text/section overlap, corroborate a wrapped subject
+        // line by its printed weight and separation. Keep complete prose,
+        // field labels and lower-case continuations out of the outline.
+        let heading = draft.bold
+            && !pictured
+            && !draft.stacked
+            && draft.size >= 0.95 * body
+            && !byline(&draft.text, &draft.spans)
+            && !identifier(&draft.text)
+            && !leader(&draft.text)
+            && match draft.role {
+                Role::Paragraph => {
+                    (2..=3).contains(&draft.lines)
+                        && draft.gap_above >= 1.3
+                        && !draft.text.starts_with(char::is_lowercase)
+                        && !draft.text.ends_with([':', ',', ';'])
+                        && (!sentence_end(&draft.text)
+                            || draft
+                                .spans
+                                .iter()
+                                .filter(|s| s.underline)
+                                .map(|s| (s.end - s.start) as usize)
+                                .sum::<usize>()
+                                * 10
+                                >= draft.text.len() * 8)
+                }
+                Role::ListItem => {
+                    draft.lines == 1
+                        && draft.text.starts_with(['■', '▪', '●', '◆', '•'])
+                        && all_caps(&draft.text)
+                }
+                _ => false,
+            };
+        draft.role = super::guide::role(
+            ctx.page,
+            &draft.bbox,
+            draft.role,
+            &draft.text,
+            clause,
+            heading,
+        );
     }
     for at in 1..drafts.len() {
         if drafts[at].stacked && field(&drafts[at - 1].text) && field(&drafts[at].text) {
