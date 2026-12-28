@@ -187,6 +187,12 @@ impl<'a> Reader<'a> {
                 }
                 newline(out, 2);
             }
+            "sup" if !e.child_elements().any(|c| c.value().name() == "a") => {
+                speak_html_script(out, &e.text().collect::<String>(), true);
+            }
+            "sub" if !e.child_elements().any(|c| c.value().name() == "a") => {
+                speak_html_script(out, &e.text().collect::<String>(), false);
+            }
             "p" | "div" | "section" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
             | "figcaption" => {
                 newline(out, 2);
@@ -332,6 +338,119 @@ fn words(out: &mut String, s: &str) {
     }
 }
 
+fn speak_html_script(out: &mut String, raw: &str, is_sup: bool) {
+    let text = raw.trim();
+    if text.is_empty() {
+        return;
+    }
+    let last_word = out
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .trim_end_matches([',', '.', ';', ':']);
+    let is_ordinal = is_sup
+        && matches!(
+            text.to_ascii_lowercase().as_str(),
+            "st" | "nd" | "rd" | "th"
+        )
+        && last_word.chars().last().is_some_and(|c| c.is_ascii_digit());
+    let currency = last_word.contains(['$', '€', '£', '¥', '₹']);
+    let scientific_base = !currency
+        && (last_word == "10"
+            || last_word.ends_with("×10")
+            || last_word.ends_with(')')
+            || matches!(
+                last_word,
+                "m" | "cm"
+                    | "mm"
+                    | "km"
+                    | "s"
+                    | "ms"
+                    | "kg"
+                    | "g"
+                    | "mg"
+                    | "mol"
+                    | "L"
+                    | "K"
+                    | "Hz"
+                    | "Pa"
+                    | "N"
+                    | "J"
+                    | "W"
+                    | "V"
+                    | "A"
+                    | "Ω"
+                    | "rad"
+                    | "sr"
+                    | "ft"
+                    | "in"
+                    | "lb"
+                    | "mi"
+                    | "hr"
+            )
+            || (last_word.len() == 1 && last_word.chars().all(|c| c.is_ascii_alphabetic())));
+    if is_ordinal {
+        out.push_str(text);
+        return;
+    }
+    if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+        out.push(' ');
+    }
+    if !is_sup {
+        let spoken = speak_script_chars(text);
+        out.push_str(&format!("subscript {spoken}, end subscript "));
+        return;
+    }
+    let numeric_exp = {
+        let stripped = text.trim_start_matches(['-', '−', '+']);
+        !stripped.is_empty() && stripped.chars().all(|c| c.is_ascii_digit() || c == '.')
+    };
+    if scientific_base && numeric_exp {
+        match text {
+            "2" => out.push_str("squared "),
+            "3" => out.push_str("cubed "),
+            _ => {
+                let spoken = speak_script_chars(text);
+                out.push_str(&format!("to the power of {spoken}, end power "));
+            }
+        }
+    } else {
+        let spoken = speak_script_chars(text);
+        out.push_str(&format!("superscript {spoken}, end superscript "));
+    }
+}
+
+fn speak_script_chars(text: &str) -> String {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        match ch {
+            '-' | '−' => {
+                if !cur.is_empty() {
+                    parts.push(std::mem::take(&mut cur));
+                }
+                parts.push("minus".into());
+            }
+            '+' => {
+                if !cur.is_empty() {
+                    parts.push(std::mem::take(&mut cur));
+                }
+                parts.push("plus".into());
+            }
+            c if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    parts.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    parts.join(" ")
+}
+
 fn newline(out: &mut String, count: usize) {
     while out.ends_with(' ') {
         out.pop();
@@ -341,5 +460,31 @@ fn newline(out: &mut String, count: usize) {
         for _ in have..count {
             out.push('\n');
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listenable;
+
+    #[test]
+    fn listenable_distinguishes_display_exponents_and_preserves_inline_units_and_prices() {
+        let md_a = "$$\n\\frac{x^{n+1}}{y} \\tag{7}\n$$\n";
+        let md_b = "$$\n\\frac{x^{n} + 1}{y} \\tag{7}\n$$\n";
+        let a = listenable(md_a);
+        let b = listenable(md_b);
+        assert_ne!(a, b);
+        assert!(a.contains("x to the power of n plus 1, end power over y, end fraction"));
+        assert!(b.contains("x to the power of n, end power, plus 1 over y, end fraction"));
+
+        let sci = listenable(
+            "Avogadro is 6.022 × 10<sup>23</sup> mol<sup>−1</sup>, H<sub>2</sub>SO<sub>4</sub>, 2<sup>nd</sup>, $12.50<sup>1</sup>.",
+        );
+        assert!(sci.contains("10 to the power of 23, end power"));
+        assert!(sci.contains("mol to the power of minus 1, end power"));
+        assert!(sci.contains("H subscript 2, end subscript"));
+        assert!(sci.contains("2nd"));
+        assert!(!sci.contains("$12.501"));
+        assert!(sci.contains("$12.50 superscript 1, end superscript"));
     }
 }
