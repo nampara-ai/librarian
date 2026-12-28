@@ -2569,6 +2569,7 @@ mod tests {
                 h: size,
             },
             image_asset: None,
+            chart: None,
             display: false,
             level: None,
             order,

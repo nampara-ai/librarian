@@ -1030,6 +1030,7 @@ mod tests {
                 h: size,
             },
             image_asset: None,
+            chart: None,
             display: false,
             level: None,
             order,
@@ -1157,6 +1158,7 @@ mod tests {
             highlight: false,
             superscript: true,
             subscript: false,
+            change: None,
             link: None,
         });
         elems.push(p_fn);
