@@ -1,0 +1,175 @@
+{
+  "label_boxes": "fa7e487f5a0a8ca2347f224666f6d642bd5cab83f0b15429ff8095ad54f58724",
+  "queries": [
+    {
+      "absent": "c3",
+      "label": "Provision for credit losses",
+      "present": "c2",
+      "row": 6
+    },
+    {
+      "absent": "c2",
+      "label": "Equity in undistributed earnings of affiliates",
+      "present": "c3",
+      "row": 5
+    }
+  ],
+  "sources": {
+    "c0": {
+      "cuts": [
+        418,
+        470,
+        506
+      ],
+      "entity": "Alliant Energy Corporation",
+      "joins": {},
+      "page": 31,
+      "sha256": "fac4ac33c8a752454dffeae3930dbac9db7852e5c1cea49ef36621c2460c42e2",
+      "unit": "millions",
+      "url": "https://s201.q4cdn.com/991130938/files/doc_financials/2024/ar/Alliant-Energy-2024-Annual-Report.pdf",
+      "y": [
+        106,
+        541
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "c1": {
+      "cuts": [
+        325,
+        412,
+        496
+      ],
+      "entity": "WEC Energy Group, Inc.",
+      "joins": {
+        "45": 2
+      },
+      "page": 50,
+      "sha256": "2d22a57832e656f327b34aee3673ede8646fc7425e1ef77a893ec6453852246f",
+      "unit": "millions",
+      "url": "https://s22.q4cdn.com/994559668/files/doc_financials/2025/ar/WEC-2025-Annual-Report.pdf",
+      "y": [
+        115,
+        686
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "c2": {
+      "cuts": [
+        371,
+        436,
+        490
+      ],
+      "entity": "Old National Bancorp",
+      "joins": {
+        "29": 2
+      },
+      "page": 78,
+      "sha256": "f37aa919b73db713ad83021935eb0d38ea48082a498af4d2b381b53280c3c4ae",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/951534337/files/doc_financials/2025/ar/Old-National-Bancorp-10-K-2025.pdf",
+      "y": [
+        97,
+        686
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "c3": {
+      "cuts": [
+        346,
+        413,
+        477
+      ],
+      "entity": "Old National Bancorp (Parent Company Only)",
+      "joins": {},
+      "page": 135,
+      "sha256": "f37aa919b73db713ad83021935eb0d38ea48082a498af4d2b381b53280c3c4ae",
+      "unit": "thousands",
+      "url": "https://s205.q4cdn.com/951534337/files/doc_financials/2025/ar/Old-National-Bancorp-10-K-2025.pdf",
+      "y": [
+        103,
+        476
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "c4": {
+      "entity": "Empire State Realty Trust, Inc.",
+      "page": 73,
+      "panels": [
+        {
+          "cuts": [
+            340,
+            410,
+            479
+          ],
+          "joins": {},
+          "y": [
+            113,
+            467
+          ]
+        },
+        {
+          "cuts": [
+            341,
+            410,
+            478
+          ],
+          "joins": {
+            "33": 2,
+            "35": 2
+          },
+          "y": [
+            96,
+            620
+          ]
+        }
+      ],
+      "sha256": "b81953f240e7725ce5820ba47408b1bd3572cd56c9a69683cb9c5fc079873cbd",
+      "unit": "thousands",
+      "url": "https://s26.q4cdn.com/276724132/files/doc_financials/2024/ar/ESRT-2024-Annual-Report.pdf",
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "c5": {
+      "cuts": [
+        392,
+        456,
+        510
+      ],
+      "entity": "MP Materials Corp. and Subsidiaries",
+      "joins": {},
+      "page": 72,
+      "sha256": "c28ed1338d6ff136b8de06ad6ef768613dec44968cb88e4e00db9779b0f104a1",
+      "unit": "thousands",
+      "url": "https://s25.q4cdn.com/570172628/files/doc_financials/2025/q4/MP-Materials-2025-10K-FINAL.pdf",
+      "y": [
+        98,
+        720
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "3d3738714d53286afd1b17def758e4c957f9deef5b5c2332da53f811072505ae"
+}

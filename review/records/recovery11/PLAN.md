@@ -1,0 +1,7 @@
+# FB-03. Missing records and monetary attribution
+
+Start at d04b6f3. Preserve the initial FB-02 receipts and scripts. The earlier row removal study, the lead's controls, old native reports and all earlier panels are exposed. Measure exact physical label and location recovery under one-row deletion on all 1,403 interior cases and report the first and last rows separately. Test a contiguous pair removal, an independently lost proposal and ambiguous bare and explicitly addressed queries. Keep unmodified inputs as controls. Count every new hold, disputed label and changed claim. A discovered location carries no numeric credit.
+
+Use printed monetary lanes, explicit dash evidence, header boundaries and wrapping geometry. Review weak title, scale and footnote cases independently. Retain any unresolvable ambiguity. Keep optional alternatives separate. The operated path is a research view over Fast native output. No changes to application code or release state are planned.
+
+Use independently prepared issuer references on previously ungraded publisher families, if available. Register the sample and freeze the reader before prediction. Measure direct marked rows, printed signs, dash positions, periods, unknown claims, issuer and unit coverage. For prior and fresh material report omission detection separately from extraction and distinguish existing records from source-verified recoveries. Keep raw source and document-derived row inventories outside the repository.

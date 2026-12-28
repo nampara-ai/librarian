@@ -1,0 +1,56 @@
+{
+  "checks": {
+    "carry": 12,
+    "closing": 18,
+    "composition": 9,
+    "different_closing": 3,
+    "movement": 18,
+    "shared_income": 3,
+    "subtotals": 54
+  },
+  "counts": {
+    "c0": {
+      "amounts": 87,
+      "dash": 3,
+      "negative": 38,
+      "rows": 30
+    },
+    "c1": {
+      "amounts": 112,
+      "dash": 17,
+      "negative": 55,
+      "rows": 43
+    },
+    "c2": {
+      "amounts": 134,
+      "dash": 7,
+      "negative": 55,
+      "rows": 47
+    },
+    "c3": {
+      "amounts": 57,
+      "dash": 9,
+      "negative": 26,
+      "rows": 22
+    },
+    "c4@1": {
+      "amounts": 63,
+      "dash": 9,
+      "negative": 37,
+      "rows": 24
+    },
+    "c4@2": {
+      "amounts": 76,
+      "dash": 26,
+      "negative": 20,
+      "rows": 34
+    },
+    "c5": {
+      "amounts": 119,
+      "dash": 25,
+      "negative": 46,
+      "rows": 48
+    }
+  },
+  "paired_labels": 2
+}
