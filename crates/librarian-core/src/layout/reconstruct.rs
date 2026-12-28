@@ -2642,7 +2642,7 @@ pub fn observe(
     for (order, e) in elements.iter_mut().enumerate() {
         e.order = order as u32;
     }
-    let hierarchy = super::hierarchy::resolve(input, &mut elements, title_index);
+    let hierarchy = super::hierarchy::settle(input, &mut elements, title_index);
     let references = super::references::resolve(input, &elements, &hierarchy);
     let mut roles = BTreeMap::new();
     for e in &elements {

@@ -1525,6 +1525,30 @@ pub(super) fn merge_split_headings(
     }
 }
 
+/// The heading tree of a parsed document. Bookmarks of the author carry the
+/// tree and the levels of the headings between them. Without bookmarks the
+/// tree follows the levels that the outline pass gave: on documents whose
+/// bookmarks were removed, a tree weighed from type and counters found the
+/// right parent no more often than those levels did.
+pub(super) fn settle(
+    input: &DocumentInput,
+    elements: &mut [Element],
+    title_index: Option<usize>,
+) -> Hierarchy {
+    let declared = |e: &&Element| e.role == Role::Heading && e.evidence == Evidence::Declared;
+    if elements.iter().filter(declared).count() >= 3 {
+        return resolve(input, elements, title_index);
+    }
+    let mut hierarchy = from_elements(elements);
+    for node in &mut hierarchy.nodes {
+        if node.source == HierarchySource::Typography {
+            node.confidence = 0.7;
+            node.reason = "level from the type of the heading".into();
+        }
+    }
+    hierarchy
+}
+
 /// Resolve the whole-document heading hierarchy, update `Element::level` consistently,
 /// and return the read-only [`Hierarchy`] record with extents, provenance, and uncertainty.
 pub(super) fn resolve(
@@ -2731,6 +2755,39 @@ mod tests {
         assert_eq!((by_id("h1").start_order, by_id("h1").end_order), (1, 3));
         assert_eq!((by_id("h3").start_order, by_id("h3").end_order), (4, 7));
         assert_eq!((by_id("h6").start_order, by_id("h6").end_order), (8, 10));
+    }
+
+    #[test]
+    fn levels_of_the_outline_pass_stand_unless_the_author_set_bookmarks() {
+        let input = make_input(2);
+        let mut elems: Vec<Element> = [
+            ("Method", 2, 12.0),
+            ("Sample", 3, 11.0),
+            ("Result", 2, 12.0),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, &(text, level, size))| {
+            let y = 60.0 + 80.0 * i as f32;
+            let mut e = elem(text, 1, i as u32, Role::Heading, text, size, true, 54.0, y);
+            e.level = Some(level);
+            e
+        })
+        .collect();
+        let levels = |elems: &[Element]| elems.iter().map(|e| e.level).collect::<Vec<_>>();
+        let before = levels(&elems);
+        let tree = settle(&input, &mut elems, None);
+        assert_eq!(levels(&elems), before);
+        assert_eq!(tree.nodes[1].parent_id.as_deref(), Some("Method"));
+        assert_eq!(tree.nodes[2].parent_id, None);
+
+        for (e, level) in elems.iter_mut().zip([1, 2, 3]) {
+            e.evidence = Evidence::Declared;
+            e.level = Some(level);
+        }
+        let tree = settle(&input, &mut elems, None);
+        assert_eq!(tree.nodes[2].parent_id.as_deref(), Some("Sample"));
+        assert_eq!(tree.nodes[2].source, HierarchySource::DeclaredBookmark);
     }
 
     #[test]
