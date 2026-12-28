@@ -1,0 +1,142 @@
+{
+  "counts": {
+    "incoming": {
+      "attempts": 2,
+      "complete_scoped": 0,
+      "complete_signed": 2,
+      "emitted": 6,
+      "issuer_verified": 1,
+      "physical_issuer": 1,
+      "physical_scale": 0,
+      "physical_scoped": 0,
+      "released": 2,
+      "scale_verified": 0,
+      "signed_exact": 6,
+      "targets": 6
+    },
+    "selected": {
+      "attempts": 2,
+      "complete_scoped": 1,
+      "complete_signed": 2,
+      "emitted": 6,
+      "issuer_verified": 1,
+      "physical_issuer": 1,
+      "physical_scale": 1,
+      "physical_scoped": 3,
+      "released": 2,
+      "scale_verified": 1,
+      "scoped_exact": 3,
+      "signed_exact": 6,
+      "targets": 6
+    }
+  },
+  "details": {
+    "s0": {
+      "incoming": {
+        "index": "2b5b3a20b827beda7a248f3b097beffbb0177cfade1420c08e6b42479b46668d",
+        "stats": {
+          "attempts": 1,
+          "complete_scoped": 0,
+          "complete_signed": 1,
+          "emitted": 3,
+          "issuer_verified": 1,
+          "physical_issuer": 1,
+          "physical_scale": 0,
+          "physical_scoped": 0,
+          "released": 1,
+          "scale_verified": 0,
+          "signed_exact": 3,
+          "targets": 3
+        }
+      },
+      "layout": "79e47d28ea6b9228528851964379bc99d90e995606427016252945cc382c82f2",
+      "original": "61f1f0759a2376dc2acee1aec3edae0cb222bd02a95855ef1e343a67d0ad1cdf",
+      "selected": {
+        "index": "58d7586ff36abd7500d570692f93aa01983781fb4d6dc28b4def6e59013c8d1f",
+        "stats": {
+          "attempts": 1,
+          "complete_scoped": 1,
+          "complete_signed": 1,
+          "emitted": 3,
+          "issuer_verified": 1,
+          "physical_issuer": 1,
+          "physical_scale": 1,
+          "physical_scoped": 3,
+          "released": 1,
+          "scale_verified": 1,
+          "scoped_exact": 3,
+          "signed_exact": 3,
+          "targets": 3
+        }
+      },
+      "source": "219b6d3e66af2b27cf34e2535b5598174ba9369e4f0c04e23e6341ddfdff25ef"
+    },
+    "s1": {
+      "incoming": {
+        "index": "cea56f3207ea408f24f489cf77dde2203729d060b4d3708cd6ea76c6bd00a66c",
+        "stats": {
+          "attempts": 1,
+          "complete_scoped": 0,
+          "complete_signed": 1,
+          "emitted": 3,
+          "issuer_verified": 0,
+          "physical_issuer": 0,
+          "physical_scale": 0,
+          "physical_scoped": 0,
+          "released": 1,
+          "scale_verified": 0,
+          "signed_exact": 3,
+          "targets": 3
+        }
+      },
+      "layout": "d54c3c2d562f25513ec4727e6df2148f17ef61945d751d1eaebfa2587274a8aa",
+      "original": "dfdf1c1be02dc5ff780985ba8a85dc553c707b502567d9b7df1652b1312aa4c5",
+      "selected": {
+        "index": "cea56f3207ea408f24f489cf77dde2203729d060b4d3708cd6ea76c6bd00a66c",
+        "stats": {
+          "attempts": 1,
+          "complete_scoped": 0,
+          "complete_signed": 1,
+          "emitted": 3,
+          "issuer_verified": 0,
+          "physical_issuer": 0,
+          "physical_scale": 0,
+          "physical_scoped": 0,
+          "released": 1,
+          "scale_verified": 0,
+          "signed_exact": 3,
+          "targets": 3
+        }
+      },
+      "source": "b6908f105db7d37e62e34620d316d890b9c56221fec5cd34eda472360ef04e03"
+    }
+  },
+  "manifest": "a5212916ceb0fbb84619f0745d51c34a3270e9d19c304241f2d2fc3ff6a07146",
+  "native_sha256": {
+    "parser": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99"
+  },
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  },
+  "projection": "6f2f490088cde7d7a7f38a70a465948ccd736255e178bdd23ab6fd36e192419f",
+  "registration": "9b9d5aceb8288c800753c65d091e779500471cad3db62ce9837c0b989ce1b95d"
+}

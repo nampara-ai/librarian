@@ -1,0 +1,112 @@
+{
+  "label_boxes": "a500b06ce6f4f77fba7a8f8ddebb4c331e4b20a05113933f31d5d4f31f8110cf",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+    "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+    "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+    "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+    "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+    "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+  },
+  "sources": {
+    "s0": {
+      "anchors": {
+        "scale": [
+          476.16,
+          85.213,
+          522.159,
+          95.267
+        ],
+        "title": [
+          250.48,
+          34.227,
+          361.52,
+          45.399
+        ],
+        "years": [
+          445.62,
+          72.463,
+          552.636,
+          82.517
+        ]
+      },
+      "archive": 28,
+      "cuts": [
+        432,
+        476,
+        518
+      ],
+      "entity": "Freeport-McMoRan Inc.",
+      "joins": {},
+      "page": 131,
+      "sha256": "61f1f0759a2376dc2acee1aec3edae0cb222bd02a95855ef1e343a67d0ad1cdf",
+      "unit": "millions",
+      "url": "https://s22.q4cdn.com/529358580/files/doc_financials/10-K/10_k2025.pdf",
+      "y": [
+        107,
+        117
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "s1": {
+      "anchors": {
+        "scale": [
+          432.18,
+          99.901,
+          481.708,
+          108.76
+        ],
+        "title": [
+          214.63,
+          46.689,
+          399.24,
+          57.763
+        ],
+        "years": [
+          376.0,
+          87.901,
+          536.0,
+          96.76
+        ]
+      },
+      "archive": 54,
+      "cuts": [
+        349,
+        418,
+        490
+      ],
+      "entity": "Riley Exploration Permian, Inc.",
+      "joins": {},
+      "page": 91,
+      "sha256": "dfdf1c1be02dc5ff780985ba8a85dc553c707b502567d9b7df1652b1312aa4c5",
+      "unit": "thousands",
+      "url": "https://s27.q4cdn.com/401813540/files/doc_financials/2025/q4/Riley-Exploration-Permian-LLC-10K-25-Final-As-Filed.pdf",
+      "y": [
+        121,
+        131
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "24ff07c7e579987e639153e7dc9ab228e69d60cde3c490eaac25f3df6617b084"
+}
