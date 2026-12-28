@@ -1,0 +1,32 @@
+{
+  "challenge": {
+    "different_tables_field": 0,
+    "pages": 160,
+    "report_sha256": "85f4bbadaf208dfc55e8858dbc9577a39f0a828a5f58267df7c628fc67384eb5"
+  },
+  "neighbors": {
+    "different_tables_field": 0,
+    "pages": 39,
+    "report_sha256": "edef2cb500a935046fabcb4137e5fc25857a339e22d2352ddbe2ef5c9c65a702"
+  },
+  "periods": {
+    "different_tables_field": 0,
+    "pages": 54,
+    "report_sha256": "40a099ed9d47694c0da57b836f708a8efa039695725ffd5c438796b0ebce0042"
+  },
+  "reserve": {
+    "different_tables_field": 0,
+    "pages": 35,
+    "report_sha256": "623bab81187c65b89b9031fbdf2475c6aa8732131f4e3f8cbc9badb4d0da1ec9"
+  },
+  "schedules": {
+    "different_tables_field": 0,
+    "pages": 60,
+    "report_sha256": "a57016723a8251a2543f7e25b111277935f487dfb0afe7c57384d9cd8ebfbd63"
+  },
+  "segmented": {
+    "different_tables_field": 0,
+    "pages": 54,
+    "report_sha256": "c5a22529875b5156ee5c3173cf673c14bcb656f711f1c84bc883b6be7dbfaa1d"
+  }
+}
