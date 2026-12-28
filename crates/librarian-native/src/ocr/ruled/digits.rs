@@ -35,6 +35,8 @@ pub struct GlyphMatch {
     pub examples: [[usize; 2]; 2],
 }
 
+pub(super) mod touching;
+
 const ALPHABET: &[u8] = b"0123456789.,";
 const MAX_LEN: usize = 16;
 
@@ -191,6 +193,17 @@ struct Sample {
 type Bank = [Vec<Sample>; 12];
 
 fn bank(gray: &GrayImage, page: &PageInput, cells: &[Cell]) -> Bank {
+    collect_bank(gray, page, cells, |_, _| {})
+}
+
+// The optical study records the exact source boxes for alternative features.
+// Ordinary review needs no copy of the training material.
+fn collect_bank(
+    gray: &GrayImage,
+    page: &PageInput,
+    cells: &[Cell],
+    mut record: impl FnMut(usize, &[Piece]),
+) -> Bank {
     let mut set: Bank = std::array::from_fn(|_| Vec::new());
     for (id, c) in cells.iter().enumerate() {
         if c.warning.is_some() {
@@ -226,6 +239,7 @@ fn bank(gray: &GrayImage, page: &PageInput, cells: &[Cell]) -> Bank {
         {
             continue;
         }
+        record(id, &parts);
         for (k, (p, ch)) in parts.iter().zip(word.text.bytes()).enumerate() {
             let label = ALPHABET.iter().position(|&b| b == ch).unwrap();
             set[label].push(Sample {

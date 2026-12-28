@@ -7,6 +7,9 @@ mod groups;
 mod marks;
 mod strips;
 use anyhow::{Result, ensure};
+pub use digits::touching::{
+    TouchCheck, TouchConflict, TouchSpan, WindowPair, WindowSource, WindowStudy,
+};
 pub use digits::{GlyphMatch, Hold, PageMatch};
 pub use groups::{GroupCheck, GroupPart};
 use image::GrayImage;
@@ -358,6 +361,30 @@ pub fn review_with_groups(
     let (cells, matches) = review_with_digits(gray, page, language)?;
     let checks = groups::review(gray, page, &cells, &matches, language)?;
     Ok((cells, matches, checks))
+}
+
+/// Flag conflicting digit evidence in ordinary proposals. The original
+/// review stays intact. Uses the same OCR calls as review_with_digits.
+pub fn review_with_touching(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+) -> Result<(Vec<Cell>, Vec<PageMatch>, Vec<TouchCheck>)> {
+    let (cells, matches) = review_with_digits(gray, page, language)?;
+    let checks = digits::touching::check(gray, page, &cells);
+    Ok((cells, matches, checks))
+}
+
+/// Compare the two ways of reading ink in the same cells, including
+/// cells without a proposal. Preserve all primary evidence for scoring.
+pub fn review_window_study(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+) -> Result<(Vec<Cell>, Vec<PageMatch>, WindowStudy)> {
+    let (cells, matches) = review_with_digits(gray, page, language)?;
+    let study = digits::touching::study(gray, page, &cells);
+    Ok((cells, matches, study))
 }
 
 /// Experimental comparison using separate thresholds for each crop.

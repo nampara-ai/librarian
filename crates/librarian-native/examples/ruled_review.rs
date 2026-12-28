@@ -32,12 +32,19 @@ fn main() -> Result<()> {
         .last()
         .is_some_and(|a| a.as_os_str() == "--local-thresholds");
     let grouped = args.last().is_some_and(|a| a.as_os_str() == "--grouped");
-    if grouped || local {
+    let touching = args.last().is_some_and(|a| a.as_os_str() == "--touching");
+    let study = args
+        .last()
+        .is_some_and(|a| a.as_os_str() == "--window-study");
+    if grouped || local || touching || study {
         args.pop();
     }
     ensure!(
-        (2..=3).contains(&args.len()),
-        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE] [--local-thresholds|--grouped]"
+        (2..=3).contains(&args.len())
+            && !args
+                .get(2)
+                .is_some_and(|a| a.to_string_lossy().starts_with("--")),
+        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE] [--local-thresholds|--grouped|--touching|--window-study]"
     );
     let language = match args.get(2) {
         Some(arg) => arg.to_str().context("Language must be UTF-8")?,
@@ -70,11 +77,30 @@ fn main() -> Result<()> {
     } else {
         ruled::review_with_digits
     };
-    let (cells, page_matches, checks) = if grouped {
-        ruled::review_with_groups(&gray, page, language)?
+    let (cells, page_matches, evidence) = if grouped {
+        let (cells, matches, checks) = ruled::review_with_groups(&gray, page, language)?;
+        (
+            cells,
+            matches,
+            Some(("group_checks", serde_json::to_value(checks)?)),
+        )
+    } else if touching {
+        let (cells, matches, checks) = ruled::review_with_touching(&gray, page, language)?;
+        (
+            cells,
+            matches,
+            Some(("touch_checks", serde_json::to_value(checks)?)),
+        )
+    } else if study {
+        let (cells, matches, pairs) = ruled::review_window_study(&gray, page, language)?;
+        (
+            cells,
+            matches,
+            Some(("window_study", serde_json::to_value(pairs)?)),
+        )
     } else {
         let (cells, matches) = read(&gray, page, language)?;
-        (cells, matches, Vec::new())
+        (cells, matches, None)
     };
     let mut output = serde_json::json!({
         "source_blake3": input.source_blake3,
@@ -83,8 +109,8 @@ fn main() -> Result<()> {
         "cells": cells,
         "page_matches": page_matches,
     });
-    if grouped {
-        output["group_checks"] = serde_json::to_value(checks)?;
+    if let Some((key, checks)) = evidence {
+        output[key] = checks;
     }
     if local {
         output["local_thresholds"] = true.into();
