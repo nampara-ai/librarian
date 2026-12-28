@@ -331,6 +331,18 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
                 }
                 _ => "Page sizes differ. Full page bounds".into(),
             };
+            let mut notes = String::new();
+            if let Some(align) = v.alignment {
+                notes.push_str(&format!(
+                    "\nGlobal shift aligned · dx {:.2} pt · dy {:.2} pt ({} raw px -> {} aligned px)",
+                    align.dx_pt, align.dy_pt, align.raw_changed_pixels, align.aligned_changed_pixels
+                ));
+            }
+            if v.rendering_noise_only {
+                notes.push_str(
+                    "\nDifferences stay within rendering or lossy recompression noise bounds.",
+                );
+            }
             let mut regions = String::new();
             if !v.regions.is_empty() {
                 regions.push_str(&format!("\nRegions ({}):", v.regions.len()));
@@ -358,7 +370,7 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
                 }
             }
             format!(
-                "{}Original pages · max edge {} px\n{why}\nA p{} · {}\nB p{} · {}{regions}\nPDF points from top left. Excludes project edits.",
+                "{}Original pages · max edge {} px\n{why}{notes}\nA p{} · {}\nB p{} · {}{regions}\nPDF points from top left. Excludes project edits.",
                 check(v.uncertain),
                 r.appearance.max_edge_pixels,
                 v.left,
