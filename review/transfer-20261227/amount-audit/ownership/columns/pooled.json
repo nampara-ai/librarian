@@ -1,0 +1,160 @@
+{
+  "fixed_address": {
+    "comparable_signs_after": 273,
+    "comparable_signs_before": 175,
+    "new_wrong_signs": 0,
+    "paired_signs": 161,
+    "removed_wrong_signs": 9,
+    "sign_regressions": 0,
+    "sign_repairs": 2,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 9
+  },
+  "issues": [
+    [
+      "n416",
+      3,
+      "sign",
+      "exact"
+    ],
+    [
+      "n416",
+      4,
+      "sign",
+      "exact"
+    ],
+    [
+      "n416",
+      11,
+      "sign",
+      "empty"
+    ],
+    [
+      "n416",
+      12,
+      "sign",
+      "empty"
+    ],
+    [
+      "l341",
+      12,
+      "sign",
+      "empty"
+    ],
+    [
+      "l341",
+      14,
+      "sign",
+      "empty"
+    ],
+    [
+      "l341",
+      24,
+      "sign",
+      "empty"
+    ],
+    [
+      "b219",
+      12,
+      "cross",
+      "empty"
+    ],
+    [
+      "b219",
+      17,
+      "cross",
+      "empty"
+    ]
+  ],
+  "positions": 536,
+  "source_count": 25,
+  "transitions": [
+    [
+      "cross",
+      "empty",
+      2
+    ],
+    [
+      "empty",
+      "empty",
+      208
+    ],
+    [
+      "empty",
+      "exact",
+      84
+    ],
+    [
+      "empty",
+      "unit",
+      6
+    ],
+    [
+      "exact",
+      "empty",
+      7
+    ],
+    [
+      "exact",
+      "exact",
+      159
+    ],
+    [
+      "sign",
+      "empty",
+      5
+    ],
+    [
+      "sign",
+      "exact",
+      2
+    ],
+    [
+      "unit",
+      "empty",
+      10
+    ],
+    [
+      "unit",
+      "exact",
+      28
+    ],
+    [
+      "unit",
+      "unit",
+      25
+    ]
+  ],
+  "wide": [
+    [
+      "empty",
+      "empty",
+      46
+    ],
+    [
+      "empty",
+      "exact",
+      23
+    ],
+    [
+      "exact",
+      "empty",
+      3
+    ],
+    [
+      "exact",
+      "exact",
+      8
+    ],
+    [
+      "sign",
+      "empty",
+      5
+    ],
+    [
+      "sign",
+      "exact",
+      2
+    ]
+  ]
+}

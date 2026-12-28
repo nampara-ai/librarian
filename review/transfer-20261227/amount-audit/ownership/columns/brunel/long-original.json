@@ -1,0 +1,27 @@
+{
+  "reports": {
+    "l341": {
+      "comparable_signs_after": 18,
+      "comparable_signs_before": 21,
+      "new_wrong_signs": 0,
+      "paired_signs": 18,
+      "removed_wrong_signs": 3,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 3
+    }
+  },
+  "revision": "d1b19bbac88ba786914702db67f2fd2caa0d8e85",
+  "total": {
+    "comparable_signs_after": 18,
+    "comparable_signs_before": 21,
+    "new_wrong_signs": 0,
+    "paired_signs": 18,
+    "removed_wrong_signs": 3,
+    "sign_regressions": 0,
+    "sign_repairs": 0,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 3
+  }
+}

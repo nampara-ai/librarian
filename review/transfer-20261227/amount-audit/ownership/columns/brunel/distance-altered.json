@@ -1,0 +1,38 @@
+{
+  "reports": {
+    "i410": {
+      "comparable_signs_after": 19,
+      "comparable_signs_before": 22,
+      "new_wrong_signs": 0,
+      "paired_signs": 19,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "i501": {
+      "comparable_signs_after": 15,
+      "comparable_signs_before": 15,
+      "new_wrong_signs": 0,
+      "paired_signs": 15,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    }
+  },
+  "revision": "d1b19bbac88ba786914702db67f2fd2caa0d8e85",
+  "total": {
+    "comparable_signs_after": 34,
+    "comparable_signs_before": 37,
+    "new_wrong_signs": 0,
+    "paired_signs": 34,
+    "removed_wrong_signs": 0,
+    "sign_regressions": 0,
+    "sign_repairs": 0,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 0
+  }
+}
