@@ -286,7 +286,7 @@ pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
         return;
     }
     let count = t.cells.iter().take_while(|c| c.header).count();
-    if count < 3 || count > 192 || count == t.cells.len() {
+    if !(3..=192).contains(&count) || count == t.cells.len() {
         return;
     }
     let leaf = t.cells[count - 1].row;
