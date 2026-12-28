@@ -1,0 +1,31 @@
+{
+  "dp": {
+    "empty_pages": 0,
+    "files": 200,
+    "matching_files": 0,
+    "matching_pixels": 0,
+    "matching_words": 0,
+    "pages": 200
+  },
+  "history": {
+    "empty_pages": 0,
+    "files": 107,
+    "matching_files": 0,
+    "matching_pixels": 0,
+    "matching_words": 0,
+    "pages": 117
+  },
+  "parsebench": {
+    "empty_pages": 94,
+    "files": 1010,
+    "matching_files": 0,
+    "matching_pixels": 0,
+    "matching_words": 0,
+    "pages": 1012
+  },
+  "sources": {
+    "empty_pages": 0,
+    "files": 13,
+    "pages": 13
+  }
+}

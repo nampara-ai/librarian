@@ -1,0 +1,302 @@
+{
+  "lock": "1dbd7f92616a1e152a4bfc2d5888ab7f6eaa9a139215178f80991c3e89db172c",
+  "sources": {
+    "t000": {
+      "cuts": [
+        380,
+        445,
+        505
+      ],
+      "file": "urls10.pdf",
+      "page": 98,
+      "sha256": "fe12d9973f05764ef2eddec3d7c5d4d19d1613c182a8325a03012f5245699a65",
+      "url": "https://s206.q4cdn.com/752775519/files/doc_financials/2025/q4/2025-Form-10-K.pdf",
+      "wraps": [],
+      "y": [
+        88,
+        585
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t001": {
+      "cuts": [
+        388,
+        463,
+        520
+      ],
+      "file": "urls11.pdf",
+      "page": 99,
+      "sha256": "2f7b130eb1489f4264ec7ad9c9c673586cef826c03c2f2abf6ae4974eefdac64",
+      "url": "https://s206.q4cdn.com/369095886/files/doc_financials/2025/ar/NIQ-2025-Annual-Report.pdf",
+      "wraps": [],
+      "y": [
+        117,
+        697
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t002": {
+      "cuts": [
+        359,
+        426,
+        490
+      ],
+      "file": "urls12.pdf",
+      "page": 49,
+      "sha256": "21ce02a4112879d7f81689bcbada42240892b6fb71b88fdd7466b325cdc43157",
+      "url": "https://s203.q4cdn.com/326826266/files/doc_financials/2025/q4/SBUX-9-28-2025-10-K-FINAL.pdf",
+      "wraps": [],
+      "y": [
+        85,
+        715
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t003": {
+      "cuts": [
+        382,
+        462,
+        529
+      ],
+      "file": "urls13.pdf",
+      "page": 51,
+      "sha256": "c3ce5a0a3c789aae2c609ac5e79a204e6a3a0efa417cd66d29bf4a238a6d3293",
+      "url": "https://s204.q4cdn.com/218186261/files/doc_financials/2025/sr/Form-10-K.pdf",
+      "wraps": [],
+      "y": [
+        108,
+        668
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t004": {
+      "cuts": [
+        383,
+        452,
+        512
+      ],
+      "file": "urls14.pdf",
+      "page": 48,
+      "sha256": "b6c75e29b87fafd33fdeac52eaa2f88b53fa3f312f35aeabd252f758254e9f6e",
+      "url": "https://s29.q4cdn.com/993087495/files/doc_financials/2025/ar/GIS009_10K_2025_Bookmarked.pdf",
+      "wraps": [],
+      "y": [
+        101,
+        686
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t005": {
+      "cuts": [
+        379,
+        455,
+        515
+      ],
+      "file": "urls15.pdf",
+      "page": 57,
+      "sha256": "c1e1761d3824bf6e99d619eeaea3d0ad9e312fe61ac7e925e77a16481d87fcce",
+      "url": "https://s202.q4cdn.com/229739679/files/doc_financials/2025/ar/Whirlpool-2025-10K.pdf",
+      "wraps": [],
+      "y": [
+        102,
+        595
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t006": {
+      "cuts": [
+        347,
+        425,
+        495
+      ],
+      "file": "urls16.pdf",
+      "page": 72,
+      "sha256": "8c1973a33a620a1883b5e563ffd06e85342f08cde05f852ebb03ce1ccfcfa71a",
+      "url": "https://s2.q4cdn.com/918177852/files/doc_financials/2025/ar/SHW_2025AR_FINAL_ADA.pdf",
+      "wraps": [],
+      "y": [
+        78,
+        718
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t007": {
+      "cuts": [
+        305,
+        395,
+        479
+      ],
+      "file": "urls17.pdf",
+      "page": 60,
+      "sha256": "f82ad101f754251b1984b2ac38894bb29e179576e08a2262e4c18a3b750977d1",
+      "url": "https://s204.q4cdn.com/188135007/files/doc_financials/2025/q4/PECO-Q4-2025-10-K-Filed-Version.pdf",
+      "wraps": [
+        [
+          34,
+          45,
+          45
+        ]
+      ],
+      "y": [
+        96,
+        690
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t008": {
+      "cuts": [
+        368,
+        439,
+        503
+      ],
+      "file": "urls20.pdf",
+      "page": 64,
+      "sha256": "58b270b6979e7c3659699a80de4993002907cc539df92d06001774a4a6c05f6d",
+      "url": "https://s24.q4cdn.com/128197368/files/doc_financials/2025/q4/MCK_10-K_3-31-2025-FINAL-WITH-EXHIBITS.pdf",
+      "wraps": [
+        [
+          28,
+          39,
+          39
+        ]
+      ],
+      "y": [
+        96,
+        701
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t009": {
+      "cuts": [
+        404,
+        450,
+        493
+      ],
+      "file": "urls21.pdf",
+      "page": 80,
+      "sha256": "6111bd2f744c354164559f2dc292ff940dccde09dd2b7093ed6674b025189ab8",
+      "url": "https://s29.q4cdn.com/385744025/files/doc_downloads/2025/Visa-Fiscal-2025-Annual-Report.pdf",
+      "wraps": [
+        [
+          33,
+          44,
+          44
+        ]
+      ],
+      "y": [
+        120,
+        618
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t010": {
+      "cuts": [
+        423,
+        476,
+        522
+      ],
+      "file": "urls23.pdf",
+      "page": 62,
+      "sha256": "b2ebbe456d81e3b241792d6d066f5f4068b39f4c7710bc78cd427e8a6114c10f",
+      "url": "https://s206.q4cdn.com/795948973/files/doc_financials/2025/q4/2025-Form-10-K.pdf",
+      "wraps": [
+        [
+          20,
+          29,
+          29
+        ]
+      ],
+      "y": [
+        108,
+        631
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t011": {
+      "cuts": [
+        403,
+        447,
+        493
+      ],
+      "file": "urls24.pdf",
+      "page": 69,
+      "sha256": "ba355951a779c6f1335e598b68ce9929616d8f5738477287ca5a85c5b190c772",
+      "url": "https://s23.q4cdn.com/440135859/files/doc_downloads/proxy-voting-material/2025/09/Oracle-2025-10-K-PDF-Final-9-26-25.pdf",
+      "wraps": [],
+      "y": [
+        128,
+        595
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "t012": {
+      "cuts": [
+        313,
+        405,
+        491
+      ],
+      "file": "urls25.pdf",
+      "page": 64,
+      "sha256": "3d5662da05aba245147a5d1516e118389f49abe698a9f37b9527cccaa86e778e",
+      "url": "https://s206.q4cdn.com/482396552/files/doc_financials/2025/q4/Enersys-10-K-0001289308-25-000017.pdf",
+      "wraps": [],
+      "y": [
+        96,
+        638
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
