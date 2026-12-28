@@ -1,0 +1,263 @@
+{
+  "lock": "3c55b4afa55bb11ff9a809707a82f25d0299bb677df71654a77345182f0141d9",
+  "sources": {
+    "z000": {
+      "cuts": [
+        376.0,
+        445.7,
+        504.2
+      ],
+      "file": "f00.pdf",
+      "joins": {},
+      "page": 75,
+      "sha256": "7410f99b02951cad68b521f33defffbd6a6ff41b2a8a0a7c05a4bf40d87a0af3",
+      "url": "https://s21.q4cdn.com/440699111/files/doc_financials/2025/q4/APTV-12-31-2025-10-K.pdf",
+      "y": [
+        115,
+        537
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z001": {
+      "cuts": [
+        360,
+        437.6,
+        513.4
+      ],
+      "file": "f01.pdf",
+      "joins": {
+        "47": 2
+      },
+      "page": 46,
+      "sha256": "0be05d715d62fab7087df36dcaa4e30e16d1723c15da392aaa4cef137756ceae",
+      "url": "https://s25.q4cdn.com/568306620/files/doc_financials/2025/q4/67a49d07-2fff-44de-bca4-3c0ed2d15594.pdf",
+      "y": [
+        125,
+        603
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z002": {
+      "cuts": [
+        348.5,
+        439.6,
+        511.3
+      ],
+      "file": "f04.pdf",
+      "joins": {},
+      "page": 62,
+      "sha256": "03dbd163eb5cc37ab6eaaa17e840bdc940edb7d4c85d2c43e701afd1c26047c0",
+      "url": "https://s205.q4cdn.com/875401827/files/doc_financials/2025/q4/10-K.pdf",
+      "y": [
+        135,
+        622
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z003": {
+      "cuts": [
+        288.5,
+        418.9,
+        499.6
+      ],
+      "file": "f06.pdf",
+      "joins": {},
+      "page": 79,
+      "sha256": "0c107648e76c6aaa7c5d6a857f39a1ee3a0537dc466476ee23c29d975e887157",
+      "url": "https://s29.q4cdn.com/479990906/files/doc_financials/2024/q4/add4c110-7959-4f78-96c1-fbf0ab590ca9.pdf",
+      "y": [
+        139,
+        617
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "z004": {
+      "cuts": [
+        386.4,
+        445.1,
+        495.3
+      ],
+      "file": "f07.pdf",
+      "joins": {
+        "52": 2
+      },
+      "page": 67,
+      "sha256": "b0af6fb8e0e1bd47206fd0071c4dfa0fdeeee567024dbe6ad5780fa56c96a473",
+      "url": "https://s24.q4cdn.com/305549747/files/doc_financials/2025/ar/A-ARS-10-K-BMK-2025.pdf",
+      "y": [
+        121,
+        668
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z005": {
+      "cuts": [
+        371,
+        486
+      ],
+      "file": "f08.pdf",
+      "joins": {},
+      "page": 32,
+      "sha256": "3e903f657b66f4cf8db170ae19fb693ca7e8365fe56a148140b9e1a1071052ff",
+      "url": "https://s22.q4cdn.com/450980033/files/doc_financials/2025/q4/bd60b075-7de9-4d39-a9a5-f90ab83f7cf4.pdf",
+      "y": [
+        149,
+        623
+      ],
+      "years": [
+        "2025",
+        "2024"
+      ]
+    },
+    "z006": {
+      "cuts": [
+        376.2,
+        438.4,
+        487.2
+      ],
+      "file": "f10.pdf",
+      "joins": {},
+      "page": 47,
+      "sha256": "81c1dc3a0b9215ca1adaf707d00dda4853ff54ba3b2a9772f50f20017b46142f",
+      "url": "https://s24.q4cdn.com/913789668/files/doc_financials/2025/ar/2025-Clearwater-Paper-Annual-Report-105891_002_BMK.pdf",
+      "y": [
+        100,
+        638
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z007": {
+      "cuts": [
+        339.8,
+        434.8,
+        498.0
+      ],
+      "file": "f12.pdf",
+      "joins": {},
+      "page": 58,
+      "sha256": "a0f72b8f7f21e68c621dd999b8263a6f8bf51cd8e811c594c06f317efa2cf866",
+      "url": "https://s21.q4cdn.com/676487211/files/doc_financials/2025/ar/Sensata-2025-Annual-Report.pdf",
+      "y": [
+        128,
+        645
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z008": {
+      "cuts": [
+        341.3,
+        437.4,
+        507.8
+      ],
+      "file": "f14.pdf",
+      "joins": {},
+      "page": 55,
+      "sha256": "9d47d3931930fd376295eee50a8ede2cb6926dc8e7c87cf15e4227939c823393",
+      "url": "https://s29.q4cdn.com/767340216/files/doc_financials/2025/q4/4Q25-10-K.pdf",
+      "y": [
+        104,
+        413
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z009": {
+      "cuts": [
+        265.0,
+        385.8,
+        474.5
+      ],
+      "file": "f15.pdf",
+      "joins": {},
+      "page": 94,
+      "sha256": "b4670c23e36a1f4f394f572b872602217710401519b8e7012c73fd26d265fbef",
+      "url": "https://s21.q4cdn.com/257736825/files/doc_financials/2025/q4/0001670076-26-000020.pdf",
+      "y": [
+        132,
+        473
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z010": {
+      "cuts": [
+        336.1,
+        426.6,
+        494.1
+      ],
+      "file": "f16.pdf",
+      "joins": {
+        "34": 2
+      },
+      "page": 59,
+      "sha256": "56a76383a5681baba0213d32871abe7959613f54d425cddc7c8fa4b282a12a4e",
+      "url": "https://s23.q4cdn.com/610444331/files/doc_financials/2025/q4/Chewy-2025-10-K-4.pdf",
+      "y": [
+        128,
+        625
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "z011": {
+      "cuts": [
+        423.9,
+        470.8,
+        516.6
+      ],
+      "file": "f17.pdf",
+      "joins": {
+        "47": 2
+      },
+      "page": 53,
+      "sha256": "2fdbcf2183dd03bcd27dc953ee78edfaf44dd0977b130d6155228792870e433f",
+      "url": "https://s205.q4cdn.com/926050515/files/doc_financials/2025/ar/LKQ-Corporations-Full-Year-Form-10K.pdf",
+      "y": [
+        101,
+        677
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}

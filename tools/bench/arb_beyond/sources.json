@@ -1,0 +1,100 @@
+{
+  "answers": "6e89ede8aa54b8fef4cd26002524f4e32492b867ce993135843d0b79658146dd",
+  "sources": {
+    "125": {
+      "base": "https://www.bea.gov/sites/default/files/2025-06/intinv125",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 4,
+          "table": 1
+        },
+        {
+          "first": 1,
+          "last": 63,
+          "page": 5,
+          "table": 2
+        }
+      ],
+      "pdf": "58ca20c1e8c6f605b405e9409ff3e8b454570b689a317a6cadcebeae51e5ebcc",
+      "workbook": "41d14da5ad2efa3ac666afda6a507383f9aff3da1966145423cf3c8ede4b1558"
+    },
+    "224": {
+      "base": "https://www.bea.gov/sites/default/files/2024-09/intinv224",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 1
+        },
+        {
+          "first": 1,
+          "last": 63,
+          "page": 7,
+          "table": 2
+        }
+      ],
+      "pdf": "e5fae4d713cb87b0980d44df54a220729d7367f5c28d55b143977bc768c3ee1a",
+      "workbook": "3a66f9c9e9fed8ba018d45051a34b76f68420e2bcb3a96a284e914293320d543"
+    },
+    "225": {
+      "base": "https://www.bea.gov/sites/default/files/2025-09/intinv225",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 4,
+          "table": 1
+        },
+        {
+          "first": 1,
+          "last": 63,
+          "page": 5,
+          "table": 2
+        }
+      ],
+      "pdf": "ba61f899c76db59b807d23b052dd946502d037422a3bc350ab0f7271f58ec6a5",
+      "workbook": "7f27056f32db3ef3fcb4b330b1d3e3afef0f34463d239892f9f0091b5ac2ea0d"
+    },
+    "324": {
+      "base": "https://www.bea.gov/sites/default/files/2024-12/intinv324",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 1
+        },
+        {
+          "first": 1,
+          "last": 63,
+          "page": 7,
+          "table": 2
+        }
+      ],
+      "pdf": "3e01ba3e6a987f3ad332267b4473a0c039e81e0206aacfbd433cc19bee8c0c7b",
+      "workbook": "0073e28b0f677304520eefe1848e081dc1877bafaa007a21b817e77da7d5ce90"
+    },
+    "424": {
+      "base": "https://www.bea.gov/sites/default/files/2025-03/intinv424",
+      "pages": [
+        {
+          "first": 1,
+          "last": 63,
+          "page": 5,
+          "table": 1
+        },
+        {
+          "first": 1,
+          "last": 63,
+          "page": 6,
+          "table": 2
+        }
+      ],
+      "pdf": "e3eebe87330027a75b51939ead4ed8f1a04f12df92104f91c0fe1143b35bcc13",
+      "workbook": "674abbb313f06ca19bdb6a701ebaf2b436973acdb6d1391b564c4fd341995843"
+    }
+  }
+}

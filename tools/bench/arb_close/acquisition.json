@@ -1,0 +1,119 @@
+[
+  {
+    "url": "https://s21.q4cdn.com/440699111/files/doc_financials/2025/q4/APTV-12-31-2025-10-K.pdf",
+    "file": "f00.pdf",
+    "outcome": "included",
+    "id": "z000"
+  },
+  {
+    "url": "https://s25.q4cdn.com/568306620/files/doc_financials/2025/q4/67a49d07-2fff-44de-bca4-3c0ed2d15594.pdf",
+    "file": "f01.pdf",
+    "outcome": "included",
+    "id": "z001"
+  },
+  {
+    "url": "https://s24.q4cdn.com/589059658/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "file": "f02.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s23.q4cdn.com/406380394/files/doc_financials/2025/ar/GoDaddy-2025-AR-FINAL.pdf",
+    "file": "f03.pdf",
+    "outcome": "native text transcription unavailable",
+    "sha256": "bdec2e474c5dcb3a290bb0d07b05343ae9187e3fbf8ed0e298218840f99e5b4f",
+    "pages": 136,
+    "cash_flows_poppler": [
+      3
+    ],
+    "cash_flows_pymupdf": []
+  },
+  {
+    "url": "https://s205.q4cdn.com/875401827/files/doc_financials/2025/q4/10-K.pdf",
+    "file": "f04.pdf",
+    "outcome": "included",
+    "id": "z002"
+  },
+  {
+    "url": "https://s23.q4cdn.com/646737342/files/doc_financials/2025/ar/KEY-2025-Annual-Report.pdf",
+    "file": "f05.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s29.q4cdn.com/479990906/files/doc_financials/2024/q4/add4c110-7959-4f78-96c1-fbf0ab590ca9.pdf",
+    "file": "f06.pdf",
+    "outcome": "included",
+    "id": "z003"
+  },
+  {
+    "url": "https://s24.q4cdn.com/305549747/files/doc_financials/2025/ar/A-ARS-10-K-BMK-2025.pdf",
+    "file": "f07.pdf",
+    "outcome": "included",
+    "id": "z004"
+  },
+  {
+    "url": "https://s22.q4cdn.com/450980033/files/doc_financials/2025/q4/bd60b075-7de9-4d39-a9a5-f90ab83f7cf4.pdf",
+    "file": "f08.pdf",
+    "outcome": "included",
+    "id": "z005"
+  },
+  {
+    "url": "https://s23.q4cdn.com/587626645/files/doc_financials/2026/ar/VLO-ARS-Combo-Book.pdf",
+    "file": "f09.pdf",
+    "outcome": "native text transcription unavailable",
+    "sha256": "104d25c2d98f74888f8659dbb39e673a3ec11918a2d7b96367172e91759b0a03",
+    "pages": 256,
+    "cash_flows_poppler": [],
+    "cash_flows_pymupdf": []
+  },
+  {
+    "url": "https://s24.q4cdn.com/913789668/files/doc_financials/2025/ar/2025-Clearwater-Paper-Annual-Report-105891_002_BMK.pdf",
+    "file": "f10.pdf",
+    "outcome": "included",
+    "id": "z006"
+  },
+  {
+    "url": "https://s1.q4cdn.com/329525430/files/doc_financials/2025/ar/845082_3AR10Kbmk.pdf",
+    "file": "f11.pdf",
+    "outcome": "size limit"
+  },
+  {
+    "url": "https://s21.q4cdn.com/676487211/files/doc_financials/2025/ar/Sensata-2025-Annual-Report.pdf",
+    "file": "f12.pdf",
+    "outcome": "included",
+    "id": "z007"
+  },
+  {
+    "url": "https://s21.q4cdn.com/855213745/files/doc_downloads/2026/OC-2025-12-31-10K_IR-website.pdf",
+    "file": "f13.pdf",
+    "outcome": "HTTP failure"
+  },
+  {
+    "url": "https://s29.q4cdn.com/767340216/files/doc_financials/2025/q4/4Q25-10-K.pdf",
+    "file": "f14.pdf",
+    "outcome": "included",
+    "id": "z008"
+  },
+  {
+    "url": "https://s21.q4cdn.com/257736825/files/doc_financials/2025/q4/0001670076-26-000020.pdf",
+    "file": "f15.pdf",
+    "outcome": "included",
+    "id": "z009"
+  },
+  {
+    "url": "https://s23.q4cdn.com/610444331/files/doc_financials/2025/q4/Chewy-2025-10-K-4.pdf",
+    "file": "f16.pdf",
+    "outcome": "included",
+    "id": "z010"
+  },
+  {
+    "url": "https://s205.q4cdn.com/926050515/files/doc_financials/2025/ar/LKQ-Corporations-Full-Year-Form-10K.pdf",
+    "file": "f17.pdf",
+    "outcome": "included",
+    "id": "z011"
+  },
+  {
+    "url": "https://s2.q4cdn.com/859568992/files/doc_financials/2025/ar/CSX-12-31-2025-10K.pdf",
+    "file": "f18.pdf",
+    "outcome": "HTTP failure"
+  }
+]
