@@ -396,6 +396,12 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         }
     }
     let mut contents = contents::collect(&input, &hidden);
+    let index_titles: Vec<bool> = input
+        .pages
+        .iter()
+        .zip(&hidden)
+        .map(|(p, mask)| index::titled(p, mask))
+        .collect();
     let mut anchored = std::collections::BTreeSet::new();
     let mut pages = vec![Vec::new(); input.pages.len()];
     for mut element in document.elements {
@@ -412,7 +418,10 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     for ((page, elements), hidden) in input.pages.iter().zip(pages).zip(&hidden) {
         let toc = contents.remove(&page.number);
         let index = if toc.is_none() {
-            index::index_page(page, hidden)
+            let n = page.number as usize - 1;
+            let nearby =
+                index_titles[n.saturating_sub(1)..(n + 2).min(index_titles.len())].contains(&true);
+            index::index_page(page, hidden, nearby)
         } else {
             None
         };
