@@ -48,13 +48,15 @@ A standalone, zero-network Rust crate (`librarian-raster-charts`) recovers struc
 
 ### Shortest Reproduction
 
+Both `run_suite.py` and `run_additional_trials.py` require a new `--out` directory for each run. They refuse existing destinations and keep previous results. Case identifiers in output names are limited to 128 ASCII letters, digits, underscores, dots and hyphens. The first character must be a letter, digit or underscore.
+
 ```bash
 # 1. Verify crate tests and build standalone CLI example
 cargo test -p librarian-raster-charts
 cargo build --release -p librarian-raster-charts --example raster_chart_read
 
 # 2. Generate deterministic fixtures in an external directory outside the repo
-OUT=/tmp/gutenberg_repro
+OUT=$(mktemp -d) || exit 1
 python3 tools/bench/raster_charts/generate_cases.py "$OUT/suite"
 
 # 3. Run Reader A + Reader B + dual reconciler + frozen scorer
