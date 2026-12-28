@@ -17,6 +17,7 @@ from pathlib import Path
 
 import arithmetic
 import physical
+import rulings
 from blake3 import blake3
 
 
@@ -28,10 +29,25 @@ def scope(t):
     return norm(physical.CONT.sub("", t["title"])).strip(" |,.-()"), norm(t["unit"])
 
 
+def named(t):
+    title, unit = scope(t)
+    parts = [
+        s.strip() for s in title.split("|") if s.strip() and s.strip() not in unit.split(" | ")
+    ]
+    return any(any(x.isalpha() for x in s) for s in parts)
+
+
 def inherit(t, prev):
     if not prev or any(t["columns"]) or not physical.CONT.search(t["title"]):
         return
-    if not scope(t)[0] or scope(t) != scope(prev) or not all(prev["columns"]):
+    if (
+        not named(t)
+        or prev["page"] + 1 != t["page"]
+        or prev["header_page"] != prev["page"]
+        or {"repeated_heading", "reread_support"} & set(prev["review"])
+    ):
+        return
+    if scope(t) != scope(prev) or not all(prev["columns"]):
         return
     if len(t["positions"]) != len(prev["positions"]):
         return
@@ -53,14 +69,19 @@ def repeats(tables):
         title, unit = scope(t)
         # Without context, an identical stub on a different page can refer
         # to a different business. Do not join unnamed reports.
-        if not title or not any(x.isalpha() for x in title):
+        if (
+            not named(t)
+            or "carried_header" in t["review"]
+            or "reread_support" in t["review"]
+            or "reread_values" in t["review"]
+        ):
             continue
         for r, row in enumerate(t["rows"]):
             for j, v in enumerate(row["values"]):
                 path = tuple(map(norm, t["columns"][j]))
                 if v is None or not path or not all(path):
                     continue
-                k = (title, unit, norm(row["label"]), path, row["formats"][j])
+                k = (title, unit, norm(row["prefix"]), norm(row["label"]), path, row["formats"][j])
                 seen[k].append((t["page"], [t["id"], r, j], Decimal(v)))
     for items in seen.values():
         if len({p for p, _, _ in items}) < 2:
@@ -91,6 +112,17 @@ def project(doc):
                 t["review"].append("repeated_heading")
             if len(set(norm(r["label"]) for r in t["rows"])) != len(t["rows"]):
                 t["review"].append("repeated_stub")
+            support = t["context_word_ids"] + [
+                i for row in t["rows"] for i in row["label_word_ids"] + row["ordinal_word_ids"]
+            ]
+            if t["header_page"] == t["page"]:
+                support.extend(
+                    i for levels in t["header_word_ids"] for group in levels for i in group
+                )
+            flags = sorted({j for j in support if p["words"][j].get("reread")})
+            if flags:
+                t["reread_support_ids"] = flags
+                t["review"].append("reread_support")
             marked = set()
             for r, row in enumerate(t["rows"]):
                 for c, ii in enumerate(row["word_ids"]):
@@ -103,7 +135,26 @@ def project(doc):
         tables.extend(batch)
     evidence = list(repeats(tables))
     for t in tables:
+        if {
+            "unassigned_operand",
+            "reread_support",
+            "reread_values",
+            "incomplete_heading",
+            "repeated_heading",
+        } & set(t["review"]):
+            evidence.append(
+                dict(
+                    kind="arithmetic_scope",
+                    status="ambiguous",
+                    reason="review_held",
+                    table=t["id"],
+                    cells=[],
+                )
+            )
+            continue
         for check in arithmetic.check(t):
+            if "witness" in check:
+                check["witness"] = [t["id"], *check["witness"]]
             check["cells"] = [[t["id"], *c] for c in check["cells"]]
             if "intersection" in check:
                 check["intersection"] = [t["id"], *check["intersection"]]
@@ -169,6 +220,12 @@ def declared(report):
     return dict(tables=tables, checks=[], limits=[])
 
 
+def bound(page, ii):
+    if any(type(i) is not int or not 0 <= i < len(page["words"]) for i in ii):
+        raise ValueError("Invalid source address")
+    return " ".join(page["words"][i]["text"].strip() for i in ii)
+
+
 def verified(doc, out):
     pages = {p["number"]: p for p in doc["pages"]}
     if len(pages) != len(doc["pages"]):
@@ -176,8 +233,17 @@ def verified(doc, out):
     used = set()
     for t in out["tables"]:
         page = pages[t["page"]]
+        if "header_word_ids" in t:
+            bound(page, t["context_word_ids"])
+            for ii in t["held_word_ids"]:
+                bound(page, ii)
         for row in t["rows"]:
-            for v, ii in zip(row["values"], row["word_ids"], strict=True):
+            if "header_word_ids" in t and (
+                bound(page, row["label_word_ids"]) != row["label"]
+                or bound(page, row["ordinal_word_ids"]) != row["prefix"]
+            ):
+                raise ValueError("Untraceable stub")
+            for v, ii, style in zip(row["values"], row["word_ids"], row["formats"], strict=True):
                 if v is None:
                     continue
                 if not ii:
@@ -189,13 +255,13 @@ def verified(doc, out):
                     used.add(key)
                 if "header_word_ids" in t:
                     raw = "".join(page["words"][i]["text"].strip() for i in ii)
-                    if physical.parse(raw)[0] != v:
+                    if physical.parse(raw) != (v, style):
                         raise ValueError("Printed sign or amount changed")
         if "header_word_ids" not in t:
             continue
-        src = pages[t["header_page"]]["words"]
+        src = pages[t["header_page"]]
         for path, ii in zip(t["columns"], t["header_word_ids"], strict=True):
-            if [" ".join(src[i]["text"].strip() for i in group) for group in ii] != path:
+            if [bound(src, group) for group in ii] != path:
                 raise ValueError("Untraceable heading")
     return len(used)
 
@@ -313,7 +379,9 @@ def main():
                 output_set=emitted.hexdigest(),
                 tools={
                     f.name: sha(f)
-                    for f in map(Path, (__file__, physical.__file__, arithmetic.__file__))
+                    for f in map(
+                        Path, (__file__, physical.__file__, arithmetic.__file__, rulings.__file__)
+                    )
                 },
                 elapsed_s=time.perf_counter() - started,
                 reader_s=core,

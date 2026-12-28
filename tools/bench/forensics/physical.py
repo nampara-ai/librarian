@@ -11,6 +11,8 @@ from itertools import pairwise
 from math import isfinite
 from statistics import median
 
+import rulings
+
 NUMBER = re.compile(
     r"(?P<sign>[-+]?)(?P<body>(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|\.[0-9]+)(?P<pct>%?)"
 )
@@ -85,7 +87,7 @@ def parse(s):
     if len(s) > 64:
         return None
     s = s.translate(NEG)
-    if s in MISSING:
+    if s in MISSING or re.fullmatch(r"[.·…]{2,}|\(\*{1,4}\)|\*{1,4}", s):
         return (None, None)
     symbol = ""
     if s and s[0] in CURRENCY:
@@ -146,6 +148,17 @@ def tail(words, index):
         return None
     vals = []
     while n and len(vals) <= MAX_COLS:
+        # Raised note markers before an amount are not a numeric column.
+        if (
+            vals
+            and words[n - 1].t.isdigit()
+            and len(words[n - 1].t) <= 3
+            and words[n - 1].em < 0.8 * vals[-1].tokens[0].em
+            and words[n - 1].y < vals[-1].tokens[0].y
+            and 0 <= vals[-1].left - words[n - 1].r < vals[-1].tokens[0].em * 0.55
+        ):
+            n -= 1
+            continue
         j = n - 1
         s = words[j].t
         if s in ("%", ")") and j and words[j].left - words[j - 1].r < words[j].em:
@@ -311,7 +324,10 @@ def distribution(groups, xs, em):
 def headers(page, ls, start, xs, em, y, lower):
     n = len(xs)
     pitch = median(b - a for a, b in pairwise(xs))
-    cut = xs[0] - pitch * 0.55
+    explicit = rulings.printed(page, ls, start, xs, em, y, lower)
+    if explicit:
+        return explicit
+    cut = rulings.segmented_cut(page, xs, y, em) or xs[0] - pitch * 0.55
     rules = [
         (r["y"], r["x"], r["x"] + r["w"])
         for r in page["rules"]
@@ -363,6 +379,7 @@ def headers(page, ls, start, xs, em, y, lower):
     columns = [[] for _ in xs]
     evidence = [[] for _ in xs]
     used = []
+    leaf = list(xs)
     for i, cy, groups in found:
         covered = set()
         partial = [
@@ -380,15 +397,23 @@ def headers(page, ls, start, xs, em, y, lower):
             ]
             target = min(spans)[1] if spans else []
             assignments.append(target)
-        if len(groups) == n:
-            assignments = [[j] for j in range(n)]
+        if len(groups) == n and not any(assignments):
+            # Counts alone cannot disambiguate a broken two-word heading.
+            mids = [(g[0].left + g[-1].r) / 2 for g in groups]
+            if all(
+                (j == 0 or x > (xs[j - 1] + xs[j]) / 2)
+                and (j == n - 1 or x < (xs[j] + xs[j + 1]) / 2)
+                and abs(x - xs[j]) < 0.65 * pitch
+                for j, x in enumerate(mids)
+            ):
+                assignments = [[j] for j in range(n)]
         elif (
             not any(assignments)
             and all(columns)
             and len(groups) < n
             and (len(groups) > 1 or len(found) > 1)
         ):
-            proposed = distribution(groups, xs, em)
+            proposed = distribution(groups, leaf, em)
             if proposed and (len(groups) > 1 or len(set(map(tuple, columns))) < n):
                 assignments = proposed
         for g, target in zip(groups, assignments, strict=True):
@@ -402,6 +427,8 @@ def headers(page, ls, start, xs, em, y, lower):
                 continue
             if len(target) == 1 and len(groups) == 1 and len(g) > 5:
                 continue
+            if len(target) == 1 and not columns[target[0]]:
+                leaf[target[0]] = (g[0].left + g[-1].r) * 0.5
             for j in target:
                 columns[j].insert(0, text(g))
                 evidence[j].insert(0, ids(g))
@@ -458,6 +485,7 @@ def schedule(page, ls, cluster, lower):
     columns, anchors, head = headers(page, ls, first.index, xs, em, first.y, lower)
     title, unit, context_ids = context(ls, head)
     data = []
+    held = []
     positions = {r.index for r, _ in chosen}
     left = min(slots[0].left for _, slots in chosen if slots[0])
     for row, slots in chosen:
@@ -471,10 +499,29 @@ def schedule(page, ls, cluster, lower):
         ):
             ordinal = ids(label[:1])
             label = label[1:]
+        # A detached sign in an adjacent empty column can masquerade
+        # as the next value's prefix. Withhold the amount in that case.
+        for j, v in enumerate(slots):
+            if not v or len(v.tokens) < 2:
+                continue
+            if (
+                any(
+                    min(mark.x, v.tokens[-1].x) < rail["x"] < max(mark.x, v.tokens[-1].x)
+                    and rail["y"] <= row.y <= rail["y"] + rail["h"]
+                    and rail["h"] > rail["w"]
+                    for mark in v.tokens
+                    for rail in page["rules"]
+                )
+                or (j and v.tokens[0].x <= (xs[j - 1] + xs[j]) / 2)
+                or (j + 1 < len(xs) and v.tokens[-1].x >= (xs[j] + xs[j + 1]) / 2)
+            ):
+                held.append(ids(v.tokens))
+                slots[j] = None
         data.append(
             dict(
                 label=text(label),
                 ordinal_word_ids=ordinal,
+                prefix=text([w for w in extra + row.label if w.i in ordinal]),
                 joined_stub=bool(extra),
                 label_word_ids=ids(label),
                 values=[v.amount if v else None for v in slots],
@@ -482,7 +529,14 @@ def schedule(page, ls, cluster, lower):
                 word_ids=[ids(v.tokens) if v else [] for v in slots],
             )
         )
+    # Preserve possible missing operands and suspended punctuation for review.
+    for i in range(first.index + 1, chosen[-1][0].index):
+        if i not in positions and any(
+            w.x >= left and parse(w.t) and parse(w.t)[0] is not None for w in ls[i]
+        ):
+            held.append(ids(ls[i]))
     return dict(
+        held_word_ids=held,
         page=page["number"],
         title=title,
         unit=unit,
@@ -492,13 +546,15 @@ def schedule(page, ls, cluster, lower):
         rows=data,
         positions=xs,
         header_page=page["number"],
-        review=["experimental"],
+        review=["experimental"] + (["unassigned_operand"] if held else []),
     )
 
 
 def extract(page):
     if len(page["words"]) > MAX_WORDS or len(page["rules"]) > MAX_WORDS:
         return [], "page_limit"
+    if len(page["words"]) * len(page["rules"]) > 16_000_000:
+        return [], "geometry_limit"
     ls = lines(page)
     if len(ls) > MAX_ROWS:
         return [], "line_limit"

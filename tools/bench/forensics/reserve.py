@@ -35,6 +35,8 @@ def convert(data):
 def assess(reference, path, source):
     raw = path.read_bytes()
     a = json.loads(raw)
+    if reference["file"] != frb.sha(source.read_bytes()):
+        raise ValueError("Unexpected publisher page")
     if a["source_blake3"] != blake3(source.read_bytes()).hexdigest():
         raise ValueError("Source mismatch")
     tables = list(convert(a))
