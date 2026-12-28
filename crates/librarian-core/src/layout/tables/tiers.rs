@@ -308,13 +308,13 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
     }
     let first = bands.first()?;
     if let [top, leaf] = first.as_slice() {
-        return assemble(ctx, grid, Some(top), leaf, &bands[1..]);
+        return assemble(ctx, Some(grid.bbox), Some(top), leaf, &bands[1..]);
     }
     let [line] = first.as_slice() else {
         return None;
     };
     if let Some([leaf]) = bands.get(1).map(Vec::as_slice)
-        && let Some(table) = assemble(ctx, grid, Some(line), leaf, &bands[2..])
+        && let Some(table) = assemble(ctx, Some(grid.bbox), Some(line), leaf, &bands[2..])
     {
         return Some(table);
     }
@@ -322,12 +322,12 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
     if bands.len() < 4 {
         return None;
     }
-    assemble(ctx, grid, None, line, &bands[1..])
+    assemble(ctx, Some(grid.bbox), None, line, &bands[1..])
 }
 
-fn assemble(
+pub(super) fn assemble(
     ctx: &Ctx,
-    grid: &Grid,
+    frame: Option<Rect>,
     top: Option<&Line>,
     leaf: &Line,
     body: &[Vec<Line>],
@@ -357,13 +357,21 @@ fn assemble(
         .iter()
         .map(|r| record(ctx, r, labels.len() + 1))
         .collect::<Option<Vec<_>>>()?;
+    let bbox = frame.unwrap_or_else(|| {
+        union_all(
+            top.into_iter()
+                .chain([leaf])
+                .chain(body.iter().flatten())
+                .map(|l| l.bbox),
+        )
+    });
     let left = labels[0].bbox.x;
     let blank = records
         .iter()
         .all(|row| row[0].bbox.right() + em <= left && row[1].bbox.cx() > left - em);
     let mut boxes = Vec::new();
     if blank {
-        boxes.push(Rect::new(grid.bbox.x, leaf.bbox.y, 0., 0.));
+        boxes.push(Rect::new(bbox.x, leaf.bbox.y, 0., 0.));
     }
     boxes.extend(labels.iter().map(|l| l.bbox));
     let n = boxes.len();
@@ -390,7 +398,11 @@ fn assemble(
         if groups_above.is_empty() || groups_above.len() >= n - 1 {
             return None;
         }
-        let path = groups(groups_above, &gaps, grid.bbox.right(), em)?;
+        let path = if let Some(frame) = frame {
+            groups(groups_above, &gaps, frame.right(), em)?
+        } else {
+            centered(groups_above, &boxes[1..])?
+        };
         if (periods && !repeated_periods(ctx, names, &path))
             || !supported_tier(ctx, groups_above, &path, &boxes[1..], |i| &names[i].words)
         {
@@ -409,11 +421,11 @@ fn assemble(
     }
     head.append(&mut cells);
     Some(TableNode {
-        bbox: grid.bbox,
+        bbox,
         rows: (rows.len() + first) as u32,
         cols: n as u32,
         cells: head,
-        ruled: true,
+        ruled: frame.is_some(),
         modelled: false,
         confidence: 0.85,
     })
@@ -486,12 +498,23 @@ pub(in crate::layout) fn restore(ctx: &Ctx, table: &mut TableNode) {
     {
         return;
     }
+    if let Some(path) = centered(&titles, &leaves)
+        && supported_tier(ctx, &titles, &path, &leaves, |i| &labels[1 + i].words)
+    {
+        let result = titles
+            .iter()
+            .zip(path.windows(2))
+            .map(|(title, pair)| slot(0, pair[0], pair[1] - pair[0], Some(title), true));
+        table.cells.splice(1..end, result);
+    }
+}
+
+// With no drawn right edge, use both outer child centers of each title.
+fn centered(titles: &[Line], leaves: &[Rect]) -> Option<Vec<usize>> {
     let mut path = vec![1];
     let mut start = 0;
-    for title in &titles {
-        let Some(left) = leaves.get(start) else {
-            return;
-        };
+    for title in titles {
+        let left = leaves.get(start)?;
         // Adjacent candidate group centers differ by half a column
         // pitch. Refuse near-ties and widths that miss the entire title.
         let mut choices = (start + 1..leaves.len()).filter(|&last| {
@@ -502,20 +525,12 @@ pub(in crate::layout) fn restore(ctx: &Ctx, table: &mut TableNode) {
                 && title.bbox.x >= left.cx() - pitch * 0.5
                 && title.bbox.right() <= b.cx() + pitch * 0.5
         });
-        let Some(last) = choices.next() else { return };
+        let last = choices.next()?;
         if choices.next().is_some() {
-            return;
+            return None;
         }
         start = last + 1;
         path.push(start + 1);
     }
-    if start == leaves.len()
-        && supported_tier(ctx, &titles, &path, &leaves, |i| &labels[1 + i].words)
-    {
-        let result = titles
-            .iter()
-            .zip(path.windows(2))
-            .map(|(title, pair)| slot(0, pair[0], pair[1] - pair[0], Some(title), true));
-        table.cells.splice(1..end, result);
-    }
+    (start == leaves.len()).then_some(path)
 }

@@ -1040,6 +1040,80 @@ fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) 
 }
 
 #[test]
+fn scan_reunites_columns_around_a_wrapped_label_and_respects_separators() {
+    // The reader visited whole columns. The values in the second record
+    // are centered vertically beside the two lines of the label.
+    let mut input = page(1, vec![]);
+    for (x, column) in [
+        (45., ["Clinic", "East", "Upper", "West", "South"]),
+        (215., ["Visits", "18", "24", "36", "31"]),
+        (310., ["New", "11", "", "12", "15"]),
+        (400., ["Repeat", "07", "24", "24", "16"]),
+    ] {
+        for (i, s) in column.into_iter().enumerate() {
+            if s.is_empty() {
+                continue;
+            }
+            let mut y = 70. + i as f32 * 24.;
+            if x == 45. && i == 2 {
+                y -= 6.;
+                input.words.push(word(s, x, y, 10.));
+                input.words.push(word("Valley", x, y + 12., 10.));
+            } else {
+                input.words.push(word(s, x, y, 10.));
+            }
+        }
+    }
+    for w in &mut input.words {
+        w.origin = Origin::Ocr;
+    }
+    let doc = document(vec![input.clone()]);
+    assert!(doc.stats.accounted());
+    let table = doc.elements.iter().find(|e| e.role == Role::Table).unwrap();
+    assert_eq!((table.rows, table.cols), (5, 4));
+    let cell = |r, c| {
+        table
+            .cells
+            .iter()
+            .find(|e| e.row == r && e.col == c)
+            .unwrap()
+    };
+    assert_eq!(cell(2, 0).text, "Upper Valley");
+    assert!(cell(2, 2).words.is_empty());
+    assert_eq!(cell(2, 3).text, "24");
+    assert_eq!(cell(3, 2).text, "12");
+
+    let accepts = |page: &PageInput| {
+        layout_context(page, |ctx, free| tables::scan::records(ctx, free).is_some())
+    };
+    assert!(accepts(&input));
+
+    // Reverse the OCR traversal on a sloped scan. The same segments
+    // give the same slope in either direction.
+    let mut sloped = input.clone();
+    sloped
+        .words
+        .sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    for w in &mut sloped.words {
+        let rise = 0.03 * w.bbox.cx();
+        w.baseline += rise;
+        w.bbox.y += rise;
+    }
+    assert!(accepts(&sloped));
+    sloped.words.reverse();
+    assert!(accepts(&sloped));
+
+    let mut signed = input.clone();
+    signed.words.push(Word {
+        origin: Origin::Ocr,
+        ..word("-", 199., 118., 10.)
+    });
+    assert!(!accepts(&signed));
+    input.rules.push(Rect::new(35., 112., 430., 0.5));
+    assert!(!accepts(&input));
+}
+
+#[test]
 fn full_text_matrix_retains_its_drawn_boundaries() {
     let mut input = page(1, vec![]);
     for y in [60., 110., 160., 210., 260.] {

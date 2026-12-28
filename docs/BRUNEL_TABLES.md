@@ -2,7 +2,9 @@
 
 Branch `brunel/table-structure` starts at `2ea807bf05a6d0c0208e3a7b24ab53445be72c64`. The changes use Rust and existing positioned words. They add no model, runtime package, provider request or new parser option.
 
-## Latest revision | evidence for a grouped row
+See [Reconstructing OCR rows](BRUNEL_OCR_ROWS.md) for the subsequent scan trials against `3d8ba78`.
+
+## Evidence for a grouped row
 
 Centered titles can describe a sparse row with empty neighbors. A unique partition among spanning hypotheses cannot rule that out. The new schedule reader and top-row repair now require one independent sign of grouping. The center of at least one title must lie in the gap between two child labels with half a type size of clearance, or the same sequence of child names must repeat under another title. The existing checks still apply to every group.
 

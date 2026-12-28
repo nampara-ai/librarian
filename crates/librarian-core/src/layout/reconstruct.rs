@@ -724,6 +724,28 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
         }
     }
+    // A scan may preserve every number while losing some or all of
+    // the rules. Check for complete records before claiming fragments.
+    if (ocr_read || ocr_layer)
+        && page.regions.is_none()
+        && let Some(table) = super::tables::scan::records(ctx, &available)
+        && !grids.iter().any(|g| {
+            (!g.rows_only || g.rows >= table.rows || g.ambiguous)
+                && g.bbox.intersection_area(&table.bbox) > 0.
+        })
+        && !figures
+            .iter()
+            .any(|r| r.intersection_area(&table.bbox) > 0.)
+        && figure_caption(&table.bbox) != Some(true)
+        && complete_records(ctx, &table, &available)
+    {
+        for id in table.words() {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        table_boxes.push(table.bbox);
+        atoms.push(Node::Table(table));
+    }
     let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
         if table_boxes[..proposed]

@@ -5,6 +5,7 @@ rows (a rectangular text matrix) and cells (zero-based row and col, optional
 rowspan and colspan, default 1). Only spanning cells need to be listed.
 Place text at the upper left of each span and empty strings in covered slots.
 Provide header_rows to score body text with its row label and heading path.
+Links use the supplied header depth. A wrong table count yields no predictions.
 Use rows=[] and cells=[] for a negative page. Run with Python 3.12 and blake3.
 """
 
@@ -65,6 +66,18 @@ def links(text, groups, depth):
     return result
 
 
+def unique_rows(cells, depth):
+    """Index unique body values within each column for row comparisons."""
+    if not depth:
+        return {}
+    positions = {}
+    for row, col, value in cells:
+        if col and row >= depth:
+            key = col, value
+            positions[key] = row if key not in positions else None
+    return {key: row for key, row in positions.items() if row is not None}
+
+
 def reading(path, digest, expected):
     report = json.loads(path.read_bytes())
     doc = report["document"]
@@ -94,7 +107,7 @@ def reading(path, digest, expected):
         )
     if not expected:
         return {"count": True, "shape": True, "topology": True, "exact": True}, set(), set(), set()
-    shape, groups, text, depth, targets = expected
+    shape, groups, text, depth = expected
     table = tables[0]
     size = (table["rows"], table["cols"])
     cells = table["cells"]
@@ -107,9 +120,9 @@ def reading(path, digest, expected):
             "topology": matching,
             "exact": matching and actual == text,
         },
-        text & actual,
+        actual,
         observed,
-        targets & links(actual, observed, depth),
+        links(actual, observed, depth),
     )
 
 
@@ -130,6 +143,9 @@ def compare(items, pdfs, before, after):
         rows = item["rows"]
         expected = None
         groups = set()
+        targets = set()
+        text = set()
+        depth = 0
         if rows:
             shape = len(rows), len(rows[0])
             if not shape[1] or any(len(r) != shape[1] for r in rows):
@@ -147,7 +163,7 @@ def compare(items, pdfs, before, after):
                 raise ValueError("invalid header depth")
             targets = links(text, groups, depth)
             totals["links"] += len(targets)
-            expected = shape, groups, text, depth, targets
+            expected = shape, groups, text, depth
             totals["nonblank"] += len(text)
         elif item["cells"]:
             raise ValueError("unexpected cells on a negative page")
@@ -155,8 +171,27 @@ def compare(items, pdfs, before, after):
             totals["negatives"] += 1
         totals["pages"] += 1
         path = name.with_suffix(".layout.json")
-        left, old, prior, old_links = reading(before / path, digest, expected)
-        right, new, current, new_links = reading(after / path, digest, expected)
+        left, old_cells, prior, previous = reading(before / path, digest, expected)
+        right, new_cells, current, proposed = reading(after / path, digest, expected)
+        old, new = text & old_cells, text & new_cells
+
+        # A repeated amount cannot identify its source row. Count collisions
+        # only for values unique within the same column on both sides.
+        reference = unique_rows(text, depth)
+        totals["unique_values"] += len(reference)
+        for side, cells in (("before", old_cells), ("after", new_cells)):
+            positions = unique_rows(cells, depth)
+            shared = reference.keys() & positions.keys()
+            totals[f"located_{side}"] += len(shared)
+            totals[f"wrong_row_{side}"] += sum(positions[k] != reference[k] for k in shared)
+
+        # A page can gain correct links and introduce other incorrect ones.
+        # Keep the absolute counts too. An abstention removes both kinds.
+        old_links, new_links = previous & targets, proposed & targets
+        totals["wrong_links_before"] += len(previous - targets)
+        totals["wrong_links_after"] += len(proposed - targets)
+        totals["new_wrong_links"] += len((proposed - previous) - targets)
+        totals["removed_wrong_links"] += len((previous - proposed) - targets)
         totals["links_before"] += len(old_links)
         totals["links_after"] += len(new_links)
         totals["link_gains"] += len(new_links - old_links)

@@ -7,6 +7,7 @@ pub mod open;
 pub(super) mod paint;
 mod panels;
 pub(crate) mod refine;
+pub(super) mod scan;
 mod series;
 pub(super) mod shaped;
 pub(super) mod tiers;
