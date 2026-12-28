@@ -1,0 +1,64 @@
+{
+  "baseline": "e30103a78acce36e1df645eb1f23cd05ddb22315501c599293cd21f3e874b83e",
+  "cases": {
+    "s0": {
+      "index": "58d7586ff36abd7500d570692f93aa01983781fb4d6dc28b4def6e59013c8d1f",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    },
+    "s1": {
+      "index": "bad4d1dcef5068029d988a21dbd7da3c905aada8efb9265564c37556e55d321d",
+      "stats": {
+        "attempts": 1,
+        "complete_scoped": 1,
+        "complete_signed": 1,
+        "emitted": 3,
+        "issuer_verified": 1,
+        "physical_issuer": 1,
+        "physical_scale": 1,
+        "physical_scoped": 3,
+        "released": 1,
+        "scale_verified": 1,
+        "scoped_exact": 3,
+        "signed_exact": 3,
+        "targets": 3
+      }
+    }
+  },
+  "changed": [
+    "b6908f105db7d37e62e34620d316d890b9c56221fec5cd34eda472360ef04e03"
+  ],
+  "evaluator": "4d8d8452d11f1f00bf27266340f5274a2d4d1e1f80862a5d90470b15b70dc023",
+  "projection": "6f2f490088cde7d7a7f38a70a465948ccd736255e178bdd23ab6fd36e192419f",
+  "script": "b974615fda658ae9bec07d91b0d2b5424b6dda1d0c4321b34db86129a18e4f67",
+  "selected": {
+    "attempts": 2,
+    "complete_scoped": 2,
+    "complete_signed": 2,
+    "emitted": 6,
+    "issuer_verified": 2,
+    "physical_issuer": 2,
+    "physical_scale": 2,
+    "physical_scoped": 6,
+    "released": 2,
+    "scale_verified": 2,
+    "scoped_exact": 6,
+    "signed_exact": 6,
+    "targets": 6
+  },
+  "selector": "4510c583114f7aedebd20cc2ad0cb56961bbf2fb819737cfe1b390b8838c450b",
+  "study": "receiptscale"
+}

@@ -1,0 +1,120 @@
+{
+  "assignment": "election.choose:377",
+  "details": {
+    "s0": {
+      "after": {
+        "caption_hash": "0a319843bc52a27ff91f9d78ad212bff72e76afc1ef9685ccc4ba065bc660491",
+        "context_word_count": 7,
+        "issuer_exact": true,
+        "shared_scale_in_header": true,
+        "unit_field_populated": false
+      },
+      "assignments": [
+        {
+          "after": "161aa063391106503ce9c4c33ae760d00ec6e63f7d1f71eaea5b4eb13e71bdf4",
+          "before": "161aa063391106503ce9c4c33ae760d00ec6e63f7d1f71eaea5b4eb13e71bdf4",
+          "changed": false,
+          "field": "title"
+        },
+        {
+          "after": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+          "before": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+          "changed": false,
+          "field": "unit"
+        },
+        {
+          "after": "068ff0cf40cd49ec76ac5101505e9ea3875525b709a9db927049e4812f3bd59f",
+          "before": "068ff0cf40cd49ec76ac5101505e9ea3875525b709a9db927049e4812f3bd59f",
+          "changed": false,
+          "field": "context_word_ids"
+        }
+      ],
+      "layout": "79e47d28ea6b9228528851964379bc99d90e995606427016252945cc382c82f2",
+      "original_layout": true,
+      "proposal": {
+        "caption_hash": "0a319843bc52a27ff91f9d78ad212bff72e76afc1ef9685ccc4ba065bc660491",
+        "context_word_count": 7,
+        "issuer_exact": true,
+        "shared_scale_in_header": true,
+        "unit_field_populated": false
+      },
+      "source": "219b6d3e66af2b27cf34e2535b5598174ba9369e4f0c04e23e6341ddfdff25ef",
+      "verified_stages": [
+        "finance",
+        "decision",
+        "checked_context"
+      ]
+    },
+    "s1": {
+      "after": {
+        "caption_hash": "8887c50eff0b46b137419449d09ded6c81b59b27fb9e2bfb5b1981af7a57da0f",
+        "context_word_count": 0,
+        "issuer_exact": false,
+        "shared_scale_in_header": true,
+        "unit_field_populated": false
+      },
+      "assignments": [
+        {
+          "after": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+          "before": "ee665b8cf428590c4c0ebeea8a0bd52ee818653cf5d6ccd6f71d41e54c59b3fa",
+          "changed": true,
+          "field": "title"
+        },
+        {
+          "after": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+          "before": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+          "changed": false,
+          "field": "unit"
+        },
+        {
+          "after": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "before": "b4fd587ed6b9c523aae092d02df1a3f3367e7c9fd446175b37d05398ae8f223c",
+          "changed": true,
+          "field": "context_word_ids"
+        }
+      ],
+      "layout": "d54c3c2d562f25513ec4727e6df2148f17ef61945d751d1eaebfa2587274a8aa",
+      "original_layout": true,
+      "proposal": {
+        "caption_hash": "d7fea6d33ca318db8787d7af94f3f127d0c064eebb1b9d012227df5f8f537360",
+        "context_word_count": 9,
+        "issuer_exact": true,
+        "shared_scale_in_header": true,
+        "unit_field_populated": false
+      },
+      "source": "b6908f105db7d37e62e34620d316d890b9c56221fec5cd34eda472360ef04e03",
+      "verified_stages": [
+        "finance",
+        "decision",
+        "checked_context"
+      ]
+    }
+  },
+  "first": "e30103a78acce36e1df645eb1f23cd05ddb22315501c599293cd21f3e874b83e",
+  "policy": {
+    "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+    "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+    "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+    "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+    "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+    "election.py": "ce954248d97d4a1e9ff6abbcc4143f89db7bd978062dc62b748ea85778c79520",
+    "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+    "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+    "fragments.py": "e55473118d26286919a0e5362b6bb12f98fc5782c2e0e45823ce456f0ea37779",
+    "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+    "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+    "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+    "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+    "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+    "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+    "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+    "ruled.py": "85098b4fd7e5c8ccbc537e4f05084687c21d5fdd77053934c902a1621eecf920",
+    "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+    "run.py": "bf3be53d9148c7357e5132f2585b7dc37f31e1e63179fa9577308c6861b1986d",
+    "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+    "strips.py": "60ba4262d4546381cc7d34f30dceb8ef63e2d20f146a29926b82aaff01266930"
+  },
+  "registration": "9b9d5aceb8288c800753c65d091e779500471cad3db62ce9837c0b989ce1b95d",
+  "script": "0548c22ed1db16aa7b6fabb652d8945146b3beebaea67496d16157fa446611c2"
+}
