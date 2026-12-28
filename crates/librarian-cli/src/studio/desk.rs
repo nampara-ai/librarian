@@ -825,7 +825,7 @@ fn reread_pages(t: &mut Term, mode: RereadMode) -> Result<Option<Vec<u32>>> {
             "Scan pages in a new copy",
             "Enter PDF page numbers separated by commas. The scan replaces text, links and document outline entries on these pages in the new copy.",
         ),
-        RereadMode::Selective | RereadMode::Structure => (
+        RereadMode::Selective | RereadMode::Structure | RereadMode::Dividers => (
             "Reread · PDF pages",
             "Enter PDF page numbers separated by commas, or leave blank for all eligible pages. Sensitive and protected pages are skipped.",
         ),
@@ -874,6 +874,22 @@ fn reread_result(report: &RereadReport, child: &Project) -> String {
                     "Protected or sensitive",
                     report.plan.protected.iter().copied()
                 )
+            )
+        }
+        RereadMode::Dividers => {
+            use librarian_native::studio::DividerOutcome;
+            let held: std::collections::BTreeSet<_> = report
+                .divider_readings
+                .iter()
+                .filter(|r| !matches!(r.outcome, DividerOutcome::Added | DividerOutcome::Clear))
+                .map(|r| r.page)
+                .collect();
+            format!(
+                "Index letters · {} gaps · {} OCR calls · {} letters added\n{}\nCheck the printed letters and reread.json before using the copy.",
+                report.plan.regions,
+                report.recognized,
+                report.words_added,
+                page_summary("Pages with unresolved marks", held.into_iter())
             )
         }
         RereadMode::Selective => {
@@ -937,6 +953,10 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             "Structure  · Infer layout with installed models, no OCR",
             RereadMode::Structure,
         ),
+        (
+            "Dividers  · Check missing letters in scanned indexes",
+            RereadMode::Dividers,
+        ),
     ];
     let Some(i) = menu(
         t,
@@ -986,6 +1006,17 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
                 plan.structure_pages.is_empty(),
             )
         }
+        RereadMode::Dividers => {
+            let targets = page_summary("PDF pages", plan.pages.iter().map(|job| job.page));
+            (
+                format!(
+                    "{} possible divider gaps · {targets}\n{}",
+                    plan.regions,
+                    skipped()
+                ),
+                plan.regions == 0,
+            )
+        }
         RereadMode::Selective => {
             let targets = page_summary("PDF pages", plan.pages.iter().map(|job| job.page));
             (
@@ -1008,6 +1039,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         let title = match mode {
             RereadMode::Structure => "PDF Studio · no eligible layout pages",
             RereadMode::Selective => "PDF Studio · no regions selected for OCR",
+            RereadMode::Dividers => "PDF Studio · no eligible index gaps",
             _ => "PDF Studio · nothing to reread",
         };
         ui::notice(t, title, &counts)?;
@@ -1067,6 +1099,9 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         RereadMode::Selective => {
             "No cache. Some images may remain unread. Skipped pages stay in the copy."
         }
+        RereadMode::Dividers => {
+            "No cache. Only matching isolated letters are added. Automatic tries fast Apple Vision first on macOS."
+        }
         RereadMode::Structure => {
             "No cache. Reading order and tables may change. Skipped pages stay in the copy."
         }
@@ -1110,6 +1145,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
 
     let title = match mode {
         RereadMode::Selective => "PDF Studio · selective OCR",
+        RereadMode::Dividers => "PDF Studio · checking index letters",
         RereadMode::Structure => "PDF Studio · layout inference",
         _ => "PDF Studio · local reread",
     };

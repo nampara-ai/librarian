@@ -10,6 +10,7 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod bookmarks;
 pub mod finder;
 mod geom;
 mod guide;
@@ -354,8 +355,22 @@ pub struct GlyphReading {
     pub font_blake3: String,
 }
 
+/// Optical evidence retained with a recovered alphabetical heading, even
+/// if a later reread uses a different engine. Slot indices are page-local.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DividerEvidence {
+    pub slot: u32,
+    pub before: u32,
+    pub optical: char,
+    pub reader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub index_letters: Vec<DividerEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlays: Option<Overlays>,
     /// Positive count from the printable form survey. Studio inspects overlays separately.

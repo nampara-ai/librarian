@@ -1483,7 +1483,17 @@ fn walk<'a>(
 
 fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
     let mut items = Vec::new();
+    // pdfium-render visits each handle once in preorder. parent() on that
+    // handle supplies just the immediate parent. Remember its depth, even
+    // when an untitled group or one without a local target is omitted below.
+    let mut levels = HashMap::new();
     for bookmark in pdf.bookmarks().iter().take(5000) {
+        let level = bookmark
+            .parent()
+            .and_then(|parent| levels.get(&parent).copied())
+            .unwrap_or(0u8)
+            .saturating_add(1);
+        levels.insert(bookmark.clone(), level);
         let Some(title) = bookmark.title() else {
             continue;
         };
@@ -1515,15 +1525,6 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         let Some((page, y)) = resolved else {
             continue;
         };
-        let mut level = 1u8;
-        let mut parent = bookmark.parent();
-        while let Some(up) = parent {
-            level = level.saturating_add(1);
-            if level > 8 {
-                break;
-            }
-            parent = up.parent();
-        }
         items.push(OutlineItem {
             level,
             title,
@@ -2444,6 +2445,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             height,
             words,
             images: drawn.images,
+            index_letters: vec![],
             raster_regions: vec![],
             list_markers: vec![],
             markers_checked: false,

@@ -2,7 +2,7 @@
   'use strict';
   const {$,tag,button,icon,call,active,human,quantity,notice,error,menu,dialog,confirm,pairs}=studioUI;
   const qa = selector => Array.from(document.querySelectorAll(selector));
-  const labels={pages:'Pages',blocks:'Page blocks',find:'Find text',issues:'Source findings',review:'Review changes'};
+  const labels={pages:'Pages',sections:'Sections',blocks:'Page blocks',find:'Find text',issues:'Source findings',review:'Review changes'};
   const writes=new Set(['edit','accept','mark','inspection','undo','redo']);
   const pin = ()=>({project:project?.ticket || null,revision:summary?.version?.revision || null});
   const abort = ()=>new DOMException('View changed','AbortError');
@@ -173,6 +173,11 @@
   });
   const navigator=window.studioNavigator({
     go,thumb:async n=>studioUI.imageURI(await frame(n,122)),
+    sections:async options=>{
+      const target=pin();
+      const data=await at({op:'sections',...options},target.revision);
+      return {...data,target};
+    },
     search:async action=>{
       const target=pin();
       const {results}=await at(action,target.revision);
@@ -412,11 +417,16 @@
       notice('The review changed. Choose the reading again.');
       return false;
     }
+    if (options.sectionTarget && !sameTarget(options.sectionTarget)) {
+      notice('The document changed. Choose the heading again in Sections.');
+      return false;
+    }
     if (!options.reviewing) review.leaveLocation();
     const token=++navTicket;
     const fresh=options.reload||page?.page.page!==n;
     const result=fresh ? await readPage(n) : page;
     if (token!==navTicket || result.version.revision!==summary.version.revision ||
+        (options.sectionTarget && !sameTarget(options.sectionTarget)) ||
         (options.range && !sameTarget(options.matchTarget))) return false;
     if (options.reviewing && options.reviewing!==plan) return false;
     if (result.page.page!==n) throw new Error('The project returned a different page. Refresh the project.');
@@ -510,7 +520,7 @@
     tab=name;
     if (!folded && name==='review' && window.innerWidth<1060) details=false;
     paint(); drawNav();
-    if (tab==='find' && !folded) navigator.focus();
+    if ((tab==='find' || tab==='sections') && !folded) navigator.focus();
   }
   function clearReading() {
     reading=null;
@@ -1022,7 +1032,7 @@
       if (!busy() && name==='attach') return await change(attach);
       if (name==='go') { if (appearance==='markdown') mode('edit'); $('page').focus(); $('page').select(); return; }
       if (name==='prev'||name==='next') return stepPage(name==='prev'?-1:1);
-      if (name==='find') return tabTo('find',true);
+      if (name==='find' || name==='sections') return tabTo(name,true);
       if (name==='zoomIn'||name==='zoomOut') return paper.zoom(name==='zoomIn'?'in':'out');
       if (name==='scale') return menu(anchor,[
         ['Fit page','fit',()=>paper.zoom('fit'),'⌘0'],

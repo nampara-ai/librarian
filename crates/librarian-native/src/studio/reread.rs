@@ -26,13 +26,15 @@ pub enum RereadMode {
     Scan,
     /// Read only unread placements routed by the parser.
     Selective,
+    /// Check omitted single-letter headings in an existing scanned index.
+    Dividers,
     /// Refine page structure using the existing words, without OCR.
     Structure,
 }
 
 impl RereadMode {
     fn is_refinement(self) -> bool {
-        matches!(self, Self::Selective | Self::Structure)
+        matches!(self, Self::Selective | Self::Structure | Self::Dividers)
     }
 }
 
@@ -46,11 +48,25 @@ pub struct RereadOptions<'a> {
 #[derive(Serialize)]
 pub struct ReadRegion {
     pub bbox: Rect,
-    /// Indices refer to original placements. None means a line check, or
+    /// Indices refer to original placements. None means a line check, a divider gap or
     /// the whole sheet for a plan whose mode is Scan.
     pub placement: Option<usize>,
+    /// First input word of the index entry immediately below a proposed gap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub divider_before: Option<u32>,
     #[serde(skip)]
     probe: Option<studio::targets::PhraseProbe>,
+}
+
+impl ReadRegion {
+    pub(super) fn divider(bbox: Rect, slot: u32) -> Self {
+        Self {
+            bbox,
+            placement: None,
+            probe: None,
+            divider_before: Some(slot),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -103,6 +119,8 @@ pub struct RereadReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scan_no_text: Vec<u32>,
     pub new_conflicts: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub divider_readings: Vec<super::DividerReading>,
     pub elapsed_ms: u128,
 }
 
@@ -144,6 +162,11 @@ fn capture_plan(
     } else {
         Default::default()
     };
+    let mut gaps = if mode == RereadMode::Dividers {
+        super::dividers::plan(map, &wanted, &protected, check)?
+    } else {
+        Default::default()
+    };
     let mut work = RereadPlan {
         parent: branch.base.version.clone(),
         mode,
@@ -179,6 +202,7 @@ fn capture_plan(
                 regions: vec![ReadRegion {
                     bbox: Rect::new(0., 0., page.width, page.height),
                     placement: None,
+                    divider_before: None,
                     probe: None,
                 }],
                 marker_probes: Vec::new(),
@@ -194,9 +218,12 @@ fn capture_plan(
         let placement = |(i, bbox)| ReadRegion {
             bbox,
             placement: Some(i),
+            divider_before: None,
             probe: None,
         };
-        let mut regions: Vec<_> = if mode == RereadMode::Selective {
+        let mut regions: Vec<_> = if mode == RereadMode::Dividers {
+            gaps.remove(&n).unwrap_or_default()
+        } else if mode == RereadMode::Selective {
             parse::raster::select_for_studio(page, unread)
                 .map(placement)
                 .collect()
@@ -214,6 +241,7 @@ fn capture_plan(
                 regions.push(ReadRegion {
                     bbox,
                     placement: None,
+                    divider_before: None,
                     probe,
                 });
             }
@@ -333,6 +361,7 @@ impl Project {
         let mut marker_pages_cached = 0;
         let mut pages_rendered = 0;
         let mut structure_pages = Vec::new();
+        let mut divider_readings = Vec::new();
         let mut rebuild = BTreeSet::new();
         let total = work.regions
             + work.structure_pages.len()
@@ -395,6 +424,7 @@ impl Project {
                 pages_rendered = structure_pages.len();
                 rebuild.extend(structure_pages.iter().copied());
             } else {
+                let original_fonts = input.fonts.len();
                 let font = parse::ocr_font(&mut input.fonts);
                 let mut done = 0;
                 // Cache small grayscale windows on marker-only pages. A page
@@ -477,8 +507,19 @@ impl Project {
                         progress(done, total, n)?;
                     }
                     let from = page.words.len();
+                    let mut sheet = (mode == RereadMode::Dividers)
+                        .then(|| super::dividers::Sheet::new(&image, page))
+                        .transpose()?;
                     for target in &job.regions {
-                        if let Some(slot) = target.placement {
+                        if let Some(before) = target.divider_before {
+                            let sheet = sheet.as_mut().context("Missing index sheet")?;
+                            let reading = sheet
+                                .read(&mut reader, page, target.bbox, before, font)
+                                .with_context(|| {
+                                    format!("Checking an index divider on page {n}")
+                                })?;
+                            divider_readings.push(reading);
+                        } else if let Some(slot) = target.placement {
                             parse::raster::read_for_studio(
                                 page,
                                 target.bbox,
@@ -529,6 +570,9 @@ impl Project {
                         }
                     }
                 }
+                if mode == RereadMode::Dividers && words_added == 0 {
+                    input.fonts.truncate(original_fonts);
+                }
                 used = reader.used();
                 cached = reader.cached;
                 recognized = reader.recognized;
@@ -537,7 +581,22 @@ impl Project {
         }
         check()?;
         progress(total, total, 0)?;
-        if !work.pages.is_empty() || !structure_pages.is_empty() {
+        if mode == RereadMode::Dividers {
+            let anchors: std::collections::BTreeMap<_, _> = divider_readings
+                .iter()
+                .filter_map(|r| Some(((r.page, r.before), r.added?)))
+                .collect();
+            ensure!(
+                anchors.len() == words_added && map.place_index_dividers(&anchors),
+                "Cannot add index dividers without changing existing entries"
+            );
+            if words_added > 0 {
+                let doc = parse::reconstruct(&map.input)?;
+                check()?;
+                map.stats = doc.stats;
+                map.routing = doc.routing;
+            }
+        } else if !work.pages.is_empty() || !structure_pages.is_empty() {
             let mut input = mem::take(&mut map.input);
             if mode == RereadMode::Scan {
                 input.outline.retain(|item| !rebuild.contains(&item.page));
@@ -591,6 +650,7 @@ impl Project {
             words_replaced: (mode == RereadMode::Scan).then_some(replaced),
             scan_no_text,
             new_conflicts,
+            divider_readings,
             elapsed_ms: start.elapsed().as_millis(),
         };
         storage::seal(

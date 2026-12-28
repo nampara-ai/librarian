@@ -1,7 +1,7 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
 mod compare;
-use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
+use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
@@ -534,7 +534,11 @@ pub fn plans(
     }
 }
 
-fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+fn page_elements(
+    ctx: &Ctx,
+    tally: &mut Tally,
+    titles: Option<&super::bookmarks::Bookmarks<'_>>,
+) -> PageResult {
     let page = ctx.page;
     let number = page.number;
     let page_area = (page.width * page.height).max(1.0);
@@ -544,6 +548,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // Words read from the page image by local OCR are likewise not the author's.
     let ocr_read = page.words.iter().any(|w| w.origin == Origin::Ocr);
     let ocr_layer = page.has_hidden_ocr_layer();
+    let titles = titles.filter(|_| !ocr_layer && !ocr_read && page.regions.is_none());
     // Text placed outside the page box is in the file but not on the page.
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     let in_flow = in_flow(page);
@@ -1163,7 +1168,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
         match node {
             Node::Flow(words) => {
-                for draft in flow_blocks(ctx, &words) {
+                for draft in flow_with_bookmarks(ctx, &words, titles) {
                     elements.push(from_draft(number, draft, tally));
                     flows.push(flow as u32);
                 }
@@ -1884,13 +1889,6 @@ fn continuing_columns(first: &Element, second: &Element, heights: &HashMap<u32, 
     compared >= 2 || repeated
 }
 
-fn normalized(text: &str) -> String {
-    text.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 // OCR estimates type size from ink boxes. A tall line in an equation or
 // table can look like a heading on size alone. Use the same block judge
 // as searchable scans, keeping independent section and display cues.
@@ -2073,13 +2071,14 @@ pub fn observe(
             ..font.clone()
         })
         .collect();
+    let bookmarks = super::bookmarks::by_page(&input.outline);
     for (page, typed) in reading.iter().zip(typed) {
         let ctx = Ctx {
             page,
             fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
         };
-        let result = page_elements(&ctx, &mut tally);
+        let result = page_elements(&ctx, &mut tally, bookmarks.get(&page.number));
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
@@ -2195,39 +2194,12 @@ pub fn observe(
         if page.regions.is_none() {
             super::outline::reconcile(&mut elements[start..end], &faces[start..end], &page.rules);
         }
+        if let Some(items) = bookmarks.get(&page.number) {
+            items.apply(&mut elements[start..end]);
+        }
         start = end;
     }
 
-    // Headings the author declared in the bookmarks outrank typography.
-    for item in &input.outline {
-        let want = normalized(&item.title);
-        if want.len() < 3 {
-            continue;
-        }
-        let best = elements
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.page == item.page && !e.role.furniture())
-            .filter(|(_, e)| matches!(e.role, Role::Paragraph | Role::Heading | Role::ListItem))
-            .filter(|(_, e)| {
-                let have = normalized(&e.text);
-                have == want
-                    || (have.len() >= 4
-                        && have.len() * 10 >= want.len() * 6
-                        && (want.ends_with(&have) || want.starts_with(&have)))
-                    || (want.len() * 10 >= have.len() * 7 && have.ends_with(&want))
-            })
-            .min_by(|a, b| {
-                let distance = |e: &Element| item.y.map_or(0.0, |y| (e.bbox.y - y).abs());
-                distance(a.1).total_cmp(&distance(b.1))
-            })
-            .map(|(index, _)| index);
-        if let Some(index) = best {
-            elements[index].role = Role::Heading;
-            elements[index].level = Some(item.level.clamp(1, 6));
-            elements[index].evidence = Evidence::Declared;
-        }
-    }
     let declared = elements
         .iter()
         .filter(|e| e.evidence == Evidence::Declared)

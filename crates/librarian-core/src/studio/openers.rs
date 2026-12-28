@@ -1,7 +1,7 @@
 //! Group display lines that form one chapter heading. Keep each original
 //! parser element in the evidence layer, including a stray page number.
 use super::{Block, Layer, from_words};
-use crate::layout::{Element, PageInput, Role};
+use crate::layout::{Element, Evidence, PageInput, Role};
 use std::collections::HashSet;
 
 fn marker(label: &str, number: &str) -> bool {
@@ -284,6 +284,16 @@ pub(super) fn project(page: &PageInput, blocks: &mut Vec<Block>, start: usize) {
         selected.push(index);
         ids.extend_from_slice(tail);
     }
+    // A chapter and its first subsection can share one display band.
+    // Keep both source headings and their independently declared levels.
+    if selected
+        .iter()
+        .filter(|&&i| blocks[i].element.evidence == Evidence::Declared)
+        .nth(1)
+        .is_some()
+    {
+        return;
+    }
     if ids.len() < 3 || selected.len() == 1 && folio.is_none() {
         return;
     }
@@ -388,6 +398,9 @@ fn numbered_heading(
 
 // Keep layout's line joins and inline links. Span offsets count UTF-8 bytes.
 fn prepend_number(p: &Element, h: &Element) -> Option<Element> {
+    if p.evidence == Evidence::Declared && h.evidence == Evidence::Declared {
+        return None;
+    }
     let [num] = p.words.as_slice() else {
         return None;
     };

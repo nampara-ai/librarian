@@ -136,6 +136,66 @@ impl Search {
     }
 }
 
+fn jump_to_section(
+    t: &mut DefaultTerminal,
+    p: &Project,
+    cursor: &mut Cursor,
+    selected: Option<&Block>,
+) -> Result<bool> {
+    let sections = librarian_core::studio::navigation::sections(&p.map);
+    if sections.is_empty() {
+        ui::notice(
+            t,
+            "Studio · Sections",
+            "This revision has no visible headings. Search with / or jump to a page with g.",
+        )?;
+        return Ok(false);
+    }
+    let current = selected
+        .and_then(|block| {
+            p.map
+                .blocks
+                .iter()
+                .position(|b| b.element.id == block.element.id)
+        })
+        .and_then(|i| sections.iter().rposition(|s| s.contains(i)))
+        .unwrap_or_else(|| {
+            sections
+                .partition_point(|s| s.page < cursor.page)
+                .min(sections.len() - 1)
+        });
+    let labels: Vec<_> = sections
+        .iter()
+        .map(|s| {
+            let span = if s.page == s.last_page {
+                s.page.to_string()
+            } else {
+                format!("{}–{}", s.page, s.last_page)
+            };
+            let space = "  ".repeat(usize::from(s.level - 1));
+            format!(
+                "{span:>9}  {space}{}  · {}",
+                snippet(s.title.trim(), 92),
+                snippet(s.block_id, 48)
+            )
+        })
+        .collect();
+    let Some(index) = ui::choose(
+        t,
+        "Studio · Sections",
+        "PDF pages and visible headings in this revision. Choose one to jump to its block.",
+        &labels,
+        current,
+    )?
+    else {
+        return Ok(false);
+    };
+    let s = &sections[index];
+    cursor.page = s.page;
+    cursor.anchor = Some(s.block_id.to_owned());
+    Ok(true)
+}
+
 // Build the visible projection once per page, not on each input poll.
 fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Cursor) -> Result<bool> {
     // Keep the original exclusion boundary even if the project disappears during apply.
@@ -178,6 +238,13 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                     if next != cursor.page {
                         cursor.page = next;
                         cursor.index = 0;
+                        continue 'page;
+                    }
+                    continue;
+                }
+                KeyCode::Char('s') => {
+                    if jump_to_section(t, p, cursor, selected)? {
+                        search.current = None;
                         continue 'page;
                     }
                     continue;
@@ -345,6 +412,7 @@ fn draw(
     let mut keys = vec![
         ("←→", "page"),
         ("g", "go"),
+        ("s", "sections"),
         ("/ ?", "find fwd/back"),
         ("n/N", "next/prev"),
         ("p", "page PNG"),

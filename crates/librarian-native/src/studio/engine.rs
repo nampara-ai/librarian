@@ -288,8 +288,8 @@ impl<'a> CachedReader<'a> {
     }
 }
 
-impl ReadRaster for CachedReader<'_> {
-    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+impl CachedReader<'_> {
+    fn ensure_active(&mut self) -> Result<()> {
         if self.session.active.is_none() {
             self.session.active = Some(self.session.start()?);
             let active = self.session.used().context("No active reader")?;
@@ -301,6 +301,38 @@ impl ReadRaster for CachedReader<'_> {
                     .context("Cannot open the project's private OCR cache. Check permissions or use --no-cache")?);
             }
         }
+
+        Ok(())
+    }
+
+    /// Isolated letters require single-character segmentation. Never put one
+    /// of these responses into the word / line observation cache.
+    pub(super) fn read_divider(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+        #[cfg(target_os = "macos")]
+        if self.session.active.is_none()
+            && self.session.choice == Engine::Auto
+            && let Ok(worker) = super::vision::Vision::start(true)
+        {
+            self.session.choice = Engine::VisionFast;
+            self.session.active = Some(Active::Apple(worker));
+            self.identity = reader_id(self.session.root, Engine::VisionFast)?;
+        }
+        self.ensure_active()?;
+        if let Some(Active::Standard(Reader::Tesseract(language))) = &self.session.active {
+            let file = tempfile::Builder::new().suffix(".png").tempfile()?;
+            image.save_with_format(file.path(), image::ImageFormat::Png)?;
+            let words = crate::ocr::tesseract_letter(file.path(), language)?;
+            self.recognized += 1;
+            Ok(words)
+        } else {
+            self.read(image)
+        }
+    }
+}
+
+impl ReadRaster for CachedReader<'_> {
+    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+        self.ensure_active()?;
         let entry = self.store.as_ref().map(|store| (store, store.key(image)));
         if self.mode == super::CacheMode::Reuse
             && let Some((store, key)) = &entry

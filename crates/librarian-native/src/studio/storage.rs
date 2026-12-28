@@ -1008,6 +1008,40 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
                 p.number
             );
         }
+        // The slot, letter and reader travel together. Reopening a project
+        // must not require installing the original machine's OCR engine.
+        ensure!(
+            p.index_letters.windows(2).all(|a| a[0].slot < a[1].slot)
+                && p.index_letters.iter().all(|a| {
+                    let Some(w) = p.words.get(a.slot as usize) else {
+                        return false;
+                    };
+                    let Some(next) = p.words.get(a.before as usize) else {
+                        return false;
+                    };
+                    a.before < a.slot
+                        && a.optical.is_ascii_alphabetic()
+                        && w.origin == librarian_core::layout::Origin::Ocr
+                        && w.text.len() == 1
+                        && w.text.as_bytes()[0] == a.optical.to_ascii_uppercase() as u8
+                        && (0.5..=1.).contains(&w.confidence)
+                        && next
+                            .text
+                            .trim_start()
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(&a.optical))
+                        && match a.reader.as_str() {
+                            "tesseract" => a.reader_id.is_none(),
+                            "vision" | "vision_fast" | "paddle" => {
+                                a.reader_id.as_deref().is_some_and(digest)
+                            }
+                            _ => false,
+                        }
+                }),
+            "Invalid index letter evidence on page {}",
+            p.number
+        );
         ensure!(
             p.list_markers.iter().all(|m| {
                 let b = m.bbox;

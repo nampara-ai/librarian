@@ -225,6 +225,9 @@ e  Extract to the library
    selected. The result can be searched and exported without a provider.
 
 v  PDF Studio · import, edit, review and clean a local project
+   In Inspect and edit blocks, s lists visible headings and their PDF
+   page ranges. Enter or Space goes to the block. Esc goes back.
+   A PDF bookmark appears here only through a visible heading.
 a  Parse PDFs now
    Local. No provider, no upload, no charge. Each PDF, Word,
    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file

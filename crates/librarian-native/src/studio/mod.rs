@@ -8,7 +8,9 @@ pub(crate) use diagnostics::{bundled_asset, engines_path, structure_assets};
 pub use diagnostics::{
     bundled_ranker, readiness, restrict_discovery, restricted, standalone_binary,
 };
+mod dividers;
 mod engine;
+pub use dividers::{Outcome as DividerOutcome, Reading as DividerReading};
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
