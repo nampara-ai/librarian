@@ -66,7 +66,35 @@ pub(in crate::layout) fn partial(
             .words()
             .filter(|&id| !own.contains(&id) && free(id) && !ctx.word(id).rotated)
             .filter(|&id| left(id) || figure(id));
-        2 * shared > own.len() && 2 * rows(&mut outside) >= busy.max(3)
+        if 2 * shared <= own.len() {
+            return false;
+        }
+        // Two amounts of one row in one cell: a border between them is missing.
+        let mut column = std::collections::HashMap::new();
+        for cell in reading.cells.iter().filter(|c| c.colspan == 1) {
+            column.extend(cell.words.iter().map(|&id| (id, cell.col)));
+        }
+        let mut fused: Vec<usize> = Vec::new();
+        for cell in &table.cells {
+            let figures: Vec<(u32, u32)> = cell
+                .words
+                .iter()
+                .filter(|&&id| figure(id))
+                .filter_map(|&id| Some((id, *column.get(&id)?)))
+                .collect();
+            for (id, col) in &figures {
+                let beside = |other: &(u32, u32)| {
+                    let (a, b) = (ctx.word(*id).bbox, ctx.word(other.0).bbox);
+                    other.1 != *col && a.overlap_y(&b) > 0.5 * a.h.min(b.h)
+                };
+                if figures.iter().any(beside) {
+                    fused.extend(row(*id));
+                }
+            }
+        }
+        fused.sort_unstable();
+        fused.dedup();
+        2 * rows(&mut outside) >= busy.max(3) || 2 * fused.len() >= busy.max(3)
     })
 }
 

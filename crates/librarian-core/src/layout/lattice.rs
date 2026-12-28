@@ -730,6 +730,11 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         })
         .flatten()
         .copied()
+        // A white box that others lie on is paper, too.
+        .chain((0..tiles.len()).filter(|&i| {
+            let mut others = tiles.iter().enumerate();
+            others.any(|(j, (r, _))| j != i && tiles[i].0.contains_center(r))
+        }))
         .filter(|&i| tiles.get(i).is_some_and(|(_, tone)| white(*tone)))
         .collect();
     unseen.sort_unstable();
@@ -792,10 +797,25 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
     out
 }
 
+/// All grids of a page: from lines, from thick borders and from shading.
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let mut rules = page.rules.clone();
     rules.extend(bars(page));
-    let painted = painted_edges(page);
+    found(page, captions, rules, painted_edges(page))
+}
+
+/// The grids of plain lines alone, on which the finder of open tables was
+/// trained.
+pub(crate) fn lined(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
+    found(page, captions, page.rules.clone(), Vec::new())
+}
+
+fn found(
+    page: &PageInput,
+    captions: &[(Rect, bool)],
+    mut rules: Vec<Rect>,
+    painted: Vec<(Rect, bool)>,
+) -> Vec<Grid> {
     let visible = {
         let mut lines = rules.clone();
         lines.extend(painted.iter().filter(|(_, seen)| *seen).map(|(r, _)| *r));
