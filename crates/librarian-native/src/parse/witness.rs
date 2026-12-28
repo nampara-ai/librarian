@@ -12,6 +12,13 @@ const ROWS: usize = 16;
 const MAX_DIGITS: usize = 20_000;
 const MAX_FINDINGS: usize = 100_000;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum DigitMode {
+    Native,
+    PrivateUse,
+    Shifted,
+}
+
 #[derive(Serialize)]
 pub struct Finding {
     pub page: u32,
@@ -29,6 +36,9 @@ pub struct Coverage {
     pub page: u32,
     pub native_digits: usize,
     pub private_use: usize,
+    /// Additional graphic ASCII characters inspected in shifted mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_ascii: Option<usize>,
     pub sampled: usize,
     pub decisive: usize,
     pub flagged: usize,
@@ -284,11 +294,44 @@ fn neighbors(a: &Observation, b: &Observation) -> bool {
         && (-0.15 * h..=0.55 * h).contains(&gap)
 }
 
+// In a shifted subset a printed d has raw scalar base + d. Require one
+// unambiguous run per font, four distinct values and repeated observations
+// for at least two of them. No code name, document or specific base is known.
+type Votes = BTreeMap<(String, char), [usize; 10]>;
+
+fn shifted_bases(votes: &Votes) -> BTreeMap<&str, i32> {
+    let mut runs = BTreeMap::<(&str, i32), (usize, usize)>::new();
+    for ((font, original), tally) in votes {
+        let total = tally.iter().sum::<usize>();
+        for (digit, &support) in tally.iter().enumerate() {
+            if support * 5 >= total * 4 {
+                let base = *original as i32 - digit as i32;
+                let counts = runs.entry((font, base)).or_default();
+                counts.0 += 1;
+                counts.1 += usize::from(support >= 2);
+            }
+        }
+    }
+    let mut unique = BTreeMap::new();
+    for ((font, base), (distinct, repeated)) in runs {
+        if distinct >= 4 && repeated >= 2 {
+            unique
+                .entry(font)
+                .and_modify(|v| *v = None)
+                .or_insert(Some(base));
+        }
+    }
+    unique
+        .into_iter()
+        .filter_map(|(font, base)| base.filter(|&b| b != '0' as i32).map(|b| (font, b)))
+        .collect()
+}
+
 // Require multiple distinct observations of the same conflict. Font names
 // can alias different subsets, so each proposed digit must also stand on
 // its own ink. Never spread a finding to an unexamined glyph.
-fn corroborate(readings: Vec<Observation>, page: u32) -> Vec<Finding> {
-    let mut votes = BTreeMap::<(String, char), [usize; 10]>::new();
+fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Finding> {
+    let mut votes = Votes::new();
     let mut places = BTreeMap::new();
     for item in &readings {
         *places
@@ -299,6 +342,7 @@ fn corroborate(readings: Vec<Observation>, page: u32) -> Vec<Finding> {
     for item in readings.iter().filter(|r| unique(r)) {
         votes.entry((item.font.clone(), item.original)).or_default()[item.proposed] += 1;
     }
+    let bases = shifted.then(|| shifted_bases(&votes));
     // Repeated letter shapes in private-use prose can closely resemble 0
     // and 8. Without a readable adjacent digit require independent evidence
     // that this glyph occurs in a run of at least three distinct numerals.
@@ -331,7 +375,9 @@ fn corroborate(readings: Vec<Observation>, page: u32) -> Vec<Finding> {
         let tally = votes[&(r.font.clone(), r.original)];
         let support = tally[r.proposed];
         let proposed = (b'0' + r.proposed as u8) as char;
-        let supported = if private(r.original) {
+        let supported = if let Some(bases) = &bases {
+            bases.get(r.font.as_str()) == Some(&(r.original as i32 - r.proposed as i32))
+        } else if private(r.original) {
             context.get(&r.index).is_some_and(|&anchor| {
                 anchor || (support >= 2 && numeric.contains(&(r.font, r.original, r.proposed)))
             })
@@ -358,7 +404,7 @@ fn inspect(
     page: &PdfPage<'_>,
     samples: &Specimens,
     coverage: &mut Coverage,
-    private_use: bool,
+    mode: DigitMode,
 ) -> Result<Vec<Finding>> {
     let (width, height, display) = page_geometry(page);
     if !display.upright {
@@ -379,12 +425,16 @@ fn inspect(
         };
         if original.is_ascii_digit() {
             coverage.native_digits += 1;
-        } else if private_use && private(original) {
+        } else if mode == DigitMode::Shifted && original.is_ascii_graphic() {
+            *coverage.other_ascii.get_or_insert(0) += 1;
+        } else if mode == DigitMode::PrivateUse && private(original) {
             coverage.private_use += 1;
         } else {
             continue;
         }
-        if coverage.native_digits + coverage.private_use > MAX_DIGITS {
+        if coverage.native_digits + coverage.private_use + coverage.other_ascii.unwrap_or(0)
+            > MAX_DIGITS
+        {
             coverage.skipped = Some("digit_limit");
             return Ok(Vec::new());
         }
@@ -423,12 +473,16 @@ fn inspect(
             font,
         });
     }
-    Ok(corroborate(observations, coverage.page))
+    Ok(corroborate(
+        observations,
+        coverage.page,
+        mode == DigitMode::Shifted,
+    ))
 }
 
-/// Audit native ASCII digits and optionally private-use glyphs in the original PDF. Coordinates are in
+/// Audit the original PDF in the requested digit mode. Coordinates are in
 /// displayed points measured from the top left. No OCR is required.
-pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, private_use: bool) -> Result<Audit> {
+pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, mode: DigitMode) -> Result<Audit> {
     let samples = Specimens::new(pdfium)?;
     let pdf = pdfium
         .load_pdf_from_file(path, None)
@@ -445,7 +499,7 @@ pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, private_use: bool)
             ..Default::default()
         };
         let pdf_page = pdf.pages().get((number - 1) as i32)?;
-        let findings = inspect(&pdf_page, &samples, &mut coverage, private_use)
+        let findings = inspect(&pdf_page, &samples, &mut coverage, mode)
             .with_context(|| format!("Cannot audit page {number}"))?;
         ensure!(
             report.findings.len() + findings.len() <= MAX_FINDINGS,
@@ -474,23 +528,42 @@ mod tests {
     }
 
     #[test]
+    fn a_shift_needs_distinct_values_repetition_and_unique_base() {
+        let series = |base: u8, start: usize| {
+            (0..6).map(move |i| Observation {
+                original: char::from(base + (i % 4) as u8),
+                ..read(start + i, i % 4)
+            })
+        };
+        assert!(corroborate(series(38, 1).take(5).collect(), 1, true).is_empty());
+        let hits = corroborate(series(38, 1).collect(), 1, true);
+        assert_eq!(hits.len(), 6);
+        assert_eq!(
+            (hits[2].original, hits[2].proposed, hits[2].support),
+            ('(', '2', 1)
+        );
+        assert!(corroborate(series(38, 1).chain(series(48, 8)).collect(), 1, true).is_empty());
+        assert!(corroborate(series(38, 1).chain(series(60, 8)).collect(), 1, true).is_empty());
+    }
+
+    #[test]
     fn repeated_location_is_not_a_second_witness() {
-        assert!(corroborate(vec![read(1, 0), read(1, 0), read(2, 0)], 3).is_empty());
+        assert!(corroborate(vec![read(1, 0), read(1, 0), read(2, 0)], 3, false).is_empty());
         let mut other = read(2, 0);
         other.font = String::from("Other");
-        assert!(corroborate(vec![read(1, 0), other], 3).is_empty());
+        assert!(corroborate(vec![read(1, 0), other], 3, false).is_empty());
     }
 
     #[test]
     fn keep_the_actual_locations_and_abstain_on_conflict() {
-        assert!(corroborate(vec![read(1, 0), read(2, 0), read(3, 6)], 1).is_empty());
-        let hits = corroborate(vec![read(1, 0), read(2, 0)], 3);
+        assert!(corroborate(vec![read(1, 0), read(2, 0), read(3, 6)], 1, false).is_empty());
+        let hits = corroborate(vec![read(1, 0), read(2, 0)], 3, false);
         assert_eq!(hits.len(), 2);
         assert_eq!(
             (hits[1].page, hits[1].x, hits[1].y, hits[1].support),
             (3, 22.5, 15., 2)
         );
-        assert!(corroborate(vec![read(1, 6), read(2, 6)], 1).is_empty());
+        assert!(corroborate(vec![read(1, 6), read(2, 6)], 1, false).is_empty());
     }
 
     #[test]
@@ -500,10 +573,10 @@ mod tests {
             rect: Rect::new(12., 11., 5., 8.),
             ..read(1, 2)
         };
-        assert!(corroborate(vec![unmapped()], 1).is_empty());
-        assert!(corroborate(vec![unmapped(), read(2, 7)], 1).is_empty());
-        assert!(corroborate(vec![unmapped(), read(8, 6)], 1).is_empty());
-        let hits = corroborate(vec![unmapped(), read(2, 6)], 1);
+        assert!(corroborate(vec![unmapped()], 1, false).is_empty());
+        assert!(corroborate(vec![unmapped(), read(2, 7)], 1, false).is_empty());
+        assert!(corroborate(vec![unmapped(), read(8, 6)], 1, false).is_empty());
+        let hits = corroborate(vec![unmapped(), read(2, 6)], 1, false);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].proposed, '2');
     }

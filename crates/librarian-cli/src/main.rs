@@ -309,6 +309,9 @@ enum Command {
         /// Include private-use glyphs next to visually recognized digits.
         #[arg(long)]
         private_use: bool,
+        /// Look specifically for a consistent numeric shift into other ASCII characters.
+        #[arg(long, conflicts_with = "private_use")]
+        shifted: bool,
         /// Check one page (1-based). By default check all pages.
         #[arg(long)]
         page: Option<u32>,
@@ -589,12 +592,20 @@ async fn run(cli: Cli) -> Result<u8> {
         Command::AuditDigits {
             source,
             private_use,
+            shifted,
             page,
             pdfium,
         } => {
             let engine = librarian_native::parse::pdfium(&root, pdfium.as_deref())?;
-            let audit =
-                librarian_native::parse::witness::audit(&engine, &source, page, private_use)?;
+            use librarian_native::parse::witness::{DigitMode, audit};
+            let mode = if shifted {
+                DigitMode::Shifted
+            } else if private_use {
+                DigitMode::PrivateUse
+            } else {
+                DigitMode::Native
+            };
+            let audit = audit(&engine, &source, page, mode)?;
             let mut out = io::stdout().lock();
             serde_json::to_writer(&mut out, &audit)?;
             writeln!(out)?;
