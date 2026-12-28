@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replay a pair of compiled readers on previously prepared inputs.
 # Run with bash run.sh GROUP BEFORE AFTER PREPARED OUTPUT
-# GROUP is first, second, distance, long or bookend.
+# GROUP is first, second, distance, long, bookend or grid.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 group=$1
@@ -13,7 +13,7 @@ output=$5
 : "${PDFIUM:?set PDFIUM to the PDFium library}"
 case "$group" in
     first)    flags=(); panels="$here" ;;
-    second|distance|long|bookend) flags=("--$group"); panels="$here/$group" ;;
+    second|distance|long|bookend|grid) flags=("--$group"); panels="$here/$group" ;;
     *) exit 2 ;;
 esac
 mkdir -p "$output"
@@ -30,7 +30,7 @@ arm() {
 }
 arm original "$inputs/public/original"
 arm altered "$inputs/public/altered"
-if [[ "$group" == first || "$group" == second ]]; then
+if [[ "$group" == first || "$group" == second || "$group" == grid ]]; then
     arm control "$inputs/control/original"
     arm full "$inputs/control/pdfs"
 fi
@@ -40,7 +40,7 @@ if [[ "$group" == first ]]; then
     arm shifted "$inputs/generated/pdfs" --shifted
 fi
 python3 -B "$here/compare.py" "$output/before" "$output/after" "$output/scores" "${flags[@]}" "${args[@]}"
-if [[ "$group" == second || "$group" == distance ]]; then
+if [[ "$group" == second || "$group" == distance || "$group" == grid ]]; then
     collect generated "$inputs/generated/pdfs"
     # The independent grader resolves its source PDFs beside the script.
     mkdir "$output/grader"

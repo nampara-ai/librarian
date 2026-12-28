@@ -1,6 +1,8 @@
 //! Infer local financial fields before admitting any sign. No row labels,
 //! known cell rectangles, arithmetic, font families or locale assumptions.
 use super::*;
+#[path = "grid.rs"]
+mod grid;
 
 #[derive(Serialize)]
 pub(super) struct Evidence {
@@ -51,7 +53,40 @@ fn sign(c: char) -> bool {
     matches!(c, '-' | '+' | '(' | ')')
 }
 
-// Look for a continuous vertical stroke, including in whitespace beyond
+// Accept a broken rail only when both ink and whitespace recur on a
+// stable period. Test the rhythm across the whole digit band. Neither
+// a stem with a hole nor a row of adjacent dots is a vertical rail.
+fn periodic(bits: impl Iterator<Item = bool>) -> bool {
+    let mut previous = false;
+    let mut start = 0;
+    let mut n = 0;
+    let mut rises = 0;
+    let mut low = usize::MAX;
+    let mut high = 0;
+    let mut first = 0;
+    let mut last = 0;
+    for (i, ink) in bits.enumerate() {
+        n += 1;
+        if ink && !previous {
+            if rises > 0 {
+                let period = i - start;
+                low = low.min(period);
+                high = high.max(period);
+            } else {
+                first = i;
+            }
+            start = i;
+            rises += 1;
+        }
+        if ink {
+            last = i;
+        }
+        previous = ink;
+    }
+    rises >= 4 && low >= 2 && high <= low + 1 && first < high && n - last <= high
+}
+
+// Look for a continuous or regularly dotted vertical stroke, including in whitespace beyond
 // the usual height of a digit. Its neighbors must be lighter on both sides.
 fn rule(image: &Raster, left: f32, right: f32, base: f32, cap: f32) -> Option<(f32, f32)> {
     let start = ((left * image.sx).ceil() as usize).max(4);
@@ -69,7 +104,14 @@ fn rule(image: &Raster, left: f32, right: f32, base: f32, cap: f32) -> Option<(f
                 valid += 1;
             }
         }
-        valid * 10 >= 9 * (y1 - y0)
+        let height = y1 - y0;
+        valid * 10 >= 9 * height
+            || (valid * 4 >= height
+                && valid * 4 <= 3 * height
+                && periodic((y0..y1).map(|y| {
+                    let row = &image.pixels[y * image.stride..];
+                    row[x].saturating_add(45) < row[x - 4].min(row[x + 4])
+                })))
     };
     let first = (start..end).find(vertical)?;
     let last = (first..end).rfind(vertical)?;
@@ -373,6 +415,7 @@ fn gap(a: &Piece, b: &Piece) -> f32 {
 }
 
 enum Owner {
+    Placeholder,
     Assigned(usize, &'static str),
     Unresolved,
 }
@@ -1286,7 +1329,7 @@ pub(super) fn read(
     let mut claims = std::collections::HashMap::<usize, usize>::new();
     for (n, row) in lines.iter().enumerate() {
         let near = &lines[n.saturating_sub(8)..lines.len().min(n + 9)];
-        let owners: Vec<_> = row
+        let mut owners: Vec<_> = row
             .pieces
             .iter()
             .enumerate()
@@ -1295,6 +1338,8 @@ pub(super) fn read(
                 _ => None,
             })
             .collect();
+        let grid = &lines[n.saturating_sub(24)..lines.len().min(n + 25)];
+        grid::resolve(row, grid, &mut owners);
         for (i, piece) in row.pieces.iter().enumerate() {
             if piece.kind != Kind::Body {
                 continue;
@@ -1739,5 +1784,15 @@ mod tests {
         peers[1] = sample(40., 60., 228.);
         peers[1].pieces[1].bbox = Rect::new(50., 30., 178., 10.);
         assert!(!separate_slot(&row, &peers, &mark, b));
+    }
+
+    #[test]
+    fn a_rail_needs_repeated_consistent_spacing() {
+        assert!(periodic((0..30).map(|n| n % 4 < 2)));
+        assert!(!periodic((0..30).map(|n| n < 3 || n > 24)));
+        assert!(!periodic(
+            (0..30).map(|n| matches!(n, 1 | 6 | 17 | 19 | 25))
+        ));
+        assert!(!periodic((0..30).map(|n| n < 16 && n % 4 < 2)));
     }
 }

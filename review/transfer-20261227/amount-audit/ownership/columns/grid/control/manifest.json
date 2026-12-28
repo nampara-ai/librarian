@@ -1,0 +1,67 @@
+{
+  "sources": [
+    {
+      "id": "k008",
+      "url": "https://www.saintfrancisfoundation.org/wp-content/uploads/Saint-Francis-Foundation-Financial-Statements-6.30.2017-and-2016.pdf",
+      "host": "saintfrancisfoundation.org",
+      "sha256": "6e4d77fb6ba4427ed51f5fd6df6b173ccf65fd36eb5e0f86506c7a735598c774",
+      "pages": 30,
+      "size": 341092,
+      "label_page": 22
+    },
+    {
+      "id": "k009",
+      "url": "https://sarahs-circle.org/wp-content/uploads/0622-21-Audit-Final.pdf",
+      "host": "sarahs-circle.org",
+      "sha256": "4773afcde649e38f82dac49512d72df18de0b2c9c5b375989ac9055117bc723b",
+      "pages": 21,
+      "size": 408618,
+      "label_page": 19
+    },
+    {
+      "id": "k027",
+      "url": "https://www.northtahoecommunityalliance.com/wp-content/uploads/2026/01/Dec-25-prelim-financials-2.pdf",
+      "host": "northtahoecommunityalliance.com",
+      "sha256": "25aef0876f339e926bc819cd6655c9b53dc8fd4b0d1d61e2219da359c4f71a79",
+      "pages": 33,
+      "size": 923712,
+      "label_page": 27
+    },
+    {
+      "id": "k035",
+      "url": "https://saddleridge.com/minutes/05_23.pdf",
+      "host": "saddleridge.com",
+      "sha256": "46373057d59a5223fa2eee08b4ec641cc002a3b358e00e50e9a429705519840b",
+      "pages": 6,
+      "size": 199185,
+      "label_page": 4
+    },
+    {
+      "id": "k047",
+      "url": "https://www.newriegelschools.org/Downloads/FiveyearforeassumptionsMay2025.pdf",
+      "host": "newriegelschools.org",
+      "sha256": "a5a4793fc9f7660a1b89cf280cce1ade1fc207cd617d7cbba4f501b867c33434",
+      "pages": 8,
+      "size": 216649,
+      "label_page": 6
+    },
+    {
+      "id": "k108",
+      "url": "https://www.dekalbprepacademy.org/pdfs/School_Financials/2022%20-%202023/DPA%20Financials%20-%20Feb%202023%20.pdf",
+      "host": "dekalbprepacademy.org",
+      "sha256": "5040c20ad22a682a60755d8d8b1b7e2ceafcfb3f19f140984df86ae57033abaa",
+      "pages": 4,
+      "size": 139309,
+      "label_page": 2
+    },
+    {
+      "id": "k190",
+      "url": "https://germanvillage.com/wp-content/uploads/2010/01/JULY-2014-GVS-BOT-Packet.pdf",
+      "host": "germanvillage.com",
+      "sha256": "639f636f6776a352bc68f7d9cd13735ec6acd70d41089f0275fb7dfa6dbff1dc",
+      "pages": 34,
+      "size": 1302389,
+      "label_page": 13
+    }
+  ]
+}

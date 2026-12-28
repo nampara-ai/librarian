@@ -45,3 +45,7 @@ A plus or minus directly adjacent in the token sequence can block the reading of
 ## Independent numeric endpoints
 
 In cell review, an unresolved distant dash can stand at the end of a separate numeric column. Require at least two nearby baselines with numbers ending at the dash position and at least two supporting the amount position. An overlapping numeric run spanning the two positions vetoes this evidence. The reader can then report the adjacent amount with its own members. It never converts the dash into zero. Check the page where two plausible interpretations share the same alignment.
+
+## Physical columns
+
+Cell review also checks regularly spaced interruptions in a vertical divider. Independent numeric endpoints can identify a standalone dash. The neighboring amount can then remain available. Parallel signed and unsigned rows can establish a recurring prefix in two adjacent fields. The ownership value is `parallel`. The value `reversed` requires a separate printed prefix placed to the left but encoded after the number, corroborated by a second baseline and plain rows. These are review proposals. Column alignment can recur in unrelated fields. Verify the original ink and adjacent balances before use.

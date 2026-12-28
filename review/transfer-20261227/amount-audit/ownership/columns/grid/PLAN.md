@@ -1,0 +1,9 @@
+# Physical columns and sign ownership
+
+Freeze the two Rust sources before opening new predictions. Compare against fb4fb2d, the preceding Kepler tip. All earlier reports, synthetic designs, prior misses and disputed signs are development material. Do not tune against the following challenge.
+
+Three separate collectors prepared the panels. They had no access to detector results on these sources. They knew the sign and placeholder problem and could inspect previous layouts. The developer received counts, categories, schema notes, page-coordinate warnings, and notice of three visible versus embedded-text anomalies before scoring. All results, losses and ungraded coverage stay in the report. The real documents use native PDF text. This trial does not measure OCR transcription.
+
+Primary outcome on the 39 wide negatives from six new issuers is complete literal recovery at the specified physical location. Check the intact page and a paired copy with changed PDF character mappings. Count each address once per treatment. Score sign errors, lost exacts, unit omissions, standalone dashes, unchanged readings and proposed changes separately. Use the existing physical member test and Brunel's independent fixed-address comparator. Keep the scorer's original classification for hidden or clipped source characters. Seven additional original reports check intact behavior. Count full-report proposal volume separately from annotated labels.
+
+The four generated layouts each have five matched visible encodings. Keep every variant. Compare results across variants by source slot and report the number of unique slots. A repeated exposure of an identical magnitude does not constitute an independent example. Annotate any losses or unsafe claims. Report abstentions and inspect any visible mistakes. No acceptance rule, amount, locale, issuer or expected answer is fed to the candidate. Use the same opt-in command and keep production import untouched.
