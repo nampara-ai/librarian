@@ -208,3 +208,20 @@ pub(super) fn apply(words: &mut [Word], bad: &mut u32) {
         w.text = after;
     }
 }
+
+/// Does the word read so far hold one letter for each position of the text
+/// layer? An accent joined to its letter, or a sign left out, shifts the letters
+/// after it. A digit would then be written over its neighbor.
+pub(super) fn counted(text: &str, first: usize, index: usize) -> bool {
+    first + text.chars().count() == index && super::accents::composed(text).is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_digit_behind_a_position_without_a_letter_is_not_placed() {
+        assert!(super::counted("$1", 40, 42));
+        assert!(!super::counted("\u{fffd}", 40, 42));
+        assert!(!super::counted("e\u{301}", 40, 42));
+    }
+}

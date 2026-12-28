@@ -2650,6 +2650,9 @@ fn mine_with(
             if !hidden
                 && display.upright
                 && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
+                && current
+                    .as_ref()
+                    .is_none_or(|p| tabular::counted(&p.text, p.first_index, character.index()))
             {
                 tabular_digits.push(reading);
             }
