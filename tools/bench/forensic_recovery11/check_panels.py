@@ -224,6 +224,69 @@ def deletion(name, lock, keys, grades):
     return sums
 
 
+def wrap(grades, lock):
+    artifact = read("wrap")
+    require(
+        artifact["policy"] == lock
+        and artifact["wrapper"] == sha(HERE / "wrap11.py")
+        and artifact["script"] == sha(HERE / "wrap_trial.py"),
+        "leader audit",
+    )
+    names = {"finalfresh", "dots9", "dotrep9", "receiptconfirm", "second11", "negative"}
+    require(artifact["panels"].keys() == names, "leader inventory")
+    totals = Counter()
+    for study, group in artifact["panels"].items():
+        docs = group["details"]
+        if study == "negative":
+            require(set(docs) == {"n0", "n1"}, study)
+        else:
+            g = grades[study]
+            require(
+                group["projection"] == g["projection"] and docs.keys() == g["details"].keys(), study
+            )
+            for key, d in docs.items():
+                require(d["checked"] == g["details"][key]["output"], (study, key))
+        counts = Counter()
+        for key, d in docs.items():
+            for mode, prefix in (("native", ""), ("erased", "erased_")):
+                c = Counter(d[mode])
+                require(
+                    c["after"] == c["missing"] == c["locations"] + c["qualifiers"]
+                    and c["amount_groups"] == c["amounts"],
+                    (key, mode),
+                )
+                require(
+                    c["aliases"] == c["matched_aliases"]
+                    and c["qualifiers"] == c["matched_qualifiers"]
+                    and not c["new_refusal"],
+                    key,
+                )
+                require(
+                    c["collision_blocked"]
+                    == c["address_preserved"]
+                    == 2 * c["aliases"] + c["qualifiers"],
+                    key,
+                )
+                if study == "negative":
+                    require(not any(c.values()), key)
+                counts.update({prefix + k: v for k, v in c.items()})
+        require(dict(counts) == group["totals"], study)
+        totals.update(counts)
+    expected = dict(
+        available=773,
+        before=37,
+        after=38,
+        amounts=95,
+        aliases=1,
+        erased_before=827,
+        erased_after=831,
+        erased_amounts=2185,
+        erased_aliases=1,
+        erased_qualifiers=3,
+    )
+    require(all(totals[k] == v for k, v in expected.items()), "leader results")
+
+
 def main():
     initial, current = policies()
     archive = OLD + HEADER + list(REPLAYS)
@@ -254,6 +317,7 @@ def main():
         and read("lookup") == read("lookup-replay"),
         "filing11 replay",
     )
+    wrap(grades, current)
     totals = defaultdict(Counter)
     for tag, keys in (
         ("old", OLD),
