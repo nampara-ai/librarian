@@ -31,12 +31,13 @@ fn main() -> Result<()> {
     let local = args
         .last()
         .is_some_and(|a| a.as_os_str() == "--local-thresholds");
-    if local {
+    let grouped = args.last().is_some_and(|a| a.as_os_str() == "--grouped");
+    if grouped || local {
         args.pop();
     }
     ensure!(
         (2..=3).contains(&args.len()),
-        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE] [--local-thresholds]"
+        "Usage: ruled_review IMAGE LAYOUT_JSON [LANGUAGE] [--local-thresholds|--grouped]"
     );
     let language = match args.get(2) {
         Some(arg) => arg.to_str().context("Language must be UTF-8")?,
@@ -69,7 +70,12 @@ fn main() -> Result<()> {
     } else {
         ruled::review_with_digits
     };
-    let (cells, page_matches) = read(&gray, page, language)?;
+    let (cells, page_matches, checks) = if grouped {
+        ruled::review_with_groups(&gray, page, language)?
+    } else {
+        let (cells, matches) = read(&gray, page, language)?;
+        (cells, matches, Vec::new())
+    };
     let mut output = serde_json::json!({
         "source_blake3": input.source_blake3,
         "width": gray.width(),
@@ -77,6 +83,9 @@ fn main() -> Result<()> {
         "cells": cells,
         "page_matches": page_matches,
     });
+    if grouped {
+        output["group_checks"] = serde_json::to_value(checks)?;
+    }
     if local {
         output["local_thresholds"] = true.into();
     }

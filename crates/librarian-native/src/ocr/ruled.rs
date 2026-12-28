@@ -3,10 +3,12 @@
 //! address the unchanged first reading. A proposal needs human review.
 mod digits;
 mod grid;
+mod groups;
 mod marks;
 mod strips;
 use anyhow::{Result, ensure};
 pub use digits::{GlyphMatch, Hold, PageMatch};
+pub use groups::{GroupCheck, GroupPart};
 use image::GrayImage;
 use librarian_core::layout::{Origin, PageInput};
 use serde::Serialize;
@@ -343,6 +345,19 @@ pub fn review_with_digits(
     let cells = review(gray, page, language)?;
     let matches = digits::check(gray, page, &cells);
     Ok((cells, matches))
+}
+
+/// Check each printed group separately for an originally empty cell.
+/// Returns the unchanged default review plus a separate, bounded audit.
+/// Only the checks with text offer an additional reading for inspection.
+pub fn review_with_groups(
+    gray: &GrayImage,
+    page: &PageInput,
+    language: &str,
+) -> Result<(Vec<Cell>, Vec<PageMatch>, Vec<GroupCheck>)> {
+    let (cells, matches) = review_with_digits(gray, page, language)?;
+    let checks = groups::review(gray, page, &cells, &matches, language)?;
+    Ok((cells, matches, checks))
 }
 
 /// Experimental comparison using separate thresholds for each crop.

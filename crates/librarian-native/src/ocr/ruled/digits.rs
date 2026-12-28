@@ -237,7 +237,7 @@ fn bank(gray: &GrayImage, page: &PageInput, cells: &[Cell]) -> Bank {
     set
 }
 
-fn different(a: &Cell, b: &Cell) -> bool {
+pub(super) fn different(a: &Cell, b: &Cell) -> bool {
     (a.group != b.group || a.row != b.row) && (a.rect[3] <= b.rect[1] || b.rect[3] <= a.rect[1])
 }
 
@@ -296,6 +296,28 @@ fn identify(set: &Bank, cells: &[Cell], target: &Cell, p: &Piece) -> Option<(u8,
             examples: [first.example, second?.example],
         },
     ))
+}
+
+// Keep a confident conflicting page-local digit as a veto on the
+// separate group check, even if the two crop readings agree.
+pub(super) fn conflict_detector<'a>(
+    gray: &'a GrayImage,
+    page: &'a PageInput,
+    cells: &'a [Cell],
+) -> impl FnMut(&Cell, &str) -> bool + 'a {
+    let mut set = None;
+    move |cell, text| {
+        let Some(parts) = cell.ink.and_then(|rect| pieces(gray, rect)) else {
+            return false;
+        };
+        if parts.len() != text.len() {
+            return false;
+        }
+        let set = set.get_or_insert_with(|| bank(gray, page, cells));
+        parts.iter().zip(text.bytes()).any(|(part, ch)| {
+            identify(set, cells, cell, part).is_some_and(|(label, _)| label != ch)
+        })
+    }
 }
 
 // A stray character straddling the measured boundary can itself be

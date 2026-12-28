@@ -63,11 +63,24 @@ pub(super) fn read(
     language: &str,
     mode: Mode,
 ) -> Result<()> {
+    let crops: Vec<_> = ids.iter().map(|&i| cells[i].ink.unwrap()).collect();
+    for (&id, pair) in ids.iter().zip(read_boxes(gray, &crops, language, mode)?) {
+        cells[id].readings = pair;
+    }
+    Ok(())
+}
+
+pub(super) fn read_boxes(
+    gray: &GrayImage,
+    crops: &[[u32; 4]],
+    language: &str,
+    mode: Mode,
+) -> Result<Vec<Vec<Reading>>> {
+    debug_assert!((1..=64).contains(&crops.len()));
     let language = resolved_tesseract_language(language)?;
-    let mut sheet = GrayImage::from_pixel(WIDTH, STEP * ids.len() as u32 * 2, Luma([255]));
+    let mut sheet = GrayImage::from_pixel(WIDTH, STEP * crops.len() as u32 * 2, Luma([255]));
     let mut bounds = Vec::new();
-    for &id in ids {
-        let [l, t, r, b] = cells[id].ink.unwrap();
+    for &[l, t, r, b] in crops {
         let src = imageops::crop_imm(gray, l, t, r - l, b - t).to_image();
         for h in [26, 32] {
             let w = ((r - l) * h / (b - t)).clamp(1, WIDTH - 24);
@@ -96,6 +109,7 @@ pub(super) fn read(
         30,
     )?;
     let words = parse_tsv(&output)?;
+    let mut pairs: Vec<_> = crops.iter().map(|_| Vec::with_capacity(2)).collect();
     for (line, (l, r, top, bottom)) in bounds.into_iter().enumerate() {
         let y = (line as u32 * STEP) as f32;
         let mut hits = words
@@ -131,9 +145,9 @@ pub(super) fn read(
             && below >= bottom as f32 - 3.
             && left <= l as f32 + 3.
             && right >= r as f32 - 3.;
-        cells[ids[line / 2]].readings.push(result);
+        pairs[line / 2].push(result);
     }
-    Ok(())
+    Ok(pairs)
 }
 
 #[cfg(test)]
