@@ -14,7 +14,7 @@ SCALE = re.compile(
 
 def unit_line(t, paper):
     # Use the physical extent of this schedule. Restrict to the actual year
-    # line and the header stack. Adjacent prose is never a source of units.
+    # line and the area above the first figure, excluding free prose.
     if t["page"] != t["header_page"] or not t["rows"]:
         return None
     head = ownership.period(t, paper)
@@ -35,10 +35,23 @@ def unit_line(t, paper):
     if not body or max(paper.which[i] for i in header) >= min(body):
         return None
     marks = []
-    for n in sorted({paper.which[i] for i in header}):
+    # Some producers set an isolated denomination between the column
+    # labels and the first account. Search within the schedule boundaries.
+    header_lines = {paper.which[i] for i in header}
+    first_data = min(body)
+    for n in range(min(header_lines), first_data):
         row = [w for w in paper.lines[n] if left <= w.x < right]
         # Multiple declarations in the selected band make a single unit unsafe.
         if not any(ownership.scales(w.t) for w in row):
+            continue
+        if n not in header_lines:
+            raw = ownership.physical.text(row)
+            if not all(paper.words[w.i].get("origin") == "native" for w in row) or not (
+                SCALE.fullmatch(raw)
+                or re.fullmatch(r"\((?:thousands?|millions?|billions?|trillions?)\)", raw, re.I)
+            ):
+                return None
+            marks.append((raw, [w.i for w in row]))
             continue
         if any(
             w.t.casefold().strip(".,()") in {"except", "excluding", "per", "shares", "units"}
