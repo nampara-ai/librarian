@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from statistics import median
 
+import hierarchy
 import physical as p
 import rulings
 
@@ -364,9 +365,11 @@ def proposals(page, native, ls, which, rails):
     _, stub, amounts = rows[first]
     em = median(w.em for w in amounts)
     y = median(w.y for w in amounts)
+    group = hierarchy.centered(rows, ls, first, em)
     for model in (
-        printed(page, ls, first, y, em, rails),
         spans(page, ls, first, y, em, stub),
+        Model(*group, "centered", []) if group else None,
+        printed(page, ls, first, y, em, rails),
         years(native, rows, ls, first, em),
         simple(page, native, rows, ls, first, em, rails),
     ):
@@ -388,7 +391,7 @@ def proposals(page, native, ls, which, rails):
             if label[-1].r >= edges[0] or (not printed_edges and model.method == "printed"):
                 held.append(p.ids(body))
                 continue
-            if model.method in ("open", "annual") and not printed_edges:
+            if model.method in ("open", "annual", "centered") and not printed_edges:
                 if any(
                     w.t.translate(p.NEG) in ("-", "+")
                     and min(abs(w.x - v) for v in edges)

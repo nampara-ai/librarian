@@ -11,7 +11,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forensics"))
+import annual  # noqa: E402
 import geometry  # noqa: E402
+import hierarchy  # noqa: E402
 import physical  # noqa: E402
 import reader  # noqa: E402
 import rulings  # noqa: E402
@@ -30,6 +32,32 @@ def claims(t):
 
 def owned(t):
     return {i for r in t["rows"] for group in r["word_ids"] for i in group}
+
+
+def refinement(earlier, proposal):
+    # The exact signed source and stub must survive. Allow a genuine
+    # grouped hierarchy to separate a formerly flattened singleton or
+    # trim a stray prefix when every lower-level word survives in order.
+    if proposal.get("reconstruction", {}).get("method") not in ("spans", "centered"):
+        return False
+    if not all(len(path) == 2 for path in proposal["columns"]):
+        return False
+
+    def keys(t):
+        return {
+            (tuple(ii), v, fmt, r["label"]): tuple(i for g in levels for i in g)
+            for r in t["rows"]
+            for v, fmt, ii, levels in zip(
+                r["values"], r["formats"], r["word_ids"], t["header_word_ids"], strict=True
+            )
+            if v is not None
+        }
+
+    prior = keys(earlier)
+    proposed = keys(proposal)
+    return prior.keys() <= proposed.keys() and all(
+        proposed[k] and old[-len(proposed[k]) :] == proposed[k] for k, old in prior.items()
+    )
 
 
 def fuse(page, old, proposals, stats):
@@ -54,8 +82,11 @@ def fuse(page, old, proposals, stats):
                     stats["same"] += 1
                     continue
                 if not a < b:
-                    stats["competing"] += 1
-                    continue
+                    if not refinement(earlier, proposal):
+                        stats["competing"] += 1
+                        continue
+                    proposal["review"].append("revised_heading")
+                    stats["revised_heading"] += 1
             elif not owned(earlier) <= now:
                 stats["partial_held"] += 1
                 continue
@@ -84,7 +115,9 @@ def combined(doc, native, stats):
         candidates = (
             t for table in tables for t in geometry.proposals(page, table, ls, which, rails)
         )
-        return fuse(page, batch, candidates, stats), err
+        extended = fuse(page, batch, annual.recover(page, tables, ls, which, batch), stats)
+        first = fuse(page, extended, hierarchy.recover(page, tables, ls, rails), stats)
+        return fuse(page, first, candidates, stats), err
 
     return reader.project(doc, complete_paths=True, extract=recover)
 
@@ -99,9 +132,10 @@ def main():
     arms = {"peer": reader.declared, "guarded": reader.project, "bridge": combined}
     for arm in arms:
         (args.out / arm).mkdir()
-    tools = [Path(m.__file__) for m in (reader, physical, rulings, reader.arithmetic, geometry)] + [
-        Path(__file__)
-    ]
+    tools = [
+        Path(m.__file__)
+        for m in (reader, physical, rulings, reader.arithmetic, geometry, hierarchy, annual)
+    ] + [Path(__file__)]
 
     def identities():
         return {f.name: reader.sha(f) for f in tools + [args.binary]}

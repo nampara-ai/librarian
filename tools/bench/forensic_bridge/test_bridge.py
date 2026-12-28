@@ -80,6 +80,44 @@ class Check(unittest.TestCase):
         for extra in (table(["-8", "9"]), table(["8", "9"], ("C", "B"))):
             self.assertEqual(bridge.fuse({}, [old], [extra], Counter()), [old])
 
+    def test_year_hierarchy(self):
+        headers = [word(0, "2021", 40), word(1, "2020", 90)]
+        native = dict(records=[dict(cells=[dict(words=[0, 1])])])
+        rows = {i: (i, [], [word(i * 2, "5", 40), word(i * 2 + 1, "7", 90)]) for i in range(1, 4)}
+        model = g.years(native, rows, [headers], 1, 10)
+        self.assertEqual([[p.ids(group) for group in path] for path in model.paths], [[[0]], [[1]]])
+        repeated = [headers[0], word(1, "2021", 90)]
+        self.assertIsNone(g.years(native, rows, [repeated], 1, 10))
+        stamp = [word(2, "Year", 1), word(3, "ended", 8)]
+        ok = bridge.annual.header([stamp + headers], [0], {0, 1, 2, 3})
+        self.assertEqual(ok[1], headers)
+        self.assertIsNone(bridge.annual.header([stamp + repeated], [0], {0, 1, 2, 3}))
+        self.assertIsNone(bridge.annual.header([stamp + headers], [0], {0, 1, 2}))
+
+    def test_singleton_partition(self):
+        xs = [20, 70, 120, 170]
+        labels = [[word(0, "A", 18)], [word(1, "B", 118)]]
+        self.assertEqual(bridge.hierarchy.partition(labels, xs), [(0, 1), (1, 4)])
+        labels[0] = [word(0, "A", 32)]
+        self.assertIsNone(bridge.hierarchy.partition(labels, xs))
+
+    def test_retain_heading_word_identity(self):
+        old = table(["8", "9"], ("A Q1", "B Q1"))
+        old["header_word_ids"] = [[[2, 3]], [[4, 5]]]
+        new = table(["8", "9"])
+        new.update(
+            reconstruction=dict(method="centered"),
+            review=[],
+            header_word_ids=[[[2], [3]], [[4], [5]]],
+            columns=[["A", "Q1"], ["B", "Q1"]],
+        )
+        self.assertTrue(bridge.refinement(old, new))
+        new["header_word_ids"][0][0] = [4]
+        self.assertFalse(bridge.refinement(old, new))
+        new["header_word_ids"][0][0] = [2]
+        new["rows"][0]["values"][1] = "-9"
+        self.assertFalse(bridge.refinement(old, new))
+
     def test_unsourced_sign(self):
         ls = [[word(0, "Stub", 3), word(1, "-", 25), word(2, "9", 31)]]
         native = {
