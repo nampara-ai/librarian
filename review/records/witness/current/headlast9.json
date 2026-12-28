@@ -1,0 +1,267 @@
+{
+  "base": {
+    "code": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "bb27645d4e5cf8544a564ee470199a0b519803e07aa07670bf3fe3484d768028",
+    "index": "dcd2282ca82c8a8309c3d882f4ff114a67a6264b38a16d9cbbace9df2adb634e",
+    "prior": "bb27645d4e5cf8544a564ee470199a0b519803e07aa07670bf3fe3484d768028",
+    "stats": {
+      "cells": 200,
+      "documents": 2,
+      "held": 0,
+      "links": 0,
+      "pages": 4,
+      "rows": 74
+    }
+  },
+  "counts": {
+    "original_continuation": {
+      "absent": 2,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 0,
+      "exact": 0,
+      "held": 0,
+      "missing": 49,
+      "negative": 9,
+      "negative_exact": 0,
+      "pages": 2,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 17,
+      "targets": 49,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "original_opening": {
+      "absent": 22,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 200,
+      "exact": 200,
+      "held": 0,
+      "missing": 0,
+      "negative": 97,
+      "negative_exact": 97,
+      "pages": 2,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 74,
+      "targets": 200,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_continuation": {
+      "absent": 2,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 49,
+      "exact": 49,
+      "held": 0,
+      "missing": 0,
+      "negative": 9,
+      "negative_exact": 9,
+      "pages": 2,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 17,
+      "targets": 49,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "verified_opening": {
+      "absent": 22,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 200,
+      "exact": 200,
+      "held": 0,
+      "missing": 0,
+      "negative": 97,
+      "negative_exact": 97,
+      "pages": 2,
+      "repeated": 0,
+      "repeated_exact": 0,
+      "repeated_negative": 0,
+      "repeated_negative_exact": 0,
+      "reused": 0,
+      "rows": 74,
+      "targets": 200,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "documents": {
+    "v0": {
+      "continuation": {
+        "original": {
+          "absent": 2,
+          "missing": 34,
+          "negative": 7,
+          "pages": 1,
+          "rows": 12,
+          "targets": 34
+        },
+        "verified": {
+          "absent": 2,
+          "emitted": 34,
+          "exact": 34,
+          "negative": 7,
+          "negative_exact": 7,
+          "pages": 1,
+          "rows": 12,
+          "targets": 34
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 14,
+          "emitted": 103,
+          "exact": 103,
+          "negative": 49,
+          "negative_exact": 49,
+          "pages": 1,
+          "rows": 39,
+          "targets": 103
+        },
+        "verified": {
+          "absent": 14,
+          "emitted": 103,
+          "exact": 103,
+          "negative": 49,
+          "negative_exact": 49,
+          "pages": 1,
+          "rows": 39,
+          "targets": 103
+        }
+      },
+      "proof": {
+        "activities": [
+          20,
+          35,
+          4
+        ],
+        "closing": 7,
+        "effects": [],
+        "financing_columns": [
+          0,
+          1,
+          2
+        ],
+        "investing_columns": null,
+        "investing_page": 0,
+        "movement": 5,
+        "opening": 6,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6,
+        "reconciliation": []
+      }
+    },
+    "v1": {
+      "continuation": {
+        "original": {
+          "missing": 15,
+          "negative": 2,
+          "pages": 1,
+          "rows": 5,
+          "targets": 15
+        },
+        "verified": {
+          "emitted": 15,
+          "exact": 15,
+          "negative": 2,
+          "negative_exact": 2,
+          "pages": 1,
+          "rows": 5,
+          "targets": 15
+        }
+      },
+      "opening": {
+        "original": {
+          "absent": 8,
+          "emitted": 97,
+          "exact": 97,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 35,
+          "targets": 97
+        },
+        "verified": {
+          "absent": 8,
+          "emitted": 97,
+          "exact": 97,
+          "negative": 48,
+          "negative_exact": 48,
+          "pages": 1,
+          "rows": 35,
+          "targets": 97
+        }
+      },
+      "proof": {
+        "closing": 2,
+        "financing_columns": [],
+        "movement_break": true,
+        "opening": 1,
+        "order": [
+          0,
+          1,
+          2
+        ],
+        "permutations_checked": 6
+      }
+    }
+  },
+  "inputs": "625eb83ba7eca49292dc8bdc1db98243477c0f19086bec481479d5c4a437a33e",
+  "policy": {
+    "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+    "cash.py": "39dfdd58ff4fd81dad75a7de714405fdc15cf28fa0399f6c1f0d59a7bb2f7f6d",
+    "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+    "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "result": "9c9748f3c336b10860f67c97fb6fa72094c807c798b19dd0f264f7ba9a4f494b",
+  "scorer": "9e9fe634487085be7b1b63d8f11e7655a6ebc1e0b5fcd1f9852403f09d7ad355",
+  "stats": {
+    "closing_breaks": 0,
+    "financing_lanes": 3,
+    "movement_breaks": 1,
+    "pages_lost": 0,
+    "pairs": 2,
+    "unproved_lanes": 0
+  },
+  "study": "headlast9"
+}

@@ -56,6 +56,35 @@ def windows(doc, report, h):
             yield span, index, stats
 
 
+def reconcile(outcomes, stats):
+    """Collapse overlapping proposals solely on exact agreement of the common page."""
+
+    def facts(view, page):
+        return sorted(
+            ledger.digest(
+                dict(
+                    address=row["address"],
+                    label=row["label"],
+                    cells=row["cells"],
+                    unit=view["tables"][row["table"]]["unit"],
+                    heading=view["tables"][row["table"]]["columns"],
+                )
+            )
+            for row in view["rows"]
+            if row["page"] == page
+        )
+
+    for span, view, checks in outcomes:
+        if len(span) == 1:
+            enclosing = [
+                other for group, other, _ in outcomes if len(group) > 1 and span[0] in group
+            ]
+            if len(enclosing) == 1 and facts(view, span[0]) == facts(enclosing[0], span[0]):
+                stats["agreed_overlaps"] += 1
+                continue
+        yield span, view, checks
+
+
 def run(study, root, folder):
     src = trial.sources()
     manifest, answers, anchors = measure.keys(study, root)
@@ -85,6 +114,7 @@ def run(study, root, folder):
             documents=1, pages=receipt["pages"], words=receipt["words"], limits=receipt["limits"]
         )
         outcomes = list(windows(doc, report, h))
+        outcomes = list(reconcile(outcomes, stats))
         usage = Counter(n for span, _, _ in outcomes for n in span)
         baseline = defaultdict(list)
         for r in index["rows"]:

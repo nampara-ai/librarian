@@ -140,6 +140,66 @@ def total(rows, target, page, *, minimum=2):
     return ok
 
 
+def printed_number(page):
+    # Accept one isolated printed footer. Ignore embedded years and data rows.
+    if not page["words"]:
+        return None
+    last = p.lines(page)[-1]
+    if len(last) != 1:
+        return None
+    mark = re.fullmatch(r"(?i)([a-z]{0,3}[-.]?)?(\d{1,4})", last[0].t)
+    if not mark:
+        return None
+    return ((mark[1] or "").lower(), int(mark[2]))
+
+
+def consecutive(a, b):
+    if a["number"] + 1 != b["number"]:
+        return False
+    prev, after = printed_number(a), printed_number(b)
+    return prev is None or after is None or (prev[0] == after[0] and prev[1] + 1 == after[1])
+
+
+def movement_break(left, right, years, where):
+    """The three printed totals precede the page break, and movement starts the next page."""
+    if len(right) < 3 or len(years) < 2 or len(years) > 5:
+        return None
+    change, start, end = right[:3]
+    if not MOVE.search(change["label"]) or not all("cash" in r["label"].lower() for r in right[:3]):
+        return None
+    if "beginning" not in start["label"].lower() or "end" not in end["label"].lower():
+        return None
+    if start["label"].lower().replace("beginning", "end") != end["label"].lower():
+        return None
+    a, b, c = (values(left[where[k][1]]) for k in ("operating", "investing", "financing"))
+    d, o, z = map(values, (change, start, end))
+    if not (a and b and c and d and o and z):
+        return None
+    width = len(years)
+    if any(o[i] + d[i] != z[i] for i in range(width)):
+        return None
+    chronological = sorted(range(width), key=lambda i: int(years[i]))
+    choices = [
+        perm
+        for perm in permutations(range(width))
+        if all(a[i] + b[i] + c[i] == d[j] for i, j in enumerate(perm))
+        and all(
+            int(years[x]) + 1 == int(years[y]) and z[perm[x]] == o[perm[y]]
+            for x, y in pairwise(chronological)
+        )
+    ]
+    if choices != [tuple(range(width))]:
+        return None
+    return dict(
+        movement_break=True,
+        opening=1,
+        closing=2,
+        order=list(choices[0]),
+        financing_columns=[],
+        permutations_checked=len(list(permutations(range(width)))),
+    )
+
+
 def closing(left, right, years, where):
     """A break between opening and closing balances supplies a direct carry."""
     if len(left) < 5 or not right or not 2 <= len(years) <= 5:
@@ -205,6 +265,8 @@ def witness(left, right, years, pages):
             return None
         op, inv, fin = (where[k] for k in ("operating", "investing", "financing"))
         if op < inv < fin and fin[0] == 0:
+            if fin[1] == len(left) - 1:
+                return movement_break(left, right, years, where)
             return closing(left, right, years, where)
         if not (op < inv < fin and op[0] == 0 and fin[0] == 1):
             return None
@@ -225,10 +287,22 @@ def witness(left, right, years, pages):
         if begin is None or begin + 1 >= len(right):
             return None
         end = begin + 1
-        if any("cash" not in right[idx]["label"].lower() for idx in (begin, end)) or not re.search(
-            r"\b(?:end|december 31|close)\b", right[end]["label"], re.I
-        ):
+        if not re.search(r"\b(?:end|december 31|close)\b", right[end]["label"], re.I):
             return None
+        if any("cash" not in right[idx]["label"].lower() for idx in (begin, end)):
+            # Some schedules print the common account immediately above the pair.
+            pg = pages[right[begin]["page"]]
+            lines, which = ledger.bridge.geometry.row_index(pg)
+            ib = which[right[begin]["label_word_ids"][0]]
+            ie = which[right[end]["label_word_ids"][0]]
+            if (
+                ib == 0
+                or ie != ib + 1
+                or not re.fullmatch(
+                    r"cash(?:,? and cash equivalents)?:", p.text(lines[ib - 1]), re.I
+                )
+            ):
+                return None
         moves = [
             i
             for i in range(pos, begin)
@@ -358,7 +432,7 @@ def stitch(doc, rep, stats):
     if rep["limits"] or len(doc["pages"]) != 2 or not rep["withheld"]:
         return rep
     first, second = doc["pages"]
-    if first["number"] + 1 != second["number"] or any(any(t["columns"]) for t in rep["withheld"]):
+    if not consecutive(first, second) or any(any(t["columns"]) for t in rep["withheld"]):
         return rep
     t1 = [t for t in rep["tables"] if t["page"] == first["number"]]
     t2 = [t for t in rep["tables"] if t["page"] == second["number"]]
@@ -498,9 +572,10 @@ def stitch(doc, rep, stats):
         pairs=1,
         financing_lanes=len(proof["financing_columns"]),
         unproved_lanes=0
-        if proof.get("closing_break")
+        if proof.get("closing_break") or proof.get("movement_break")
         else len(years) - len(proof["financing_columns"]),
         closing_breaks=int(proof.get("closing_break", False)),
+        movement_breaks=int(proof.get("movement_break", False)),
     )
     return output
 
@@ -590,6 +665,8 @@ def index(doc, report, h):
             if i == 0 or not t.get("cash_proof"):
                 raise ValueError("No evidence for continuation")
             previous = tables[i - 1]
+            if not consecutive(pages[previous["page"]], pages[t["page"]]):
+                raise ValueError("Printed sequence mismatch")
             years, bad = ledger.dates(previous, pages[previous["header_page"]])
             if (
                 bad
