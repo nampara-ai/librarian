@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub enum HierarchySource {
     DocumentTitle,
     DeclaredBookmark,
+    UnmatchedBookmark,
     NumberedPath,
     SiblingSequence,
     MacroDivision,
@@ -22,6 +23,7 @@ pub enum HierarchySource {
     Indentation,
     Typography,
     FrontMatter,
+    ManualEdit,
 }
 
 /// Another plausible parent when the printed cues leave genuine ambiguity.
@@ -67,6 +69,14 @@ pub struct HierarchyNode {
     pub confidence: f32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uncertain: bool,
+    /// True when this node represents an author-declared PDF bookmark whose heading
+    /// text is absent from the extracted text layer (e.g. a rasterized/bitmap heading).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing_from_text: bool,
+    /// Baseline Markdown/block level projected in Studio so manual level edits can be
+    /// distinguished from untouched headings whose true depth exceeds Markdown's 6-level cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projected_level: Option<u8>,
     pub reason: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<ParentAlternative>,
@@ -368,6 +378,32 @@ fn parse_marker(text: &str) -> Option<MarkerKind> {
                     letter: None,
                     sub_path: Vec::new(),
                 });
+            }
+            // Hyphenated attachment/division identifiers such as "Exhibit A-1", "Schedule B-12", "Annex IV-A".
+            if clean.contains('-')
+                && clean.len() <= 16
+                && clean
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+                && clean.bytes().any(|b| b.is_ascii_digit())
+            {
+                let first_seg = clean.split('-').next().unwrap_or("");
+                let letter = (first_seg.len() == 1
+                    && first_seg.bytes().all(|b| b.is_ascii_uppercase()))
+                .then(|| first_seg.chars().next().unwrap());
+                let val = letter
+                    .map(|ch| (ch as u8 - b'A' + 1) as u32)
+                    .or_else(|| first_seg.parse::<u32>().ok())
+                    .or_else(|| is_valid_roman(first_seg));
+                if val.is_some() {
+                    return Some(MarkerKind::Macro {
+                        kind,
+                        word: lower_first,
+                        value: val,
+                        letter,
+                        sub_path: Vec::new(),
+                    });
+                }
             }
         }
     }
@@ -1214,11 +1250,15 @@ fn counter_outranks(
 
 #[derive(Debug, Clone)]
 struct HeadingInfo {
-    elem_idx: usize,
+    elem_idx: Option<usize>,
+    element_id: String,
+    title: String,
     order: u32,
     page: u32,
     is_title: bool,
     declared_level: Option<u8>,
+    missing_from_text: bool,
+    outline_idx: Option<usize>,
     marker: Option<MarkerKind>,
     style_key: StyleKey,
     style_rank: usize,
@@ -1527,7 +1567,7 @@ pub(super) fn merge_split_headings(
 
 /// Resolve the whole-document heading hierarchy, update `Element::level` consistently,
 /// and return the read-only [`Hierarchy`] record with extents, provenance, and uncertainty.
-pub(super) fn resolve(
+pub(crate) fn resolve(
     input: &DocumentInput,
     elements: &mut [Element],
     title_index: Option<usize>,
@@ -1684,11 +1724,15 @@ pub(super) fn resolve(
                     .any(|rh| rh.contains(&nk) || nk.contains(rh)));
 
         infos.push(HeadingInfo {
-            elem_idx: ei,
+            elem_idx: Some(ei),
+            element_id: e.id.clone(),
+            title: e.text.clone(),
             order: e.order,
             page: e.page,
             is_title,
             declared_level,
+            missing_from_text: false,
+            outline_idx: None,
             marker,
             style_key: raw_styles[hi],
             style_rank: *style_to_rank.get(&raw_styles[hi]).unwrap_or(&0),
@@ -1703,10 +1747,201 @@ pub(super) fn resolve(
         });
     }
 
+    // Reconcile declared PDF bookmarks against matched headings so that an unmatched
+    // bookmark ancestor (e.g. a bitmap/rasterized heading) is retained explicitly as an
+    // UnmatchedBookmark node instead of silently re-parenting its descendants onto an
+    // earlier sibling and leaking that sibling's governed extent.
+    let declared_count = infos.iter().filter(|h| h.declared_level.is_some()).count();
+    if !input.outline.is_empty() && declared_count >= 2 {
+        let mut hi_claimed = vec![false; infos.len()];
+        let mut outline_to_hi: Vec<Option<usize>> = vec![None; input.outline.len()];
+        for (oi, item) in input.outline.iter().enumerate() {
+            let want = norm_key(&item.title);
+            if want.len() < 3 {
+                continue;
+            }
+            let want_stripped = norm_key(strip_leading_marker(&item.title));
+            let want_lvl = item.level.clamp(1, 16);
+            let matched = infos.iter().enumerate().position(|(hi, info)| {
+                if info.page != item.page {
+                    return false;
+                }
+                if info.is_title && want_lvl == 1 {
+                    let have = norm_key(&info.title);
+                    return !have.is_empty()
+                        && (have == want || have.contains(&want) || want.contains(&have));
+                }
+                if hi_claimed[hi] || info.declared_level != Some(want_lvl) {
+                    return false;
+                }
+                let have = norm_key(&info.title);
+                if have == want
+                    || (have.len() >= 4
+                        && have.len() * 10 >= want.len() * 6
+                        && (want.ends_with(&have) || want.starts_with(&have)))
+                    || (want.len() * 10 >= have.len() * 7 && have.ends_with(&want))
+                {
+                    return true;
+                }
+                let have_stripped = norm_key(strip_leading_marker(&info.title));
+                want_stripped.len() >= 4
+                    && !have_stripped.is_empty()
+                    && (have_stripped == want_stripped
+                        || (have_stripped.len() * 10 >= want_stripped.len() * 7
+                            && want_stripped.starts_with(&have_stripped)))
+            });
+            if let Some(hi) = matched {
+                if !infos[hi].is_title {
+                    hi_claimed[hi] = true;
+                    infos[hi].outline_idx = Some(oi);
+                }
+                outline_to_hi[oi] = Some(hi);
+            }
+        }
+
+        // Build declared outline parent links directly from `input.outline`.
+        let mut outline_parent: Vec<Option<usize>> = vec![None; input.outline.len()];
+        let mut o_stack: Vec<usize> = Vec::new();
+        for (oi, item) in input.outline.iter().enumerate() {
+            let lvl = item.level.clamp(1, 16);
+            while let Some(&top) = o_stack.last() {
+                if input.outline[top].level.clamp(1, 16) >= lvl {
+                    o_stack.pop();
+                } else {
+                    break;
+                }
+            }
+            outline_parent[oi] = o_stack.last().copied();
+            o_stack.push(oi);
+        }
+
+        // Mark unmatched bookmarks that are structurally required:
+        // (a) any unmatched ancestor of a matched declared heading;
+        // (b) an unmatched bookmark on a later page with a picture/unread raster region
+        //     and no extracted heading element on that page.
+        let mut needed = vec![false; input.outline.len()];
+        for (oi, m) in outline_to_hi.iter().enumerate() {
+            if m.is_some() {
+                let mut cur = outline_parent[oi];
+                let mut guard = 0;
+                while let Some(anc) = cur {
+                    if outline_to_hi[anc].is_none() {
+                        needed[anc] = true;
+                    }
+                    cur = outline_parent[anc];
+                    guard += 1;
+                    if guard > 32 {
+                        break;
+                    }
+                }
+            }
+        }
+        let first_matched_page = outline_to_hi
+            .iter()
+            .enumerate()
+            .filter_map(|(oi, m)| m.map(|_| input.outline[oi].page))
+            .min();
+        for (oi, item) in input.outline.iter().enumerate() {
+            if outline_to_hi[oi].is_some() || needed[oi] {
+                continue;
+            }
+            if first_matched_page.is_some_and(|fp| item.page > fp)
+                && (1..=page_count as u32).contains(&item.page)
+                && !item.title.trim().is_empty()
+            {
+                let page_has_heading = elements
+                    .iter()
+                    .any(|e| e.page == item.page && matches!(e.role, Role::Heading | Role::Title));
+                let page_has_raster = elements
+                    .iter()
+                    .any(|e| e.page == item.page && e.role == Role::Picture)
+                    || input
+                        .pages
+                        .get((item.page - 1) as usize)
+                        .is_some_and(|p| !p.raster_regions.is_empty());
+                if !page_has_heading && page_has_raster {
+                    needed[oi] = true;
+                }
+            }
+        }
+
+        let mut synthetic: Vec<HeadingInfo> = Vec::new();
+        for (oi, item) in input.outline.iter().enumerate() {
+            if !needed[oi] || item.title.trim().is_empty() {
+                continue;
+            }
+            let target_page = item.page.clamp(1, page_count as u32);
+            let anchor_order = elements
+                .iter()
+                .find(|e| {
+                    e.page == target_page
+                        && !e.role.furniture()
+                        && item.y.is_none_or(|y| e.bbox.bottom() >= y - 12.0)
+                })
+                .or_else(|| {
+                    elements
+                        .iter()
+                        .find(|e| e.page == target_page && !e.role.furniture())
+                })
+                .or_else(|| elements.iter().find(|e| e.page >= target_page))
+                .map_or(0, |e| e.order);
+
+            let title = item.title.trim().to_owned();
+            let marker = parse_marker(&title);
+            let is_attachment = matches!(
+                marker,
+                Some(MarkerKind::Macro {
+                    kind: MacroKind::Attachment,
+                    ..
+                })
+            );
+            synthetic.push(HeadingInfo {
+                elem_idx: None,
+                element_id: format!("outline-{oi}"),
+                title,
+                order: anchor_order,
+                page: target_page,
+                is_title: false,
+                declared_level: Some(item.level.clamp(1, 16)),
+                missing_from_text: true,
+                outline_idx: Some(oi),
+                marker,
+                style_key: StyleKey {
+                    size_bucket: 0,
+                    not_centered: true,
+                    not_caps: true,
+                    not_bold: false,
+                    italic: false,
+                    not_underlined: true,
+                },
+                style_rank: 0,
+                font_size: 0.0,
+                rel_x: 0.0,
+                indent: 0,
+                centered: false,
+                toc_depth: None,
+                in_running_header: false,
+                front_matter: false,
+                is_attachment,
+            });
+        }
+        if !synthetic.is_empty() {
+            infos.extend(synthetic);
+            infos.sort_by_key(|h| {
+                (
+                    h.page,
+                    h.order,
+                    !h.missing_from_text,
+                    h.outline_idx.unwrap_or(usize::MAX),
+                )
+            });
+        }
+    }
+
     // Determine dominant top-level body style (most frequent among the top 2 recurring styles).
     let mut style_counts: HashMap<usize, usize> = HashMap::new();
     for info in &infos {
-        if !info.is_title && !info.front_matter {
+        if !info.is_title && !info.front_matter && !info.missing_from_text {
             *style_counts.entry(info.style_rank).or_default() += 1;
         }
     }
@@ -1715,7 +1950,6 @@ pub(super) fn resolve(
         .unwrap_or(0);
 
     // Count declared bookmarks to know if the PDF carries an authoritative outline.
-    let declared_count = infos.iter().filter(|h| h.declared_level.is_some()).count();
     let has_declared_outline = declared_count >= 3;
 
     // 6. Ordered-tree right-spine solver.
@@ -1754,7 +1988,8 @@ pub(super) fn resolve(
             continue;
         }
 
-        // Case C: Author-declared PDF bookmark with true tree depth.
+        // Case C: Author-declared PDF bookmark with true tree depth (including unmatched
+        // bookmark ancestors preserved explicitly to prevent silent re-parenting).
         if let Some(d_lvl) = cur.declared_level {
             if d_lvl == 1 {
                 spine.clear();
@@ -1787,9 +2022,29 @@ pub(super) fn resolve(
             }
             let par = spine.last().copied();
             parent_of[i] = par;
-            source_of[i] = HierarchySource::DeclaredBookmark;
-            confidence_of[i] = 0.99;
-            reason_of[i] = format!("declared PDF bookmark at depth {d_lvl}");
+            if cur.missing_from_text {
+                source_of[i] = HierarchySource::UnmatchedBookmark;
+                confidence_of[i] = 0.72;
+                uncertain_of[i] = true;
+                reason_of[i] = format!(
+                    "declared PDF bookmark at depth {d_lvl} absent from extracted text (anchored at page {})",
+                    cur.page
+                );
+            } else if let Some(p) = par
+                && infos[p].missing_from_text
+            {
+                source_of[i] = HierarchySource::DeclaredBookmark;
+                confidence_of[i] = 0.75;
+                uncertain_of[i] = true;
+                reason_of[i] = format!(
+                    "declared PDF bookmark at depth {d_lvl} under unmatched bookmark '{}'",
+                    infos[p].title
+                );
+            } else {
+                source_of[i] = HierarchySource::DeclaredBookmark;
+                confidence_of[i] = 0.99;
+                reason_of[i] = format!("declared PDF bookmark at depth {d_lvl}");
+            }
             if cur.is_attachment {
                 active_attachment = Some(i);
             } else if d_lvl == 1 {
@@ -1848,6 +2103,23 @@ pub(super) fn resolve(
         } else {
             None
         };
+
+        let spine_has_book_or_part = spine.iter().any(|&sp| {
+            matches!(
+                infos[sp].marker,
+                Some(MarkerKind::Macro {
+                    kind: MacroKind::Book | MacroKind::Part,
+                    ..
+                })
+            )
+        });
+        let cur_is_chapter = matches!(
+            cur.marker,
+            Some(MarkerKind::Macro {
+                kind: MacroKind::Chapter,
+                ..
+            })
+        );
 
         struct ScoreAcc {
             score: f32,
@@ -2058,6 +2330,12 @@ pub(super) fn resolve(
                             HierarchySource::MacroDivision,
                             "top-level macro division",
                         );
+                    } else if cur_is_chapter && !spine_has_book_or_part {
+                        acc.cue(
+                            34.0,
+                            HierarchySource::MacroDivision,
+                            "top-level chapter division",
+                        );
                     }
                     if cur.in_running_header {
                         acc.score += 12.0;
@@ -2070,7 +2348,10 @@ pub(super) fn resolve(
                         // Undeclared minor subheadings inside a bookmarked doc should nest under active bookmark
                         let top_decl_sz = spine
                             .iter()
-                            .filter_map(|&p| infos[p].declared_level.map(|_| infos[p].font_size))
+                            .filter_map(|&p| {
+                                (!infos[p].missing_from_text && infos[p].declared_level.is_some())
+                                    .then_some(infos[p].font_size)
+                            })
                             .fold(f32::INFINITY, f32::min);
                         if cur.font_size < top_decl_sz * 0.96 {
                             acc.score -= 30.0;
@@ -2082,6 +2363,20 @@ pub(super) fn resolve(
                     let spine_pos = spine.iter().position(|&x| x == p).unwrap_or(0);
                     let is_spine_tip = spine_pos + 1 == spine.len();
                     let mut macro_overrides_size = false;
+
+                    // A Chapter division should not nest under a non-Book/Part heading
+                    // (e.g. a slightly larger front-matter heading like "Acknowledgements").
+                    if cur_is_chapter
+                        && !matches!(
+                            par.marker,
+                            Some(MarkerKind::Macro {
+                                kind: MacroKind::Book | MacroKind::Part,
+                                ..
+                            })
+                        )
+                    {
+                        acc.score -= 34.0;
+                    }
 
                     // 5a. Macro-division ordering (Book > Part > Chapter > Article > Section)
                     if let (
@@ -2245,7 +2540,7 @@ pub(super) fn resolve(
                 if best_score - alt_score < 18.0 {
                     alts.push(ParentAlternative {
                         parent_order: alt_cand.map(|p| infos[p].order),
-                        parent_id: alt_cand.map(|p| elements[infos[p].elem_idx].id.clone()),
+                        parent_id: alt_cand.map(|p| infos[p].element_id.clone()),
                         score: (*alt_score * 10.0).round() / 10.0,
                         reason: alt_reason.clone(),
                     });
@@ -2346,28 +2641,30 @@ pub(super) fn resolve(
 
     for i in 0..infos.len() {
         let info = &infos[i];
-        if info.is_title {
-            title_order = Some(info.order);
-            elements[info.elem_idx].level = None;
-        } else if info.front_matter {
-            elements[info.elem_idx].level = Some((1 + shift).min(6));
-        } else if let Some(dl) = info.declared_level {
-            // Preserve true declared depth (capped at 6 for Markdown; full depth stays in HierarchyNode).
-            elements[info.elem_idx].level = Some(dl.clamp(1, 6));
-        } else {
-            elements[info.elem_idx].level = Some((depths[i] + shift).clamp(1, 6));
+        if let Some(ei) = info.elem_idx {
+            if info.is_title {
+                title_order = Some(info.order);
+                elements[ei].level = None;
+            } else if info.front_matter {
+                elements[ei].level = Some((1 + shift).min(6));
+            } else if let Some(dl) = info.declared_level {
+                // Preserve true declared depth (capped at 6 for Markdown; full depth stays in HierarchyNode).
+                elements[ei].level = Some(dl.clamp(1, 6));
+            } else {
+                elements[ei].level = Some((depths[i] + shift).clamp(1, 6));
+            }
         }
 
         let parent_order = parent_of[i].map(|p| infos[p].order);
-        let parent_id = parent_of[i].map(|p| elements[infos[p].elem_idx].id.clone());
+        let parent_id = parent_of[i].map(|p| infos[p].element_id.clone());
         let parent_distance_pages =
             parent_of[i].map_or(0, |p| info.page.saturating_sub(infos[p].page));
 
         nodes.push(HierarchyNode {
             order: info.order,
-            element_id: elements[info.elem_idx].id.clone(),
+            element_id: info.element_id.clone(),
             page: info.page,
-            title: elements[info.elem_idx].text.clone(),
+            title: info.title.clone(),
             depth: if info.is_title { 0 } else { depths[i] },
             parent_order,
             parent_id,
@@ -2380,6 +2677,8 @@ pub(super) fn resolve(
             source: source_of[i],
             confidence: confidence_of[i],
             uncertain: uncertain_of[i],
+            missing_from_text: info.missing_from_text,
+            projected_level: None,
             reason: reason_of[i].clone(),
             alternatives: alts_of[i].clone(),
         });
@@ -2407,116 +2706,379 @@ fn unique_count(counts: &HashMap<usize, usize>) -> usize {
     counts.keys().copied().max().map_or(0, |m| m + 1)
 }
 
-/// Build a live [`Hierarchy`] directly from an already-ordered, calibrated slice of
-/// [`Element`]s (for example, Studio's visible editable blocks after manual edits,
-/// re-leveling, splitting, or deletions).
-pub(crate) fn from_elements(elements: &[Element]) -> Hierarchy {
+/// Record each heading's projected block level on `hierarchy` right after Studio
+/// projection so subsequent live reconciliations can distinguish deliberate user
+/// level edits from untouched deep headings clamped to Markdown's 6-level cap.
+pub(crate) fn stamp_projected_levels(hierarchy: &mut Hierarchy, elements: &[Element]) {
+    let by_id: HashMap<&str, &Element> = elements.iter().map(|e| (e.id.as_str(), e)).collect();
+    for node in &mut hierarchy.nodes {
+        if let Some(e) = by_id.get(node.element_id.as_str()) {
+            node.projected_level = e.level;
+        }
+    }
+}
+
+/// Reconcile a live slice of Studio visible [`Element`]s against the parser's
+/// reconstructed [`Hierarchy`], preserving uncapped tree depths (`depth > 6`),
+/// uncertainty/confidence/alternatives, and `UnmatchedBookmark` virtual ancestors
+/// through clean projection and unrelated edits, while immediately re-parenting
+/// and recomputing extents on deliberate structural edits.
+pub(crate) fn reconcile_live(
+    base: Option<&Hierarchy>,
+    elements: &[Element],
+    edited_ids: &HashSet<String>,
+) -> Hierarchy {
     let last_body = elements.iter().rev().find(|e| !e.role.furniture());
     let doc_end_order = last_body.map_or(0, |e| e.order);
     let doc_end_page = last_body.map_or(1, |e| e.page);
 
-    let heading_idxs: Vec<usize> = (0..elements.len())
-        .filter(|&i| matches!(elements[i].role, Role::Title | Role::Heading))
+    let base_by_id: HashMap<&str, &HierarchyNode> = base
+        .into_iter()
+        .flat_map(|h| h.nodes.iter())
+        .map(|n| (n.element_id.as_str(), n))
         .collect();
-    if heading_idxs.is_empty() {
+
+    let live_order_by_id: HashMap<&str, u32> =
+        elements.iter().map(|e| (e.id.as_str(), e.order)).collect();
+
+    enum LiveItem<'a> {
+        Element(&'a Element),
+        Virtual(&'a HierarchyNode, u32),
+    }
+
+    let heading_elems: Vec<&Element> = elements
+        .iter()
+        .filter(|e| matches!(e.role, Role::Title | Role::Heading))
+        .collect();
+
+    // Retain virtual UnmatchedBookmark nodes unless their page lost all content or a
+    // real heading matching their title now exists on that page (e.g. via OCR or edit).
+    let mut virtuals: Vec<(&HierarchyNode, u32)> = Vec::new();
+    if let Some(bh) = base {
+        for n in &bh.nodes {
+            if !n.missing_from_text {
+                continue;
+            }
+            let want = norm_key(&n.title);
+            let now_present = heading_elems.iter().any(|e| {
+                e.page == n.page && {
+                    let have = norm_key(&e.text);
+                    !want.is_empty()
+                        && (have == want || have.contains(&want) || want.contains(&have))
+                }
+            });
+            if now_present {
+                continue;
+            }
+            let anchor = elements
+                .iter()
+                .find(|e| e.page == n.page && !e.role.furniture())
+                .or_else(|| {
+                    elements
+                        .iter()
+                        .find(|e| e.page >= n.page && !e.role.furniture())
+                });
+            if let Some(anc) = anchor {
+                virtuals.push((n, anc.order));
+            }
+        }
+    }
+
+    if heading_elems.is_empty() && virtuals.is_empty() {
         return Hierarchy::default();
     }
 
-    let mut title_order: Option<u32> = None;
-    let mut stack: Vec<(usize, u8)> = Vec::new(); // (node_idx, effective_level)
-    let mut nodes: Vec<HierarchyNode> = Vec::with_capacity(heading_idxs.len());
-
-    for &ei in &heading_idxs {
-        let e = &elements[ei];
-        if e.role == Role::Title {
-            if title_order.is_none() {
-                title_order = Some(e.order);
-            }
-            nodes.push(HierarchyNode {
-                order: e.order,
-                element_id: e.id.clone(),
-                page: e.page,
-                title: e.text.clone(),
-                depth: 0,
-                parent_order: None,
-                parent_id: None,
-                ancestor_orders: Vec::new(),
-                parent_distance_pages: 0,
-                start_order: e.order,
-                end_order: doc_end_order,
-                start_page: e.page,
-                end_page: doc_end_page,
-                source: HierarchySource::DocumentTitle,
-                confidence: 0.98,
-                uncertain: false,
-                reason: "document title".into(),
-                alternatives: Vec::new(),
-            });
-            continue;
-        }
-        let lvl = e.level.unwrap_or(1).max(1);
-        while let Some(&(_, top_lvl)) = stack.last() {
-            if top_lvl >= lvl {
-                stack.pop();
+    // Merge real headings (in exact live reading order) with active virtual bookmarks.
+    let mut items: Vec<LiveItem<'_>> = Vec::with_capacity(heading_elems.len() + virtuals.len());
+    let mut v_idx = 0usize;
+    for e in heading_elems {
+        while v_idx < virtuals.len() {
+            let (vn, v_ord) = virtuals[v_idx];
+            if vn.page < e.page || (vn.page == e.page && v_ord <= e.order) {
+                items.push(LiveItem::Virtual(vn, v_ord));
+                v_idx += 1;
             } else {
                 break;
             }
         }
-        let parent_node = stack.last().map(|&(ni, _)| ni);
-        let depth = (stack.len() as u8 + 1).max(1);
-        let parent_order = parent_node.map(|ni| nodes[ni].order);
-        let parent_id = parent_node.map(|ni| nodes[ni].element_id.clone());
-        let parent_distance_pages =
-            parent_node.map_or(0, |ni| e.page.saturating_sub(nodes[ni].page));
-        let ancestor_orders: Vec<u32> = stack.iter().map(|&(ni, _)| nodes[ni].order).collect();
-        let node_idx = nodes.len();
-        nodes.push(HierarchyNode {
-            order: e.order,
-            element_id: e.id.clone(),
-            page: e.page,
-            title: e.text.clone(),
-            depth,
-            parent_order,
-            parent_id,
-            ancestor_orders,
-            parent_distance_pages,
-            start_order: e.order,
-            end_order: doc_end_order,
-            start_page: e.page,
-            end_page: doc_end_page,
-            source: if e.evidence == Evidence::Declared {
-                HierarchySource::DeclaredBookmark
-            } else {
-                HierarchySource::Typography
-            },
-            confidence: 0.9,
-            uncertain: false,
-            reason: "projected from calibrated block levels".into(),
-            alternatives: Vec::new(),
-        });
-        stack.push((node_idx, lvl));
+        items.push(LiveItem::Element(e));
+    }
+    while v_idx < virtuals.len() {
+        let (vn, v_ord) = virtuals[v_idx];
+        items.push(LiveItem::Virtual(vn, v_ord));
+        v_idx += 1;
+    }
+
+    let mut title_order: Option<u32> = None;
+    let mut stack: Vec<(usize, u8)> = Vec::new(); // (node_idx, effective_depth)
+    let mut nodes: Vec<HierarchyNode> = Vec::with_capacity(items.len());
+    let mut is_front_matter: Vec<bool> = Vec::with_capacity(items.len());
+
+    for item in items {
+        match item {
+            LiveItem::Virtual(vn, anchor_order) => {
+                let eff_depth = vn.depth.max(1);
+                while let Some(&(_, top_d)) = stack.last() {
+                    if top_d >= eff_depth {
+                        stack.pop();
+                    } else {
+                        break;
+                    }
+                }
+                let parent_node = stack.last().map(|&(ni, _)| ni);
+                let depth = parent_node.map_or(1, |ni| nodes[ni].depth.saturating_add(1));
+                let parent_order = parent_node.map(|ni| nodes[ni].order);
+                let parent_id = parent_node.map(|ni| nodes[ni].element_id.clone());
+                let parent_distance_pages =
+                    parent_node.map_or(0, |ni| vn.page.saturating_sub(nodes[ni].page));
+                let ancestor_orders: Vec<u32> =
+                    stack.iter().map(|&(ni, _)| nodes[ni].order).collect();
+                let node_idx = nodes.len();
+                nodes.push(HierarchyNode {
+                    order: anchor_order,
+                    element_id: vn.element_id.clone(),
+                    page: vn.page,
+                    title: vn.title.clone(),
+                    depth,
+                    parent_order,
+                    parent_id,
+                    ancestor_orders,
+                    parent_distance_pages,
+                    start_order: anchor_order,
+                    end_order: doc_end_order,
+                    start_page: vn.page,
+                    end_page: doc_end_page,
+                    source: HierarchySource::UnmatchedBookmark,
+                    confidence: vn.confidence,
+                    uncertain: true,
+                    missing_from_text: true,
+                    projected_level: None,
+                    reason: vn.reason.clone(),
+                    alternatives: Vec::new(),
+                });
+                is_front_matter.push(false);
+                stack.push((node_idx, eff_depth));
+            }
+            LiveItem::Element(e) => {
+                if e.role == Role::Title {
+                    if title_order.is_none() {
+                        title_order = Some(e.order);
+                    }
+                    let orig = base_by_id.get(e.id.as_str()).copied();
+                    nodes.push(HierarchyNode {
+                        order: e.order,
+                        element_id: e.id.clone(),
+                        page: e.page,
+                        title: e.text.clone(),
+                        depth: 0,
+                        parent_order: None,
+                        parent_id: None,
+                        ancestor_orders: Vec::new(),
+                        parent_distance_pages: 0,
+                        start_order: e.order,
+                        end_order: e.order,
+                        start_page: e.page,
+                        end_page: e.page,
+                        source: orig.map_or(HierarchySource::DocumentTitle, |o| o.source),
+                        confidence: orig.map_or(0.98, |o| o.confidence),
+                        uncertain: false,
+                        missing_from_text: false,
+                        projected_level: e.level,
+                        reason: orig.map_or_else(|| "document title".into(), |o| o.reason.clone()),
+                        alternatives: Vec::new(),
+                    });
+                    is_front_matter.push(false);
+                    continue;
+                }
+
+                let orig = base_by_id
+                    .get(e.id.as_str())
+                    .copied()
+                    .filter(|o| o.depth > 0);
+                let is_edited = edited_ids.contains(&e.id);
+                let level_changed = if let Some(o) = orig {
+                    if let Some(pl) = o.projected_level {
+                        e.level != Some(pl)
+                    } else {
+                        is_edited && e.level.is_some_and(|l| l != o.depth.clamp(1, 6))
+                    }
+                } else {
+                    false
+                };
+
+                // Preserve non-recurring front-matter headings untouched unless manually edited.
+                if let Some(o) = orig
+                    && o.source == HierarchySource::FrontMatter
+                    && !level_changed
+                {
+                    nodes.push(HierarchyNode {
+                        order: e.order,
+                        element_id: e.id.clone(),
+                        page: e.page,
+                        title: e.text.clone(),
+                        depth: 1,
+                        parent_order: None,
+                        parent_id: None,
+                        ancestor_orders: Vec::new(),
+                        parent_distance_pages: 0,
+                        start_order: e.order,
+                        end_order: e.order,
+                        start_page: e.page,
+                        end_page: e.page,
+                        source: HierarchySource::FrontMatter,
+                        confidence: o.confidence,
+                        uncertain: o.uncertain,
+                        missing_from_text: false,
+                        projected_level: e.level,
+                        reason: o.reason.clone(),
+                        alternatives: Vec::new(),
+                    });
+                    is_front_matter.push(true);
+                    continue;
+                }
+
+                let eff_depth = if let Some(o) = orig
+                    && !level_changed
+                {
+                    o.depth.max(1)
+                } else {
+                    e.level.unwrap_or(1).max(1)
+                };
+
+                while let Some(&(_, top_d)) = stack.last() {
+                    if top_d >= eff_depth {
+                        stack.pop();
+                    } else {
+                        break;
+                    }
+                }
+
+                let parent_node = stack.last().map(|&(ni, _)| ni);
+                let parent_order = parent_node.map(|ni| nodes[ni].order);
+                let parent_id = parent_node.map(|ni| nodes[ni].element_id.clone());
+                let parent_distance_pages =
+                    parent_node.map_or(0, |ni| e.page.saturating_sub(nodes[ni].page));
+                let ancestor_orders: Vec<u32> =
+                    stack.iter().map(|&(ni, _)| nodes[ni].order).collect();
+
+                let same_parent_as_orig = orig.is_some_and(|o| o.parent_id == parent_id);
+                let depth = if let Some(o) = orig
+                    && !level_changed
+                    && same_parent_as_orig
+                {
+                    o.depth.max(1)
+                } else {
+                    parent_node.map_or(1, |ni| nodes[ni].depth.saturating_add(1))
+                };
+
+                let (source, confidence, uncertain, reason, alternatives) = if level_changed {
+                    (
+                        HierarchySource::ManualEdit,
+                        1.0,
+                        false,
+                        format!("manual Studio heading level {}", e.level.unwrap_or(1)),
+                        Vec::new(),
+                    )
+                } else if let Some(o) = orig {
+                    if same_parent_as_orig {
+                        let remapped_alts: Vec<ParentAlternative> = o
+                            .alternatives
+                            .iter()
+                            .filter_map(|alt| match alt.parent_id.as_deref() {
+                                None => Some(alt.clone()),
+                                Some(pid) => live_order_by_id.get(pid).copied().map(|ord| {
+                                    let mut c = alt.clone();
+                                    c.parent_order = Some(ord);
+                                    c
+                                }),
+                            })
+                            .collect();
+                        (
+                            o.source,
+                            o.confidence,
+                            o.uncertain,
+                            o.reason.clone(),
+                            remapped_alts,
+                        )
+                    } else {
+                        (
+                            o.source,
+                            (o.confidence * 0.9).clamp(0.5, 0.95),
+                            o.uncertain,
+                            "re-parented after structural edit".into(),
+                            Vec::new(),
+                        )
+                    }
+                } else if is_edited {
+                    (
+                        HierarchySource::ManualEdit,
+                        1.0,
+                        false,
+                        "manual Studio heading edit".into(),
+                        Vec::new(),
+                    )
+                } else {
+                    (
+                        if e.evidence == Evidence::Declared {
+                            HierarchySource::DeclaredBookmark
+                        } else {
+                            HierarchySource::Typography
+                        },
+                        0.9,
+                        false,
+                        "projected from calibrated block levels".into(),
+                        Vec::new(),
+                    )
+                };
+
+                let node_idx = nodes.len();
+                nodes.push(HierarchyNode {
+                    order: e.order,
+                    element_id: e.id.clone(),
+                    page: e.page,
+                    title: e.text.clone(),
+                    depth,
+                    parent_order,
+                    parent_id,
+                    ancestor_orders,
+                    parent_distance_pages,
+                    start_order: e.order,
+                    end_order: doc_end_order,
+                    start_page: e.page,
+                    end_page: doc_end_page,
+                    source,
+                    confidence,
+                    uncertain,
+                    missing_from_text: false,
+                    projected_level: orig.and_then(|o| o.projected_level).or(e.level),
+                    reason,
+                    alternatives,
+                });
+                is_front_matter.push(false);
+                stack.push((node_idx, eff_depth));
+            }
+        }
     }
 
     // Compute exact governed passage extents (start_order..=end_order, start_page..=end_page).
     for i in 0..nodes.len() {
-        if nodes[i].depth == 0 {
+        if nodes[i].depth == 0 || is_front_matter[i] {
             continue;
         }
         let my_depth = nodes[i].depth;
-        let next_peer = nodes[i + 1..]
-            .iter()
-            .find(|n| n.depth > 0 && n.depth <= my_depth);
-        if let Some(peer) = next_peer {
-            let end_el = elements
-                .iter()
-                .rev()
-                .find(|e| !e.role.furniture() && e.order < peer.order && e.order >= nodes[i].order);
+        let next_peer = (i + 1..nodes.len())
+            .find(|&j| nodes[j].depth > 0 && !is_front_matter[j] && nodes[j].depth <= my_depth);
+        if let Some(j) = next_peer {
+            let peer_order = nodes[j].order;
+            let end_el = elements.iter().rev().find(|e| {
+                !e.role.furniture() && e.order < peer_order && e.order >= nodes[i].start_order
+            });
             if let Some(end) = end_el {
                 nodes[i].end_order = end.order;
-                nodes[i].end_page = end.page;
+                nodes[i].end_page = end.page.max(nodes[i].start_page);
             } else {
-                nodes[i].end_order = nodes[i].order;
-                nodes[i].end_page = nodes[i].page;
+                nodes[i].end_order = nodes[i].start_order;
+                nodes[i].end_page = nodes[i].start_page;
             }
         }
     }
@@ -2984,5 +3546,218 @@ mod tests {
             !n3.alternatives.is_empty(),
             "uncertain heading must record at least one plausible alternative parent"
         );
+    }
+
+    #[test]
+    fn unmatched_bookmark_ancestor_isolates_extent_and_flags_uncertainty() {
+        let mut input = make_input(4);
+        input.outline = vec![
+            crate::layout::OutlineItem {
+                level: 1,
+                title: "Coverage A".into(),
+                page: 1,
+                y: Some(60.0),
+            },
+            crate::layout::OutlineItem {
+                level: 2,
+                title: "Deductibles".into(),
+                page: 2,
+                y: Some(60.0),
+            },
+            crate::layout::OutlineItem {
+                level: 1,
+                title: "Coverage B".into(),
+                page: 3,
+                y: Some(60.0),
+            },
+            crate::layout::OutlineItem {
+                level: 2,
+                title: "Exclusions".into(),
+                page: 4,
+                y: Some(60.0),
+            },
+        ];
+
+        let mut h1 = elem(
+            "p1-e0",
+            1,
+            0,
+            Role::Heading,
+            "Coverage A",
+            16.0,
+            true,
+            54.0,
+            60.0,
+        );
+        h1.evidence = Evidence::Declared;
+        h1.level = Some(1);
+        let p1 = elem(
+            "p1-e1",
+            1,
+            1,
+            Role::Paragraph,
+            "Coverage A terms.",
+            10.0,
+            false,
+            54.0,
+            100.0,
+        );
+        let mut h2 = elem(
+            "p2-e0",
+            2,
+            2,
+            Role::Heading,
+            "Deductibles",
+            13.0,
+            true,
+            54.0,
+            60.0,
+        );
+        h2.evidence = Evidence::Declared;
+        h2.level = Some(2);
+        let p2 = elem(
+            "p2-e1",
+            2,
+            3,
+            Role::Paragraph,
+            "Deductible terms.",
+            10.0,
+            false,
+            54.0,
+            100.0,
+        );
+        // Page 3 has a rasterized/bitmap heading ("Coverage B") — Picture only, no text heading!
+        let pic3 = elem("p3-e0", 3, 4, Role::Picture, "", 0.0, false, 54.0, 60.0);
+        let p3 = elem(
+            "p3-e1",
+            3,
+            5,
+            Role::Paragraph,
+            "Coverage B terms.",
+            10.0,
+            false,
+            54.0,
+            100.0,
+        );
+        let mut h4 = elem(
+            "p4-e0",
+            4,
+            6,
+            Role::Heading,
+            "Exclusions",
+            13.0,
+            true,
+            54.0,
+            60.0,
+        );
+        h4.evidence = Evidence::Declared;
+        h4.level = Some(2);
+        let p4 = elem(
+            "p4-e1",
+            4,
+            7,
+            Role::Paragraph,
+            "Coverage B exclusions.",
+            10.0,
+            false,
+            54.0,
+            100.0,
+        );
+
+        let mut elems = vec![h1, p1, h2, p2, pic3, p3, h4, p4];
+        let h = resolve(&input, &mut elems, None);
+        let by_title = |t: &str| h.nodes.iter().find(|n| n.title == t).unwrap();
+
+        let cov_a = by_title("Coverage A");
+        let cov_b = by_title("Coverage B");
+        let excl = by_title("Exclusions");
+
+        assert_eq!(cov_b.source, HierarchySource::UnmatchedBookmark);
+        assert!(cov_b.missing_from_text);
+        assert!(cov_b.uncertain);
+        assert_eq!(cov_b.depth, 1);
+        assert_eq!(cov_b.start_page, 3);
+        assert_eq!(cov_b.end_page, 4);
+
+        // Coverage A must stop cleanly at page 2 (order 3) — zero leakage into Coverage B or Exclusions!
+        assert_eq!(cov_a.end_order, 3);
+        assert_eq!(cov_a.end_page, 2);
+
+        // Exclusions attaches to Coverage B (never Coverage A) and flags missing-parent uncertainty.
+        assert_eq!(excl.parent_id.as_deref(), Some(cov_b.element_id.as_str()));
+        assert_eq!(excl.depth, 2);
+        assert!(excl.uncertain);
+        assert!(excl.confidence < 0.85);
+        assert_eq!(h.governing_section(5).unwrap().title, "Coverage B");
+        assert_eq!(h.governing_section(7).unwrap().title, "Exclusions");
+    }
+
+    #[test]
+    fn chapter_division_stays_at_root_after_larger_front_matter_heading() {
+        let input = make_input(3);
+        let mut elems = vec![
+            elem(
+                "h_ack",
+                1,
+                0,
+                Role::Heading,
+                "Acknowledgements",
+                14.0,
+                true,
+                54.0,
+                60.0,
+            ),
+            elem(
+                "p_ack",
+                1,
+                1,
+                Role::Paragraph,
+                "Many people contributed to this guide.",
+                10.0,
+                false,
+                54.0,
+                90.0,
+            ),
+            elem(
+                "h_ch1",
+                2,
+                2,
+                Role::Heading,
+                "CHAPTER ONE",
+                13.0,
+                true,
+                54.0,
+                60.0,
+            ),
+            elem(
+                "h_11",
+                2,
+                3,
+                Role::Heading,
+                "1.1 PURPOSE",
+                11.0,
+                true,
+                54.0,
+                100.0,
+            ),
+            elem(
+                "h_ch2",
+                3,
+                4,
+                Role::Heading,
+                "CHAPTER TWO",
+                13.0,
+                true,
+                54.0,
+                60.0,
+            ),
+        ];
+        let h = resolve(&input, &mut elems, None);
+        let by_id = |id: &str| h.nodes.iter().find(|n| n.element_id == id).unwrap();
+        assert_eq!(by_id("h_ch1").parent_id, None);
+        assert_eq!(by_id("h_ch1").depth, 1);
+        assert_eq!(by_id("h_11").parent_id.as_deref(), Some("h_ch1"));
+        assert_eq!(by_id("h_ch2").parent_id, None);
+        assert_eq!(by_id("h_ch2").depth, 1);
     }
 }

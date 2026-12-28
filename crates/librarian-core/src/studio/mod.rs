@@ -289,6 +289,10 @@ pub struct SourceMap {
     pub stats: Stats,
     pub blocks: Vec<Block>,
     pub findings: Vec<Finding>,
+    /// Reconstructed whole-document hierarchy with uncapped depths, confidence,
+    /// uncertainty alternatives, and unmatched bookmark ancestors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hierarchy: Option<crate::layout::Hierarchy>,
 }
 
 pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String) -> Element {
@@ -375,6 +379,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     let convention = figures::convention(&input);
     let headings = outline::infer(&input, &document);
     let margins = margins::detect(&input, &document);
+    let base_hierarchy = document.hierarchy;
     // The parser decides which invisible words are a scan's OCR layer. The
     // directory readers must not reopen the words it kept out of the flow.
     let mut hidden: Vec<Vec<bool>> = input
@@ -461,10 +466,14 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
                     .any(|&i| page.words[i as usize].excluded.is_some()))
             {
                 if let Some(level) = headings.get(&e.order) {
-                    if e.role != Role::Title {
+                    if e.role == Role::Title {
+                        // Document titles stay level-free (consistent with parser & studio::edit)
+                        // so a cover title never acts as a section parent when headings shift.
+                        e.level = None;
+                    } else {
                         e.role = Role::Heading;
+                        e.level = Some(*level);
                     }
-                    e.level = Some(*level);
                 } else if e.role == Role::Heading {
                     e.role = Role::Paragraph;
                     e.level = None;
@@ -687,6 +696,15 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         }
     }
     renumber(&mut blocks);
+    let visible: Vec<Element> = blocks
+        .iter()
+        .filter(|b| b.visible())
+        .map(|b| b.element.clone())
+        .collect();
+    let empty_edits = std::collections::HashSet::new();
+    let mut projected_h =
+        crate::layout::hierarchy::reconcile_live(base_hierarchy.as_ref(), &visible, &empty_edits);
+    crate::layout::hierarchy::stamp_projected_levels(&mut projected_h, &visible);
     let findings = signals::assess(&input, &blocks, &coverage);
     SourceMap {
         schema: Format::V1,
@@ -697,6 +715,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         stats: document.stats,
         blocks,
         findings,
+        hierarchy: (!projected_h.nodes.is_empty()).then_some(projected_h),
     }
 }
 
@@ -832,14 +851,51 @@ impl SourceMap {
                 next.contents = old.contents;
             }
         }
+        let mut merged_nodes = Vec::new();
+        if let Some(prev_h) = &previous.hierarchy {
+            merged_nodes.extend(
+                prev_h
+                    .nodes
+                    .iter()
+                    .filter(|n| !rebuild.contains(&n.page))
+                    .cloned(),
+            );
+        }
+        if let Some(new_h) = &self.hierarchy {
+            merged_nodes.extend(
+                new_h
+                    .nodes
+                    .iter()
+                    .filter(|n| rebuild.contains(&n.page))
+                    .cloned(),
+            );
+        }
+        merged_nodes.sort_by_key(|n| (n.page, n.order));
+        let merged_base = (!merged_nodes.is_empty()).then_some(crate::layout::Hierarchy {
+            title_order: None,
+            nodes: merged_nodes,
+        });
+        let visible: Vec<Element> = self
+            .blocks
+            .iter()
+            .filter(|b| b.visible())
+            .map(|b| b.element.clone())
+            .collect();
+        let empty_edits = std::collections::HashSet::new();
+        let mut reconciled =
+            crate::layout::hierarchy::reconcile_live(merged_base.as_ref(), &visible, &empty_edits);
+        crate::layout::hierarchy::stamp_projected_levels(&mut reconciled, &visible);
+        self.hierarchy = (!reconciled.nodes.is_empty()).then_some(reconciled);
         self.findings = signals::assess(&self.input, &self.blocks, &self.coverage);
         detached
     }
 }
 
-/// Project the live document hierarchy and governed passage extents directly from
-/// the current visible editable blocks in `map`. Manual heading edits, level
-/// changes, splits, and deletions update the tree immediately.
+/// Project the live document hierarchy and governed passage extents from the
+/// current visible editable blocks in `map`, reconciling against persisted parser
+/// evidence so uncapped depths (`> 6`), uncertainty/alternatives, and unmatched
+/// bookmark ancestors survive clean projection and unrelated edits while manual
+/// heading edits, level changes, splits, and deletions update the tree immediately.
 pub fn hierarchy(map: &SourceMap) -> crate::layout::Hierarchy {
     let visible: Vec<Element> = map
         .blocks
@@ -847,25 +903,82 @@ pub fn hierarchy(map: &SourceMap) -> crate::layout::Hierarchy {
         .filter(|b| b.visible())
         .map(|b| b.element.clone())
         .collect();
-    crate::layout::hierarchy::from_elements(&visible)
-}
-
-/// Resolve cross-references against the current visible blocks and live hierarchy
-/// in `map`.
-pub fn references(map: &SourceMap) -> Vec<crate::layout::CrossReference> {
-    let visible: Vec<Element> = map
+    let edited_ids: std::collections::HashSet<String> = map
         .blocks
         .iter()
-        .filter(|b| b.visible())
+        .filter(|b| b.visible() && b.edited)
+        .map(|b| b.element.id.clone())
+        .collect();
+    crate::layout::hierarchy::reconcile_live(map.hierarchy.as_ref(), &visible, &edited_ids)
+}
+
+/// Resolve cross-references against the current visible blocks, live hierarchy,
+/// and running-layer printed folios in `map`.
+pub fn references(map: &SourceMap) -> Vec<crate::layout::CrossReference> {
+    let elements: Vec<Element> = map
+        .blocks
+        .iter()
+        .filter(|b| !b.removed && (b.visible() || b.layer == Layer::Running))
         .map(|b| b.element.clone())
         .collect();
-    let h = crate::layout::hierarchy::from_elements(&visible);
-    crate::layout::references::resolve(&map.input, &visible, &h)
+    let h = hierarchy(map);
+    crate::layout::references::resolve(&map.input, &elements, &h)
 }
 
 #[cfg(test)]
 mod hierarchy_tests {
     use super::*;
+    use crate::layout::{HierarchySource, OutlineItem, ReferenceStatus};
+
+    fn make_doc_and_project(mut input: DocumentInput, mut elements: Vec<Element>) -> SourceMap {
+        for (i, e) in elements.iter_mut().enumerate() {
+            e.order = i as u32;
+            if e.words.is_empty() && !e.text.trim().is_empty() {
+                let page = &mut input.pages[e.page as usize - 1];
+                let mut x = e.bbox.x;
+                for tok in e.text.split_whitespace() {
+                    let wid = page.words.len() as u32;
+                    let w = (tok.len() as f32 * e.font_size.max(8.0) * 0.55).max(6.0);
+                    page.words.push(crate::layout::Word {
+                        text: tok.to_owned(),
+                        bbox: Rect::new(x, e.bbox.y, w, e.font_size.max(8.0)),
+                        size: e.font_size.max(8.0),
+                        origin: Origin::Native,
+                        ..Default::default()
+                    });
+                    e.words.push(wid);
+                    x += w + 3.0;
+                }
+            }
+        }
+        let hierarchy = crate::layout::hierarchy::resolve(&input, &mut elements, None);
+        let references = crate::layout::references::resolve(&input, &elements, &hierarchy);
+        let document = Document {
+            schema: crate::layout::SCHEMA.to_owned(),
+            format: input.format.clone(),
+            stats: Stats {
+                pages: input.pages.len() as u32,
+                elements: elements.len() as u32,
+                body_font_size: 10.0,
+                ..Stats::default()
+            },
+            pages: Vec::new(),
+            routing: Vec::new(),
+            elements,
+            reading_figures: Vec::new(),
+            hierarchy: (!hierarchy.nodes.is_empty()).then_some(hierarchy),
+            references,
+        };
+        project(
+            Source {
+                name: "test.pdf".into(),
+                bytes: 1,
+                blake3: "0".into(),
+            },
+            input,
+            document,
+        )
+    }
 
     #[test]
     fn live_studio_hierarchy_and_references_follow_manual_level_edits() {
@@ -938,6 +1051,7 @@ mod hierarchy_tests {
                 Block::new(p1, Layer::Content),
             ],
             findings: vec![],
+            hierarchy: None,
         };
 
         let before = hierarchy(&map);
@@ -949,8 +1063,329 @@ mod hierarchy_tests {
 
         // Promote b2 to level 2 manually — live hierarchy immediately detaches it to root.
         map.blocks[1].element.level = Some(2);
+        map.blocks[1].edited = true;
         let after = hierarchy(&map);
         let n2_after = after.nodes.iter().find(|n| n.element_id == "b2").unwrap();
         assert_eq!(n2_after.parent_id, None);
+    }
+
+    #[test]
+    fn depth_7_preserves_parentage_through_projection_unrelated_edit_and_structural_edit() {
+        let titles = [
+            "Manual",
+            "Part I",
+            "Chapter 1",
+            "Section 1.1",
+            "Test method",
+            "Inspection",
+            "Rejection criteria",
+        ];
+        let input = DocumentInput {
+            format: "pdf".into(),
+            pages: vec![PageInput {
+                number: 1,
+                width: 612.,
+                height: 792.,
+                ..Default::default()
+            }],
+            fonts: vec![],
+            outline: titles
+                .iter()
+                .enumerate()
+                .map(|(i, t)| OutlineItem {
+                    level: (i + 1) as u8,
+                    title: (*t).into(),
+                    page: 1,
+                    y: Some(50.0 + i as f32 * 40.0),
+                })
+                .collect(),
+        };
+        let mut elems = Vec::new();
+        for (i, t) in titles.iter().enumerate() {
+            let mut h = piece(
+                format!("h{i}"),
+                1,
+                Role::Heading,
+                Rect::new(54., 50. + i as f32 * 40., 250., 12.),
+                (*t).into(),
+            );
+            h.evidence = Evidence::Declared;
+            h.level = Some((i + 1) as u8);
+            h.font_size = 16.0 - i as f32;
+            h.bold = true;
+            elems.push(h);
+        }
+        let mut body = piece(
+            "p_body".into(),
+            1,
+            Role::Paragraph,
+            Rect::new(54., 360., 400., 10.),
+            "Reject units exceeding tolerance.".into(),
+        );
+        body.font_size = 10.0;
+        elems.push(body);
+
+        let mut map = make_doc_and_project(input, elems);
+
+        // 1. Clean projection: Inspection (depth 6) governs Rejection criteria (depth 7) even though both clamp to L=6!
+        let h_clean = hierarchy(&map);
+        let rej = h_clean
+            .nodes
+            .iter()
+            .find(|n| n.title == "Rejection criteria")
+            .unwrap();
+        let insp = h_clean
+            .nodes
+            .iter()
+            .find(|n| n.title == "Inspection")
+            .unwrap();
+        assert_eq!(rej.depth, 7);
+        assert_eq!(rej.parent_id.as_deref(), Some(insp.element_id.as_str()));
+        assert!(insp.start_order <= rej.order && rej.order <= insp.end_order);
+
+        // 2. Unrelated body edit: depth 7 and Inspection parentage stay intact.
+        let body_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "p_body")
+            .unwrap();
+        body_blk.element.text = "Reject units exceeding revised tolerance.".into();
+        body_blk.edited = true;
+        let h_unrel = hierarchy(&map);
+        let rej2 = h_unrel
+            .nodes
+            .iter()
+            .find(|n| n.title == "Rejection criteria")
+            .unwrap();
+        assert_eq!(rej2.depth, 7);
+        assert_eq!(rej2.parent_id.as_deref(), Some(insp.element_id.as_str()));
+
+        // 3. Deliberate structural edit: promote Rejection criteria to level 2.
+        let rej_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "h6")
+            .unwrap();
+        rej_blk.element.level = Some(2);
+        rej_blk.edited = true;
+        let h_struct = hierarchy(&map);
+        let rej3 = h_struct
+            .nodes
+            .iter()
+            .find(|n| n.title == "Rejection criteria")
+            .unwrap();
+        assert_eq!(rej3.depth, 2);
+        assert_eq!(rej3.source, HierarchySource::ManualEdit);
+        assert_eq!(rej3.parent_id.as_deref(), Some("h0"));
+    }
+
+    #[test]
+    fn uncertainty_and_alternatives_survive_unrelated_edit_and_clear_on_structural_edit() {
+        let input = DocumentInput {
+            format: "pdf".into(),
+            pages: vec![
+                PageInput {
+                    number: 1,
+                    width: 612.,
+                    height: 792.,
+                    ..Default::default()
+                },
+                PageInput {
+                    number: 2,
+                    width: 612.,
+                    height: 792.,
+                    ..Default::default()
+                },
+            ],
+            fonts: vec![],
+            outline: vec![],
+        };
+        let mut h1 = piece(
+            "h_excl".into(),
+            1,
+            Role::Heading,
+            Rect::new(54., 60., 220., 14.),
+            "B. Exclusions".into(),
+        );
+        h1.font_size = 14.0;
+        h1.bold = true;
+        let mut h2 = piece(
+            "h_lim".into(),
+            1,
+            Role::Heading,
+            Rect::new(54., 120., 220., 12.),
+            "1. Ordinance Or Law".into(),
+        );
+        h2.font_size = 12.0;
+        h2.bold = true;
+        let mut h3 = piece(
+            "h_loss".into(),
+            2,
+            Role::Heading,
+            Rect::new(54., 80., 260., 10.5),
+            "Loss Or Damage To Products".into(),
+        );
+        h3.font_size = 10.5;
+        h3.bold = true;
+        let mut p = piece(
+            "p_note".into(),
+            2,
+            Role::Paragraph,
+            Rect::new(54., 120., 400., 10.),
+            "We will not pay for loss or damage to products.".into(),
+        );
+        p.font_size = 10.0;
+
+        let mut map = make_doc_and_project(input, vec![h1, h2, h3, p]);
+
+        // 1. Clean projection preserves parser uncertainty, confidence, and alternative parent.
+        let h_clean = hierarchy(&map);
+        let loss = h_clean
+            .nodes
+            .iter()
+            .find(|n| n.element_id == "h_loss")
+            .unwrap();
+        assert!(
+            loss.uncertain,
+            "parser uncertainty must survive Studio projection"
+        );
+        assert!(loss.confidence < 0.75);
+        assert!(!loss.alternatives.is_empty());
+        let orig_conf = loss.confidence;
+        let orig_alts = loss.alternatives.clone();
+
+        // 2. Unrelated paragraph edit preserves exact confidence, uncertainty, and alternatives.
+        let p_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "p_note")
+            .unwrap();
+        p_blk.element.text = "We will not pay for direct loss or damage to products.".into();
+        p_blk.edited = true;
+        let h_unrel = hierarchy(&map);
+        let loss2 = h_unrel
+            .nodes
+            .iter()
+            .find(|n| n.element_id == "h_loss")
+            .unwrap();
+        assert!(loss2.uncertain);
+        assert_eq!(loss2.confidence, orig_conf);
+        assert_eq!(loss2.alternatives, orig_alts);
+
+        // 3. Deliberate structural edit resolves ambiguity and records ManualEdit.
+        let loss_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "h_loss")
+            .unwrap();
+        loss_blk.element.level = Some(2);
+        loss_blk.edited = true;
+        let h_struct = hierarchy(&map);
+        let loss3 = h_struct
+            .nodes
+            .iter()
+            .find(|n| n.element_id == "h_loss")
+            .unwrap();
+        assert!(!loss3.uncertain);
+        assert_eq!(loss3.source, HierarchySource::ManualEdit);
+        assert!(loss3.alternatives.is_empty());
+        assert_eq!(loss3.parent_id.as_deref(), Some("h_excl"));
+    }
+
+    #[test]
+    fn studio_references_preserve_roman_and_arabic_folios_across_edits() {
+        let input = DocumentInput {
+            format: "pdf".into(),
+            pages: (1..=6)
+                .map(|n| PageInput {
+                    number: n,
+                    width: 612.,
+                    height: 792.,
+                    ..Default::default()
+                })
+                .collect(),
+            fonts: vec![],
+            outline: vec![],
+        };
+        let mk = |id: &str, page: u32, role: Role, text: &str, fs: f32, bold: bool| {
+            let mut e = piece(
+                id.into(),
+                page,
+                role,
+                Rect::new(54., if role == Role::Footer { 740. } else { 80. }, 300., fs),
+                text.into(),
+            );
+            e.font_size = fs;
+            e.bold = bold;
+            e
+        };
+        let elems = vec![
+            mk("f1", 1, Role::Footer, "i", 9., false),
+            mk("f2", 2, Role::Footer, "ii", 9., false),
+            mk("h1", 3, Role::Heading, "A. COVERAGE", 14., true),
+            mk("f3", 3, Role::Footer, "1", 9., false),
+            mk("h2", 4, Role::Heading, "B. EXCLUSIONS", 14., true),
+            mk("f4", 4, Role::Footer, "2", 9., false),
+            mk("h3", 5, Role::Heading, "C. CONDITIONS", 14., true),
+            mk(
+                "p1",
+                5,
+                Role::Paragraph,
+                "See page 2 for exclusions.",
+                10.,
+                false,
+            ),
+            mk("f5", 5, Role::Footer, "3", 9., false),
+            mk("h4", 6, Role::Heading, "D. LIMITS", 14., true),
+            mk("f6", 6, Role::Footer, "4", 9., false),
+        ];
+
+        let mut map = make_doc_and_project(input, elems);
+
+        // Verify footers landed on Layer::Running AND studio::references still resolves "page 2" -> PDF page 4!
+        assert!(
+            map.blocks
+                .iter()
+                .any(|b| b.element.id == "f4" && b.layer == Layer::Running)
+        );
+        let refs_clean = references(&map);
+        let pg = refs_clean
+            .iter()
+            .find(|r| r.mention.to_ascii_lowercase().ends_with("page 2"))
+            .unwrap();
+        assert_eq!(pg.status, ReferenceStatus::Resolved);
+        assert_eq!(pg.targets[0].page, 4);
+        assert_eq!(pg.targets[0].printed_folio.as_deref(), Some("2"));
+
+        // Unrelated body edit preserves folio resolution.
+        let p_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "p1")
+            .unwrap();
+        p_blk.element.text = "Please see page 2 for full exclusions.".into();
+        p_blk.edited = true;
+        let refs_unrel = references(&map);
+        let pg2 = refs_unrel
+            .iter()
+            .find(|r| r.mention.to_ascii_lowercase().ends_with("page 2"))
+            .unwrap();
+        assert_eq!(pg2.status, ReferenceStatus::Resolved);
+        assert_eq!(pg2.targets[0].page, 4);
+
+        // Deliberate structural edit (removing page 4's footer) still resolves via corroborated Arabic offset (+2).
+        let f4_blk = map
+            .blocks
+            .iter_mut()
+            .find(|b| b.element.id == "f4")
+            .unwrap();
+        f4_blk.removed = true;
+        let refs_after = references(&map);
+        let pg3 = refs_after
+            .iter()
+            .find(|r| r.mention.to_ascii_lowercase().ends_with("page 2"))
+            .unwrap();
+        assert_eq!(pg3.status, ReferenceStatus::Resolved);
+        assert_eq!(pg3.targets[0].page, 4);
     }
 }

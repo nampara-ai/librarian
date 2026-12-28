@@ -238,7 +238,7 @@ fn byline(page: &PageInput, blocks: &mut [Block]) {
     };
     let c = |r: Rect| (r.cx() - page.width * 0.5).abs() <= 0.06 * page.width;
     if !matches!(title.role, Role::Title | Role::Heading)
-        || title.level != Some(1)
+        || (title.role == Role::Heading && title.level != Some(1))
         || title.bbox.y > page.height * 0.25
         || !c(title.bbox)
         || names.role != Role::Heading
