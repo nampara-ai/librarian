@@ -41,3 +41,7 @@ Open fields require corroboration before assigning a distant minus. A recurring 
 ## Distant signs and digit groups
 
 A plus or minus directly adjacent in the token sequence can block the reading of an unsigned amount even outside the proximity search radius. Independent paired columns can resolve an otherwise distant minus. Spaced runs that could be thousands groups with no visible divider are withheld together. Neighboring valid amounts can also be withheld by this check.
+
+## Independent numeric endpoints
+
+In cell review, an unresolved distant dash can stand at the end of a separate numeric column. Require at least two nearby baselines with numbers ending at the dash position and at least two supporting the amount position. An overlapping numeric run spanning the two positions vetoes this evidence. The reader can then report the adjacent amount with its own members. It never converts the dash into zero. Check the page where two plausible interpretations share the same alignment.

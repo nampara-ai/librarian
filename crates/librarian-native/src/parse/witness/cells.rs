@@ -888,6 +888,48 @@ fn possible_group(row: &Line, a: &Piece, b: &Piece) -> bool {
     (1..=3).contains(&prefix) && tail == 3
 }
 
+// A distant placeholder may occupy the right edge of an independent
+// numeric column. Require peers for both endpoints, even on schedules
+// where the two columns alternate. Reject any numeric run spanning both.
+// No vote can attach the placeholder or turn it into a numeric zero.
+fn separate_slot(row: &Line, near: &[Line], mark: &Piece, body: &Piece) -> bool {
+    if mark.kind != Kind::Mark('-') {
+        return false;
+    }
+    let cap = body.cap;
+    let mut marker = 0;
+    let mut amount = 0;
+    let mut previous = f32::NEG_INFINITY;
+    for peer in near {
+        let dy = (peer.baseline - row.baseline).abs();
+        if dy < cap || dy > 24. * row.em || peer.baseline - previous < cap {
+            continue;
+        }
+        let (mut m, mut a) = (false, false);
+        for p in &peer.pieces {
+            if p.kind != Kind::Body || (p.cap - cap).abs() > 0.25 * cap {
+                continue;
+            }
+            let at_amount = (p.bbox.right() - body.bbox.right()).abs() <= 0.65 * cap;
+            let at_mark = (p.bbox.right() - mark.bbox.right()).abs() <= cap;
+            let overlaps = |x: f32| p.bbox.x < x && x < p.bbox.right();
+            if (at_amount && (a || overlaps(mark.bbox.cx())))
+                || (at_mark && (m || overlaps(body.bbox.cx())))
+            {
+                return false;
+            }
+            m |= at_mark && p.end - p.start >= 2;
+            a |= at_amount;
+        }
+        if m || a {
+            previous = peer.baseline;
+        }
+        marker += usize::from(m);
+        amount += usize::from(a);
+    }
+    marker >= 2 && amount >= 2
+}
+
 fn assemble(
     row: &Line,
     near: &[Line],
@@ -912,7 +954,9 @@ fn assemble(
                 last = last.max(j);
             }
             Some(Owner::Unresolved)
-                if gap(p, body) < 12. * body.cap || matches!(p.kind, Kind::Mark('-' | '+')) =>
+                if gap(p, body) < 12. * body.cap
+                    || (matches!(p.kind, Kind::Mark('-' | '+'))
+                        && !separate_slot(row, near, p, body)) =>
             {
                 return None;
             }
@@ -1663,5 +1707,37 @@ mod tests {
         row.values[4] = Some('1');
         row.pieces[1].bbox.x = 70.;
         assert!(!grouped(&row));
+    }
+
+    #[test]
+    fn a_distant_placeholder_needs_a_separate_numeric_endpoint() {
+        fn sample(y: f32, left: f32, right: f32) -> Line {
+            let mut pieces = vec![
+                piece(Kind::Body, 0, left - 24., 24.),
+                piece(Kind::Body, 3, right - 22., 22.),
+            ];
+            pieces[0].end = 3;
+            pieces[1].end = 6;
+            Line {
+                glyphs: vec![],
+                values: vec![],
+                baseline: y,
+                em: 14.,
+                pieces,
+                rules: vec![None],
+            }
+        }
+        let row = sample(90., 60., 228.);
+        let mark = piece(Kind::Mark('-'), 0, 55., 4.);
+        let b = &row.pieces[1];
+        let mut peers = [sample(20., 60., 228.), sample(40., 60., 229.)];
+        assert!(separate_slot(&row, &peers, &mark, b));
+        peers[1] = sample(21., 60., 228.);
+        assert!(!separate_slot(&row, &peers, &mark, b));
+        peers[1] = sample(40., 85., 228.);
+        assert!(!separate_slot(&row, &peers, &mark, b));
+        peers[1] = sample(40., 60., 228.);
+        peers[1].pieces[1].bbox = Rect::new(50., 30., 178., 10.);
+        assert!(!separate_slot(&row, &peers, &mark, b));
     }
 }

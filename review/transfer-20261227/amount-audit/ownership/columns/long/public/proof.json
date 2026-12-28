@@ -1,0 +1,24 @@
+{
+  "truth_sha256": "82beacbb1f7fbde17c2ce60359c1026062c7d44cb2b848053b9fd584f3b25bee",
+  "pymupdf": "1.26.6",
+  "poppler": "pdftoppm version 26.05.0",
+  "cases": [
+    {
+      "id": "l341",
+      "original_sha256": "8f6b924458c091269417887901cd98d929b587244da9329a80aaf3dc03acc6d6",
+      "altered_sha256": "c2e2ffea120e160caeee95264fe5e0ffd7644c97c4a993c85ca057b0eee00439",
+      "changed_ToUnicode_xrefs": [
+        17,
+        24
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [],
+      "verified_complete_pairs": 27,
+      "source_rgb144_sha256": "a45bc1081e0d4265246fe2686b9dfaf5dd956c0ac2fecaaab416b7946c42c717",
+      "max_isolation_delta": 0,
+      "content_sha256": "564273a1e66d8b2dc9475df679b29e55960028665be35400687b78844a80b58a",
+      "mupdf_noicc_pair_rgb144_sha256": "a45bc1081e0d4265246fe2686b9dfaf5dd956c0ac2fecaaab416b7946c42c717",
+      "mupdf_managed_pair_rgb144_sha256": "a45bc1081e0d4265246fe2686b9dfaf5dd956c0ac2fecaaab416b7946c42c717",
+      "poppler_pair_ppm144_sha256": "9aa372465770c357c05d362b6ecdae22c600333ead35757ebc5d83908a7d2538"
+    }
+  ]
+}
