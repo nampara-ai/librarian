@@ -147,10 +147,12 @@ impl Chart {
         for axis in &mut self.axes {
             change(&mut axis.words);
         }
-        for value in self.series.iter_mut().flat_map(|s| s.values.iter_mut()) {
-            if let Some(value) = value {
-                change(&mut value.words);
-            }
+        for value in self
+            .series
+            .iter_mut()
+            .flat_map(|s| s.values.iter_mut().flatten())
+        {
+            change(&mut value.words);
         }
     }
 }

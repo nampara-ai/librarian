@@ -57,7 +57,7 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
     for b in &marks.bars {
         if small(&b.frame)
             && b.frame.h() >= 1.2
-            && !(crate::marks::white(b.ink) && !b.hollow)
+            && (b.hollow || !crate::marks::white(b.ink))
             && !stacked(b)
         {
             let line = b.frame.h() <= 3.0 && b.frame.w() >= 3.0 * b.frame.h();
@@ -428,8 +428,8 @@ fn blocks(entries: &mut [Entry]) {
             }
         }
     }
-    for i in 0..n {
-        entries[i].block = root(&of, i);
+    for (i, entry) in entries.iter_mut().enumerate() {
+        entry.block = root(&of, i);
     }
 }
 
