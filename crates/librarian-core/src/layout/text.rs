@@ -124,18 +124,40 @@ pub(crate) fn solid(left: &str, right: &str) -> bool {
     }
 }
 
-/// Whether a slash at the end of a line stands between two parts of one term, as
-/// in `and/or`, a date or an address.
-fn slashed(left: &str, right: &str) -> bool {
-    let before = left.strip_suffix('/').and_then(|l| l.chars().next_back());
-    before.is_some_and(char::is_alphanumeric) && right.starts_with(char::is_alphanumeric)
+/// Whether a line ends inside a term: with a slash or a dash directly after a
+/// letter or digit, or with a hyphen after a digit. Lines from right to left are
+/// left alone, because their numbers run the other way.
+fn runs_on(left: &str, right: &str) -> bool {
+    let leftward = |c: char| matches!(c, '\u{590}'..='\u{8ff}');
+    let mut ends = left.chars().rev();
+    let sign = ends.next();
+    let Some(before) = ends.next().filter(|c| c.is_alphanumeric()) else {
+        return false;
+    };
+    let inner = match sign {
+        Some('/' | '–' | '—') => true,
+        Some(sign) => hyphen_char(sign) && before.is_numeric(),
+        None => false,
+    };
+    inner
+        && right.starts_with(char::is_alphanumeric)
+        && !left.contains(leftward)
+        && !right.contains(leftward)
 }
 
 #[test]
-fn a_term_goes_on_after_a_slash_at_the_line_end() {
-    assert!(slashed("4/22/", "2025"));
-    assert!(!slashed("/", "or"));
-    assert!(!slashed("and/", "(or"));
+fn a_term_goes_on_after_a_sign_at_the_line_end() {
+    for (left, right) in [("4/22/", "2025"), ("1939–", "1945"), ("555-", "0142")] {
+        assert!(runs_on(left, right), "{left} {right}");
+    }
+    for (left, right) in [
+        ("/", "or"),
+        ("and/", "(or"),
+        ("–", "then"),
+        ("ב21-", "בינואר"),
+    ] {
+        assert!(!runs_on(left, right), "{left} {right}");
+    }
 }
 
 /// A word that ends with a hyphen directly after a letter.
@@ -1034,7 +1056,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             out.text.truncate(cut);
                             out.hyphens_removed += 1;
                         }
-                    } else if !solid(&left.text, &word.text) && !slashed(&left.text, &word.text) {
+                    } else if !solid(&left.text, &word.text) && !runs_on(&left.text, &word.text) {
                         separator = " ";
                     }
                 }
