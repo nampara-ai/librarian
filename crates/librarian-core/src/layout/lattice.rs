@@ -1,7 +1,7 @@
 //! Table grids recovered from lines drawn in the file. Where an author drew a
 //! grid, cell boundaries are a fact of the file, not an inference.
 use super::geom::{cluster, median, merge_intervals, union_all};
-use super::{PageInput, Rect};
+use super::{PageInput, Rect, Word};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GridCell {
@@ -531,8 +531,13 @@ fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
                     && other.grow(1.0).contains_point(r.right(), r.bottom())
             })
         };
+        let outer: Vec<Rect> = rects.iter().filter(|r| !inner(r)).copied().collect();
+        if latticed(page, &outer) {
+            out.extend(outer.into_iter().map(|r| (r, tone)));
+            continue;
+        }
         let mut own: Vec<Rect> = Vec::new();
-        for rect in rects.iter().filter(|r| !inner(r)) {
+        for rect in &outer {
             match own.iter_mut().rev().find(|r| {
                 (r.x - rect.x).abs() <= 1.5
                     && (r.right() - rect.right()).abs() <= 1.5
@@ -551,6 +556,38 @@ fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
         }
     }
     out
+}
+
+/// The underline of a link, or of a few words in a line of text, is no border.
+fn linked(page: &PageInput, rule: &Rect) -> bool {
+    if rule.h > 1.5 || rule.w < 6.0 {
+        return false;
+    }
+    let level = |w: &&Word| {
+        !w.rotated && (-0.6 * w.bbox.h..=0.3 * w.bbox.h).contains(&(w.bbox.bottom() - rule.cy()))
+    };
+    let mut line: Vec<&Word> = page.words.iter().filter(level).collect();
+    line.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+    let held = |w: &Word| w.bbox.cx() > rule.x && w.bbox.cx() < rule.right();
+    let (Some(first), Some(last)) = (
+        line.iter().position(|w: &&Word| held(w)),
+        line.iter().rposition(|w: &&Word| held(w)),
+    ) else {
+        return false;
+    };
+    let own = &line[first..=last];
+    if !own.iter().all(|w| w.marks.underline)
+        || (own[0].bbox.x - rule.x).abs() > 3.0
+        || (own[own.len() - 1].bbox.right() - rule.right()).abs() > 3.0
+    {
+        return false;
+    }
+    let near = |a: &Word, b: &Word| b.bbox.x - a.bbox.right() < 0.5 * a.bbox.h;
+    first > 0 && near(line[first - 1], line[first])
+        || last + 1 < line.len() && near(line[last], line[last + 1])
+        || own
+            .iter()
+            .any(|w| w.text.contains("://") || w.text.contains("www.") || w.text.contains('@'))
 }
 
 /// Does text run through this place in more lines than it leaves open there?
@@ -582,6 +619,19 @@ fn runs(page: &PageInput, edge: &Stroke) -> bool {
         }
     }
     through > open
+}
+
+/// Boxes of one colour in rows and columns, nearly all with text: every box is
+/// a cell.
+fn latticed(page: &PageInput, rects: &[Rect]) -> bool {
+    let columns = cluster(rects.iter().map(|r| r.x).collect(), 1.5);
+    let rows = cluster(rects.iter().map(|r| r.y).collect(), 1.5);
+    let filled = |r: &&Rect| page.words.iter().any(|w| r.contains_center(&w.bbox));
+    columns.len() >= 2
+        && rows.len() >= 2
+        && rects.len() == columns.len() * rows.len()
+        && rects.iter().all(|r| r.w >= 6.0 && r.h >= 6.0)
+        && 4 * rects.iter().filter(filled).count() >= 3 * rects.len()
 }
 
 /// The strips of padding on both sides of a cell belong to the cell.
@@ -855,8 +905,18 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
 
 /// All grids of a page: from lines, from thick borders and from shading.
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
-    let mut rules = page.rules.clone();
+    let mut rules: Vec<Rect> = page
+        .rules
+        .iter()
+        .filter(|r| !linked(page, r))
+        .copied()
+        .collect();
     rules.extend(bars(page));
+    // The corner between two pieces of a border, painted as a dot or a dash.
+    rules.extend(page.fills.iter().filter(|r| {
+        let (short, long) = (r.w.min(r.h), r.w.max(r.h));
+        short <= 1.0 && (1.5..6.0).contains(&long)
+    }));
     let painted = painted_edges(page);
     let visible = {
         let mut lines = rules.clone();
