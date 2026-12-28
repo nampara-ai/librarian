@@ -1415,8 +1415,8 @@ fn assemble_bands(
                     .filter(|r| r.h <= 2.5 && r.cy() > course.bbox.y && r.cy() < next.bbox.cy())
                     .collect();
                 let parted = |ink: &Rect| {
-                    let under = |r: &&Rect| r.cy() > ink.cy() && r.overlap_x(ink) > 0.0;
-                    lines.iter().copied().any(|r| under(&r))
+                    let mut below = lines.iter().filter(|r| r.cy() > ink.cy());
+                    below.any(|r| r.overlap_x(ink) > 0.0)
                 };
                 let after: Vec<headings::Label> = next
                     .parts
@@ -1457,10 +1457,11 @@ fn assemble_bands(
                     None => below.push(label),
                 }
             }
-            below.sort_by(|a, b| a.ink.x.total_cmp(&b.ink.x));
         } else {
             below = line;
         }
+        // A file can hold the words of a line in another order.
+        below.sort_by(|a, b| a.ink.x.total_cmp(&b.ink.x));
     }
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
     let mut heading = 0;

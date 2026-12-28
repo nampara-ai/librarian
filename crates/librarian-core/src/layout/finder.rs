@@ -439,6 +439,34 @@ struct Group {
     bbox: Rect,
 }
 
+/// A single line that stands inside the area of one larger field is part of
+/// it, as the upper half of a wrapped entry in the last row.
+fn absorbed(mut groups: Vec<Group>) -> Vec<Group> {
+    let mut at = 0;
+    while at < groups.len() {
+        let line = &groups[at];
+        let around = |other: &Group| {
+            other.bands.len() > 1
+                && line.bbox.x >= other.bbox.x - 1.0
+                && line.bbox.right() <= other.bbox.right() + 1.0
+                && line.bbox.cy() > other.bbox.y
+                && line.bbox.cy() < other.bbox.bottom()
+        };
+        let homes: Vec<usize> = (0..groups.len())
+            .filter(|&other| other != at && around(&groups[other]))
+            .collect();
+        let ([home], 1) = (homes.as_slice(), line.bands.len()) else {
+            at += 1;
+            continue;
+        };
+        let home = *home - usize::from(*home > at);
+        let line = groups.remove(at);
+        groups[home].bands.extend(line.bands);
+        groups[home].bands.sort_unstable();
+    }
+    groups
+}
+
 pub struct Joint {
     pub above: Rect,
     pub below: Rect,
@@ -972,7 +1000,7 @@ impl Sheet {
                 bbox: band.bbox,
             });
         }
-        let groups = self.reunite(page, grids, likely, &bands, groups, &mut same);
+        let groups = absorbed(self.reunite(page, grids, likely, &bands, groups, &mut same));
         let mut held: Vec<Vec<usize>> = groups
             .iter()
             .map(|group| {
