@@ -269,3 +269,7 @@ f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/seco
 
 # Rust doc comment illustrating the name of a section 3, line 7 form field.
 d820f68ca937e27babf0317c0975823ee78caee6:crates/librarian-core/src/pointing/number.rs:generic-api-key:55
+
+# Alliant supplemental row fingerprint in the historical benchmark lock and its result.
+4c089dd36c2217500f2b89c507938a61815223b8:review/records/recovery11/appendix.json:generic-api-key:12
+8a1c978a88f8804aba3a7e310e1ded8e761930ef:tools/bench/instance_filing11/appendix.json:generic-api-key:3
