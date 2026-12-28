@@ -125,6 +125,8 @@ On macOS or Linux, run `studio verify-kit KIT --sha256 HASH` from a trusted inst
 
 **Parallel files.** Use `--jobs` to set the maximum number of concurrent files. The coordinator can lower it to fit the estimated free memory and a shared vision server. Without a memory estimate it starts one worker with one page reader. A worker keeps its first structure model warm and releases one spare copy for each extra OCR reader it needs. As files finish, the remaining workers and any ordinary replacements receive the same revised allowance. The estimates help schedule work. They cannot guarantee that a large page will fit.
 
+**Reduced reads.** When a sampled memory or progress limit forces a reduced read, the saved layout summary and the command report include that limit. Review `degradation` and `unread_pages` before using the result. Retry the same output folder with enough memory and the required engines. A completed, unchanged output pair takes precedence over a partial retry.
+
 **Linux limits.** When sizing a batch, Librarian checks the memory limits of the process and its visible parent groups. It considers the throttle and hard limits on cgroup v2 and any combined memory and swap limit on v1. It can count clean inactive file pages toward the estimate. Hidden host limits and other processes can still reduce the available memory after startup.
 
 **Incomplete readings.** The full terminal command `librarian --json parse folder -o results --ocr` reports a `status` for each file. `parsed` means the parser knows of no skipped work. A file can still require review. `failed` means it could not publish the requested result. `degraded` keeps a partial reading and returns exit code 1. Read `degradation`, `unread_pages` and `note` before using it.
