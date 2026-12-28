@@ -56,6 +56,7 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct Timing {
@@ -2298,6 +2299,8 @@ fn mine_with(
             });
         }
         let mut current: Option<Pending> = None;
+        // The gaps between letters without a blank, with the line of each.
+        let mut gaps: Vec<(u32, f32)> = Vec::new();
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
                 cells.push(spacing::Cell {
@@ -2529,10 +2532,16 @@ fn mine_with(
             let cell = character.loose_bounds().map(&to_rect).ok();
             if let (Some(p), Some(cell)) = (current.as_ref(), cell.as_ref())
                 && !p.rotated
-                && cell.x - p.cell_right > 0.1 * size.max(1.0)
                 && cell.overlap_y(&p.bbox) > 0.0
             {
-                flush(&mut current, &mut words, line);
+                let gap = (cell.x - p.cell_right) / size.max(1.0);
+                // The dots that lead to a number stand apart in any type.
+                if c.is_alphabetic() && p.text.ends_with(char::is_alphabetic) {
+                    gaps.push((line, gap));
+                }
+                if gap > 0.1 {
+                    flush(&mut current, &mut words, line);
+                }
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = if soft || marker { '-' } else { c };
@@ -2627,7 +2636,11 @@ fn mine_with(
                     p.text.push(glyph);
                     p.text.push_str(tail);
                     p.mend += mend;
-                    p.cell_right = cell_right;
+                    // A combining mark stands over the letter and does not end it.
+                    p.cell_right = match is_combining_mark(c) {
+                        true => p.cell_right.max(cell_right),
+                        false => cell_right,
+                    };
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
                     p.hyphen = soft;
@@ -2684,13 +2697,15 @@ fn mine_with(
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
-            spacing::mend(&mut words, &cells, |first| {
+            let typed = |first: usize| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
                     c.unicode_char().is_some_and(char::is_whitespace)
                         && matches!(c.is_generated(), Ok(false))
                 })
-            });
+            };
+            spacing::mend(&mut words, &mut cells, typed);
+            spacing::close(&mut words, &mut cells, &gaps, typed);
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {

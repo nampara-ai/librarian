@@ -1,5 +1,5 @@
 use librarian_core::layout::{Rect, Word};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 const REACH: f32 = 1.2;
@@ -215,7 +215,110 @@ fn absorb(word: &mut Word, next: Word) {
     }));
 }
 
-pub fn mend(words: &mut Vec<Word>, cells: &[Cell], typed: impl Fn(usize) -> bool) {
+/// Join the pieces of words in lines whose letters all stand apart. A gap divides
+/// a word only where it is wider than the usual one of its line.
+pub fn close(
+    words: &mut Vec<Word>,
+    cells: &mut Vec<Cell>,
+    gaps: &[(u32, f32)],
+    typed: impl Fn(usize) -> bool,
+) {
+    const LEAST: usize = 6;
+    if words.len() != cells.len() {
+        return;
+    }
+    let mut lines: HashMap<u32, (Vec<f32>, usize)> = HashMap::new();
+    for (line, gap) in gaps.iter().filter(|(_, gap)| (-0.3..LOOSEST).contains(gap)) {
+        lines.entry(*line).or_default().0.push(*gap);
+    }
+    lines.retain(|_, (gaps, _)| gaps.len() >= LEAST && gaps.iter().any(|gap| *gap > 0.1));
+    if lines.is_empty() {
+        return;
+    }
+    for (word, cell) in words.iter().zip(cells.iter()) {
+        if let Some((_, blanks)) = lines.get_mut(&word.line) {
+            *blanks += usize::from(typed(cell.first));
+        }
+    }
+    let limits: HashMap<u32, (f32, f32)> = lines
+        .into_iter()
+        .map(|(line, (mut gaps, blanks))| {
+            gaps.sort_by(f32::total_cmp);
+            let (usual, wide) = (gaps[gaps.len() / 2], gaps[gaps.len() * 4 / 5]);
+            // Where the file has blanks of its own, a gap means less. In an evenly
+            // set line, any wider gap means a blank.
+            let most = if blanks * 12 >= gaps.len() {
+                0.12
+            } else {
+                0.06
+            };
+            let more = (0.02 + 3.0 * (wide - usual)).min(most);
+            (line, (usual, usual.clamp(0.0, 0.3) + more))
+        })
+        .collect();
+    let lettered = |c: char| c.is_alphabetic() || matches!(c, '\'' | '’' | '-');
+    let plain = |text: &str| {
+        text.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let clear = |at: usize| {
+        at == 0
+            || at == words.len()
+            || words[at - 1].line != words[at].line
+            || typed(cells[at].first)
+    };
+    // What stands between blanks elsewhere on the page is a word of its own.
+    let own: HashSet<String> = (0..words.len())
+        .filter(|at| clear(*at) && clear(at + 1))
+        .map(|at| plain(&words[at].text))
+        .collect();
+    let whole = (0..words.len()).map(|left| {
+        limits.get(&words[left].line).is_some_and(|(usual, limit)| {
+            let (gap, spread) = (gap(words, cells, left), *usual > 0.05);
+            gap.is_some_and(|gap| gap < *limit) && {
+                let (one, two) = (&words[left].text, &words[left + 1].text);
+                // A capital after a small letter begins a word.
+                let begins =
+                    one.ends_with(char::is_lowercase) && two.starts_with(char::is_uppercase);
+                let known = || own.contains(&plain(one)) && own.contains(&plain(two));
+                let letters = one.ends_with(lettered) && two.starts_with(lettered);
+                // In a line set wide, the usual gap divides no signs either.
+                let even = spread && gap.is_some_and(|gap| gap < usual + 0.02);
+                ((letters && !firm(one, two)) || even)
+                    && !typed(cells[left + 1].first)
+                    && !begins
+                    && (spread || !known())
+            }
+        })
+    });
+    let whole: Vec<bool> = whole.collect();
+    unite(words, cells, &whole);
+}
+
+/// Put the words together that are joined to the next one.
+fn unite(words: &mut Vec<Word>, cells: &mut Vec<Cell>, joins: &[bool]) {
+    if !joins.contains(&true) {
+        return;
+    }
+    let mut kept: Vec<Cell> = Vec::with_capacity(cells.len());
+    let mut mended: Vec<Word> = Vec::with_capacity(words.len());
+    let pieces = std::mem::take(words).into_iter().zip(std::mem::take(cells));
+    for (at, (word, cell)) in pieces.enumerate() {
+        match (mended.last_mut(), kept.last_mut()) {
+            (Some(last), Some(own)) if at > 0 && joins[at - 1] => {
+                absorb(last, word);
+                own.bounds = own.bounds.union(&cell.bounds);
+            }
+            _ => {
+                mended.push(word);
+                kept.push(cell);
+            }
+        }
+    }
+    (*words, *cells) = (mended, kept);
+}
+
+pub fn mend(words: &mut Vec<Word>, cells: &mut Vec<Cell>, typed: impl Fn(usize) -> bool) {
     if words.len() != cells.len() || words.iter().filter(|w| alone(&w.text)).count() < 4 {
         return;
     }
@@ -282,22 +385,12 @@ pub fn mend(words: &mut Vec<Word>, cells: &[Cell], typed: impl Fn(usize) -> bool
             settle(words, spans, &links, &doubt, &mut joins);
         }
     }
-    if !joins.contains(&true) {
-        return;
-    }
-    let mut mended: Vec<Word> = Vec::with_capacity(words.len());
-    for (at, word) in std::mem::take(words).into_iter().enumerate() {
-        match mended.last_mut().filter(|_| at > 0 && joins[at - 1]) {
-            Some(last) => absorb(last, word),
-            None => mended.push(word),
-        }
-    }
-    *words = mended;
+    unite(words, cells, &joins);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Cell, mend};
+    use super::{Cell, close, mend};
     use librarian_core::layout::{Rect, Word};
 
     fn read(pieces: &[(&str, f32)]) -> String {
@@ -316,9 +409,37 @@ mod tests {
                 first: index,
             });
         }
-        mend(&mut words, &cells, |_| false);
+        mend(&mut words, &mut cells, |_| false);
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         texts.join(" ")
+    }
+
+    #[test]
+    fn a_gap_counts_against_the_letter_spacing_of_its_line() {
+        let place = |x: f32, first| Cell {
+            bounds: Rect::new(x, 0.0, 20.0, 10.0),
+            first,
+        };
+        let word = |text: &str, x: f32| Word {
+            text: text.into(),
+            bbox: Rect::new(x, 0.0, 20.0, 10.0),
+            size: 10.0,
+            ..Default::default()
+        };
+        let joined = |usual: f32| {
+            let mut words = vec![word("isol", 0.0), word("ates", 21.2), word("were", 45.0)];
+            let mut cells = vec![place(0.0, 0), place(21.2, 4), place(45.0, 8)];
+            let mut gaps: Vec<_> = (0..9).map(|k| (0, usual + 0.01 * (k - 4) as f32)).collect();
+            gaps.extend([(0, 0.12), (0, 0.38)]);
+            close(&mut words, &mut cells, &gaps, |_| false);
+            assert_eq!(words.len(), cells.len());
+            words.len()
+        };
+        assert_eq!((joined(0.08), joined(0.0)), (2, 3));
+        let mut words = vec![word("ALLEN", 0.0), word(".", 21.2), word("MSJ", 42.5)];
+        let mut cells = vec![place(0.0, 0), place(21.2, 5), place(42.5, 6)];
+        close(&mut words, &mut cells, &[(0, 0.12); 9], |_| false);
+        assert_eq!(words.len(), 1);
     }
 
     #[test]
