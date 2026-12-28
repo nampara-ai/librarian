@@ -113,11 +113,77 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degradation: Option<Degradation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_pages: Vec<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Degradation {
+    OcrUnavailable,
+    OcrIncomplete,
+    ReducedInspection,
+    ReducedRetry,
+}
+
 impl Parsed {
+    fn status(&self) -> &'static str {
+        if self.degradation.is_some() {
+            "degraded"
+        } else {
+            "parsed"
+        }
+    }
+
+    // Keep the human notice short even on long runs of alternating pages.
+    // The machine-readable page list is always complete.
+    fn limitation(&self) -> Option<String> {
+        let mut message = match self.degradation? {
+            Degradation::OcrUnavailable => "The requested OCR reader was unavailable.".to_owned(),
+            Degradation::OcrIncomplete => "Some requested pages could not be opened or drawn for OCR.".to_owned(),
+            Degradation::ReducedInspection => "The reader was stopped while drawing. The retry skipped the search for additional image text.".to_owned(),
+            Degradation::ReducedRetry => {
+                "The reader was stopped. The file was read again without OCR or structure models."
+                    .to_owned()
+            }
+        };
+        if !self.unread_pages.is_empty() {
+            let mut ranges = Vec::new();
+            let mut rest = self.unread_pages.as_slice();
+            while let Some((&first, tail)) = rest.split_first() {
+                if ranges.len() == 8 {
+                    ranges.push(format!("and {} more", rest.len()));
+                    break;
+                }
+                rest = tail;
+                let mut last = first;
+                while let Some((&next, tail)) = rest.split_first() {
+                    if last.checked_add(1) != Some(next) {
+                        break;
+                    }
+                    last = next;
+                    rest = tail;
+                }
+                ranges.push(if first == last {
+                    first.to_string()
+                } else {
+                    format!("{first}–{last}")
+                });
+            }
+            let unit = if self.unread_pages.len() == 1 {
+                "page"
+            } else {
+                "pages"
+            };
+            message.push_str(&format!(" OCR skipped on {unit} {}.", ranges.join(", ")));
+        }
+        Some(message)
+    }
+
     fn line(&self) -> serde_json::Value {
         let mut line = self.summary();
         if let Some(line) = line.as_object_mut() {
@@ -125,7 +191,6 @@ impl Parsed {
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
-            line.insert("note".into(), self.note.clone().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
                 let path = path.as_ref().map(|path| path.display().to_string());
                 line.insert(key.into(), path.into());
@@ -136,6 +201,10 @@ impl Parsed {
 
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
+            "status": self.status(),
+            "degradation": self.degradation,
+            "unread_pages": self.unread_pages,
+            "note": self.note,
             "source": self.source.display().to_string(),
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
@@ -181,6 +250,19 @@ fn listed<S: serde::Serializer>(
 }
 
 impl Outcome {
+    pub fn degraded(&self) -> usize {
+        self.files
+            .iter()
+            .filter(|f| f.degradation.is_some())
+            .count()
+    }
+
+    fn incomplete(&self) -> bool {
+        self.skipped > 0
+            || !self.failures.is_empty()
+            || self.files.iter().any(|f| f.degradation.is_some())
+    }
+
     pub fn pages(&self) -> u64 {
         self.files.iter().map(|f| f.pages as u64).sum()
     }
@@ -328,7 +410,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 9;
+const PARSE_REVISION: u32 = 10;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -559,14 +641,19 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             .files
             .first()
             .context("Stopped before the file was parsed")?;
-        io::stdout()
+        let incomplete = request.stopping() || outcome.incomplete();
+        if let Err(error) = io::stdout()
             .lock()
-            .write_all(markdown.unwrap_or_default().as_bytes())?;
+            .write_all(markdown.unwrap_or_default().as_bytes())
+            && !(incomplete && error.kind() == io::ErrorKind::BrokenPipe)
+        {
+            return Err(error.into());
+        }
         if let Some(note) = &parsed.note {
             eprintln!("Note: {note}");
         }
         eprintln!("{}", serde_json::to_string(&parsed.summary())?);
-        return Ok(u8::from(request.stopping()));
+        return Ok(u8::from(incomplete));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
@@ -591,7 +678,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             Err((source, error)) if json => {
                 println!(
                     "{}",
-                    serde_json::json!({"source": source.display().to_string(), "error": error})
+                    serde_json::json!({"source": source.display().to_string(), "status":"failed", "error": error})
                 );
             }
             Err((source, error)) => aside(format!("Failed {}: {error}", source.display())),
@@ -626,9 +713,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             }
         }
     }
-    Ok(u8::from(
-        request.stopping() || !outcome.failures.is_empty() || outcome.skipped > 0,
-    ))
+    Ok(u8::from(request.stopping() || outcome.incomplete()))
 }
 
 fn tell(outcome: &Outcome) {
@@ -647,9 +732,9 @@ fn tell(outcome: &Outcome) {
     if let Some(folder) = &outcome.destination {
         println!("Wrote results to {}", folder.display());
     }
-    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
-    if noted > 0 {
-        println!("{noted} file(s) were parsed with a limitation; see the notes above");
+    let degraded = outcome.degraded();
+    if degraded > 0 {
+        println!("{degraded} file(s) need another pass. See the notes above.");
     }
     if !outcome.failures.is_empty() {
         println!(

@@ -5,7 +5,7 @@ use librarian_native::{
     parse_outputs::{Artifact, Outputs, Staged},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
@@ -99,6 +99,7 @@ fn end(child: &mut Child) {
 #[derive(Clone, Default)]
 struct Trouble {
     losses: Vec<String>,
+    lost_drawing: bool,
     reduced: bool,
     alone: bool,
     retried: bool,
@@ -174,7 +175,6 @@ pub struct Crew<'a> {
     heard: bool,
     early: usize,
     shown: Instant,
-    notes: HashSet<String>,
     crowd: usize,
 }
 
@@ -260,7 +260,6 @@ impl<'a> Crew<'a> {
             heard: false,
             early: 0,
             shown: Instant::now(),
-            notes: HashSet::new(),
             crowd,
         }
     }
@@ -418,7 +417,9 @@ impl<'a> Crew<'a> {
             layout: layout.as_deref().map(Into::into),
             known,
             reduced: trouble.is_some_and(|t| t.reduced),
-            look: trouble.is_none(),
+            // A normal reader retry still needs the visual search for
+            // residual text. Skip it only when drawing itself was interrupted.
+            look: trouble.is_none_or(|t| !t.lost_drawing && !t.reduced),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
         line.push(b'\n');
@@ -521,11 +522,11 @@ impl<'a> Crew<'a> {
         record.attempts = 1;
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
-            if trouble.reduced {
-                let last = trouble.losses.last().map_or("", String::as_str);
-                record.note = Some(format!(
-                    "read without OCR or models, because the reader was stopped with them: {last}"
-                ));
+            if trouble.reduced
+                && let (Some(message), Some(reason)) = (&mut record.note, trouble.losses.last())
+            {
+                message.push(' ');
+                message.push_str(reason);
             }
         }
         let staged = self
@@ -816,11 +817,6 @@ impl<'a> Crew<'a> {
                     self.shown = Instant::now();
                 }
             }
-            Reply::Note(text) => {
-                if self.notes.insert(text.clone()) {
-                    progress(&text);
-                }
-            }
             Reply::Unable(error) => bail!("{error}"),
             Reply::Broken(error) => self.workers[at].fault = Some(Fault::Reader(error)),
             Reply::Failed(error) => {
@@ -877,6 +873,9 @@ impl<'a> Crew<'a> {
             }
         }
         if let Some(held) = worker.held.take() {
+            if worker.drawing {
+                self.trouble.entry(held.item).or_default().lost_drawing = true;
+            }
             match self.lost(held.item, fault) {
                 Ok(true) => queue.alone.push_back(held.item),
                 Ok(false) => queue.again.push_back(held.item),

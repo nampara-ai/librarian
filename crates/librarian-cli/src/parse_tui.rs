@@ -39,8 +39,9 @@ pub fn history(root: &Path) -> Vec<parse_cmd::Outcome> {
 pub fn latest(root: &Path) -> Option<String> {
     let last = history(root).into_iter().next()?;
     Some(format!(
-        "Last parse: {} file(s), {} pages in {:.1} s · {}",
+        "Last parse: {} file(s){}, {} pages in {:.1} s · {}",
         last.files.len(),
+        limitations(&last),
         last.pages(),
         last.seconds,
         last.destination
@@ -62,11 +63,19 @@ fn needed(draft: &Draft) -> Vec<&'static str> {
     folders
 }
 
+fn limitations(outcome: &parse_cmd::Outcome) -> String {
+    match outcome.degraded() {
+        0 => String::new(),
+        n => format!(" · {n} degraded"),
+    }
+}
+
 fn describe(outcome: &parse_cmd::Outcome) -> String {
     let total = outcome.files.len() + outcome.failures.len();
     let mut text = format!(
-        "Parsed {} of {total} file(s) · {} pages · {:.1} s · on this computer\n\n",
+        "Parsed {} of {total} file(s){} · {} pages · {:.1} s · on this computer\n\n",
         outcome.files.len(),
+        limitations(outcome),
         outcome.pages(),
         outcome.seconds
     );
@@ -396,8 +405,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     }
                 };
                 message = Some(format!(
-                    "Parsed {} file(s), {} pages in {:.1} s. Results in {}",
+                    "Parsed {} file(s){}, {} pages in {:.1} s. Results in {}",
                     outcome.files.len(),
+                    limitations(&outcome),
                     outcome.pages(),
                     outcome.seconds,
                     draft.destination
@@ -420,8 +430,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     .iter()
                     .map(|o| {
                         format!(
-                            "{} file(s) · {} pages · {}",
+                            "{} file(s){} · {} pages · {}",
                             o.files.len(),
+                            limitations(o),
                             o.pages(),
                             o.destination
                                 .as_ref()
