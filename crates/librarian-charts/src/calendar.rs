@@ -364,12 +364,6 @@ impl Calendar {
         self.base += by;
     }
 
-    /// Moves the dates so that they agree with positions a constant distance
-    /// away from the labels.
-    pub fn slide(&mut self, by: f32) {
-        self.base -= self.slope * f64::from(by);
-    }
-
     /// The date at a position, written as the labels are when it falls on one
     /// of their steps, and with a quarter or month otherwise.
     pub fn name(&self, at: f32, spacing: f64) -> Option<String> {

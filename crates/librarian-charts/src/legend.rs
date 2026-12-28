@@ -20,7 +20,6 @@ pub struct Entry {
     pub hollow: bool,
     pub dashed: bool,
     pub width: f32,
-    pub form: u8,
     pub mark: Frame,
     pub frame: Frame,
     pub text: String,
@@ -39,7 +38,6 @@ struct Swatch {
     hollow: bool,
     dashed: bool,
     width: f32,
-    form: u8,
 }
 
 fn swatches(marks: &Marks) -> Vec<Swatch> {
@@ -70,7 +68,6 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
                 hollow: b.hollow,
                 dashed: false,
                 width: b.frame.h(),
-                form: 10,
             });
         }
     }
@@ -83,7 +80,6 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
                 hollow: false,
                 dashed: s.dashed,
                 width: s.width,
-                form: 0,
             });
         } else if s.frame.h() <= 22.0 && s.frame.h() >= 3.0 && !s.flat() {
             // A short upright stroke is the sample of a marker of that form.
@@ -94,7 +90,6 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
                 hollow: false,
                 dashed: s.dashed,
                 width: s.width,
-                form: 10,
             });
         }
     }
@@ -107,7 +102,6 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
                 hollow: false,
                 dashed: !t.dash.is_empty(),
                 width: t.width,
-                form: 0,
             });
         }
     }
@@ -119,7 +113,6 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
             hollow: s.hollow,
             dashed: false,
             width: 0.0,
-            form: s.form,
         });
     }
     out
@@ -192,7 +185,6 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
             hollow: first.hollow,
             dashed: parts.iter().any(|p| p.dashed),
             width: first.width,
-            form: parts.last().map_or(0, |p| p.form),
             mark,
             frame: mark.union(f),
             text: phrase.text.clone(),
@@ -351,7 +343,6 @@ fn keys(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
                 hollow: false,
                 dashed: false,
                 width: bars[i].frame.h(),
-                form: 10,
                 mark: bars[i].frame,
                 frame: bars[i].frame,
                 text: phrases[p].text.clone(),
