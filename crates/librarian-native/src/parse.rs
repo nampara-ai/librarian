@@ -2,6 +2,7 @@
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
 mod accents;
+mod blackout;
 mod cipher;
 mod clip;
 mod covers;
@@ -2935,6 +2936,7 @@ fn mine_with(
             symbols::letter_bullets(&mut words, &fonts);
             covers::repeated(&mut words);
             covers.bars(&page, width, height, &mut words);
+            covers.buried(&page, width, height, &mut words);
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {

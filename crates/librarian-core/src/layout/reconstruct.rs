@@ -1683,7 +1683,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
-    let covered = |w: &&Word| w.excluded == Some(Exclusion::Covered);
+    let covered = |w: &&Word| {
+        let letters = w.text.chars().filter(|c| c.is_alphanumeric()).count();
+        w.excluded == Some(Exclusion::Covered)
+            && w.origin != Origin::Ocr
+            && letters > usize::from(w.hidden)
+    };
     match page.words.iter().filter(covered).count() {
         0 => {}
         count => {

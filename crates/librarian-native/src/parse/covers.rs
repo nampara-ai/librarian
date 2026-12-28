@@ -1,4 +1,4 @@
-use super::{Display, apply, leftward::Mark, spacing::Cell};
+use super::{Display, apply, blackout, leftward::Mark, spacing::Cell};
 use image::GenericImageView;
 use librarian_core::layout::{BAR, Exclusion, MAX_ANNOTATION_SLOTS, Marks, Rect, Word};
 use pdfium_render::prelude::*;
@@ -491,6 +491,20 @@ impl Covers {
                 ..near.clone()
             };
             words.push(mark);
+        }
+    }
+
+    pub fn buried(&self, page: &PdfPage<'_>, width: f32, height: f32, words: &mut Vec<Word>) {
+        let picture = |(area, kind): &(Rect, Ground)| {
+            *kind == Ground::Picture && area.area() >= 0.5 * width * height
+        };
+        let layer = |word: &Word| word.hidden && word.excluded.is_none();
+        if !words.iter().any(layer) || !self.grounds.iter().any(picture) {
+            return;
+        }
+        if let Some(sheet) = Sheet::render(page, width, height) {
+            let found = blackout::find(&sheet.image.to_luma8(), width, height, words);
+            blackout::write(found, words);
         }
     }
 
