@@ -385,6 +385,12 @@ pub(super) fn part_heading(ctx: &Ctx, table: &mut TableNode) {
     table.cells.sort_by_key(|c| (c.row, c.col));
 }
 
+/// Whether a line is the underline of an entry. A line between two rows
+/// reaches beyond the words above it.
+pub(super) fn underline_of(ctx: &Ctx, rule: &Rect, entry: &Rect, size: f32) -> bool {
+    rule.x > entry.x - size && rule.right() < entry.right() + size && underlines(ctx, rule)
+}
+
 fn underlines(ctx: &Ctx, rule: &Rect) -> bool {
     let above = ctx.page.words.iter().filter(|w| {
         let drop = rule.cy() - word_baseline(w);

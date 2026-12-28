@@ -1398,7 +1398,10 @@ fn continued(ctx: &Ctx, above: &Course, line: &Course, step: Option<f32>, size: 
     let mut drawn = ctx.page.rules.iter().chain(&ctx.page.fills);
     let parted = drawn.any(|r| {
         let between = r.h <= 2.5 && r.cy() > above.baseline && r.cy() < line.bbox.cy();
-        between && r.overlap_x(&line.bbox) > 0.0
+        let mut entries = above.parts.iter().map(|p| &p.bbox);
+        between
+            && r.overlap_x(&line.bbox) > 0.0
+            && !entries.any(|entry| refine::underline_of(ctx, r, entry, size))
     });
     let text = line.parts.first().map(|p| text_of(ctx, &p.words));
     let begins = |c: char| c.is_lowercase() || c.is_ascii_digit();
@@ -1723,10 +1726,7 @@ mod tests {
             &[(1, 90., "Notes")],
             &[(2, 200., "14")],
             &[(0, 10., "Other")],
-            &[
-                (0, 10., "Buildings and equipment of all kinds"),
-                (2, 200., "7"),
-            ],
+            &[(0, 10., "Buildings"), (2, 200., "7")],
         ];
         let mut page = PageInput::default();
         let mut courses = Vec::new();
@@ -1765,6 +1765,15 @@ mod tests {
         assert!(titled(0) && titled(5) && !titled(1));
         let goes_on = |at: usize, step| continued(&ctx, &courses[at], &courses[at + 1], step, 10.);
         assert!(goes_on(1, None));
+        // An underline of "including" parts nothing; a line across the row does.
+        let ruled = |x, w| {
+            let mut page = page.clone();
+            page.words.iter_mut().for_each(|w| w.size = 10.);
+            page.rules.push(Rect::new(x, 13.4, w, 0.));
+            let ctx = Ctx { page: &page, ..ctx };
+            continued(&ctx, &courses[1], &courses[2], None, 10.)
+        };
+        assert!(ruled(90., 45.) && !ruled(10., 200.));
         // The next line begins with a capital letter: only its distance tells.
         assert!(!goes_on(2, None) && !goes_on(2, Some(12.)) && goes_on(2, Some(24.)));
         assert!(!goes_on(3, Some(24.)) && !goes_on(4, Some(24.)));
