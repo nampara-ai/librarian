@@ -504,6 +504,26 @@ pub fn readable(path: &Path) -> bool {
     drawn(path) || crate::office::supported(&crate::extract::format(path))
 }
 
+/// Pages of a parse without an OCR engine on which an engine would have read
+/// something, one-based. The choice of regions is that of `parse_file_with_routing`.
+pub fn unread(input: &DocumentInput, selective: bool) -> Vec<u32> {
+    let wanted = |page: &&PageInput| {
+        let places = raster::placements(page, false, true).into_iter();
+        let places: Vec<(Rect, bool)> = places
+            .map(|place| (place, !selective || raster::select(page, place)))
+            .collect();
+        places.iter().any(|(_, selected)| *selected)
+            || !decoding::unreadable(page, &[]).is_empty()
+            || selective && transcript::suspect(page, &places)
+    };
+    input
+        .pages
+        .iter()
+        .filter(wanted)
+        .map(|p| p.number)
+        .collect()
+}
+
 pub fn collection(path: &Path) -> bool {
     crate::office::COLLECTIONS.contains(&crate::extract::format(path).as_str())
 }

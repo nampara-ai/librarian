@@ -268,7 +268,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
             if let Some(warning) = file.warning() {
                 eprintln!("{warning}");
             }
-            degraded += usize::from(file.degraded);
+            degraded += usize::from(file.degraded.is_some());
             let Some(layout) = &file.json else { continue };
             let name = file.source.file_name().unwrap_or_default();
             match fill(layout, name.to_string_lossy().into_owned()) {

@@ -1,4 +1,4 @@
-use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, worker};
+use super::{Cause, Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, ranges, worker};
 use anyhow::{Context, Result, bail};
 use librarian_native::{
     parse,
@@ -494,10 +494,14 @@ impl<'a> Crew<'a> {
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
             if trouble.reduced {
-                record.degraded = true;
+                record.degraded = Some(Cause::Stopped);
+                let unread = match record.unread_pages.as_slice() {
+                    [] => String::new(),
+                    pages => format!(". Page(s) {} need OCR and were not read", ranges(pages)),
+                };
                 let last = trouble.losses.last().map_or("", String::as_str);
                 record.note = Some(format!(
-                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}"
+                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}{unread}"
                 ));
             }
         }
@@ -986,6 +990,7 @@ mod tests {
             source_blake3: digest(),
             markdown_blake3: digest(),
             layout_blake3: digest(),
+            unread_pages: vec![1, 2, 3, 7],
             ..Parsed::default()
         };
         let held = || Held {
@@ -1010,24 +1015,30 @@ mod tests {
             (&line["status"], &line["attempts"]),
             (&"degraded".into(), &3.into())
         );
-        assert!(
-            last.warning()
-                .is_some_and(|text| text.contains("signal: 9"))
-        );
+        let both = |text: String| text.contains("signal: 9") && text.contains("1-3, 7");
+        assert!(last.warning().is_some_and(both));
 
         let (mut outcome, mut told) = (Vec::new(), 0);
         crew.settle(vec![(0, Ok(last.clone()))], &mut outcome, &mut |_| {
             told += 1
         })?;
         assert_eq!(told, 1);
-        let whole = Outcome {
+        let mut whole = Outcome {
             files: vec![last],
             ..Outcome::default()
         };
-        assert!(!whole.whole(), "the exit status is not 0");
+        assert!(!whole.whole(true), "the exit status is not 0");
+        // `auto` asks for OCR only where an engine is installed.
+        whole.files[0].degraded = Some(Cause::NoEngine);
+        assert_eq!((whole.whole(true), whole.whole(false)), (true, false));
+        assert_eq!(whole.files[0].status(), "degraded");
         drop(crew);
         let ledger = Ledger::open(Some(&output), "settings".into())?;
-        assert!(ledger.earlier(&source).is_some_and(|old| old.degraded));
+        assert!(
+            ledger
+                .earlier(&source)
+                .is_some_and(|old| old.degraded == Some(Cause::Stopped))
+        );
         assert!(
             ledger.settled(&source).is_none(),
             "the next run reads it again"

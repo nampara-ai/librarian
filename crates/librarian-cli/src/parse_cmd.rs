@@ -134,9 +134,12 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// A reading that the options ask for did not take place. The note says why.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub degraded: bool,
+    /// Why text of this file was not read. The note says it in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degraded: Option<Cause>,
+    /// Pages on which an OCR engine would have read something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_pages: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -145,14 +148,33 @@ pub struct Parsed {
     pub kept: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    /// The reader was stopped with OCR, models or saved pictures.
+    Stopped,
+    /// Pages need OCR and no local engine is installed.
+    NoEngine,
+}
+
+/// Page numbers as ranges: 1-3, 7.
+fn ranges(pages: &[u32]) -> String {
+    let runs = pages.chunk_by(|a, b| a + 1 == *b);
+    let shown = runs.map(|run| match run {
+        [first, .., last] => format!("{first}-{last}"),
+        _ => run[0].to_string(),
+    });
+    shown.collect::<Vec<_>>().join(", ")
+}
+
 impl Parsed {
     pub fn status(&self) -> &'static str {
-        if self.degraded { "degraded" } else { "parsed" }
+        self.degraded.map_or("parsed", |_| "degraded")
     }
 
     /// What the reader of the results has to know, for the error stream.
     pub fn warning(&self) -> Option<String> {
-        let kind = if self.degraded { "Degraded" } else { "Note on" };
+        let kind = self.degraded.map_or("Note on", |_| "Degraded");
         let note = self.note.as_ref()?;
         Some(format!("{kind} {}: {note}", self.source.display()))
     }
@@ -166,6 +188,7 @@ impl Parsed {
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
             line.insert("note".into(), self.note.clone().into());
+            line.insert("unread_pages".into(), self.unread_pages.clone().into());
             line.insert("images".into(), self.images.len().into());
             line.insert("attachments".into(), self.attachments.len().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
@@ -243,13 +266,18 @@ impl Outcome {
         found
     }
 
-    /// Files that were read without a reading that the options ask for.
     pub fn degraded(&self) -> usize {
-        self.files.iter().filter(|file| file.degraded).count()
+        let degraded = self.files.iter().filter(|file| file.degraded.is_some());
+        degraded.count()
     }
 
-    fn whole(&self) -> bool {
-        self.failures.is_empty() && self.skipped == 0 && self.degraded() == 0
+    /// Did everything take place that was asked for? An automatic run asks for
+    /// OCR only where an engine is installed.
+    fn whole(&self, automatic: bool) -> bool {
+        let asked = |cause: Cause| cause == Cause::Stopped || !automatic;
+        self.failures.is_empty()
+            && self.skipped == 0
+            && !self.files.iter().any(|f| f.degraded.is_some_and(asked))
     }
 
     pub fn pages(&self) -> u64 {
@@ -676,8 +704,11 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         let mut summary = parsed.summary();
         summary["status"] = parsed.status().into();
         summary["note"] = parsed.note.clone().into();
+        summary["unread_pages"] = parsed.unread_pages.clone().into();
         eprintln!("{summary}");
-        return Ok(u8::from(request.stopping() || !outcome.whole()));
+        return Ok(u8::from(
+            request.stopping() || !outcome.whole(request.automatic),
+        ));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
@@ -758,7 +789,9 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             }
         }
     }
-    Ok(u8::from(request.stopping() || !outcome.whole()))
+    Ok(u8::from(
+        request.stopping() || !outcome.whole(request.automatic),
+    ))
 }
 
 fn tell(outcome: &Outcome) {
@@ -789,7 +822,7 @@ fn tell(outcome: &Outcome) {
     let degraded = outcome.degraded();
     if degraded > 0 {
         println!(
-            "{degraded} file(s) were read without a reading that was asked for; see the lines with \"Degraded\" above"
+            "{degraded} file(s) are degraded, with text that was not read; see the lines with \"Degraded\" above"
         );
     }
     let noted = outcome.files.iter().filter(|f| f.note.is_some()).count() - degraded;

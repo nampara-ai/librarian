@@ -326,12 +326,13 @@ enum Command {
     /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
     /// is sent to a provider.
     ///
-    /// The exit status is 1 if a file failed or is degraded, or if the run was
-    /// stopped. A file is degraded when a reading that the options ask for did
-    /// not take place: the reader was stopped with OCR, models or saved
-    /// pictures and the file was read without them, or a value of --ocr was
-    /// given and no engine is installed. A line on standard error names the
-    /// file and the reason, also with --json, where `status` is `degraded`.
+    /// A file is degraded when text in it was not read: the reader was stopped
+    /// with OCR, models or saved pictures and the file was read without them,
+    /// or pages need OCR and no engine is installed. A line on standard error
+    /// names the file, the reason and the pages, also with --json, where
+    /// `status` is `degraded`. The exit status is 1 if a file failed, if the
+    /// reader was stopped, if a value of --ocr was given and no engine is
+    /// installed for pages that need it, or if the run was stopped.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,

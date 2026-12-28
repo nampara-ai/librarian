@@ -1,4 +1,4 @@
-use super::{Careful, Parsed, Report, memory, plan};
+use super::{Careful, Cause, Parsed, Report, memory, plan, ranges};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
@@ -325,22 +325,11 @@ impl Bench {
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
         let started = Instant::now();
         inference::slim(job.lean);
-        let mut note = None;
-        let mut degraded = false;
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
         let engines = if job.reduced {
             parse::Engines::default()
         } else {
-            if self.settings.ocr.is_some()
-                && !self.settings.automatic
-                && parse::drawn(source)
-                && !matches!(self.reader, Some(Some(_)))
-            {
-                note =
-                    Some("read without OCR, because no local OCR engine is installed".to_owned());
-                degraded = true;
-            }
             parse::Engines {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
                 modelled: self.modelled.as_mut(),
@@ -397,15 +386,20 @@ impl Bench {
                 Ok(())
             },
         )?;
-        if self.settings.automatic && matches!(self.reader, Some(None)) {
-            let left = parsed.document.routing.iter();
-            let left = left.filter(|page| page.tier == layout::Tier::Ocr).count();
-            if left > 0 {
-                note = Some(format!(
-                    "{left} page(s) hold pictures that can contain text and were not read, because no local OCR engine is installed. Run `librarian engines install`"
-                ));
-            }
-        }
+        let engine = matches!(self.reader, Some(Some(_))) && !job.reduced;
+        let unread = if self.settings.ocr.is_some() && parse::drawn(source) && !engine {
+            parse::unread(&parsed.input, self.settings.selective)
+        } else {
+            Vec::new()
+        };
+        // The coordinator knows why a reduced reading was ordered.
+        let missing = !job.reduced && !unread.is_empty();
+        let note = missing.then(|| {
+            format!(
+                "page(s) {} need OCR and were not read, because no local OCR engine is installed. Run `librarian engines install`",
+                ranges(&unread)
+            )
+        });
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
@@ -432,7 +426,8 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
-            degraded,
+            degraded: missing.then_some(Cause::NoEngine),
+            unread_pages: unread,
             images: saved,
             attachments: attached,
             ..Parsed::default()
