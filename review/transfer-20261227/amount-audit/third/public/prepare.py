@@ -121,6 +121,7 @@ def verify(data, targets, modified):
 
 
 def make(case, root):
+    fitz.TOOLS.set_icc(False)
     with fitz.open(stream=acquire(case, root), filetype='pdf') as src, fitz.open() as out:
         i = case['page'] - 1
         before = pixels(src[i])
@@ -130,13 +131,18 @@ def make(case, root):
     a = verify(original, case['targets'], False)
     b = verify(altered, case['targets'], True)
     check(before == a == b, 'MuPDF RGB mismatch')
+    fitz.TOOLS.set_icc(True)
+    with fitz.open(stream=original, filetype='pdf') as base, fitz.open(stream=altered, filetype='pdf') as fault:
+        managed = pixels(base[0])
+        check(managed == pixels(fault[0]), 'MuPDF color-managed pair mismatch')
     p = poppler(original)
     check(p == poppler(altered), 'Poppler RGB mismatch')
     for variant, data in [('original', original), ('altered', altered)]:
         (root / variant / (case['id']+'.pdf')).write_bytes(data)
     return dict(id=case['id'], original_sha256=sha(original), altered_sha256=sha(altered),
                 changed_ToUnicode_xrefs=refs, verified_complete_pairs=len(case['targets']),
-                mupdf_source_and_pair_rgb144_sha256=a, poppler_pair_ppm144_sha256=p)
+                mupdf_noicc_source_and_pair_rgb144_sha256=a,
+                mupdf_managed_pair_rgb144_sha256=managed, poppler_pair_ppm144_sha256=p)
 
 
 def main():
@@ -153,6 +159,12 @@ def main():
     for case in json.loads(truth):
         print(case['id'], flush=True)
         proof['cases'].append(make(case, root))
+    (root / 'proof-color.json').write_text(json.dumps(proof, indent=2)+'\n')
+    # Preserve the original treatment digest and field names for the paired comparison.
+    for case in proof['cases']:
+        case.pop('mupdf_noicc_source_and_pair_rgb144_sha256')
+        case['mupdf_source_and_pair_rgb144_sha256'] = case.pop('mupdf_managed_pair_rgb144_sha256')
+        case['poppler_pair_ppm144_sha256'] = case.pop('poppler_pair_ppm144_sha256')
     (root / 'proof.json').write_text(json.dumps(proof, indent=2)+'\n')
 
 

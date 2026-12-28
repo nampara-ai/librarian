@@ -7,6 +7,8 @@ from pathlib import Path
 
 from public.prepare import FAULT
 from second.public.prepare import FAULT as NEW_FAULT
+from third.public.prepare import FAULT as FINAL_FAULT
+from third.synthetic.generate import BANDS, SEPARATIONS, spacings
 
 HERE = Path(__file__).resolve().parent
 
@@ -121,10 +123,10 @@ def workload(data, pages):
     return stats
 
 
-def evaluate(audits, layouts, arm, pdfs, docs, digests, second=False):
-    key = (arm.replace('sign', 'new') if arm.startswith('sign') else 'newshifted') if second else arm
-    group = ('newblind' if second else 'signblind') if arm == 'shifted' else key
-    fault = NEW_FAULT if second else FAULT
+def evaluate(audits, layouts, arm, pdfs, docs, digests, wave):
+    prefix, fault = [('sign', FAULT), ('new', NEW_FAULT), ('last', FINAL_FAULT)][wave]
+    key = arm.replace('sign', prefix) if arm != 'shifted' or not wave else prefix+'shifted'
+    group = prefix+'blind' if arm == 'shifted' else key
     ids = {doc['id'] for doc in docs}
     if len(ids) != len(docs) or set(digests) != ids:
         raise ValueError('Digest inventory')
@@ -157,14 +159,22 @@ def evaluate(audits, layouts, arm, pdfs, docs, digests, second=False):
         for cell in cells:
             groups[cell[key]].append(cell)
         result[key] = {k: count(v) for k, v in groups.items()}
-    if second and arm in ('shifted', 'signblind'):
+    if wave == 1 and arm in ('shifted', 'signblind'):
         result['spacing_em'] = {str(gap): count([c for c in cells if c['index'] % 5 == j])
                                 for j, gap in enumerate([-.022, 0, .26, .76, 1.45])}
+    if wave == 2 and arm in ('shifted', 'signblind'):
+        per_band, per_pair = defaultdict(list), defaultdict(list)
+        for cell in cells:
+            band, _, distance = spacings(cell['design'], cell['index'])
+            per_band[band].append(cell)
+            per_pair[distance].append(cell)
+        result['sign_adjustment_1000em'] = {str(BANDS[k]): count(per_band[k]) for k in range(len(BANDS))}
+        result['pair_separation_pt'] = {str(d): count(per_pair[d]) for d in SEPARATIONS}
     return result, cells, loads
 
 
-def main(audits, layouts, public, synthetic, controls, output, second=False):
-    root = HERE / "second" if second else HERE
+def main(audits, layouts, public, synthetic, controls, output, wave=0):
+    root = [HERE, HERE/'second', HERE/'third'][wave]
     pubs, designs = truth('public/truth.json', root), truth('synthetic/truth.json', root)
     paired = truth('public/proof.json', root)['cases']
     synthetic_proof = truth('synthetic/proof.json', root)['designs']
@@ -176,7 +186,7 @@ def main(audits, layouts, public, synthetic, controls, output, second=False):
             inputs = public/variant, pubs, {v['id']: v[variant+'_sha256'] for v in paired}
         else:
             inputs = synthetic, designs, fake
-        scores[arm], details[arm], work[arm] = evaluate(audits, layouts, arm, *inputs, second=second)
+        scores[arm], details[arm], work[arm] = evaluate(audits, layouts, arm, *inputs, wave)
     sources = truth('untouched/manifest.json')['sources']
     for folder, suffix in [(controls, '.pdf'), (audits/'control', '.json')]:
         inventory(folder, suffix, [s['id'] for s in sources])
@@ -199,5 +209,7 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ('audits', 'layouts', 'public', 'synthetic', 'controls', 'output'):
         cli.add_argument(name, type=Path)
-    cli.add_argument('--second', action='store_true')
+    waves = cli.add_mutually_exclusive_group()
+    waves.add_argument('--second', dest='wave', action='store_const', const=1, default=0)
+    waves.add_argument('--third', dest='wave', action='store_const', const=2)
     main(**vars(cli.parse_args()))

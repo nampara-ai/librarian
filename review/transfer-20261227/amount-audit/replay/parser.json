@@ -1,0 +1,50 @@
+{
+  "neworiginal": {
+    "documents": 5,
+    "pages": 5,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "newaltered": {
+    "documents": 5,
+    "pages": 5,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "newblind": {
+    "documents": 35,
+    "pages": 35,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "signoriginal": {
+    "documents": 6,
+    "pages": 6,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "signaltered": {
+    "documents": 6,
+    "pages": 6,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  },
+  "signblind": {
+    "documents": 35,
+    "pages": 35,
+    "markdown_changed": [],
+    "layout_changed": [],
+    "page_changes": [],
+    "reread_words": 0
+  }
+}

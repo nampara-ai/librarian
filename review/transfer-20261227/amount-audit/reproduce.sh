@@ -35,4 +35,18 @@ if [ -n "${NEXT:-}" ]; then
     measure newblind "${EXTRA:?}/pdfs" newshifted
     python3 "$E/score.py" audits before "$NEXT" "$EXTRA/pdfs" "$CONTROL/pdfs" next_scores --second
 fi
+if [ -n "${FINAL:-}" ]; then
+    measure lastoriginal "$FINAL/original" -
+    measure lastaltered "$FINAL/altered" -
+    measure lastblind "${LAST:?}/pdfs" lastshifted
+    python3 "$E/score.py" audits before "$FINAL" "$LAST/pdfs" "$CONTROL/pdfs" last_scores --third
+fi
 python3 "$E/../font-mapping/compare.py" before after $labels >parser.json
+diagnose() {
+    python3 "$E/bounds.py" audits "$@" >"$1/bounds.json"
+    python3 "$E/bounds.py" audits "$@" --layouts before >"$1/automatic.json"
+    python3 "$E/bounds.py" audits "$@" --layouts before --centers >"$1/centers.json"
+}
+diagnose scores "$FIRST" "$FAKES/pdfs" 1
+if [ -n "${NEXT:-}" ]; then diagnose next_scores "$NEXT" "$EXTRA/pdfs" 2; fi
+if [ -n "${FINAL:-}" ]; then diagnose last_scores "$FINAL" "$LAST/pdfs" 3; fi

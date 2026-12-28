@@ -1,0 +1,27 @@
+{
+  "shifted": {
+    "exact": 265,
+    "exact_kept": 265,
+    "outside": 0,
+    "unsafe": 68,
+    "unsafe_other_ink": 68
+  },
+  "signaltered": {
+    "exact": 66,
+    "exact_kept": 65,
+    "exact_other_ink": 1,
+    "outside": 110,
+    "unsafe": 4,
+    "unsafe_other_ink": 4
+  },
+  "signblind": {
+    "exact": 235,
+    "exact_kept": 235,
+    "outside": 0,
+    "unsafe": 62,
+    "unsafe_other_ink": 62
+  },
+  "signoriginal": {
+    "outside": 0
+  }
+}
