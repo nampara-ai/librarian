@@ -17,7 +17,7 @@ pub struct Sketch {
     pub overflow: bool,
 }
 
-fn ink(color: PdfColor) -> Option<[u8; 3]> {
+pub(super) fn ink(color: PdfColor) -> Option<[u8; 3]> {
     let alpha = f32::from(color.alpha()) / 255.0;
     // A pale tint and a transparent colour look the same on white paper.
     let over = |v: u8| (f32::from(v) * alpha + 255.0 * (1.0 - alpha)).round() as u8;

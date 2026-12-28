@@ -275,6 +275,7 @@ With the words option, `pages` holds for each page:
 | `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header`, `empty` and `words`. `words` lists the words of the cell by their index in the page's word list. It is present for a table taken from the careful reading of section 4.3 |
 | `rules` | Straight line segments from the PDF and detected image grids |
 | `fills` | Filled rectangles |
+| `tones` | The colour of each filled rectangle as a number `0xRRGGBB`, in the order of `fills`. A transparent colour is stated as it looks on white paper |
 | `drawings` | Bounds of other drawings |
 | `residue` | Present when `parse` drew the page to check it (section 5). It holds the area with marks that the text does not explain, or nothing when there are none |
 | `links` | Each link: `rect`, and `uri` or `page` |

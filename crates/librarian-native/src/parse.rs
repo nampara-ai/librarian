@@ -1400,6 +1400,7 @@ struct Drawn {
     images: Vec<Rect>,
     rules: Vec<Rect>,
     fills: Vec<Rect>,
+    tones: Vec<u32>,
     drawings: Vec<Rect>,
     outlined: Vec<Rect>,
     tints: Vec<Rect>,
@@ -1571,6 +1572,13 @@ fn walk<'a>(
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);
+                    let [r, g, b] = object
+                        .fill_color()
+                        .ok()
+                        .and_then(scene::ink)
+                        .unwrap_or([255; 3])
+                        .map(u32::from);
+                    drawn.tones.push(r << 16 | g << 8 | b);
                     if tint(&object) {
                         drawn.tints.push(rect);
                     }
@@ -2595,6 +2603,7 @@ fn mine_with(
             overlays,
             rules: drawn.rules,
             fills: drawn.fills,
+            tones: drawn.tones,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
             shapes: drawn.sketch.finish(studio),

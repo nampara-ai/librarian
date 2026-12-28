@@ -396,6 +396,9 @@ pub struct PageInput {
     /// Filled rectangles (cell shading, callout boxes).
     #[serde(default)]
     pub fills: Vec<Rect>,
+    /// The colour of each filled rectangle on white paper, `0xRRGGBB`, in the order of `fills`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tones: Vec<u32>,
     /// Bounds of vector artwork that is not a rule or a plain fill.
     #[serde(default)]
     pub drawings: Vec<Rect>,
