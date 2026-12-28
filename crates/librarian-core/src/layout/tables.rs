@@ -10,6 +10,7 @@ pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
 mod tracks;
+pub(super) mod widen;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
 use super::text::{Ctx, Line, lines_from};

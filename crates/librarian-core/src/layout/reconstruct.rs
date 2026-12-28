@@ -783,6 +783,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         let mut check_occupancy = false;
+        let mut wider: Vec<usize> = Vec::new();
         let caption = figure_caption(&grid.bbox);
         if learned
             && caption != Some(true)
@@ -846,16 +847,20 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 inside[field] += 1;
             }
             let (mut gathered, mut covered) = (0, 0);
-            for (field, &inside) in fields.iter().zip(&inside) {
+            for (index, (field, &inside)) in fields.iter().zip(&inside).enumerate() {
                 if 2 * inside > held.len().min(field.words) {
                     gathered += field.words;
                     covered += inside;
+                    if inside < field.words {
+                        wider.push(index);
+                    }
                 }
             }
             if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
-            if gathered as f32 >= held.len() as f32 * WIDER {
+            let drawn = !grid.rows_only && !grid.ambiguous && grid.rows >= 2 && grid.cols >= 2;
+            if !drawn && gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
             // Short horizontal rules can frame a strip through several
@@ -970,6 +975,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .any(|f| f.intersection_area(&body.bbox) > 0.0)
             {
                 super::tables::grouped::join(ctx, &mut table, &mut body, true);
+            }
+            if let Some(sheet) = &sheet
+                && !grid.rows_only
+                && !wider.is_empty()
+            {
+                let readings: Vec<_> = wider
+                    .iter()
+                    .flat_map(|&field| super::tables::open::from_field(ctx, sheet, &fields[field]))
+                    .collect();
+                let free = |id: u32| {
+                    let at = &page.words[id as usize].bbox;
+                    available[id as usize]
+                        && !grids
+                            .iter()
+                            .enumerate()
+                            .any(|(other, g)| other != index && g.bbox.contains_center(at))
+                };
+                super::tables::widen::widen(ctx, &mut table, &readings, &free);
             }
             for id in table.words() {
                 available[id as usize] = false;
