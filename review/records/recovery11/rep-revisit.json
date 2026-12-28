@@ -1,0 +1,114 @@
+{
+  "cases": {
+    "w1a44c0ca5": {
+      "counts": {
+        "exact": 6,
+        "rows": 2,
+        "supplementary": 6,
+        "targets": 6
+      },
+      "proofs": [
+        "6c234f35b7b44bffdddb4678d908ba4587af64564cf138ddb0d6e27a4dd1e89b",
+        "0c88339000be95b7e46ca2f2d0901241e2b36db4f21886a954bae0a1754af4be"
+      ]
+    },
+    "w29e24bade": {
+      "counts": {
+        "exact": 4,
+        "rows": 2,
+        "supplementary": 4,
+        "targets": 4
+      },
+      "proofs": [
+        "59b72d97eacdbf5407b15ae7e47b22e06b56f78f36fe0deea6684ea076092e09",
+        "5e237ffbb01769e6a3e2733b1b2479b30358e19ce3b64b1fd85a56950e9e569b"
+      ]
+    },
+    "w4ce9fa45e": {
+      "counts": {
+        "additional_groups": 1,
+        "arithmetic_groups": 4,
+        "arithmetic_rows": 2,
+        "exact": 4,
+        "previously_undated": 3,
+        "rows": 2,
+        "supplementary": 4,
+        "targets": 4
+      },
+      "proofs": [
+        "9e78dea1717112638d62c63beaf06a1b8f276061061e6d26f4034185ea7b1944",
+        "7677e0d5bef20b061259889cbeb861069beb6753b71c64ec571a1d0ed8abe500"
+      ]
+    },
+    "w8dc2fd381": {
+      "counts": {
+        "exact": 6,
+        "rows": 2,
+        "supplementary": 6,
+        "targets": 6
+      },
+      "proofs": [
+        "3e86d90333bbc58c66c03f7094636d3d14ea6f0242348d06cb74bd548bec3af1",
+        "071320bfb692459d0c8a6329b08ac9037ee6a571db983399c48d8be9aeb68261"
+      ]
+    },
+    "w9e2c72807": {
+      "counts": {
+        "exact": 4,
+        "rows": 2,
+        "supplementary": 4,
+        "targets": 4
+      },
+      "proofs": [
+        "b0e48799820f2179d3a6bc2ab9cb7fb8f1a5e91dc1257aed989886468af3f042",
+        "2f5198acfdd6aee3927b73dfa20ffc58c9257c3b452aa2680c4f89ffd0feff16"
+      ]
+    },
+    "wd5db0d5c6": {
+      "counts": {
+        "earlier": 4,
+        "exact": 4,
+        "rows": 2,
+        "targets": 4
+      },
+      "proofs": [
+        "7fc0a6fc954ac15361bff8ac1a5f0694dc06ab3881089ee13edee388ea3ac9e1",
+        "ebed41575b862da581d45600ce9d0cf6122fd824f45448d33daae35cf2276df4"
+      ]
+    }
+  },
+  "counts": {
+    "additional_groups": 1,
+    "arithmetic_groups": 4,
+    "arithmetic_rows": 2,
+    "earlier": 4,
+    "exact": 28,
+    "previously_undated": 3,
+    "rows": 12,
+    "supplementary": 24,
+    "targets": 28
+  },
+  "denied": {
+    "actual_issuer": 12,
+    "actual_statement": 12,
+    "actual_unit": 12,
+    "actual_year": 12,
+    "changed_arithmetic_mark": 36,
+    "changed_bridge": 6,
+    "changed_endpoint": 10,
+    "folio_gap": 6,
+    "intervening_note": 6,
+    "inverted_boundary": 12,
+    "missing_prior": 6,
+    "nearby_issuer": 12,
+    "prior_income": 6,
+    "replaced_note": 6,
+    "swapped_years": 12,
+    "wrong_scale": 12,
+    "wrong_source": 12
+  },
+  "policy": "514dae8c76566927ef7c91fa1728752707c6301310ad1a384f69f81c32cd413d",
+  "replay": "f1d54602270ef66d1780414d8d7f4c7996219694b724cc5cb7454359292f2ff9",
+  "script": "89678f97d62412e88f68923deeb20b2456d56acc4df07a4ec0916ae9e4799269",
+  "study": "notesrep11"
+}
