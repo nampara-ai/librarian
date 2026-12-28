@@ -1,0 +1,74 @@
+{
+  "counts": {
+    "d0@1": {
+      "absent": 27,
+      "blank": 1,
+      "negative": 45,
+      "rows": 43,
+      "targets": 102
+    },
+    "d0@2": {
+      "absent": 3,
+      "blank": 0,
+      "negative": 5,
+      "rows": 4,
+      "targets": 9
+    },
+    "d0@3": {
+      "absent": 7,
+      "blank": 0,
+      "negative": 11,
+      "rows": 14,
+      "targets": 35
+    },
+    "d1@1": {
+      "absent": 17,
+      "blank": 0,
+      "negative": 43,
+      "rows": 33,
+      "targets": 82
+    },
+    "d1@2": {
+      "absent": 8,
+      "blank": 0,
+      "negative": 7,
+      "rows": 16,
+      "targets": 40
+    },
+    "d2@1": {
+      "absent": 17,
+      "blank": 0,
+      "negative": 33,
+      "rows": 33,
+      "targets": 82
+    },
+    "d2@2": {
+      "absent": 18,
+      "blank": 0,
+      "negative": 26,
+      "rows": 20,
+      "targets": 42
+    },
+    "d3@1": {
+      "absent": 15,
+      "blank": 0,
+      "negative": 34,
+      "rows": 33,
+      "targets": 84
+    },
+    "d3@2": {
+      "absent": 9,
+      "blank": 0,
+      "negative": 30,
+      "rows": 25,
+      "targets": 66
+    }
+  },
+  "equations": {
+    "closing": 12,
+    "financing": 12,
+    "movement": 12,
+    "prior_year": 8
+  },
+  "period_swap_rejected": true
+}

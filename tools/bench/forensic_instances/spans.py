@@ -54,33 +54,22 @@ def centered(page, t):
     spans = bridge.hierarchy.partition(parents, xs)
     if not spans:
         return None
-    new = []
-    for words, (first, end) in zip(parents, spans, strict=True):
-        ids = p.ids(words)
-        # Existing assignments must corroborate every parent and may
-        # only name that parent in the proposed interval.
-        if not any(ids in paths[j][:-1] for j in range(first, end)):
-            return None
-        for j in range(first, end):
-            if paths[j][:-1] and paths[j][-2] != ids:
-                return None
-            new.append([ids, leaves[j]])
-    if paths == new:
-        return None
-    labels = [[p.text([lookup[i] for i in g]) for g in path] for path in new]
-    if len({tuple(map(bridge.reader.norm, path)) for path in labels}) != n:
-        return None
-
     # A discarded top level must be an accidental suffix of a single
     # continuous caption starting in the stub margin. Preserve that text
     # as context. Never discard a separate, indented level.
-    extras = [path[:-2] for path in paths if len(path) > 2]
+    earlier = [path[:-1] for path in paths]
+    extras = [
+        (j, g)
+        for j, levels in enumerate(earlier)
+        for g in levels
+        if any(which[i] != upper for i in g)
+    ]
     result = deepcopy(t)
     if extras:
-        if len(extras) != 1 or extras[0] != paths[0][:-2] or len(extras[0]) != 1 or not upper:
+        if len(extras) != 1 or not earlier[0] or extras[0] != (0, earlier[0][0]) or not upper:
             return None
         caption = ls[upper - 1]
-        suffix = extras[0][0]
+        suffix = extras[0][1]
         if (
             caption[0].left >= xs[0] - pitch
             or len(caption) <= len(suffix)
@@ -92,6 +81,27 @@ def centered(page, t):
         if not set(t["context_word_ids"] + p.ids(caption)) <= set(context) or unit != t["unit"]:
             return None
         result.update(title=title, context_word_ids=context)
+        earlier[0] = earlier[0][1:]
+    if any(len(level) > 1 for level in earlier):
+        return None
+
+    new = []
+    for words, (first, end) in zip(parents, spans, strict=True):
+        ids = p.ids(words)
+        # Existing assignments must corroborate every parent and may
+        # only name that parent in the proposed interval.
+        if not any(ids in earlier[j] for j in range(first, end)):
+            return None
+        for j in range(first, end):
+            if earlier[j] and earlier[j][0] != ids:
+                return None
+            new.append([ids, leaves[j]])
+    if paths == new:
+        return None
+    labels = [[p.text([lookup[i] for i in g]) for g in path] for path in new]
+    if len({tuple(map(bridge.reader.norm, path)) for path in labels}) != n:
+        return None
+
     result.update(columns=labels, header_word_ids=new, prior_span_word_ids=paths)
     result["review"] = [v for v in result["review"] if v != "repeated_heading"] + ["centered_spans"]
     return result
