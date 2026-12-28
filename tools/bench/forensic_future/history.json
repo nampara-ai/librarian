@@ -1,0 +1,15 @@
+{
+  "matching_files": 0,
+  "matching_pixels": 0,
+  "matching_words": 0,
+  "prior": {
+    "empty_pages": 0,
+    "files": 102,
+    "pages": 112
+  },
+  "sources": {
+    "empty_pages": 0,
+    "files": 5,
+    "pages": 5
+  }
+}

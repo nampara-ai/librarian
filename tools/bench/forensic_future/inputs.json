@@ -1,0 +1,133 @@
+{
+  "lock": "6045d7778890abaf544eb2d2df71d6936938b363c19c346dfcc99540a15a8536",
+  "sources": {
+    "v000": {
+      "cuts": [
+        364,
+        433,
+        486
+      ],
+      "file": "urls21.pdf",
+      "page": 63,
+      "sha256": "ad45136466f5f0806d7b5e8ec87c62dbb1da071cccba0e9cff880e19d40ca43b",
+      "url": "https://s1.q4cdn.com/806093406/files/doc_financials/2024/ar/427857-1-_7_Nike-2024-Combo_Form-10-K_WR.pdf",
+      "wraps": [
+        [
+          8,
+          15,
+          15
+        ],
+        [
+          9,
+          17,
+          17
+        ]
+      ],
+      "y": [
+        148,
+        640
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "v001": {
+      "cuts": [
+        390,
+        454,
+        509
+      ],
+      "file": "urls40.pdf",
+      "page": 53,
+      "sha256": "51560a26479945e24f2e3ba608a206be663e2b6193903246cc844ef80194fa1d",
+      "url": "https://s203.q4cdn.com/636242992/files/doc_financials/2024/q4/Form-10-K-2024-as-filed-13Feb2025.pdf",
+      "wraps": [
+        [
+          30,
+          39,
+          39
+        ]
+      ],
+      "y": [
+        132,
+        700
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "v002": {
+      "cuts": [
+        403,
+        461,
+        514
+      ],
+      "file": "urls41.pdf",
+      "page": 51,
+      "sha256": "93f1e15d216a329bd60f1cc95ca6138b8eb21015bc77f07a79f8a58a50e05137",
+      "url": "https://www.sec.gov/Archives/edgar/data/80424/000119312524205698/d662202dars.pdf",
+      "wraps": [
+        [
+          27,
+          34,
+          33
+        ]
+      ],
+      "y": [
+        90,
+        655
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "v003": {
+      "cuts": [
+        356,
+        438,
+        515
+      ],
+      "file": "urls42.pdf",
+      "page": 65,
+      "sha256": "110055e522c516a7965a3042a4de175be05a17f919a110680771f4cd5bcafd47",
+      "url": "https://s25.q4cdn.com/358376879/files/doc_financials/2024/q4/d10913c3-95ae-450c-9432-f55a05fa18c0.pdf",
+      "wraps": [],
+      "y": [
+        113,
+        665
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    },
+    "v004": {
+      "cuts": [
+        342,
+        428,
+        512
+      ],
+      "file": "urls43.pdf",
+      "page": 83,
+      "sha256": "84c33a738360060fa2888c0defcec499e7b3813244b0391bd42ec40e615e7418",
+      "url": "https://s21.q4cdn.com/665674268/files/doc_financials/2024/q4/8b5589de-a765-4fc7-b41b-162ef233ee5e.pdf",
+      "wraps": [],
+      "y": [
+        124,
+        550
+      ],
+      "years": [
+        "2024",
+        "2023",
+        "2022"
+      ]
+    }
+  }
+}
