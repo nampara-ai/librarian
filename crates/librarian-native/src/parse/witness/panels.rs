@@ -1,16 +1,19 @@
 // Reuse Brunel's pixel grid on the existing page render. A band can veto
 // a partial reading. It cannot mint a missing sign or supply any digits.
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[path = "../../ocr/ruled/grid.rs"]
 mod ruled;
 
+// Pixel bands can span several unruled columns within a printed frame.
+type BandId = (usize, usize, usize);
+
 #[derive(Default)]
 pub(super) struct Panels {
     // None means two bands cover the same glyph center.
-    membership: HashMap<usize, Option<usize>>,
-    numeric: Vec<Vec<usize>>,
+    membership: HashMap<usize, Option<BandId>>,
+    numeric: HashMap<BandId, Vec<(usize, f32)>>,
 }
 
 impl Panels {
@@ -39,13 +42,31 @@ impl Panels {
         if groups.is_empty() {
             return result;
         }
-        let numeric: HashSet<_> = lines
-            .iter()
-            .flat_map(|l| l.glyphs.iter().zip(&l.values))
-            .filter(|(g, v)| g.digit.is_some() || sign(standard(g.raw)) || v.is_some_and(sign))
-            .map(|(g, _)| g.index)
-            .collect();
-        for group in groups {
+        let mut numeric = HashMap::new();
+        for line in lines {
+            for (g, v) in line.glyphs.iter().zip(&line.values) {
+                if g.digit.is_some() || sign(standard(g.raw)) || v.is_some_and(sign) {
+                    numeric.insert(g.index, g.bbox.cx());
+                }
+            }
+            // A label and numeric columns can share one outer frame.
+            // A hyphen between words in the label cannot complete a
+            // number on the far side of either word.
+            let letter = |g: &Glyph| g.digit.is_none() && g.raw.is_alphabetic();
+            for run in line.glyphs.windows(5) {
+                let [a, b, m, c, d] = run else { continue };
+                if m.raw == '-'
+                    && [a, b, c, d].into_iter().all(letter)
+                    && a.adjacent(b)
+                    && c.adjacent(d)
+                    && (b.bbox.right() - m.bbox.x).abs() < m.em
+                    && (c.bbox.x - m.bbox.right()).abs() < m.em
+                {
+                    numeric.remove(&m.index);
+                }
+            }
+        }
+        for (table, group) in groups.into_iter().enumerate() {
             for band in group {
                 if band.ink.is_none() {
                     continue;
@@ -57,7 +78,7 @@ impl Panels {
                     r as f32 / image.sx,
                     b as f32 / image.sy,
                 );
-                let id = result.numeric.len();
+                let id = (table, band.row, band.col);
                 let mut values = Vec::new();
                 for index in unclaimed(centers, area, &[]) {
                     result
@@ -65,11 +86,11 @@ impl Panels {
                         .entry(index)
                         .and_modify(|m| *m = None)
                         .or_insert(Some(id));
-                    if numeric.contains(&index) {
-                        values.push(index);
+                    if let Some(&x) = numeric.get(&index) {
+                        values.push((index, x));
                     }
                 }
-                result.numeric.push(values);
+                result.numeric.insert(id, values);
             }
         }
         result
@@ -85,6 +106,50 @@ impl Panels {
         cell.indices
             .iter()
             .all(|i| self.membership.get(i) == Some(&Some(band)))
-            && self.numeric[band].iter().any(|i| !cell.indices.contains(i))
+            && self.numeric[&band].iter().any(|&(i, x)| {
+                // A recurring gutter has supporting baselines on both
+                // sides. A single accidental gap supplies no such evidence.
+                !(cell.indices.contains(&i)
+                    || cell.left.method == "gutter" && x < cell.left.x
+                    || cell.right.method == "gutter" && x >= cell.right.x)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_frame_may_enclose_a_second_column_or_a_split_amount() {
+        let id = (0, 0, 0);
+        let mut bands = Panels {
+            membership: HashMap::from([(1, Some(id)), (2, Some(id))]),
+            numeric: HashMap::from([(id, vec![(1, 10.), (2, 50.)])]),
+        };
+        let edge = Edge {
+            x: 30.,
+            method: "gap",
+            support: 1,
+        };
+        let mut cell = Evidence {
+            bounds: Rect::from_edges(0., 0., 30., 10.),
+            indices: vec![1],
+            sign_indices: vec![],
+            ownership: "unsigned",
+            left: edge,
+            right: edge,
+            top: edge,
+            bottom: edge,
+        };
+        assert!(bands.incomplete(&cell));
+        cell.right = Edge {
+            method: "gutter",
+            support: 2,
+            ..edge
+        };
+        assert!(!bands.incomplete(&cell));
+        bands.numeric.get_mut(&id).unwrap().push((3, 20.));
+        assert!(bands.incomplete(&cell));
     }
 }
