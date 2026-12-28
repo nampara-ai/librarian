@@ -5,6 +5,7 @@ This module has no dependency on a corpus, answer key, or accounting identities.
 """
 
 import re
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
@@ -146,6 +147,7 @@ class Row:
     label: list
     values: list
     em: float
+    bounded: bool = False
 
 
 def tail(words, index):
@@ -249,7 +251,47 @@ def bands(rows, ls):
         yield current
 
 
-def clusters(rows):
+def partition(row, words, rails, anchors):
+    """Assign separate signs and blanks by full PRINTED cell before lexing.
+
+    Require evidence at the row's own height for every intervening rule.
+    The anchor locations come from the repeated body grid. A mark on an
+    edge and an unsigned digit in the next cell must never fuse.
+    """
+    active = rulings.cuts([x for x, a, b in rails if a < row.y < b], 0.1 * row.em)
+    edges = rulings.cells(active, anchors)
+    if not edges:
+        return None
+    fields = [[] for _ in anchors]
+    stub = []
+    for w in words:
+        pos = bisect_right(edges, w.x) - 1
+        if pos < 0:
+            if w.r > edges[0]:
+                return None
+            stub.append(w)
+            continue
+        if pos >= len(fields) or w.left < edges[pos] or w.r > edges[pos + 1]:
+            return None
+        fields[pos].append(w)
+    if not any(any(c.isalpha() for c in w.t) for w in stub):
+        return None
+    out = []
+    for field in fields:
+        if not field:
+            out.append(None)
+            continue
+        if sum(any(c.isdigit() for c in w.t) for w in field) > 1:
+            return None
+        raw = "".join(w.t for w in field)
+        pair = parse(raw)
+        if pair is None:
+            return None
+        out.append(Entry(field, *pair))
+    return Row(row.index, row.y, stub, [v for v in out if v], row.em, True), out
+
+
+def clusters(rows, ls, rails):
     # Seed from a repeated width. Include incomplete rows only when each
     # individual entry agrees with exactly one distinct aligned location.
     sizes = Counter(len(r.values) for r in rows if len(r.values) >= 2)
@@ -281,6 +323,14 @@ def clusters(rows):
         limit = min(pitch * 0.36, em * 1.25)
         chosen = []
         for row in rows:
+            if rails and any(
+                w.t.translate(NEG) in ("(", ")", "-", "+", "$", "£", "¥", "€", "₹")
+                for w in ls[row.index]
+            ):
+                bracketed = partition(row, ls[row.index], rails, anchors)
+                if bracketed:
+                    chosen.append(bracketed)
+                    continue
             slots = [None] * width
             if (
                 len(row.values) > width
@@ -520,7 +570,7 @@ def schedule(page, ls, cluster, lower):
         for j, v in enumerate(slots):
             if v and v.amount is not None and v.tokens[-1].t.translate(NEG).endswith(("-", "+")):
                 unusual_signs.append(ids(v.tokens))
-            if not v or len(v.tokens) < 2:
+            if not v or row.bounded or len(v.tokens) < 2:
                 continue
             if (
                 any(
@@ -534,6 +584,16 @@ def schedule(page, ls, cluster, lower):
                 or (j + 1 < len(xs) and v.tokens[-1].x >= (xs[j] + xs[j + 1]) / 2)
             ):
                 held.append(ids(v.tokens))
+                # The previous token may be the true owner of a suffix.
+                # Suspend that amount too if the mark abuts it.
+                if (
+                    j
+                    and slots[j - 1]
+                    and v.tokens[0].t.translate(NEG) in ("-", "+")
+                    and v.left - slots[j - 1].r < em
+                ):
+                    held.append(ids(slots[j - 1].tokens))
+                    slots[j - 1] = None
                 slots[j] = None
         data.append(
             dict(
@@ -541,6 +601,7 @@ def schedule(page, ls, cluster, lower):
                 ordinal_word_ids=ordinal,
                 prefix=text([w for w in extra + row.label if w.i in ordinal]),
                 joined_stub=bool(extra),
+                bounded=row.bounded,
                 label_word_ids=ids(label),
                 values=[v.amount if v else None for v in slots],
                 formats=[v.style if v else None for v in slots],
@@ -566,6 +627,15 @@ def schedule(page, ls, cluster, lower):
         positions=xs,
         header_page=page["number"],
         review=["experimental"]
+        + (
+            ["ambiguous_sign"]
+            if any(
+                page["words"][i]["text"].strip().translate(NEG) in ("-", "+", "(", ")")
+                for group in held
+                for i in group
+            )
+            else []
+        )
         + (["unassigned_operand"] if held else [])
         + (["trailing_sign"] if unusual_signs else []),
     )
@@ -582,8 +652,9 @@ def extract(page):
     candidates = [r for i, line in enumerate(ls) if (r := tail(line, i))]
     tables = []
     lower = -1
+    rails = rulings.rail_index(page)
     for band in bands(candidates, ls):
-        for cluster in clusters(band):
+        for cluster in clusters(band, ls, rails):
             tables.append(schedule(page, ls, cluster, lower))
         lower = band[-1].y + 0.5 * band[-1].em
     return tables, None
