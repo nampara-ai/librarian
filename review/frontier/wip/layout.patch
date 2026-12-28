@@ -29,6 +29,68 @@ index f6e19a7..553f129 100644
          }
          (false, false) => {
              "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+diff --git a/crates/librarian-core/examples/page_runs.rs b/crates/librarian-core/examples/page_runs.rs
+new file mode 100644
+index 0000000..f37afed
+--- /dev/null
++++ b/crates/librarian-core/examples/page_runs.rs
+@@ -0,0 +1,56 @@
++//! Turn pages into the numbers that the network of `layout::sketch` works on,
++//! for training it. Reads the JSON lines of `tools/train/regions/fetch.py` or
++//! paths of layout files, and writes one record for each page.
++use librarian_core::layout::{DocumentInput, sketch};
++use std::io::{BufRead, Write};
++
++#[derive(serde::Deserialize)]
++struct Page {
++    name: String,
++    page: Inner,
++}
++
++#[derive(serde::Deserialize)]
++struct Inner {
++    input: DocumentInput,
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    for line in std::io::stdin().lock().lines() {
++        let line = line?;
++        let (name, input) = if line.starts_with('{') {
++            let page: Page = serde_json::from_str(&line)?;
++            (page.name, page.page.input)
++        } else {
++            let input =
++                serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(&line)?))?;
++            (line, input)
++        };
++        for (at, runs) in sketch::looks(&input).into_iter().enumerate() {
++            let name = format!("{name}#{at}");
++            let mut record: Vec<u8> = Vec::new();
++            record.extend((name.len() as u32).to_le_bytes());
++            record.extend(name.as_bytes());
++            record.extend((runs.len() as u32).to_le_bytes());
++            let mut reals = vec![runs.width, runs.height];
++            let edges = |b: &librarian_core::layout::Rect| [b.x, b.y, b.right(), b.bottom()];
++            reals.extend(runs.boxes.iter().flat_map(edges));
++            reals.extend(&runs.sizes);
++            reals.extend(&runs.traits);
++            record.extend(reals.iter().flat_map(|v| v.to_le_bytes()));
++            let shapes = runs.shapes.iter().flatten().copied();
++            let wholes = runs
++                .fonts
++                .iter()
++                .copied()
++                .chain(shapes)
++                .chain(runs.near.iter().copied());
++            record.extend(wholes.flat_map(u32::to_le_bytes));
++            record.extend(&runs.drawn);
++            out.write_all(&(record.len() as u32).to_le_bytes())?;
++            out.write_all(&record)?;
++        }
++    }
++    Ok(())
++}
 diff --git a/crates/librarian-core/examples/relayout.rs b/crates/librarian-core/examples/relayout.rs
 index b8baa17..f9d25d3 100644
 --- a/crates/librarian-core/examples/relayout.rs
@@ -49,10 +111,10 @@ index b8baa17..f9d25d3 100644
              output.join(format!("{stem}.md")),
              layout::markdown(&document, options),
 diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
-index bf013be..a776f63 100644
+index bf013be..4d4d356 100644
 --- a/crates/librarian-core/src/layout.rs
 +++ b/crates/librarian-core/src/layout.rs
-@@ -19,6 +19,7 @@ mod lattice;
+@@ -19,9 +19,11 @@ mod lattice;
  mod marks;
  mod numbering;
  mod outline;
@@ -60,7 +122,11 @@ index bf013be..a776f63 100644
  mod reconstruct;
  mod regions;
  pub(crate) mod render;
-@@ -41,6 +42,7 @@ pub use render::{
++pub mod sketch;
+ pub mod tables;
+ #[cfg(test)]
+ mod tests;
+@@ -41,6 +43,7 @@ pub use render::{
      CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
      markdown_with_sources,
  };
@@ -68,7 +134,7 @@ index bf013be..a776f63 100644
  
  pub(crate) use text::ends_with_break_hyphen;
  
-@@ -222,6 +224,21 @@ pub enum RegionKind {
+@@ -222,6 +225,21 @@ pub enum RegionKind {
      CheckboxUnselected,
      Form,
      KeyValueRegion,
@@ -90,7 +156,7 @@ index bf013be..a776f63 100644
  }
  
  #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-@@ -253,10 +270,22 @@ pub struct ModelRegion {
+@@ -253,10 +271,22 @@ pub struct ModelRegion {
      pub kind: RegionKind,
      pub bbox: Rect,
      pub score: f32,
@@ -189,10 +255,10 @@ index 5d2da7a..60243c9 100644
              | RegionKind::KeyValueRegion
 diff --git a/crates/librarian-core/src/layout/panes.rs b/crates/librarian-core/src/layout/panes.rs
 new file mode 100644
-index 0000000..e633aff
+index 0000000..9484ed8
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/panes.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,487 @@
 +//! A page divided by the regions of the page layout model. Every word belongs
 +//! to one region or to none, and a line of text is never cut by the edge of a
 +//! region. Words that no region holds keep the measured segmentation.
@@ -222,12 +288,18 @@ index 0000000..e633aff
 +/// parts of it side by side. The parts divide the block if there are several of
 +/// them, they fill at least half of it and the model is about as sure of them.
 +/// Otherwise the block stands and the parts do not.
++///
++/// A text that takes up most of the page is the page itself: the model says so
++/// of pages that it cannot read. The measured segmentation divides them.
 +fn settled(page: &PageInput) -> Vec<&ModelRegion> {
++    const PAGE: f32 = 0.6;
++    let sheet = page.width * page.height;
 +    let regions: Vec<&ModelRegion> = page
 +        .regions
 +        .iter()
 +        .flatten()
 +        .filter(|region| region.order.is_some() && !region.tabular() && region.bbox.finite())
++        .filter(|region| region.kind != RegionKind::Text || region.bbox.area() < PAGE * sheet)
 +        .collect();
 +    let within = |inner: &ModelRegion, outer: &ModelRegion| {
 +        !inner.kind.pictorial()
@@ -252,6 +324,41 @@ index 0000000..e633aff
 +        .collect()
 +}
 +
++fn titular(kind: RegionKind) -> bool {
++    matches!(kind, RegionKind::Title | RegionKind::SectionHeader)
++}
++
++/// The smallest region of text around a block.
++fn around<'a>(page: &'a PageInput, element: &Element) -> Option<&'a ModelRegion> {
++    settled(page)
++        .into_iter()
++        .filter(|region| !region.kind.pictorial())
++        .filter(|region| region.bbox.contains_center(&element.bbox))
++        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))
++}
++
++/// How the model rates a place as a title against its best other reading of it.
++fn seen_as_title(region: &ModelRegion) -> f32 {
++    let best = |wanted: bool| {
++        let rivals = region.also.iter().map(|rival| (rival.kind, rival.score));
++        std::iter::once((region.kind, region.score))
++            .chain(rivals)
++            // The margin is a place. It does not say what stands there.
++            .filter(|(kind, _)| *kind != RegionKind::Aside && titular(*kind) == wanted)
++            .map(|(_, score)| score)
++            .fold(0.01, f32::max)
++    };
++    best(true) / best(false)
++}
++
++/// Whether the model says of a page header that it may also be a title.
++pub(super) fn titled(page: &PageInput, element: &Element) -> bool {
++    const MAYBE: f32 = 0.2;
++    around(page, element).is_some_and(|region| {
++        region.kind == RegionKind::PageHeader && seen_as_title(region) > MAYBE
++    })
++}
++
 +/// Whether a block is a heading. The model weighs how the place looks against
 +/// its other readings of it, the judge how the type of the file is set. Both
 +/// speak in odds, and the second is discounted because it sees much of what the
@@ -261,24 +368,11 @@ index 0000000..e633aff
 +    const USUAL: f32 = 0.12;
 +    const FIGURES: f32 = 0.05;
 +    const DISCOUNT: f32 = 0.7;
-+    let title = |kind| matches!(kind, RegionKind::Title | RegionKind::SectionHeader);
-+    let region = settled(page)
-+        .into_iter()
-+        .filter(|region| !region.kind.pictorial())
-+        .filter(|region| region.bbox.contains_center(&element.bbox))
-+        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))?;
++    let region = around(page, element)?;
 +    if region.kind != RegionKind::Title && caption_like(&element.text) {
 +        return Some(false);
 +    }
-+    let best = |wanted: bool| {
-+        let rivals = region.also.iter().map(|rival| (rival.kind, rival.score));
-+        std::iter::once((region.kind, region.score))
-+            .chain(rivals)
-+            .filter(|(kind, _)| title(*kind) == wanted)
-+            .map(|(_, score)| score)
-+            .fold(0.01, f32::max)
-+    };
-+    let mut seen = best(true) / best(false);
++    let mut seen = seen_as_title(region);
 +    // The model calls every line at a figure a caption. The type decides
 +    // whether a line above it, without a number, is its title.
 +    if region.kind == RegionKind::Caption && leads_figure(page, &element.bbox) {
@@ -479,9 +573,81 @@ index 0000000..e633aff
 +            }
 +        })
 +        .collect();
-+    let mut placed: Vec<(u32, Node)> = keys.into_iter().zip(nodes).collect();
-+    placed.sort_by_key(|(key, _)| *key);
-+    placed.into_iter().map(|(_, node)| node).collect()
++    let beside: Vec<bool> = nodes
++        .iter()
++        .map(|node| match node {
++            Node::Pane(at, _) => {
++                panes[*at].kind == RegionKind::Aside && panes[*at].role(ctx).is_none()
++            }
++            _ => false,
++        })
++        .collect();
++    let mut nodes: Vec<Option<Node>> = nodes.into_iter().map(Some).collect();
++    downward(&boxes, &keys, &beside)
++        .into_iter()
++        .filter_map(|at| nodes[at].take())
++        .collect()
++}
++
++/// The reading order by the ranks of the parts, except that a column is read
++/// downwards and a note in the margin is read just before the text beside it.
++fn downward(boxes: &[Rect], keys: &[u32], beside: &[bool]) -> Vec<usize> {
++    let count = boxes.len();
++    let column = |a: &Rect, b: &Rect| a.overlap_x(b) > 0.8 * a.w.min(b.w);
++    let over = |a: &Rect, b: &Rect| a.cy() < b.cy() && a.overlap_y(b) < 0.2 * a.h.min(b.h);
++    // What is read after a part, and how many parts it waits for itself.
++    let mut then: Vec<Vec<usize>> = vec![Vec::new(); count];
++    let mut waits: Vec<usize> = vec![0; count];
++    let mut link = |first: usize, second: usize| {
++        then[first].push(second);
++        waits[second] += 1;
++    };
++    for first in 0..count {
++        for second in 0..count {
++            let (a, b) = (&boxes[first], &boxes[second]);
++            if column(a, b) && over(a, b) {
++                link(first, second);
++            }
++        }
++    }
++    let mut keys = keys.to_vec();
++    for at in (0..count).filter(|&at| beside[at]) {
++        let note = boxes[at];
++        let gap = |other: usize| {
++            let near = &boxes[other];
++            (near.x - note.right()).max(note.x - near.right())
++        };
++        let Some(text) = (0..count)
++            .filter(|&other| !beside[other] && gap(other) >= 0.0)
++            .filter(|&other| {
++                let spot = note.y + 0.5 * note.h.min(boxes[other].h);
++                boxes[other].y <= spot && spot <= boxes[other].bottom()
++            })
++            .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
++        else {
++            continue;
++        };
++        for other in 0..count {
++            let above = column(&boxes[other], &boxes[text]) && over(&boxes[other], &note);
++            if other != at && other != text && above {
++                link(other, at);
++            }
++        }
++        link(at, text);
++        keys[at] = keys[text];
++    }
++    let mut left: Vec<usize> = (0..count).collect();
++    left.sort_by_key(|&at| keys[at]);
++    let mut order = Vec::with_capacity(count);
++    while !left.is_empty() {
++        let ready = left.iter().position(|&at| waits[at] == 0).unwrap_or(0);
++        let next = left.remove(ready);
++        for &later in &then[next] {
++            waits[later] = waits[later].saturating_sub(1);
++        }
++        order.push(next);
++    }
++    order
 +}
 +
 +fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
@@ -565,6 +731,15 @@ index 0000000..e633aff
 +                _ => parts.push((draft, typed)),
 +            }
 +        }
++        // A numbered line in the margin is the heading of the clause beside it.
++        if self.kind == RegionKind::Aside && role.is_none() && parts.len() == 1 {
++            let words = self.words.iter().min().map(|&id| &ctx.word(id).text);
++            let numbered = |text: &String| text.starts_with(|c: char| c.is_ascii_digit());
++            if parts[0].1 == Role::ListItem && words.is_some_and(numbered) {
++                parts[0].0.role = Role::Heading;
++                return parts;
++            }
++        }
 +        for (part, typed) in &mut parts {
 +            part.role = role.unwrap_or(plain(*typed));
 +        }
@@ -572,7 +747,7 @@ index 0000000..e633aff
 +    }
 +}
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..8294b72 100644
+index a849f05..6653795 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
 @@ -20,6 +20,7 @@ const RULED: f32 = 0.1;
@@ -613,6 +788,15 @@ index a849f05..8294b72 100644
      route: Route,
  }
  
+@@ -425,7 +442,7 @@ fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
+     captions
+ }
+ 
+-fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
++pub(super) fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
+     let layer = page.has_hidden_ocr_layer();
+     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
+     move |w| {
 @@ -838,12 +855,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
              continue;
          }
@@ -799,7 +983,7 @@ index a849f05..8294b72 100644
          let start = elements.len();
          for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
              e.id = format!("p{}-e{index}", page.number);
-@@ -2129,9 +2196,41 @@ pub fn observe(
+@@ -2129,9 +2196,62 @@ pub fn observe(
              .then_some(i)
          })
          .collect();
@@ -807,7 +991,28 @@ index a849f05..8294b72 100644
 +    // The judge knows a block by the role its type suggests, not by the one the
 +    // layout model gave it.
 +    let given: Vec<Role> = elements.iter().map(|e| e.role).collect();
-+    for element in elements.iter_mut().filter(|e| !e.role.furniture()) {
++    let letters = |element: &Element| -> String {
++        let letters = element.text.chars().filter(|c| c.is_alphabetic());
++        letters.flat_map(char::to_lowercase).collect()
++    };
++    let mut running: HashMap<String, usize> = HashMap::new();
++    for element in elements.iter().filter(|e| e.role == Role::Header) {
++        *running.entry(letters(element)).or_default() += 1;
++    }
++    for element in elements.iter_mut() {
++        if element.role.furniture() {
++            // The type of a page header that may be a title is weighed as well,
++            // unless the line runs on over the pages.
++            let mut pages = reading.iter().filter(|page| page.number == element.page);
++            if element.role == Role::Header
++                && element.evidence == Evidence::Model
++                && running[&letters(element)] == 1
++                && pages.any(|page| super::panes::titled(page, element))
++            {
++                element.role = Role::Paragraph;
++            }
++            continue;
++        }
 +        let word = element.words.first().map(|&word| (element.page, word));
 +        if let Some(role) = word.and_then(|word| typeset.get(&word)) {
 +            element.role = *role;
@@ -823,7 +1028,7 @@ index a849f05..8294b72 100644
 +        if element.evidence == Evidence::Model
 +            && matches!(
 +                element.role,
-+                Role::Paragraph | Role::Heading | Role::Caption
++                Role::Paragraph | Role::Heading | Role::Caption | Role::Header
 +            )
 +            && let Some(page) = reading.iter().find(|page| page.number == element.page)
 +            && let Some(heads) = super::panes::heads(page, element, super::judge::heading(&traits))
@@ -842,7 +1047,7 @@ index a849f05..8294b72 100644
          if guided.contains(&element.page)
              || (element.origin == Origin::Ocr
                  && (supported.contains(&index) || retain_ocr_role(element, body)))
-@@ -2375,6 +2474,18 @@ pub fn observe(
+@@ -2375,6 +2495,18 @@ pub fn observe(
  
      for (order, e) in elements.iter_mut().enumerate() {
          e.order = order as u32;
@@ -862,7 +1067,7 @@ index a849f05..8294b72 100644
      let mut roles = BTreeMap::new();
      for e in &elements {
 diff --git a/crates/librarian-core/src/layout/regions.rs b/crates/librarian-core/src/layout/regions.rs
-index a0e6a90..8c26cb1 100644
+index a0e6a90..b0e1e8e 100644
 --- a/crates/librarian-core/src/layout/regions.rs
 +++ b/crates/librarian-core/src/layout/regions.rs
 @@ -12,6 +12,8 @@ pub(crate) enum Node {
@@ -883,11 +1088,1185 @@ index a0e6a90..8c26cb1 100644
          }
      }
  }
+@@ -359,7 +361,7 @@ impl Segmenter<'_, '_> {
+             return;
+         }
+         if entries.len() < 2 || depth > 24 {
+-            self.leaf(entries);
++            self.leaf(entries, depth);
+             return;
+         }
+         let mut sizes: Vec<f32> = entries
+@@ -552,7 +554,7 @@ impl Segmenter<'_, '_> {
+                 }
+             }
+         }
+-        self.leaf(entries);
++        self.leaf(entries, depth);
+     }
+ 
+     // A wide label can close a body gutter. Match word starts, not gutter midpoints.
+@@ -732,8 +734,21 @@ impl Segmenter<'_, '_> {
+     }
+ 
+     /// One column: text and atoms in top-to-bottom order.
+-    fn leaf(&mut self, entries: Vec<Entry>) {
++    fn leaf(&mut self, entries: Vec<Entry>, depth: usize) {
+         let rows = self.rows(&entries, None);
++        if depth <= 24
++            && let Some((band, cut)) = self.parted(&entries, &rows)
++        {
++            let (before, after) = outside(&entries, &rows, *band.start(), *band.end());
++            let members = rows[band].iter().flat_map(|row| &row.members);
++            let (left, right) = members
++                .map(|&i| entries[i])
++                .partition(|entry| entry.bbox.cx() <= cut);
++            for part in [before, left, right, after] {
++                self.split(part, depth + 1);
++            }
++            return;
++        }
+         let mut pending: Vec<u32> = Vec::new();
+         for row in rows {
+             let mut atoms: Vec<(f32, usize)> = Vec::new();
+@@ -764,6 +779,52 @@ impl Segmenter<'_, '_> {
+         }
+     }
+ 
++    /// Lines of one row that a picture or another block separates belong to
++    /// different columns, however little white it leaves beside them. Gives the
++    /// rows in which nothing crosses the middle of the block, and that middle.
++    fn parted(
++        &self,
++        entries: &[Entry],
++        rows: &[Row],
++    ) -> Option<(std::ops::RangeInclusive<usize>, f32)> {
++        let words = |row: &Row| -> Vec<Rect> {
++            let members = row.members.iter().map(|&i| &entries[i]);
++            let words = members.filter(|entry| matches!(entry.item, Item::Word(_)));
++            words.map(|entry| entry.bbox).collect()
++        };
++        let lines: Vec<Vec<Rect>> = rows.iter().map(words).collect();
++        let open = |line: &[Rect], cut: f32| {
++            let near = |word: &Rect| (word.x - cut).max(cut - word.right());
++            line.iter().all(|word| near(word) > 0.35 * word.h)
++        };
++        let blocks = entries.iter().filter(|e| matches!(e.item, Item::Atom(_)));
++        let bands = blocks.filter_map(|block| {
++            let block = &block.bbox;
++            let cut = block.cx();
++            let between = |at: &usize| {
++                let middle = (rows[*at].top + rows[*at].bottom) / 2.0;
++                let line = &lines[*at];
++                middle >= block.y
++                    && middle <= block.bottom()
++                    && line.iter().any(|word| word.right() <= block.x + 1.0)
++                    && line.iter().any(|word| word.x >= block.right() - 1.0)
++                    && open(line, cut)
++            };
++            // One line can run on beside a small sign that is set in it.
++            let parted: Vec<usize> = (0..rows.len()).filter(between).collect();
++            let (&first, &last) = (parted.first()?, parted.last()?);
++            if parted.len() < 2 || !lines[first..=last].iter().all(|line| open(line, cut)) {
++                return None;
++            }
++            let above = lines[..first].iter().rev();
++            let first = first - above.take_while(|line| open(line, cut)).count();
++            let below = lines[last + 1..].iter();
++            let last = last + below.take_while(|line| open(line, cut)).count();
++            Some((first..=last, cut))
++        });
++        bands.max_by_key(|(band, _)| band.end() - band.start())
++    }
++
+     fn bulleted(&self, strip: &[Entry], beside: &[Entry]) -> bool {
+         let mut signs = strip.iter().map(|entry| match entry.item {
+             Item::Word(id) => Some(self.ctx.word(id).text.as_str()),
+diff --git a/crates/librarian-core/src/layout/sketch.rs b/crates/librarian-core/src/layout/sketch.rs
+new file mode 100644
+index 0000000..2984b17
+--- /dev/null
++++ b/crates/librarian-core/src/layout/sketch.rs
+@@ -0,0 +1,26 @@
++//! The layout of a page read from its words, type and drawn lines, without a
++//! picture of it. A small network looks at runs of words and says what region
++//! each belongs to and which runs share one.
++pub mod runs;
++
++use super::DocumentInput;
++use super::text::{Ctx, DocStats};
++use runs::Runs;
++
++/// The runs of every page of a document, as the network sees them.
++pub fn looks(input: &DocumentInput) -> Vec<Runs> {
++    let stats = DocStats::measure(input.pages.iter());
++    let pages = input.pages.iter().map(|page| {
++        let ctx = Ctx {
++            page,
++            fonts: &input.fonts,
++            stats: &stats,
++        };
++        let flows = super::reconstruct::in_flow(page);
++        let words: Vec<u32> = (0..page.words.len() as u32)
++            .filter(|&id| flows(&page.words[id as usize]))
++            .collect();
++        Runs::of(&ctx, &words)
++    });
++    pages.collect()
++}
+diff --git a/crates/librarian-core/src/layout/sketch/decode.rs b/crates/librarian-core/src/layout/sketch/decode.rs
+new file mode 100644
+index 0000000..bd962bb
+--- /dev/null
++++ b/crates/librarian-core/src/layout/sketch/decode.rs
+@@ -0,0 +1,94 @@
++//! Regions from what the network says: runs that belong together, with the
++//! kind that most of them have.
++use super::super::geom::union_all;
++use super::super::{ModelRegion, Rect, RegionKind, Rival};
++use super::net::{ASKED, KINDS, Said};
++use super::runs::{NOBODY, Runs, SLOTS};
++
++/// Another reading of a place counts from this share on.
++const HEARD: f32 = 0.02;
++
++fn root(parent: &mut [usize], mut at: usize) -> usize {
++    while parent[at] != at {
++        parent[at] = parent[parent[at]];
++        at = parent[at];
++    }
++    at
++}
++
++fn best(kinds: &[f32; KINDS.len()]) -> usize {
++    (0..KINDS.len()).fold(0, |a, b| if kinds[b] > kinds[a] { b } else { a })
++}
++
++/// The regions of a page in the order in which the file writes them. `drawn`
++/// are the pictures that the parser found; they take in the words drawn there.
++pub fn regions(runs: &Runs, said: &Said, drawn: &[Rect]) -> Vec<ModelRegion> {
++    let count = runs.len();
++    let guess: Vec<usize> = said.kinds.iter().map(best).collect();
++    let mut parent: Vec<usize> = (0..count).collect();
++    for at in 0..count {
++        for (k, slot) in ASKED.iter().enumerate() {
++            let other = runs.near[at * SLOTS + slot];
++            if other == NOBODY || said.pairs[at][k] <= 0.5 {
++                continue;
++            }
++            let other = other as usize;
++            if (guess[at] == 0) == (guess[other] == 0) {
++                let (a, b) = (root(&mut parent, at), root(&mut parent, other));
++                parent[a.max(b)] = a.min(b);
++            }
++        }
++    }
++    let mut groups: Vec<Vec<usize>> = vec![Vec::new(); count];
++    for at in 0..count {
++        let first = root(&mut parent, at);
++        groups[first].push(at);
++    }
++    let mut found: Vec<ModelRegion> = Vec::new();
++    for group in groups.iter().filter(|group| !group.is_empty()) {
++        let mut mean = [0.0f32; KINDS.len()];
++        for &at in group {
++            for (sum, share) in mean.iter_mut().zip(&said.kinds[at]) {
++                *sum += share / group.len() as f32;
++            }
++        }
++        let top = best(&mean);
++        let Some(kind) = KINDS[top] else { continue };
++        let mut also: Vec<Rival> = (0..KINDS.len())
++            .filter(|&k| k != top && mean[k] >= HEARD)
++            .filter_map(|k| Some(Rival { kind: KINDS[k]?, score: mean[k] }))
++            .collect();
++        also.sort_by(|a, b| b.score.total_cmp(&a.score));
++        found.push(ModelRegion {
++            kind,
++            bbox: union_all(group.iter().map(|&at| runs.boxes[at])),
++            score: mean[top],
++            order: None,
++            also,
++            table: None,
++        });
++    }
++    for picture in drawn {
++        let mut whole = *picture;
++        found.retain(|region| {
++            let inside = region.kind == RegionKind::Picture
++                && region.bbox.intersection_area(picture) > 0.5 * region.bbox.area();
++            if inside {
++                whole = union_all([whole, region.bbox]);
++            }
++            !inside
++        });
++        found.push(ModelRegion {
++            kind: RegionKind::Picture,
++            bbox: whole,
++            score: 0.6,
++            order: None,
++            also: Vec::new(),
++            table: None,
++        });
++    }
++    for (order, region) in found.iter_mut().enumerate() {
++        region.order = Some(order as u32);
++    }
++    found
++}
+diff --git a/crates/librarian-core/src/layout/sketch/net.rs b/crates/librarian-core/src/layout/sketch/net.rs
+new file mode 100644
+index 0000000..f81c03a
+--- /dev/null
++++ b/crates/librarian-core/src/layout/sketch/net.rs
+@@ -0,0 +1,442 @@
++//! The network that reads the layout, run on the processor without an engine.
++//! `tools/train/regions/model.py` holds the same network for training.
++use super::super::RegionKind;
++use super::runs::{BELOW, NOBODY, RIGHT, Runs, SHAPES, SLANTED, SLOTS, TRAITS, WRITTEN};
++use ndarray::{Array2, ArrayView2, linalg::general_mat_mul};
++
++/// Neighbours of which the network says whether they share the region.
++pub const ASKED: [usize; 7] = [
++    RIGHT,
++    BELOW,
++    BELOW + 1,
++    BELOW + 2,
++    SLANTED + 2,
++    SLANTED + 3,
++    WRITTEN + 1,
++];
++/// What a run can belong to; nothing comes first.
++pub const KINDS: [Option<RegionKind>; 12] = [
++    None,
++    Some(RegionKind::Caption),
++    Some(RegionKind::Footnote),
++    Some(RegionKind::Formula),
++    Some(RegionKind::ListItem),
++    Some(RegionKind::PageFooter),
++    Some(RegionKind::PageHeader),
++    Some(RegionKind::Picture),
++    Some(RegionKind::SectionHeader),
++    Some(RegionKind::Table),
++    Some(RegionKind::Text),
++    Some(RegionKind::Title),
++];
++const BOND: usize = 22;
++/// Numbers of one attention head. A fixed count lets the compiler unroll the
++/// loops that run most often.
++const HEAD: usize = 16;
++
++struct Linear {
++    weight: Array2<f32>,
++    bias: Vec<f32>,
++}
++
++impl Linear {
++    fn on(&self, input: ArrayView2<f32>) -> Array2<f32> {
++        let mut out = Array2::zeros((input.nrows(), self.bias.len()));
++        general_mat_mul(1.0, &input, &self.weight, 0.0, &mut out);
++        for row in rows(&mut out) {
++            add(row, &self.bias, 1.0);
++        }
++        out
++    }
++}
++
++/// The rows of a table that lies in memory row by row, as all of these do.
++fn rows(table: &mut Array2<f32>) -> std::slice::ChunksExactMut<'_, f32> {
++    let width = table.ncols().max(1);
++    let all = table.as_slice_mut().unwrap_or_default();
++    all.chunks_exact_mut(width)
++}
++
++fn flat(table: &Array2<f32>) -> &[f32] {
++    table.as_slice().unwrap_or_default()
++}
++
++struct Norm {
++    scale: Vec<f32>,
++    shift: Vec<f32>,
++}
++
++impl Norm {
++    fn on(&self, input: &Array2<f32>) -> Array2<f32> {
++        let mut out = input.clone();
++        let width = self.scale.len() as f32;
++        for row in rows(&mut out) {
++            let mut sums = [0.0f32; 8];
++            for group in row.as_chunks::<8>().0 {
++                for (sum, v) in sums.iter_mut().zip(group) {
++                    *sum += v;
++                }
++            }
++            let mean = sums.iter().sum::<f32>() / width;
++            let mut squares = [0.0f32; 8];
++            for group in row.as_chunks_mut::<8>().0 {
++                for (sum, v) in squares.iter_mut().zip(group) {
++                    *v -= mean;
++                    *sum += *v * *v;
++                }
++            }
++            let by = 1.0 / (squares.iter().sum::<f32>() / width + 1e-5).sqrt();
++            for ((value, scale), shift) in row.iter_mut().zip(&self.scale).zip(&self.shift) {
++                *value = *value * by * scale + shift;
++            }
++        }
++        out
++    }
++}
++
++struct Layer {
++    before: Norm,
++    ask: Linear,
++    lean: Linear,
++    answer: Linear,
++    between: Norm,
++    up: Linear,
++    down: Linear,
++}
++
++pub struct Net {
++    heads: usize,
++    shape: Array2<f32>,
++    enter: Linear,
++    enter2: Linear,
++    slot: Array2<f32>,
++    bond: Linear,
++    bond2: Linear,
++    layers: Vec<Layer>,
++    after: Norm,
++    kind: Linear,
++    here: Linear,
++    there: Linear,
++    link: Linear,
++    pair: Linear,
++}
++
++/// What the network says about the runs of a page, as probabilities.
++pub struct Said {
++    pub kinds: Vec<[f32; KINDS.len()]>,
++    /// For each run and each neighbour of `ASKED`.
++    pub pairs: Vec<[f32; ASKED.len()]>,
++}
++
++// The loops below work in lanes, which the compiler turns into vector
++// instructions; sums of floats in plain order cannot be.
++
++#[inline(always)]
++fn dot(a: &[f32; HEAD], b: &[f32; HEAD]) -> f32 {
++    let mut lanes = [0.0f32; 8];
++    for (a, b) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
++        for (lane, (a, b)) in lanes.iter_mut().zip(a.iter().zip(b)) {
++            *lane += a * b;
++        }
++    }
++    lanes.iter().sum()
++}
++
++#[inline(always)]
++fn add(to: &mut [f32], from: &[f32], share: f32) {
++    for (to, from) in to.iter_mut().zip(from) {
++        *to += share * from;
++    }
++}
++
++struct Source<'a>(&'a [u8]);
++
++impl Source<'_> {
++    fn count(&mut self) -> Option<usize> {
++        let (head, rest) = self.0.split_first_chunk::<4>()?;
++        self.0 = rest;
++        Some(u32::from_le_bytes(*head) as usize)
++    }
++
++    /// Half-precision numbers, written as sixteen bits each.
++    fn numbers(&mut self, count: usize) -> Option<Vec<f32>> {
++        let (head, rest) = self.0.split_at_checked(count.checked_mul(2)?)?;
++        self.0 = rest;
++        let numbers = head.as_chunks::<2>().0.iter();
++        Some(numbers.map(|b| half(u16::from_le_bytes(*b))).collect())
++    }
++
++    fn table(&mut self, rows: usize, cols: usize) -> Option<Array2<f32>> {
++        Array2::from_shape_vec((rows, cols), self.numbers(rows.checked_mul(cols)?)?).ok()
++    }
++
++    fn linear(&mut self, from: usize, to: usize) -> Option<Linear> {
++        Some(Linear {
++            weight: self.table(from, to)?,
++            bias: self.numbers(to)?,
++        })
++    }
++
++    fn norm(&mut self, width: usize) -> Option<Norm> {
++        Some(Norm {
++            scale: self.numbers(width)?,
++            shift: self.numbers(width)?,
++        })
++    }
++}
++
++fn half(bits: u16) -> f32 {
++    // Moved to the places of a 32-bit number, the exponent is 112 too small.
++    let value = f32::from_bits(u32::from(bits & 0x7fff) << 13) * f32::from_bits(0x7780_0000);
++    if bits & 0x8000 == 0 { value } else { -value }
++}
++
++fn relu(values: &mut Array2<f32>) {
++    for value in values.as_slice_mut().unwrap_or_default() {
++        *value = value.max(0.0);
++    }
++}
++
++fn far(distance: f32) -> f32 {
++    distance.signum() * distance.abs().ln_1p()
++}
++
++fn close(distance: f32) -> f32 {
++    (-(distance / 0.3) * (distance / 0.3)).exp()
++}
++
++fn near(runs: &Runs, at: usize, slot: usize) -> Option<usize> {
++    let other = runs.near[at * SLOTS + slot];
++    (other != NOBODY).then_some(other as usize)
++}
++
++/// Numbers that describe a neighbour as seen from the run.
++fn bond(runs: &Runs, at: usize, other: usize, drawn: u8) -> [f32; BOND] {
++    let (a, b) = (&runs.boxes[at], &runs.boxes[other]);
++    let (mine, theirs) = (runs.sizes[at], runs.sizes[other]);
++    let s = (mine + theirs) / 2.0;
++    let left = (b.x - a.x) / s;
++    let right = (b.right() - a.right()) / s;
++    let middle = (left + right) / 2.0;
++    let rise = ((b.y + b.bottom()) - (a.y + a.bottom())) / 2.0 / s;
++    let gap = (b.x - a.right()).max(a.x - b.right()) / s;
++    let drop = (b.y - a.bottom()).max(a.y - b.bottom()) / s;
++    let bold = |run: usize| runs.traits[run * TRAITS + 2];
++    let mut out = [0.0; BOND];
++    out[..16].copy_from_slice(&[
++        far(left),
++        far(right),
++        far(middle),
++        far(rise),
++        far(gap),
++        far(drop),
++        close(left),
++        close(right),
++        close(middle),
++        (-drop.max(0.0)).exp(),
++        a.overlap_x(b) / a.w.min(b.w).max(0.1),
++        a.overlap_y(b) / a.h.min(b.h).max(0.1),
++        (theirs / mine).ln().clamp(-2.0, 2.0),
++        f32::from(u8::from(runs.fonts[at] == runs.fonts[other])),
++        bold(other) - bold(at),
++        (b.w / a.w.max(0.1)).clamp(0.02, 50.0).ln() / 4.0,
++    ]);
++    for bit in 0..6 {
++        out[16 + bit] = f32::from((drawn >> bit) & 1);
++    }
++    out
++}
++
++impl Net {
++    pub fn read(bytes: &[u8]) -> Option<Self> {
++        let mut source = Source(bytes);
++        let (width, layers, heads) = (source.count()?, source.count()?, source.count()?);
++        let (shape, bond, pair) = (source.count()?, source.count()?, source.count()?);
++        if bond == 0 || width != heads * HEAD || layers > 32 {
++            return None;
++        }
++        let net = Self {
++            heads,
++            shape: source.table(SHAPES as usize, shape)?,
++            enter: source.linear(TRAITS + 3 * shape, width)?,
++            enter2: source.linear(width, width)?,
++            slot: source.table(SLOTS, bond)?,
++            bond: source.linear(BOND, bond)?,
++            bond2: source.linear(bond, bond)?,
++            layers: (0..layers)
++                .map(|_| {
++                    Some(Layer {
++                        before: source.norm(width)?,
++                        ask: source.linear(width, 3 * width)?,
++                        lean: source.linear(bond, heads)?,
++                        answer: source.linear(width + heads * bond, width)?,
++                        between: source.norm(width)?,
++                        up: source.linear(2 * width, 2 * width)?,
++                        down: source.linear(2 * width, width)?,
++                    })
++                })
++                .collect::<Option<_>>()?,
++            after: source.norm(width)?,
++            kind: source.linear(width, KINDS.len())?,
++            here: source.linear(width, pair)?,
++            there: source.linear(width, pair)?,
++            link: source.linear(bond, pair)?,
++            pair: source.linear(2 * pair, 1)?,
++        };
++        source.0.is_empty().then_some(net)
++    }
++
++    pub fn say(&self, runs: &Runs) -> Said {
++        let count = runs.len();
++        let links = self.links(runs);
++        let width = self.kind.weight.nrows();
++        let mut input = Array2::zeros((count, TRAITS + 3 * self.shape.ncols()));
++        for (at, row) in rows(&mut input).enumerate() {
++            let (traits, mut shapes) = row.split_at_mut(TRAITS);
++            traits.copy_from_slice(&runs.traits[at * TRAITS..(at + 1) * TRAITS]);
++            for shape in runs.shapes[at] {
++                let known = self.shape.row(shape as usize);
++                let (part, rest) = shapes.split_at_mut(known.len());
++                part.iter_mut().zip(known).for_each(|(to, from)| *to = *from);
++                shapes = rest;
++            }
++        }
++        let mut x = self.enter.on(input.view());
++        relu(&mut x);
++        let mut x = self.enter2.on(x.view());
++        for layer in &self.layers {
++            x += &layer.answer.on(self.look(layer, &x, runs, &links).view());
++            let own = layer.between.on(&x);
++            // Beside each run what the page is like on the whole.
++            let mut whole = vec![0.0; width];
++            for row in flat(&own).chunks_exact(width) {
++                add(&mut whole, row, 1.0 / count as f32);
++            }
++            let mut both = Array2::zeros((count, 2 * width));
++            for (row, own) in rows(&mut both).zip(flat(&own).chunks_exact(width)) {
++                row[..width].copy_from_slice(own);
++                row[width..].copy_from_slice(&whole);
++            }
++            let mut wide = layer.up.on(both.view());
++            relu(&mut wide);
++            x += &layer.down.on(wide.view());
++        }
++        let x = self.after.on(&x);
++        let kinds = self.kind.on(x.view());
++        let kinds = flat(&kinds).as_chunks::<{ KINDS.len() }>().0.iter();
++        Said {
++            kinds: kinds
++                .map(|row| {
++                    let top = row.iter().copied().fold(f32::MIN, f32::max);
++                    let odds = row.map(|v| (v - top).exp());
++                    let all: f32 = odds.iter().sum();
++                    odds.map(|v| v / all)
++                })
++                .collect(),
++            pairs: self.relate(&x, runs, &links),
++        }
++    }
++
++    fn links(&self, runs: &Runs) -> Array2<f32> {
++        let mut raw = Array2::zeros((runs.near.len(), BOND));
++        for (place, row) in rows(&mut raw).enumerate() {
++            let (at, slot) = (place / SLOTS, place % SLOTS);
++            if let Some(other) = near(runs, at, slot) {
++                row.copy_from_slice(&bond(runs, at, other, runs.drawn[place]));
++            }
++        }
++        let mut links = self.bond.on(raw.view());
++        let width = links.ncols();
++        for (place, row) in rows(&mut links).enumerate() {
++            let slot = place % SLOTS * width;
++            add(row, &flat(&self.slot)[slot..slot + width], 1.0);
++        }
++        relu(&mut links);
++        self.bond2.on(links.view())
++    }
++
++    /// One round of attention: what each run takes from its neighbours, and
++    /// how it stands to the neighbours it took it from.
++    fn look(
++        &self,
++        layer: &Layer,
++        x: &Array2<f32>,
++        runs: &Runs,
++        links: &Array2<f32>,
++    ) -> Array2<f32> {
++        let (count, width) = x.dim();
++        let (heads, bond) = (self.heads, links.ncols());
++        let asked = layer.ask.on(layer.before.on(x).view());
++        let lean = layer.lean.on(links.view());
++        let (lean, links) = (flat(&lean), flat(links));
++        // Of each run its question, its key and its value, one after the other.
++        let asked = flat(&asked).as_chunks::<HEAD>().0;
++        let part = |at: usize, which: usize| {
++            let from = (3 * at + which) * heads;
++            &asked[from..from + heads]
++        };
++        let scale = 1.0 / (HEAD as f32).sqrt();
++        let mut out = Array2::zeros((count, width + heads * bond));
++        for (at, row) in rows(&mut out).enumerate() {
++            let (seen, how) = row.split_at_mut(width);
++            let around: Vec<(usize, usize)> = (0..SLOTS)
++                .filter_map(|slot| Some((at * SLOTS + slot, near(runs, at, slot)?)))
++                .collect();
++            let questions = part(at, 0);
++            let seen = seen.as_chunks_mut::<HEAD>().0.iter_mut();
++            for (head, (seen, how)) in seen.zip(how.chunks_exact_mut(bond)).enumerate() {
++                let mut shares = [0.0f32; SLOTS];
++                // A silent entry of score zero lets a run look at nobody.
++                let mut top = 0.0f32;
++                for (share, (place, other)) in shares.iter_mut().zip(&around) {
++                    let score = dot(&questions[head], &part(*other, 1)[head]);
++                    *share = score * scale + lean[place * heads + head];
++                    top = top.max(*share);
++                }
++                let shares = &mut shares[..around.len()];
++                shares.iter_mut().for_each(|share| *share = (*share - top).exp());
++                let all = (-top).exp() + shares.iter().sum::<f32>();
++                for (share, (place, other)) in shares.iter().zip(&around) {
++                    add(seen, &part(*other, 2)[head], share / all);
++                    add(how, &links[place * bond..(place + 1) * bond], share / all);
++                }
++            }
++        }
++        out
++    }
++
++    fn relate(&self, x: &Array2<f32>, runs: &Runs, links: &Array2<f32>) -> Vec<[f32; ASKED.len()]> {
++        let here = self.here.on(x.view());
++        let there = self.there.on(x.view());
++        let width = here.ncols();
++        let count = runs.len() * ASKED.len();
++        let mut chosen = Array2::zeros((count, links.ncols()));
++        let asked = |place: usize| (place / ASKED.len(), ASKED[place % ASKED.len()]);
++        for (place, mut row) in chosen.rows_mut().into_iter().enumerate() {
++            let (at, slot) = asked(place);
++            row.assign(&links.row(at * SLOTS + slot));
++        }
++        let link = self.link.on(chosen.view());
++        let mut both = Array2::zeros((count, 2 * width));
++        for (place, row) in rows(&mut both).enumerate() {
++            let (at, slot) = asked(place);
++            let Some(other) = near(runs, at, slot) else {
++                continue;
++            };
++            for i in 0..width {
++                let (a, b) = (here[[at, i]], there[[other, i]]);
++                row[i] = (a + b + link[[place, i]]).max(0.0);
++                row[width + i] = a * b;
++            }
++        }
++        let pairs = self.pair.on(both.view());
++        let pairs = flat(&pairs).as_chunks::<{ ASKED.len() }>().0.iter();
++        let odds = pairs.enumerate().map(|(at, row)| {
++            std::array::from_fn(|k| match near(runs, at, ASKED[k]) {
++                Some(_) => 1.0 / (1.0 + (-row[k]).exp()),
++                None => 0.0,
++            })
++        });
++        odds.collect()
++    }
++}
+diff --git a/crates/librarian-core/src/layout/sketch/runs.rs b/crates/librarian-core/src/layout/sketch/runs.rs
+new file mode 100644
+index 0000000..4ab841a
+--- /dev/null
++++ b/crates/librarian-core/src/layout/sketch/runs.rs
+@@ -0,0 +1,456 @@
++//! The page as its text alone draws it: runs of words, what each run looks
++//! like, which runs stand around it and what is drawn between them.
++use super::super::Rect;
++use super::super::geom::{median, union_all};
++use super::super::text::{Ctx, caption_like, lines_from, word_size};
++
++/// Numbers that describe one run.
++pub const TRAITS: usize = 64;
++/// Runs that one run looks at.
++pub const SLOTS: usize = 32;
++/// Entries of the table of word shapes; zero stands for a word without letters.
++pub const SHAPES: u32 = 4096;
++pub const NOBODY: u32 = u32::MAX;
++
++const BESIDE: usize = 3;
++const DOWN: [usize; 8] = [1, 2, 3, 4, 6, 9, 14, 22];
++pub const LEFT: usize = 0;
++pub const RIGHT: usize = LEFT + BESIDE;
++pub const ABOVE: usize = RIGHT + BESIDE;
++pub const BELOW: usize = ABOVE + DOWN.len();
++/// Above left, above right, below left, below right.
++pub const SLANTED: usize = BELOW + DOWN.len();
++/// The two runs before and the two after in the same type.
++pub const ALIKE: usize = SLANTED + 4;
++/// The run before and the run after in the order of the file.
++pub const WRITTEN: usize = ALIKE + 4;
++const _: () = assert!(WRITTEN + 2 == SLOTS);
++
++#[derive(Debug, Clone, Default)]
++pub struct Runs {
++    pub width: f32,
++    pub height: f32,
++    /// The words of each run by their index on the page.
++    pub words: Vec<Vec<u32>>,
++    pub boxes: Vec<Rect>,
++    pub sizes: Vec<f32>,
++    pub fonts: Vec<u32>,
++    /// First, second and last word of the run.
++    pub shapes: Vec<[u32; 3]>,
++    /// `TRAITS` numbers for each run.
++    pub traits: Vec<f32>,
++    /// `SLOTS` places in the list for each run, `NOBODY` where there is none.
++    pub near: Vec<u32>,
++    /// What is drawn between a run and each of its neighbours, as bits.
++    pub drawn: Vec<u8>,
++}
++
++fn shape(text: &str) -> u32 {
++    let mut hash = 0x811c_9dc5_u32;
++    let mut letters = 0;
++    let mut digit = false;
++    let core = text.trim_matches(|c: char| !c.is_alphanumeric());
++    for c in core.chars().flat_map(char::to_lowercase) {
++        let figure = c.is_numeric();
++        if figure && digit {
++            continue;
++        }
++        digit = figure;
++        letters += usize::from(c.is_alphabetic());
++        let c = if figure { '0' } else { c };
++        hash = (hash ^ c as u32).wrapping_mul(0x0100_0193);
++    }
++    if letters == 0 {
++        return 0;
++    }
++    1 + (hash ^ (hash >> 15)) % (SHAPES - 1)
++}
++
++fn yes(value: bool) -> f32 {
++    f32::from(u8::from(value))
++}
++
++fn fades(distance: f32, reach: f32) -> f32 {
++    (-distance.max(0.0) / reach).exp()
++}
++
++/// A number or a letter that counts sections or items: whether there is one,
++/// whether it has several levels, whether it stands in brackets.
++fn numbered(first: &str) -> (bool, bool, bool) {
++    let core = first.trim_matches(|c: char| matches!(c, '(' | ')' | '.' | ':' | '[' | ']'));
++    let parts: Vec<&str> = core.split('.').collect();
++    let counts = |part: &&str| {
++        !part.is_empty()
++            && part.len() <= 4
++            && (part.bytes().all(|b| b.is_ascii_digit())
++                || part.len() == 1 && part.bytes().all(|b| b.is_ascii_alphabetic())
++                || part.bytes().all(|b| b"ivxlcIVXLC".contains(&b)))
++    };
++    let known = !parts.is_empty() && parts.iter().all(counts) && core.len() <= 12;
++    let marked = first.ends_with(['.', ')', ':', ']']) || parts.len() > 1;
++    let bare = core.bytes().all(|b| b.is_ascii_digit());
++    (
++        known && (marked || bare),
++        known && parts.len() > 1,
++        known && first.ends_with([')', ']']),
++    )
++}
++
++fn letters(text: &str, words: &[&str], out: &mut Vec<f32>) {
++    let count = text.chars().filter(|c| !c.is_whitespace()).count().max(1) as f32;
++    let share = |of: fn(char) -> bool| text.chars().filter(|c| of(*c)).count() as f32 / count;
++    let alphabetic = share(char::is_alphabetic);
++    let digits = share(char::is_numeric);
++    let first = text.chars().next().unwrap_or(' ');
++    let last = text.chars().next_back().unwrap_or(' ');
++    let capital = |word: &&&str| word.chars().next().is_some_and(char::is_uppercase);
++    let (counted, levels, bracketed) = numbered(words.first().copied().unwrap_or(""));
++    let lower = text.to_lowercase();
++    out.extend([
++        (words.len() as f32).ln_1p() / 3.0,
++        count.ln_1p() / 5.0,
++        (count / words.len().max(1) as f32 / 10.0).min(4.0),
++        alphabetic,
++        digits,
++        share(char::is_uppercase) / alphabetic.max(0.01),
++        words.iter().filter(capital).count() as f32 / words.len().max(1) as f32,
++        1.0 - alphabetic - digits,
++        yes(first.is_uppercase()),
++        yes(first.is_lowercase()),
++        yes(first.is_numeric()),
++        yes(matches!(
++            first,
++            '•' | '◦'
++                | '▪'
++                | '■'
++                | '□'
++                | '●'
++                | '○'
++                | '·'
++                | '–'
++                | '—'
++                | '-'
++                | '*'
++                | '►'
++                | '✓'
++                | '➢'
++                | '\u{f0b7}'
++        )),
++        yes(matches!(first, '(' | '[')),
++        yes(matches!(last, '.' | '!' | '?')),
++        yes(last == ':'),
++        yes(matches!(last, ',' | ';')),
++        yes(matches!(last, '-' | '\u{ad}' | '‐')),
++        yes(last.is_numeric()),
++        yes(counted),
++        yes(levels),
++        yes(bracketed),
++        yes(caption_like(text)),
++        yes(lower.contains('@') || lower.contains("www.") || lower.contains("http")),
++        yes(text.contains(['$', '€', '£', '¥', '₹', '%'])),
++        share(|c| {
++            matches!(
++                c,
++                '=' | '+' | '<' | '>' | '∑' | '∫' | '≤' | '≥' | '×' | '∈' | '√' | '^' | '|'
++            ) || ('α'..='ω').contains(&c)
++        }),
++        yes(text.contains("....") || text.contains(". . .") || text.contains('…')),
++        yes(text.contains(['©', '®', '™'])),
++    ]);
++}
++
++/// Lines drawn across the page or down it: position, start and end.
++fn drawn_lines(ctx: &Ctx) -> [Vec<(f32, f32, f32)>; 2] {
++    let mut lines = [Vec::new(), Vec::new()];
++    for rule in ctx.page.rules.iter().filter(|rule| rule.finite()) {
++        if rule.w >= rule.h && rule.w >= 6.0 {
++            lines[0].push((rule.cy(), rule.x, rule.right()));
++        } else if rule.h > rule.w && rule.h >= 6.0 {
++            lines[1].push((rule.cx(), rule.y, rule.bottom()));
++        }
++    }
++    for side in &mut lines {
++        side.sort_by(|a, b| a.0.total_cmp(&b.0));
++    }
++    lines
++}
++
++/// Whether a line between two positions passes both spots, or at least one.
++fn between(lines: &[(f32, f32, f32)], from: f32, to: f32, a: f32, b: f32) -> (bool, bool) {
++    let (from, to) = (from.min(to), from.max(to));
++    let first = lines.partition_point(|line| line.0 <= from);
++    let (mut both, mut one) = (false, false);
++    for line in lines[first..].iter().take_while(|line| line.0 < to) {
++        let holds = |spot: f32| spot >= line.1 - 1.0 && spot <= line.2 + 1.0;
++        both |= holds(a) && holds(b);
++        one |= holds(a) || holds(b);
++    }
++    (both, one)
++}
++
++/// The smallest of some rectangles around the center of a box.
++fn around<'a>(rects: &[&'a Rect], bbox: &Rect) -> Option<&'a Rect> {
++    let holding = rects.iter().filter(|rect| rect.contains_center(bbox));
++    holding
++        .copied()
++        .min_by(|a, b| a.area().total_cmp(&b.area()))
++}
++
++impl Runs {
++    pub fn len(&self) -> usize {
++        self.boxes.len()
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.boxes.is_empty()
++    }
++
++    /// The runs of the given words, in the order in which the file writes them.
++    pub(crate) fn of(ctx: &Ctx, words: &[u32]) -> Self {
++        let mut held: Vec<Vec<u32>> = Vec::new();
++        for line in lines_from(ctx, words) {
++            let mut ids = line.words;
++            ids.sort_by(|a, b| ctx.word(*a).bbox.x.total_cmp(&ctx.word(*b).bbox.x));
++            let joined = |a: &u32, b: &u32| {
++                let (a, b) = (ctx.word(*a), ctx.word(*b));
++                b.bbox.x - a.bbox.right() < 0.8 * word_size(a).max(word_size(b))
++            };
++            held.extend(ids.chunk_by(joined).map(<[u32]>::to_vec));
++        }
++        held.sort_by_key(|words| words.iter().min().copied());
++        let page = ctx.page;
++        let mut runs = Self {
++            width: page.width,
++            height: page.height,
++            ..Self::default()
++        };
++        for words in held {
++            runs.boxes
++                .push(union_all(words.iter().map(|&id| ctx.word(id).bbox)));
++            let mut sizes: Vec<f32> = words.iter().map(|&id| word_size(ctx.word(id))).collect();
++            runs.sizes.push(median(&mut sizes));
++            runs.fonts.push(ctx.word(words[0]).font);
++            let shape = |id: Option<&u32>| id.map_or(0, |&id| shape(&ctx.word(id).text));
++            runs.shapes.push([
++                shape(words.first()),
++                shape(words.get(1)),
++                shape(words.last()),
++            ]);
++            runs.words.push(words);
++        }
++        runs.describe(ctx);
++        runs.meet(ctx);
++        runs
++    }
++
++    fn describe(&mut self, ctx: &Ctx) {
++        let page = ctx.page;
++        let (width, height) = (page.width.max(1.0), page.height.max(1.0));
++        let text = |at: usize| -> Vec<&str> {
++            let words = self.words[at].iter();
++            words.map(|&id| ctx.word(id).text.trim()).collect()
++        };
++        // The type that most of the letters are set in.
++        let mut weighed: Vec<(f32, u32, usize)> = (0..self.len())
++            .map(|at| {
++                let letters = text(at).iter().map(|word| word.chars().count()).sum();
++                (self.sizes[at], self.fonts[at], letters)
++            })
++            .collect();
++        weighed.sort_by(|a, b| a.0.total_cmp(&b.0));
++        let all: usize = weighed.iter().map(|w| w.2).sum();
++        let mut passed = 0;
++        let body = weighed
++            .iter()
++            .find(|w| {
++                passed += w.2;
++                2 * passed >= all
++            })
++            .map_or(10.0, |w| w.0)
++            .max(1.0);
++        let mut faces: std::collections::BTreeMap<u32, usize> = Default::default();
++        for &(_, font, letters) in &weighed {
++            *faces.entry(font).or_default() += letters;
++        }
++        let face = faces
++            .iter()
++            .max_by_key(|(_, letters)| **letters)
++            .map(|(font, _)| *font);
++        let lines = drawn_lines(ctx);
++        let sheet = width * height;
++        let images: Vec<&Rect> = page.images.iter().filter(|r| r.finite()).collect();
++        let art: Vec<&Rect> = page.drawings.iter().filter(|r| r.finite()).collect();
++        let fills: Vec<&Rect> = page.fills.iter().filter(|r| r.finite()).collect();
++        let links: Vec<&Rect> = page.links.iter().map(|link| &link.rect).collect();
++        let crowd = (self.len() as f32).ln_1p() / 6.0;
++        let mut traits = Vec::with_capacity(self.len() * TRAITS);
++        for at in 0..self.len() {
++            let (bbox, size) = (self.boxes[at], self.sizes[at]);
++            let words = text(at);
++            let style = |of: fn(&super::super::Font) -> bool| {
++                let ids = &self.words[at];
++                let set = ids
++                    .iter()
++                    .filter(|&&id| ctx.font(id).is_some_and(of))
++                    .count();
++                set as f32 / ids.len() as f32
++            };
++            traits.extend([
++                (size / body).ln().clamp(-2.0, 2.0),
++                (size / 20.0).min(4.0),
++                style(|font| font.bold),
++                style(|font| font.italic),
++                style(|font| font.mono),
++                yes(ctx.font(self.words[at][0]).is_none()),
++                yes(Some(self.fonts[at]) == face),
++                bbox.x / width,
++                bbox.right() / width,
++                bbox.y / height,
++                bbox.bottom() / height,
++                bbox.w / width,
++                (bbox.h / size).min(4.0),
++                fades(bbox.y, 0.05 * height),
++                fades(height - bbox.bottom(), 0.05 * height),
++                fades(bbox.x.min(width - bbox.right()), 0.05 * width),
++                (bbox.cx() / width - 0.5).abs() * 2.0,
++            ]);
++            letters(&words.join(" "), &words, &mut traits);
++            // Lines, shades and pictures around the run.
++            let beside = |lines: &[(f32, f32, f32)], low: f32, high: f32, spot: f32| {
++                let first = lines.partition_point(|line| line.0 < (low + high) / 2.0);
++                let holds = |line: &&(f32, f32, f32)| spot >= line.1 - 1.0 && spot <= line.2 + 1.0;
++                let before = lines[..first].iter().rev().take(200).find(holds);
++                let after = lines[first..].iter().take(200).find(holds);
++                [
++                    before.map_or(0.0, |line| fades(low - line.0, size)),
++                    after.map_or(0.0, |line| fades(line.0 - high, size)),
++                ]
++            };
++            traits.extend(beside(&lines[0], bbox.y, bbox.bottom(), bbox.cx()));
++            traits.extend(beside(&lines[1], bbox.x, bbox.right(), bbox.cy()));
++            for places in [&fills, &images, &art] {
++                let place = around(places, &bbox);
++                traits.extend([
++                    yes(place.is_some()),
++                    place.map_or(0.0, |place| (place.area() / sheet).min(1.0).sqrt()),
++                ]);
++            }
++            let (mut over, mut under) = (f32::MAX, f32::MAX);
++            for picture in images.iter().chain(&art) {
++                if picture.area() < 0.004 * sheet || picture.overlap_x(&bbox) < 0.3 * bbox.w {
++                    continue;
++                }
++                if picture.y >= bbox.cy() {
++                    under = under.min(picture.y - bbox.bottom());
++                } else if picture.bottom() <= bbox.cy() {
++                    over = over.min(bbox.y - picture.bottom());
++                }
++            }
++            traits.extend([
++                fades(over, 3.0 * size),
++                fades(under, 3.0 * size),
++                yes(around(&links, &bbox).is_some()),
++                crowd,
++                width / height - 0.77,
++                (body / 10.0).ln(),
++            ]);
++            debug_assert_eq!(traits.len(), (at + 1) * TRAITS - 4);
++            traits.resize((at + 1) * TRAITS, 0.0);
++        }
++        self.traits = traits;
++    }
++
++    fn meet(&mut self, ctx: &Ctx) {
++        let count = self.len();
++        let lines = drawn_lines(ctx);
++        let sheet = self.width * self.height;
++        let fills = ctx.page.fills.iter();
++        let fills: Vec<&Rect> = fills
++            .filter(|fill| fill.finite() && fill.area() < 0.9 * sheet && fill.h > 3.0)
++            .collect();
++        let shades: Vec<Option<&Rect>> =
++            self.boxes.iter().map(|bbox| around(&fills, bbox)).collect();
++        self.near = vec![NOBODY; count * SLOTS];
++        self.drawn = vec![0; count * SLOTS];
++        let mut sides: [Vec<(f32, usize)>; 4] = Default::default();
++        for at in 0..count {
++            let bbox = self.boxes[at];
++            for side in &mut sides {
++                side.clear();
++            }
++            let mut corners = [(f32::MAX, NOBODY); 4];
++            for (other, near) in self.boxes.iter().enumerate() {
++                if other == at {
++                    continue;
++                }
++                let (dx, dy) = (near.cx() - bbox.cx(), near.cy() - bbox.cy());
++                if near.overlap_y(&bbox) > 0.4 * near.h.min(bbox.h) {
++                    let gap = (near.x - bbox.right()).max(bbox.x - near.right());
++                    sides[if dx < 0.0 { 0 } else { 1 }].push((gap, other));
++                } else if near.overlap_x(&bbox) > 0.2 * near.w.min(bbox.w) {
++                    let gap = (near.y - bbox.bottom()).max(bbox.y - near.bottom());
++                    sides[if dy < 0.0 { 2 } else { 3 }].push((gap, other));
++                } else {
++                    let corner = 2 * usize::from(dy > 0.0) + usize::from(dx > 0.0);
++                    let gap = (near.x - bbox.right()).max(bbox.x - near.right()).max(0.0);
++                    let reach = gap + dy.abs();
++                    if reach < corners[corner].0 {
++                        corners[corner] = (reach, other as u32);
++                    }
++                }
++            }
++            for side in &mut sides {
++                side.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
++            }
++            let near = &mut self.near[at * SLOTS..(at + 1) * SLOTS];
++            for step in 0..BESIDE {
++                for (side, from) in [(0, LEFT), (1, RIGHT)] {
++                    near[from + step] = sides[side].get(step).map_or(NOBODY, |s| s.1 as u32);
++                }
++            }
++            for (slot, step) in DOWN.iter().enumerate() {
++                for (side, from) in [(2, ABOVE), (3, BELOW)] {
++                    near[from + slot] = sides[side].get(step - 1).map_or(NOBODY, |s| s.1 as u32);
++                }
++            }
++            for (slot, corner) in corners.iter().enumerate() {
++                near[SLANTED + slot] = corner.1;
++            }
++            let alike = |other: &usize| {
++                self.fonts[*other] == self.fonts[at]
++                    && (self.sizes[*other] - self.sizes[at]).abs() < 0.03 * self.sizes[at]
++            };
++            for (slot, other) in (0..at).rev().filter(alike).take(2).enumerate() {
++                near[ALIKE + slot] = other as u32;
++            }
++            for (slot, other) in (at + 1..count).filter(alike).take(2).enumerate() {
++                near[ALIKE + 2 + slot] = other as u32;
++            }
++            if at > 0 {
++                near[WRITTEN] = at as u32 - 1;
++            }
++            if at + 1 < count {
++                near[WRITTEN + 1] = at as u32 + 1;
++            }
++            for (slot, &other) in near.iter().enumerate() {
++                let Some(&next) = self.boxes.get(other as usize) else {
++                    continue;
++                };
++                let across = between(&lines[0], bbox.cy(), next.cy(), bbox.cx(), next.cx());
++                let down = between(&lines[1], bbox.cx(), next.cx(), bbox.cy(), next.cy());
++                let (mine, theirs) = (shades[at], shades[other as usize]);
++                let bits = [
++                    across.0,
++                    across.1,
++                    down.0,
++                    down.1,
++                    mine.is_some() && mine == theirs,
++                    mine != theirs,
++                ];
++                let bits = bits.iter().enumerate();
++                self.drawn[at * SLOTS + slot] =
++                    bits.fold(0, |sum, (bit, set)| sum | u8::from(*set) << bit);
++            }
++        }
++    }
++}
+diff --git a/crates/librarian-core/src/layout/tables.rs b/crates/librarian-core/src/layout/tables.rs
+index 343121f..1f50241 100644
+--- a/crates/librarian-core/src/layout/tables.rs
++++ b/crates/librarian-core/src/layout/tables.rs
+@@ -12,7 +12,7 @@ pub(super) mod shaped;
+ mod tracks;
+ use super::geom::{cluster, median, merge_intervals, quantile, union_all};
+ use super::lattice::Grid;
+-use super::text::{Ctx, Line, lines_from};
++use super::text::{Ctx, Line, lines_from, word_size};
+ use super::{Element, Rect, Role};
+ 
+ #[derive(Debug, Clone)]
+@@ -228,8 +228,23 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
+                 .sum::<usize>()
+                 <= 40
+     });
++    // Nor is the end of a line that began further to the left.
++    let severed = (0..ctx.page.words.len() as u32).any(|id| {
++        let word = ctx.word(id);
++        let bbox = word.bbox;
++        available[id as usize]
++            && !word.rotated
++            && bbox.x < reach
++            && track(bbox.cy())
++                .and_then(|row| labels.get(&row))
++                .is_some_and(|words| {
++                    let first = words.iter().map(|id| ctx.word(*id).bbox.x);
++                    let gap = first.fold(f32::MAX, f32::min) - bbox.right();
++                    gap.abs() < 0.6 * word_size(word)
++                })
++    });
+     let mut extra_left = None;
+-    if short && labelled >= 2 && labelled * 5 >= content_rows.len() * 3 {
++    if short && !severed && labelled >= 2 && labelled * 5 >= content_rows.len() * 3 {
+         for cell in &mut cells {
+             cell.col += 1;
+         }
 diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
-index e90b9ae..91d60e0 100644
+index e90b9ae..7c64736 100644
 --- a/crates/librarian-core/src/layout/tests.rs
 +++ b/crates/librarian-core/src/layout/tests.rs
-@@ -271,6 +271,105 @@ fn offset_columns_read_down_each_column() {
+@@ -271,6 +271,254 @@ fn offset_columns_read_down_each_column() {
      assert!(!document.elements.iter().any(|e| e.role == Role::Table));
  }
  
@@ -953,6 +2332,116 @@ index e90b9ae..91d60e0 100644
 +    );
 +}
 +
++/// The model may rank the regions of a column out of place. A column is read
++/// downwards all the same, and a numbered line in the margin is the heading of
++/// the clause beside it.
++#[test]
++fn a_column_is_read_downwards_with_the_side_headings_before_their_clauses() {
++    let mut words = Vec::new();
++    let mut regions = Vec::new();
++    let mut region = |kind, x: f32, y: f32, w: f32, order| {
++        regions.push(ModelRegion {
++            kind,
++            bbox: Rect::new(x, y - 12.0, w, 16.0),
++            score: 0.9,
++            order: Some(order),
++            also: vec![Rival {
++                kind: RegionKind::SectionHeader,
++                score: 0.2,
++            }],
++            table: None,
++        });
++    };
++    for (at, (clause, order)) in [("16.", 5), ("17.", 3), ("18.", 4)].into_iter().enumerate() {
++        let y = 100.0 + 60.0 * at as f32;
++        line(&mut words, &[clause, "Payment"], 80.0, y, 10.0);
++        region(RegionKind::Aside, 78.0, y, 80.0, at as u32);
++        let text = ["In", clause, "the", "buyer", "shall", "pay", "in", "full"];
++        line(&mut words, &text, 200.0, y, 10.0);
++        region(RegionKind::Text, 198.0, y, 320.0, order);
++    }
++    let mut sheet = page(1, words);
++    sheet.regions = Some(regions);
++    let document = document(vec![sheet]);
++    assert!(document.stats.accounted(), "{:?}", document.stats);
++    let read: Vec<(Role, &str)> = document
++        .elements
++        .iter()
++        .map(|e| (e.role, &e.text[..6]))
++        .collect();
++    assert_eq!(
++        read,
++        [
++            (Role::Heading, "16. Pa"),
++            (Role::Paragraph, "In 16."),
++            (Role::Heading, "17. Pa"),
++            (Role::Paragraph, "In 17."),
++            (Role::Heading, "18. Pa"),
++            (Role::Paragraph, "In 18."),
++        ]
++    );
++}
++
++/// Two columns whose lines share their baselines, with a picture between them
++/// that leaves too little white for a gutter.
++#[test]
++fn a_picture_between_two_columns_parts_their_lines() {
++    let mut words = Vec::new();
++    for row in 0..14 {
++        let y = 100.0 + 12.0 * row as f32;
++        let left = ["left", "column", "of", "the", "sheet"];
++        line(&mut words, &left, 100.0, y, 10.0);
++        let right = ["right", "column", "of", "the", "sheet"];
++        line(&mut words, &right, 280.0, y, 10.0);
++    }
++    let mut sheet = page(1, words);
++    sheet.images = vec![Rect::new(215.0, 110.0, 63.0, 60.0)];
++    let document = document(vec![sheet]);
++    assert!(document.stats.accounted(), "{:?}", document.stats);
++    let mixed = |e: &&Element| e.text.contains("left") && e.text.contains("right");
++    assert_eq!(document.elements.iter().filter(mixed).count(), 0);
++}
++
++/// A page header in large type that the model half takes for a title is one,
++/// but not a line that runs on over the pages.
++#[test]
++fn a_page_header_becomes_a_heading_unless_it_runs_over_the_pages() {
++    let sheet = |number: u32, title: &str| {
++        let mut words = Vec::new();
++        line(&mut words, &[title, "of", "Choosing"], 72.0, 60.0, 24.0);
++        for row in 0..12 {
++            let y = 120.0 + 14.0 * row as f32;
++            let text = ["The", "body", "of", "the", "page", "runs", "on", "here"];
++            line(&mut words, &text, 72.0, y, 10.0);
++        }
++        let region = |kind, y: f32, h: f32, order, also| ModelRegion {
++            kind,
++            bbox: Rect::new(70.0, y, 400.0, h),
++            score: 0.8,
++            order: Some(order),
++            also,
++            table: None,
++        };
++        let title = Rival {
++            kind: RegionKind::Title,
++            score: 0.4,
++        };
++        let mut sheet = page(number, words);
++        sheet.regions = Some(vec![
++            region(RegionKind::PageHeader, 36.0, 32.0, 0, vec![title]),
++            region(RegionKind::Text, 108.0, 180.0, 1, Vec::new()),
++        ]);
++        sheet
++    };
++    let headers = |second: &str| {
++        let document = document(vec![sheet(1, "Art"), sheet(2, second)]);
++        let tops = document.elements.iter().filter(|e| e.bbox.y < 80.0);
++        tops.filter(|e| e.role == Role::Header).count()
++    };
++    assert_eq!(headers("Craft"), 0);
++    assert_eq!(headers("Art"), 2);
++}
++
 +/// The grid of a chart is no table. Its words, turned ones included, return to
 +/// the page and are placed once.
 +#[test]
@@ -988,6 +2477,45 @@ index e90b9ae..91d60e0 100644
 +        table: None,
 +    }]);
 +    assert_eq!(tables(sheet), 0);
++}
++
++/// Names printed left of a grid are its first column. The ends of the lines of
++/// a text column that stands there are not. The page model has read the page,
++/// so the drawn grid is asked before the finder of open tables.
++#[test]
++fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
++    let columns = |running: bool| {
++        let mut words = Vec::new();
++        for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
++            words.push(word("label", 270.0, y, 10.0));
++            if running {
++                line(
++                    &mut words,
++                    &["these", "words", "run", "into", "the"],
++                    157.5,
++                    y,
++                    10.0,
++                );
++            }
++            for x in [310.0, 410.0, 510.0] {
++                words.push(word(&format!("{row}7"), x, y, 10.0));
++            }
++        }
++        let mut sheet = page(1, words);
++        for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
++            sheet.rules.push(Rect::new(300.0, y, 300.0, 0.0));
++        }
++        for x in [300.0, 400.0, 500.0, 600.0] {
++            sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
++        }
++        sheet.regions = Some(Vec::new());
++        let document = document(vec![sheet]);
++        assert!(document.stats.accounted(), "{:?}", document.stats);
++        let table = document.elements.iter().find(|e| e.role == Role::Table);
++        table.map(|table| table.cols)
++    };
++    assert_eq!(columns(false), Some(4));
++    assert_eq!(columns(true), Some(3));
 +}
 +
  /// A hyphen at a line end is a compound unless the document shows otherwise.
@@ -1686,7 +3214,7 @@ index 0000000..0c71a84
 +    }
 +}
 diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
-index bba7748..f3b8ba3 100644
+index bba7748..58d2dd0 100644
 --- a/docs/PARSING_FOUNDATION.md
 +++ b/docs/PARSING_FOUNDATION.md
 @@ -272,7 +272,7 @@ With the words option, `pages` holds for each page:
@@ -1716,8 +3244,12 @@ index bba7748..f3b8ba3 100644
  
  | Decision | Fitted to |
  | --- | --- |
-@@ -423,7 +423,7 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
- 7. **Regions.** The remaining words are divided by vertical bands of white space. Each band is classified. If the text on both sides reads as prose, the band separates columns. If the lines on both sides align row for row, the region is a table. Lines that align by chance do not make a table: when entries on one side begin beside the wrapped lines of entries on the other, the band separates columns. Otherwise the band is ignored. A picture beside text separates columns when the band is wide or at least eight lines on each side keep to it. A column of bullets beside its text, and a list of titles beside page numbers, are not tables. Text set in widely different sizes within one column is not a table. When one side holds short worded labels that open beside the paragraphs of the other, as the side headings of a contract do, each label is placed before the paragraph it names. A label that ends with a colon, or that names one short entry, is written on the line of its value. The colon may stand at the start of the value instead. A label centred beside several lines is placed before the first of them. A picture among the paragraphs does not prevent this when there are at least four labels.
+@@ -420,10 +420,10 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
+ 4. **Captions.** A line that begins with "Figure" or "Table" (or "Fig", "Abbildung", "Abb", "Tabelle", "Tab") and a number is a caption anchor. A ruled grid smaller than a quarter of the page whose nearest caption, within six body sizes above or below, is a figure caption is treated as a picture.
+ 5. **Ruled tables.** Line segments are merged into strokes. Where borders are drawn one cell at a time, the points at which they break mark the cell corners. Borders that break at the same position are joined into one grid when a drawn line crosses both or when their extents agree without evidence of separate frames. A rule ending at one boundary and restarting at another can separate two tables with identical columns. Aligned printed rules above and below can establish the width of a unit row whose breaks occur only in the value columns. Borders that run past the last drawn line to a common end close a row. A partial horizontal rule where new column borders begin defines the width of a group heading. Breaks in adjacent vertical borders leave the neighbouring cells spanning both header rows. Cells not separated by a line are merged. Tables with horizontal rules only take their columns from the text. A band with drawn column borders can contain several records. A repeated numeric baseline shared by a second compact column establishes a row when the other words align. A group label with no measurement can take its own row when dotted leaders on other labels line up with repeated numeric tracks. Wrapped headings and spanning cells keep their original structure. Conflicting alignments are reported for review. On a page where the decision trees apply, a grid whose words do not look like a table is dropped. A single band between horizontal rules with a nearby numbered table caption remains eligible for the alignment check, which can recover a form with a blank response column. A grid gives way to the table found from the text (step 6) when that table holds more words. A grid with horizontal rules only gives way when the tables found from the text hold nine tenths of its words. A grid whose cells each hold several values one above the other also gives way. A grid whose lines of text mostly run across its full width is ruled writing paper and is read as paragraphs. A second header band with an empty row-label cell and parenthesized measurement units qualifies the column labels above it. A group heading can span product columns. The parser keeps the bold names beneath it as column headers when they occupy individual columns and the next row uses regular-weight type for its values.
+ 6. **Tables found from the text.** On a page where the decision trees apply, each line is cut into pieces at its wide gaps, and the pieces that look like parts of a table are gathered into fields, line by line. A piece that lies inside the area of one field belongs to that field. The columns of a field are the white gaps that run through its lines. Lines that continue a row are joined to it, the lines of the column header are marked, and a header that stands over several columns spans them. A header includes a narrow column when the label or its underline covers the centre of that column. Beside stacked group headings, a single label in the first column with blank header cells above and below spans the header rows. Where the lines of a header are repeated word for word further down, a new table begins; where they are repeated side by side, the tables are separated. A list of titles beside page numbers is not taken for a table. A field is used only when the finished table holds each of its words once; otherwise it is left to the next step.
+-7. **Regions.** The remaining words are divided by vertical bands of white space. Each band is classified. If the text on both sides reads as prose, the band separates columns. If the lines on both sides align row for row, the region is a table. Lines that align by chance do not make a table: when entries on one side begin beside the wrapped lines of entries on the other, the band separates columns. Otherwise the band is ignored. A picture beside text separates columns when the band is wide or at least eight lines on each side keep to it. A column of bullets beside its text, and a list of titles beside page numbers, are not tables. Text set in widely different sizes within one column is not a table. When one side holds short worded labels that open beside the paragraphs of the other, as the side headings of a contract do, each label is placed before the paragraph it names. A label that ends with a colon, or that names one short entry, is written on the line of its value. The colon may stand at the start of the value instead. A label centred beside several lines is placed before the first of them. A picture among the paragraphs does not prevent this when there are at least four labels.
++7. **Regions.** The remaining words are divided by vertical bands of white space. Each band is classified. If the text on both sides reads as prose, the band separates columns. If the lines on both sides align row for row, the region is a table. Lines that align by chance do not make a table: when entries on one side begin beside the wrapped lines of entries on the other, the band separates columns. Otherwise the band is ignored. A picture beside text separates columns when the band is wide or at least eight lines on each side keep to it. Text on both sides of a picture is never one line: when at least two lines are divided by the same picture and nothing crosses its middle, the text left and right of it is read as two columns, however narrow the white beside the picture is. A column of bullets beside its text, and a list of titles beside page numbers, are not tables. Text set in widely different sizes within one column is not a table. When one side holds short worded labels that open beside the paragraphs of the other, as the side headings of a contract do, each label is placed before the paragraph it names. A label that ends with a colon, or that names one short entry, is written on the line of its value. The colon may stand at the start of the value instead. A label centred beside several lines is placed before the first of them. A picture among the paragraphs does not prevent this when there are at least four labels.
  8. **Blocks.** Within a column, lines are grouped into blocks by spacing, indentation, type size and weight, and list markers. A line that ends well before the edge of its column, where the first word of the next line would have fitted, ends there on purpose when most lines of the group do the same, as in an address, a verse or the head of a letter; the next line then begins a block of its own. A block is first taken for a heading when it is larger or heavier than body text, or numbered as a section, and is short. A bold question may be longer. On a page where the decision trees apply, they then decide which blocks are headings. The line directly above a list of contents is a heading, and so is a line such as "CHAPTER 7" or "PART I" directly above a heading. A number that stands alone above a heading is joined to it. A list of names with reference marks, a line that consists mainly of a long number, and consecutive lines of the form "label: value" are not headings. A block opening with a list marker is a list item. Small type low on the page that opens with a reference mark is a footnote. A monospaced block is code, unless the font serves mainly for letters outside the basic Latin alphabet, in which case it is a substitute font.
  9. **Line ends and hyphens.** Lines are joined with a space. No space is inserted between two characters of scripts that are written without spaces, such as Chinese, Japanese and Thai. Within a line, Chinese, Japanese and Korean characters that are spread by less than 0.6 of the type size are joined into one word. No space is inserted inside a linked address that the file's link target shows to be one word. For a word that ends a line with a hyphen, the cases are taken in this order. A soft hyphen is removed. The hyphen is kept when the next line begins with a capital or with a character that is not a letter. It is removed when the joined form occurs elsewhere in the document. It is kept when the hyphenated form occurs elsewhere in the document. In a document whose distinct words are for at least one half in the English spelling lists or regular forms of their entries, it is removed when the joined form is such a word, and kept when both parts are such words of at least three letters each, or four where the first part begins with a capital. Otherwise it is kept only if the document does not divide words at line ends. In a sample of 1,637 files, 5,500 divided words of English documents had their answer elsewhere in the same document: the joined form was in the lists for 3,652 of them, of which 3,650 were single words. No space is written between a word and a closing comma, semicolon, full stop or parenthesis that is set apart only because its type differs, as after a raised number.
 -10. **Page furniture.** Text in the top or bottom margin that recurs across pages is a header or footer. A number that advances with the page is a page number. Line numbers in the margin, as on pleadings and transcripts, are taken out of the text and recorded as one furniture element. They must stand at an even pitch beside the text and count by one, with at least 15 numbers, or by five, with at least five. Numbers inside a region that the layout model reads as a table are left in the table.
@@ -1743,9 +3275,9 @@ index bba7748..f3b8ba3 100644
  4. **Long and adjacent tables.** Tables printed side by side under the same column names are read one by one when a clear band that no line crosses divides them, and either each has its own title or the lines under their headings stop at the band. Otherwise they are taken for one table that continues in a second half. A table of more than 40 lines is first read whole. If the model reports more than 32 rows, or reaches its limit of cells, the table is read in slices of up to 28 lines, cut at the widest gaps between lines. The slices are joined by the positions of their columns. A column that is blank in one slice keeps its place.
 -5. **Text.** The regions decide where paragraphs begin, which lines are headings, captions, footnotes and list items, whether a white band separates columns, and where pictures lie. A numbered line in a heading region is a heading. A short bold line with a section number stays a heading in a list region when the block after it is not another such line.
 -6. **Reading order.** When the regions show that the text of two columns was merged, or that one column was entered before another was finished, the text is regrouped by region. A region follows those above it in its own column and those of the columns to its left, unless a wide block between them divides the page. This applies only where the regions cover at least four fifths of the words.
-+5. **Text.** The model often marks a block and also single lines or parts of it. The parts are used if there are at least two of them, they fill at least half of the block and their scores are on average at least half of its score; otherwise the block is used. Every word that is not in a table goes to the smallest region around its center. Words of a line that the edge of a region cuts off go with the rest of the line. The box of a region of text is then the box of its words with a small margin: half a point on a page of letter size. A region of text is one block. A region that holds several list items, consists mainly of a listing or is a table of contents is divided as section 4.2 divides it. The number beside a formula is joined to the formula. The kind of the region gives the role: heading, caption, footnote, page header, page footer or page number. Side text is a page header only within the outer tenth of the page. Words over a picture stay with the picture. Words that no region holds are laid out by section 4.2.
-+6. **Headings.** Whether a region of text is a heading follows from two estimates: the score that the layout model gives a title against its score for any other kind, and the estimate of the decision tree of section 4.2 from the type size, the weight and the spacing. The two are multiplied as odds. A block that starts with a label such as "Figure 3" is a caption unless the model took it for the title of the document. A caption without a label that stands above its picture or table is judged by its type alone. A block that consists mainly of figures is a heading only on strong evidence.
-+7. **Reading order.** The regions follow the order that the layout model gives them. Words that no region holds follow the region above them in the same column, or come before the region below them if there is none above.
++5. **Text.** The model often marks a block and also single lines or parts of it. The parts are used if there are at least two of them, they fill at least half of the block and their scores are on average at least half of its score; otherwise the block is used. A region of running text that covers at least 60 percent of the page is not used, and its words are laid out by section 4.2. Every word that is not in a table goes to the smallest region around its center. Words of a line that the edge of a region cuts off go with the rest of the line. The box of a region of text is then the box of its words with a small margin: half a point on a page of letter size. A region of text is one block. A region that holds several list items, consists mainly of a listing or is a table of contents is divided as section 4.2 divides it. The number beside a formula is joined to the formula. The kind of the region gives the role: heading, caption, footnote, page header, page footer or page number. Side text is a page header only within the outer tenth of the page. Elsewhere a single line of side text that starts with a number, such as the clause title in the margin of a contract, is a heading. Words over a picture stay with the picture. Words that no region holds are laid out by section 4.2.
++6. **Headings.** Whether a region of text is a heading follows from two estimates: the score that the layout model gives a title against its score for any other kind, and the estimate of the decision tree of section 4.2 from the type size, the weight and the spacing. The two are multiplied as odds. A block that starts with a label such as "Figure 3" is a caption unless the model took it for the title of the document. A caption without a label that stands above its picture or table is judged by its type alone. A block that consists mainly of figures is a heading only on strong evidence. That the model took a place for side text does not count against a heading. A page header is judged in the same way if the model's score for a title is more than a fifth of its score for a page header and the same text heads no other page of the document.
++7. **Reading order.** The regions follow the order that the layout model gives them, except that parts which stand one above the other in the same column are read from top to bottom, and side text is read directly before the text beside it. Words that no region holds follow the region above them in the same column, or come before the region below them if there is none above.
  
  The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table with a slice for which the model reaches its limit of cells without an end is left to section 4.2.
  
@@ -1784,3 +3316,779 @@ index de476be..5864a15 100644
  - TableFormer V1, accurate, the table model of the Docling project, in the [ONNX export by m92](https://huggingface.co/m92/tableformer-accurate-onnx), Apache-2.0. The original weights are published in [docling-models](https://huggingface.co/docling-project/docling-models) under CDLA-Permissive-2.0 and Apache-2.0. Installed on request for `parse --structure`; not part of the packages. The image encoder and the cell-box decoder run in ONNX Runtime. The structure decoder is implemented in Rust and reads its weights from the exported file.
  - The decision trees in `crates/librarian-core/src/layout/trees/` are computed results. They contain no page, text or annotation of the collections they were fitted to: [DocLayNet v1.2](https://huggingface.co/datasets/docling-project/DocLayNet-v1.2) by IBM, CDLA-Permissive-1.0; [FinTabNet](https://developer.ibm.com/exchanges/data/all/fintabnet/) by IBM, CDLA-Permissive-1.0, with the corrected annotations of [FinTabNet.c](https://huggingface.co/datasets/bsmock/FinTabNet.c) by Brandon Smock and colleagues, CDLA-Permissive-2.0; and [PubTables-v2](https://huggingface.co/datasets/kensho/PubTables-v2) by Kensho, CDLA-Permissive-2.0. The trees were fitted with [LightGBM](https://github.com/microsoft/LightGBM), MIT, which is not part of the program. The scripts that fitted the trees are not in this repository.
  - [PaddleOCR.js](https://github.com/PaddlePaddle/PaddleOCR/tree/main/paddleocr-js), Apache-2.0, informed the preprocessing and CTC-decoding conventions. Librarian implements native preprocessing, region extraction, and decoding in Rust.
+diff --git a/tools/train/regions/common.py b/tools/train/regions/common.py
+new file mode 100644
+index 0000000..da02044
+--- /dev/null
++++ b/tools/train/regions/common.py
+@@ -0,0 +1,87 @@
++"""Records of the example `page_runs` and the packed pages the network is trained on."""
++import hashlib
++import json
++import struct
++
++import numpy as np
++
++TRAITS, SLOTS = 64, 32
++KINDS = ["none", "caption", "footnote", "formula", "list_item", "page_footer", "page_header",
++         "picture", "section_header", "table", "text", "title"]
++# One run of words. `region` is the number of the labelled region it lies in, -1 for none.
++RUN = np.dtype([
++    ("box", "<f4", 4), ("size", "<f4"), ("font", "<u2"), ("shape", "<u2", 3), ("traits", "<f2", TRAITS),
++    ("near", "<i2", SLOTS), ("drawn", "u1", SLOTS), ("region", "<i2"), ("kind", "i1"),
++])
++
++
++def record(data):
++    """Name, width, height and runs of one record, without its length."""
++    at = 4 + struct.unpack_from("<I", data)[0]
++    name = data[4:at].decode()
++    n = struct.unpack_from("<I", data, at)[0]
++    at += 4
++    reals = np.frombuffer(data, "<f4", 2 + n * (5 + TRAITS), at)
++    at += reals.nbytes
++    wholes = np.frombuffer(data, "<u4", n * (4 + SLOTS), at)
++    at += wholes.nbytes
++    page = np.zeros(n, RUN)
++    page["box"] = reals[2:2 + 4 * n].reshape(n, 4)
++    page["size"] = reals[2 + 4 * n:2 + 5 * n]
++    page["traits"] = reals[2 + 5 * n:].reshape(n, TRAITS)
++    page["font"] = np.minimum(wholes[:n], 65535)
++    page["shape"] = wholes[n:4 * n].reshape(n, 3)
++    near = wholes[4 * n:].reshape(n, SLOTS).astype(np.int64)
++    page["near"] = np.where(near == 0xFFFFFFFF, -1, near)
++    page["drawn"] = np.frombuffer(data, "u1", n * SLOTS, at).reshape(n, SLOTS)
++    page["region"] = -1
++    return name, float(reals[0]), float(reals[1]), page
++
++
++def records(stream):
++    while head := stream.read(4):
++        yield record(stream.read(struct.unpack("<I", head)[0]))
++
++
++def label(page, width, height, regions):
++    """Give each run the labelled region that covers most of it, the smaller one of two."""
++    if not len(page) or not regions:
++        return
++    spots = np.array([r[1:] for r in regions]) * [width, height, width, height]
++    b = page["box"][:, None, :]
++    wide = np.minimum(b[..., 2], spots[:, 2]) - np.maximum(b[..., 0], spots[:, 0])
++    tall = np.minimum(b[..., 3], spots[:, 3]) - np.maximum(b[..., 1], spots[:, 1])
++    area = np.maximum((b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1]), 0.01)
++    share = np.maximum(wide, 0) * np.maximum(tall, 0) / area
++    size = (spots[:, 2] - spots[:, 0]) * (spots[:, 3] - spots[:, 1])
++    best = np.argmax(share.round(1) - 0.05 * size / size.max(), 1)
++    inside = share[np.arange(len(page)), best] > 0.5
++    page["region"] = np.where(inside, best, -1)
++    page["kind"] = np.where(inside, np.array([r[0] for r in regions])[best], 0)
++
++
++def held_out(document):
++    """Whether a document is kept for validation."""
++    return hashlib.sha256(document.encode()).digest()[0] < 10
++
++
++class Writer:
++    """Pages packed in one file, with an index of (name, group, first run, number of runs)."""
++
++    def __init__(self, path):
++        self.path, self.file, self.index, self.at = path, open(f"{path}.runs", "wb"), [], 0
++
++    def add(self, name, group, page):
++        self.file.write(page.tobytes())
++        self.index.append((name, group, self.at, len(page)))
++        self.at += len(page)
++
++    def close(self):
++        self.file.close()
++        with open(f"{self.path}.json", "w") as f:
++            json.dump(self.index, f)
++
++
++def opened(path):
++    with open(f"{path}.json") as f:
++        return np.memmap(f"{path}.runs", RUN, "r"), json.load(f)
+diff --git a/tools/train/regions/export.py b/tools/train/regions/export.py
+new file mode 100644
+index 0000000..5317e25
+--- /dev/null
++++ b/tools/train/regions/export.py
+@@ -0,0 +1,55 @@
++"""Write the weights in the form that `layout/sketch/net.rs` reads. usage: export.py MODEL.pt OUT.bin"""
++import struct
++import sys
++
++import numpy as np
++import torch
++
++from model import Sketch
++
++
++def main():
++    source, target = sys.argv[1:]
++    state = torch.load(source)
++    net = Sketch(**state["shape"])
++    net.load_state_dict(state["net"])
++    parts = []
++
++    def write(value):
++        value = value.detach().numpy().astype(np.float32)
++        assert np.abs(value).max() < 6e4
++        parts.append(value.astype("<f2").tobytes())
++
++    def linear(layer):
++        write(layer.weight.T)
++        write(layer.bias)
++
++    def norm(layer):
++        write(layer.weight)
++        write(layer.bias)
++
++    width, bond, pair = net.enter2.in_features, net.bond.out_features, net.here.out_features
++    head = struct.pack("<6I", width, len(net.layers), net.layers[0].heads, net.shape.embedding_dim, bond, pair)
++    write(net.shape.weight)
++    for layer in (net.enter, net.enter2):
++        linear(layer)
++    write(net.slot)
++    for layer in (net.bond, net.bond2):
++        linear(layer)
++    for layer in net.layers:
++        norm(layer.before)
++        for part in (layer.ask, layer.lean, layer.answer):
++            linear(part)
++        norm(layer.between)
++        linear(layer.up)
++        linear(layer.down)
++    norm(net.after)
++    for layer in (net.kind, net.here, net.there, net.link, net.pair):
++        linear(layer)
++    with open(target, "wb") as f:
++        f.write(head + b"".join(parts))
++    print(sum(map(len, parts)) + len(head), "bytes")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/regions/fetch.py b/tools/train/regions/fetch.py
+new file mode 100644
+index 0000000..b8d317c
+--- /dev/null
++++ b/tools/train/regions/fetch.py
+@@ -0,0 +1,148 @@
++"""Fetch the words and the labelled regions of pages of DocLayNet, without their images.
++
++usage: fetch.py TABLE_PAGES LIBPDFIUM OUT FILES BENCHMARK_FOLDER...
++
++Reads the files FILES (such as 21,47,39) of the training part, one at a time and
++only the columns that hold the PDFs and the labels. The files are sorted by the
++kind of document, so a sample takes some of each kind. The PDFs become words with the
++example `table_pages` and are deleted. For each file OUT gets NN.jsonl.gz with a
++page on each line: name, kind of document, regions and the page as the parser
++reads it. Pages of documents that occur in a benchmark folder are left out: the
++benchmarks name such pages by their digest.
++"""
++import gzip
++import io
++import json
++import re
++import subprocess
++import sys
++import tempfile
++import time
++import urllib.error
++import urllib.request
++from pathlib import Path
++
++import pyarrow.parquet as pq
++
++HUB = "https://huggingface.co/datasets/docling-project/DocLayNet-v1.2/resolve/main/data/"
++SPLITS = {"train": 72, "test": 6, "validation": 7}
++
++
++def ask(url, first, last):
++    """A range of a file and the address that served it. The hub may ask to wait."""
++    for attempt in range(8):
++        try:
++            request = urllib.request.Request(url, headers={"Range": f"bytes={first}-{last}"})
++            with urllib.request.urlopen(request, timeout=120) as answer:
++                return answer.read(), answer.geturl(), answer.headers["Content-Range"]
++        except urllib.error.HTTPError as error:
++            if error.code not in (429, 500, 502, 503, 504):
++                raise
++            time.sleep(min(300, float(error.headers.get("Retry-After") or 15 * 2**attempt)))
++        except OSError:
++            time.sleep(2**attempt)
++    raise OSError(f"no answer from {url}")
++
++
++class Remote(io.RawIOBase):
++    """A file read by ranges, from the storage behind the hub."""
++
++    def __init__(self, url):
++        _, self.url, whole = ask(url, 0, 0)
++        self.size, self.at = int(whole.split("/")[1]), 0
++
++    def seekable(self):
++        return True
++
++    def readable(self):
++        return True
++
++    def tell(self):
++        return self.at
++
++    def seek(self, offset, whence=0):
++        self.at = offset + (0, self.at, self.size)[whence]
++        return self.at
++
++    def read(self, count=-1):
++        count = self.size - self.at if count < 0 else min(count, self.size - self.at)
++        if count <= 0:
++            return b""
++        data, _, _ = ask(self.url, self.at, self.at + count - 1)
++        self.at += len(data)
++        return data
++
++    def readinto(self, buffer):
++        data = self.read(len(buffer))
++        buffer[: len(data)] = data
++        return len(data)
++
++
++def parquet(split, number):
++    return pq.ParquetFile(Remote(f"{HUB}{split}-{number:05}-of-{SPLITS[split]:05}.parquet"))
++
++
++def measured(folders):
++    """Digests that name a page of a benchmark, and the documents of these pages."""
++    names = " ".join(path.name for folder in folders for path in Path(folder).rglob("*"))
++    digests = set(re.findall(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", names))
++    documents = set()
++    for split in ("test", "validation"):
++        for number in range(SPLITS[split]):
++            table = parquet(split, number).read(columns=["metadata.page_hash", "metadata.original_filename"])
++            for page in table.column("metadata").to_pylist():
++                if page["page_hash"] in digests:
++                    documents.add(page["original_filename"])
++    return digests, documents
++
++
++def main():
++    tool, library, out, files, *folders = sys.argv[1:]
++    out = Path(out)
++    out.mkdir(parents=True, exist_ok=True)
++    kept = out / "measured.json"
++    if not kept.exists():
++        digests, documents = measured(folders)
++        kept.write_text(json.dumps({"digests": sorted(digests), "documents": sorted(documents)}))
++    left_out = json.loads(kept.read_text())
++    digests, documents = set(left_out["digests"]), set(left_out["documents"])
++    print(f"{len(digests)} pages and {len(documents)} documents of the benchmarks are left out", flush=True)
++    for number in map(int, files.split(",")):
++        target = out / f"{number:02}.jsonl.gz"
++        if target.exists():
++            continue
++        start = time.time()
++        source = parquet("train", number)
++        wanted = ["pdf", "bboxes", "category_id", "metadata.page_hash", "metadata.original_filename",
++                  "metadata.doc_category", "metadata.coco_width", "metadata.coco_height"]
++        count = 0
++        with tempfile.TemporaryDirectory(dir=out) as folder, gzip.open(f"{target}.part", "wb", 5) as made:
++            for group in range(source.metadata.num_row_groups):
++                labels = {}
++                listing = []
++                for at, row in enumerate(source.read_row_group(group, columns=wanted).to_pylist()):
++                    about = row["metadata"]
++                    if about["page_hash"] in digests or about["original_filename"] in documents:
++                        continue
++                    path = Path(folder) / f"{at}.pdf"
++                    path.write_bytes(row["pdf"])
++                    size = about["coco_width"], about["coco_height"]
++                    boxes = [[round(v / size[i % 2], 5) for i, v in enumerate((x, y, x + w, y + h))]
++                             for x, y, w, h in row["bboxes"]]
++                    labels[about["page_hash"]] = {"kind": about["doc_category"], "document": about["original_filename"],
++                                                  "regions": [[c, *b] for c, b in zip(row["category_id"], boxes)]}
++                    listing.append(f"{about['page_hash']}\t{path}\n")
++                run = subprocess.run([tool, library], input="".join(listing).encode(), stdout=subprocess.PIPE,
++                                     stderr=subprocess.DEVNULL, check=True)
++                for line in run.stdout.splitlines():
++                    name = json.loads(line)["name"]
++                    made.write(json.dumps({"name": name, **labels[name]}).encode()[:-1] + b', "page": ' + line + b"}\n")
++                    count += 1
++                for path in Path(folder).iterdir():
++                    path.unlink()
++        Path(f"{target}.part").rename(target)
++        print(f"{target.name}: {count} pages, {target.stat().st_size >> 20} MB, {time.time() - start:.0f} s", flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/regions/model.py b/tools/train/regions/model.py
+new file mode 100644
+index 0000000..72deeda
+--- /dev/null
++++ b/tools/train/regions/model.py
+@@ -0,0 +1,110 @@
++"""The network that reads the layout of a page from its runs of words."""
++import torch
++from torch import nn
++from torch.nn.functional import embedding
++
++from common import KINDS, SLOTS, TRAITS
++
++SHAPES = 4096
++LEFT, RIGHT, ABOVE, BELOW, SLANTED, ALIKE, WRITTEN = 0, 3, 6, 14, 22, 26, 30
++# The neighbours of which the network says whether they share the region of the run.
++ASKED = [RIGHT, BELOW, BELOW + 1, BELOW + 2, SLANTED + 2, SLANTED + 3, WRITTEN + 1]
++BOND = 22
++
++
++def bonds(page, near):
++    """Numbers that describe each neighbour as seen from the run: [runs, slots, BOND]."""
++    box, size = page["box"], page["size"]
++    other = near.clamp(min=0)
++    a, b = box[:, None, :], box[other]
++    s = (size[:, None] + size[other]) / 2
++    ha, hb = a[..., 3] - a[..., 1], b[..., 3] - b[..., 1]
++    wa, wb = a[..., 2] - a[..., 0], b[..., 2] - b[..., 0]
++    left, right = (b[..., 0] - a[..., 0]) / s, (b[..., 2] - a[..., 2]) / s
++    rise = ((b[..., 1] + b[..., 3]) - (a[..., 1] + a[..., 3])) / 2 / s
++    gap = torch.maximum(b[..., 0] - a[..., 2], a[..., 0] - b[..., 2]) / s
++    drop = torch.maximum(b[..., 1] - a[..., 3], a[..., 1] - b[..., 3]) / s
++    far = lambda d: torch.sign(d) * torch.log1p(d.abs())
++    close = lambda d: torch.exp(-((d / 0.3) ** 2))
++    shared = (torch.minimum(a[..., 2], b[..., 2]) - torch.maximum(a[..., 0], b[..., 0])).clamp(min=0)
++    tall = (torch.minimum(a[..., 3], b[..., 3]) - torch.maximum(a[..., 1], b[..., 1])).clamp(min=0)
++    drawn = page["drawn"].long()
++    traits = page["traits"]
++    middle = (left + right) / 2
++    out = [
++        far(left), far(right), far(middle), far(rise), far(gap), far(drop),
++        close(left), close(right), close(middle), torch.exp(-drop.clamp(min=0)),
++        shared / torch.minimum(wa, wb).clamp(min=0.1), tall / torch.minimum(ha, hb).clamp(min=0.1),
++        torch.log(size[other] / size[:, None]).clamp(-2, 2),
++        (page["font"][other] == page["font"][:, None]).float(),
++        traits[other][..., 2] - traits[:, None, 2],
++        torch.log((wb / wa.clamp(min=0.1)).clamp(0.02, 50)) / 4,
++    ] + [((drawn >> bit) & 1).float() for bit in range(6)]
++    return torch.stack(out, -1) * (near >= 0)[..., None]
++
++
++class Layer(nn.Module):
++    def __init__(self, width, heads, bond):
++        super().__init__()
++        self.heads = heads
++        self.before = nn.LayerNorm(width)
++        self.ask = nn.Linear(width, 3 * width)
++        self.lean = nn.Linear(bond, heads)
++        self.answer = nn.Linear(width + heads * bond, width)
++        self.between = nn.LayerNorm(width)
++        self.up = nn.Linear(2 * width, 2 * width)
++        self.down = nn.Linear(2 * width, width)
++
++    def forward(self, x, seek, gone, bond, share, number):
++        n, h = len(x), self.heads
++        q, key, value = self.ask(self.before(x)).view(n, 3, h, -1).unbind(1)
++        d = q.shape[-1]
++        key = embedding(seek, key.reshape(n * h, d))
++        value = embedding(seek, value.reshape(n * h, d))
++        score = torch.bmm(key, q.reshape(n * h, d, 1)).view(n, h, -1) / d**0.5
++        score = (score + self.lean(bond).transpose(1, 2)).masked_fill(gone[:, None], -1e4)
++        # A silent entry of score zero lets a run look at nobody.
++        score = torch.cat([score, score.new_zeros(n, h, 1)], -1).softmax(-1)[..., :-1]
++        seen = torch.bmm(score.reshape(n * h, 1, -1), value).view(n, -1)
++        x = x + self.answer(torch.cat([seen, torch.bmm(score, bond).view(n, -1)], -1))
++        y = self.between(x)
++        # What the page is like on the whole.
++        whole = y.new_zeros(share.shape[0], y.shape[1]).index_add(0, number, y) / share[:, None]
++        return x + self.down(torch.relu(self.up(torch.cat([y, whole[number]], -1))))
++
++
++class Sketch(nn.Module):
++    def __init__(self, width=128, layers=5, heads=8, shape=16, bond=32, pair=64):
++        super().__init__()
++        self.shape = nn.Embedding(SHAPES, shape)
++        nn.init.normal_(self.shape.weight, std=0.1)
++        self.enter = nn.Linear(TRAITS + 3 * shape, width)
++        self.enter2 = nn.Linear(width, width)
++        self.slot = nn.Parameter(torch.randn(SLOTS, bond) * 0.1)
++        self.bond = nn.Linear(BOND, bond)
++        self.bond2 = nn.Linear(bond, bond)
++        self.layers = nn.ModuleList(Layer(width, heads, bond) for _ in range(layers))
++        self.after = nn.LayerNorm(width)
++        self.kind = nn.Linear(width, len(KINDS))
++        self.here = nn.Linear(width, pair)
++        self.there = nn.Linear(width, pair)
++        self.link = nn.Linear(bond, pair)
++        self.pair = nn.Linear(2 * pair, 1)
++
++    def forward(self, page):
++        near = page["near"]
++        gone = near < 0
++        bond = self.bond2(torch.relu(self.bond(bonds(page, near)) + self.slot))
++        heads = self.layers[0].heads
++        seek = (near.clamp(min=0)[:, None] * heads + torch.arange(heads)[:, None]).view(-1, SLOTS)
++        x = torch.cat([page["traits"], self.shape(page["shape"]).flatten(1)], -1)
++        x = self.enter2(torch.relu(self.enter(x)))
++        number = page["page"]
++        share = torch.bincount(number).float()
++        for layer in self.layers:
++            x = layer(x, seek, gone, bond, share, number)
++        x = self.after(x)
++        asked = near[:, ASKED].clamp(min=0)
++        here, there = self.here(x)[:, None], self.there(x)[asked]
++        both = torch.cat([torch.relu(here + there + self.link(bond[:, ASKED])), here * there], -1)
++        return self.kind(x).float(), self.pair(both)[..., 0].float()
+diff --git a/tools/train/regions/pack.py b/tools/train/regions/pack.py
+new file mode 100644
+index 0000000..6ad0b0e
+--- /dev/null
++++ b/tools/train/regions/pack.py
+@@ -0,0 +1,42 @@
++"""Label the runs of fetched pages. usage: pack.py PAGE_RUNS OUT PAGES.jsonl.gz..."""
++import gzip
++import json
++import subprocess
++import sys
++import threading
++
++from common import Writer, held_out, label, records
++
++
++def main():
++    tool, out, *files = sys.argv[1:]
++    sets = {"train": Writer(f"{out}-train"), "val": Writer(f"{out}-val")}
++    for path in files:
++        about = {}
++        with subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as run:
++            def feed():
++                with gzip.open(path) as lines:
++                    for line in lines:
++                        # The labels come first on the line, the page last.
++                        cut = line.index(b', "page": ')
++                        page = json.loads(line[:cut] + b"}")
++                        about[page["name"]] = page
++                        run.stdin.write(line)
++                run.stdin.close()
++
++            thread = threading.Thread(target=feed, daemon=True)
++            thread.start()
++            for name, width, height, page in records(run.stdout):
++                known = about[name.split("#")[0]]
++                if len(page) < 2 or len(page) > 1500:
++                    continue
++                label(page, width, height, known["regions"])
++                sets["val" if held_out(known["document"]) else "train"].add(name, known["kind"], page)
++            thread.join()
++        print(path, {k: (len(s.index), s.at) for k, s in sets.items()}, flush=True)
++    for made in sets.values():
++        made.close()
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/regions/propose.py b/tools/train/regions/propose.py
+new file mode 100644
+index 0000000..8a1ad0c
+--- /dev/null
++++ b/tools/train/regions/propose.py
+@@ -0,0 +1,109 @@
++"""Put the regions the network sees into stored layout files, to measure it before it is part of the program.
++
++usage: propose.py PAGE_RUNS MODEL.pt FIGURES IN OUT
++
++IN holds layout files with words. FIGURES holds the layout files that the rules
++of the parser make of them; the pictures found there stay. Regions that IN had
++are replaced.
++"""
++import json
++import subprocess
++import sys
++import threading
++from pathlib import Path
++
++import numpy as np
++import torch
++
++from common import KINDS, records
++from model import ASKED, Sketch
++from train import batch
++
++
++def joined(count, links):
++    """Groups of runs that a chain of links connects."""
++    parent = list(range(count))
++
++    def root(at):
++        while parent[at] != at:
++            parent[at] = parent[parent[at]]
++            at = parent[at]
++        return at
++
++    for a, b in links:
++        parent[root(a)] = root(b)
++    return [root(at) for at in range(count)]
++
++
++def regions(page, kinds, pairs, figures):
++    """The regions of a page: runs that belong together, with the kind most of them have."""
++    near = page["near"][:, ASKED]
++    links = [(a, near[a, s]) for a, s in zip(*np.nonzero((pairs > 0.5) & (near >= 0)))]
++    guess = kinds.argmax(1)
++    links = [(a, b) for a, b in links if (guess[a] == 0) == (guess[b] == 0)]
++    group = np.array(joined(len(page), links)) if len(page) else np.zeros(0, int)
++    found = []
++    for g in np.unique(group):
++        runs = np.nonzero(group == g)[0]
++        mean = kinds[runs].mean(0)
++        box = page["box"][runs]
++        kind = int(mean.argmax())
++        if kind == 0:
++            continue
++        found.append([KINDS[kind], float(mean[kind]), [*box[:, :2].min(0), *box[:, 2:].max(0)], int(runs.min()),
++                      [(KINDS[k], float(mean[k])) for k in np.argsort(-mean) if k not in (0, kind) and mean[k] >= 0.02]])
++    # A picture holds the words drawn in it.
++    area = lambda b: max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
++    shared = lambda a, b: area([max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])])
++    for box in figures:
++        for other in [f for f in found if f[0] == "picture" and shared(f[2], box) > 0.5 * area(f[2])]:
++            box = [min(box[0], other[2][0]), min(box[1], other[2][1]), max(box[2], other[2][2]), max(box[3], other[2][3])]
++            found.remove(other)
++        found.append(["picture", 0.6, box, len(page), []])
++    out = []
++    for order, (kind, score, b, _, also) in enumerate(sorted(found, key=lambda f: f[3])):
++        out.append({"kind": kind, "score": round(score, 4), "order": order,
++                    "bbox": {"x": float(b[0]), "y": float(b[1]), "w": float(b[2] - b[0]), "h": float(b[3] - b[1])},
++                    "also": [{"kind": k, "score": round(s, 4)} for k, s in also]})
++    return out
++
++
++def main():
++    tool, weights, figures, source, target = sys.argv[1:]
++    figures, source, target = Path(figures), Path(source), Path(target)
++    target.mkdir(parents=True, exist_ok=True)
++    torch.set_num_threads(1)
++    state = torch.load(weights)
++    net = Sketch(**state["shape"])
++    net.load_state_dict(state["net"])
++    net.eval()
++    files = sorted(source.glob("*.layout.json"))
++    seen = {}
++    with subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as run:
++        def feed():
++            for path in files:
++                run.stdin.write(f"{path}\n".encode())
++            run.stdin.close()
++
++        threading.Thread(target=feed, daemon=True).start()
++        for name, _, _, page in records(run.stdout):
++            path, at = name.rsplit("#", 1)
++            kinds, pairs = np.zeros((0, len(KINDS))), np.zeros((0, len(ASKED)))
++            if len(page):
++                with torch.no_grad():
++                    kind, pair = net(batch([page]))
++                kinds, pairs = kind.softmax(-1).numpy(), pair.sigmoid().numpy()
++            seen.setdefault(path, {})[int(at)] = page, kinds, pairs
++    for path in files:
++        data = json.loads(path.read_text())
++        drawn = json.loads((figures / path.name).read_text())["document"]["elements"]
++        for at, page in enumerate(data["pages"]):
++            boxes = [e["bbox"] for e in drawn if e["role"] == "picture" and e["page"] == page["number"]]
++            boxes = [[b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]] for b in boxes]
++            page["regions"] = regions(*seen[str(path)][at], boxes)
++        (target / path.name).write_text(json.dumps(data))
++    print(len(files), "files")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/regions/train.py b/tools/train/regions/train.py
+new file mode 100644
+index 0000000..110c242
+--- /dev/null
++++ b/tools/train/regions/train.py
+@@ -0,0 +1,183 @@
++"""Train the network that reads layouts. usage: train.py OUT.pt SET... [--val SET] [--minutes N] [--start FILE] [--without KIND]
++
++A kind of document named with --without is not trained on. The validation names
++it apart, which shows how well the network does on sources it has not seen.
++
++--minutes is processor time, so that a run on a busy machine learns as much as on an
++idle one. Runs on one or two threads. Every batch has another shape;
++ONEDNN_PRIMITIVE_CACHE_CAPACITY=16 keeps the memory of a run small.
++"""
++import argparse
++import math
++import time
++
++import numpy as np
++import torch
++from torch.nn.functional import binary_cross_entropy_with_logits as bce
++from torch.nn.functional import cross_entropy
++
++from common import KINDS, opened
++from model import ASKED, Sketch
++
++
++def spoiled(page, rng):
++    """Take away what a file may not tell: type style, names of fonts, drawings, known words."""
++    page = np.array(page)
++    if rng.random() < 0.25:
++        page["traits"][:, 2:5] = 0
++        page["traits"][:, 5] = 1
++        page["traits"][:, 6] = 1
++        page["font"] = 0
++    if rng.random() < 0.15:
++        page["traits"][:, 44:56] = 0
++        page["drawn"] = 0
++    if rng.random() < 0.3:
++        # Sizes of words that were read from a scan are not exact.
++        noise = np.exp(rng.normal(0, 0.06, len(page))).astype(np.float32)
++        page["size"] *= noise
++        page["traits"][:, 0] += np.log(noise)
++        page["traits"][:, 1] *= noise
++    page["shape"][rng.random((len(page), 3)) < rng.choice([0.03, 0.2, 1.0], p=[0.6, 0.3, 0.1])] = 0
++    return page
++
++
++def batch(pages, rng=None):
++    """Pages joined into one graph."""
++    shift, near, number, region = 0, [], [], []
++    pages = [spoiled(page, rng) if rng is not None else np.array(page) for page in pages]
++    for at, page in enumerate(pages):
++        links = page["near"].astype(np.int64)
++        near.append(np.where(links >= 0, links + shift, -1))
++        number.append(np.full(len(page), at))
++        region.append(np.where(page["region"] >= 0, page["region"].astype(np.int64) + 1000 * (at + 1), -1))
++        shift += len(page)
++    page = np.concatenate(pages)
++    out = {k: torch.from_numpy(page[k].astype(np.float32)) for k in ("box", "size", "traits")}
++    out |= {k: torch.from_numpy(page[k].astype(np.int64)) for k in ("font", "shape", "drawn", "kind")}
++    out |= {k: torch.from_numpy(np.concatenate(v)) for k, v in (("near", near), ("page", number), ("region", region))}
++    return out
++
++
++def losses(kind, pair, page):
++    """Loss of the kinds and of the pairs, and how often each is right."""
++    region = page["region"]
++    # A region counts by the root of its runs: a heading of one line matters as much
++    # as a paragraph, and a large table does not drown the rest of the page.
++    _, group, count = torch.unique(region, return_inverse=True, return_counts=True)
++    weight = count[group].float() ** -0.5
++    weight = torch.where(region < 0, 0.2, weight)
++    first = (cross_entropy(kind, page["kind"], reduction="none", label_smoothing=0.03) * weight).sum() / weight.sum()
++    near = page["near"][:, ASKED]
++    other = near.clamp(min=0)
++    known = (near >= 0) & (region[:, None] >= 0) & (region[other] >= 0)
++    same = region[:, None] == region[other]
++    heavy = known * torch.maximum(weight[:, None], weight[other])
++    second = (bce(pair, same.float(), reduction="none") * heavy).sum() / heavy.sum().clamp(min=1e-6)
++    with torch.no_grad():
++        right = ((kind.argmax(1) == page["kind"]) * weight).sum() / weight.sum()
++        tied = (((pair > 0) == same) * heavy).sum() / heavy.sum().clamp(min=1e-6)
++    return first, second, right, tied
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("out")
++    ap.add_argument("data", nargs="+")
++    ap.add_argument("--val", action="append", default=[])
++    ap.add_argument("--minutes", type=float, default=60)
++    ap.add_argument("--start")
++    ap.add_argument("--without", action="append", default=[])
++    ap.add_argument("--runs", type=int, default=2500)
++    ap.add_argument("--rate", type=float, default=2e-3)
++    ap.add_argument("--width", type=int, default=128)
++    ap.add_argument("--layers", type=int, default=5)
++    ap.add_argument("--threads", type=int, default=2)
++    ap.add_argument("--seed", type=int, default=1)
++    args = ap.parse_args()
++    torch.set_num_threads(args.threads)
++    torch.manual_seed(args.seed)
++    rng = np.random.default_rng(args.seed)
++    shape = {"width": args.width, "layers": args.layers}
++    net = Sketch(**shape)
++    if args.start:
++        net.load_state_dict(torch.load(args.start)["net"])
++    kept = {k: v.clone() for k, v in net.state_dict().items()}
++    print(sum(p.numel() for p in net.parameters()), "weights", flush=True)
++    grown = [p for p in net.parameters() if p.dim() > 1]
++    rest = [p for p in net.parameters() if p.dim() <= 1]
++    teacher = torch.optim.AdamW([{"params": grown, "weight_decay": 0.02}, {"params": rest, "weight_decay": 0}],
++                                lr=args.rate, betas=(0.9, 0.98))
++    sets = [opened(path) for path in args.data]
++    pages = [(number, first, count) for number, (_, index) in enumerate(sets) for _, kind, first, count in index if kind not in args.without]
++    print(len(pages), "pages", flush=True)
++    start, step, seen, sums = time.process_time(), 0, 0, np.zeros(4)
++
++    def check():
++        now = {k: v.clone() for k, v in net.state_dict().items()}
++        net.load_state_dict(kept)
++        net.eval()
++        for path in args.val:
++            runs, everything = opened(path)
++            for group in sorted({entry[1] for entry in everything}):
++                index = [entry for entry in everything if entry[1] == group][:150]
++                wrong = np.zeros((len(KINDS), 3))
++                total = np.zeros(4)
++                for _, _, first, count in index:
++                    page = batch([runs[first:first + count]])
++                    with torch.no_grad():
++                        kind, pair = net(page)
++                        total += [float(v) for v in losses(kind, pair, page)]
++                    guess, truth = kind.argmax(1).numpy(), page["kind"].numpy()
++                    for k in range(len(KINDS)):
++                        wrong[k] += ((guess == k) & (truth == k)).sum(), (guess == k).sum(), (truth == k).sum()
++                scores = " ".join(f"{KINDS[k][:9]} {2 * w[0] / max(w[1] + w[2], 1):.3f}" for k, w in enumerate(wrong))
++                total /= len(index)
++                print(f"  {group}{' (not trained on)' if group in args.without else ''} {len(index)}: "
++                      f"kind {total[0]:.4f} pair {total[1]:.4f} right {total[2]:.4f} tied {total[3]:.4f} | {scores}",
++                      flush=True)
++        torch.save({"net": kept, "shape": shape, "step": step}, args.out)
++        net.load_state_dict(now)
++        net.train()
++
++    last = 0
++    while True:
++        order = rng.permutation(len(pages))
++        at = 0
++        while at < len(order):
++            spent = (time.process_time() - start) / 60 / args.minutes
++            if spent >= 1:
++                check()
++                return
++            some, runs = [], 0
++            while at < len(order) and runs < args.runs:
++                number, first, count = pages[order[at]]
++                some.append(sets[number][0][first:first + count])
++                runs += count
++                at += 1
++            page = batch(some, rng)
++            for group in teacher.param_groups:
++                group["lr"] = args.rate * min(1, (step + 1) / 200) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * spent)))
++            first, second, right, tied = losses(*net(page), page)
++            teacher.zero_grad()
++            (first + second).backward()
++            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
++            teacher.step()
++            step += 1
++            seen += len(some)
++            keep = min(0.998, step / (step + 20))
++            with torch.no_grad():
++                for k, v in net.state_dict().items():
++                    kept[k].lerp_(v, 1 - keep) if v.is_floating_point() else kept[k].copy_(v)
++            sums += [float(v.detach()) for v in (first, second, right, tied)]
++            if step % 100 == 0:
++                a, b, c, d = sums / 100
++                print(f"{step} pages {seen} {(time.process_time() - start) / 60:.1f} min kind {a:.4f} pair {b:.4f} right {c:.4f} tied {d:.4f}",
++                      flush=True)
++                sums[:] = 0
++            if spent - last > 0.1:
++                last = spent
++                check()
++
++
++if __name__ == "__main__":
++    main()
