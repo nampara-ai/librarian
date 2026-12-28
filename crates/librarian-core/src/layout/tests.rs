@@ -481,6 +481,144 @@ fn a_grid_that_the_model_sees_as_a_chart_gives_back_each_word_once() {
     assert_eq!(tables(sheet), 0);
 }
 
+/// The model calls a chart a picture. One that was read stands once, with its
+/// data and in the place of the picture, and gives back no word.
+#[test]
+fn a_chart_that_was_read_takes_the_place_of_the_picture() {
+    let mut words = Vec::new();
+    line(
+        &mut words,
+        &["text", "above", "the", "chart"],
+        72.0,
+        100.0,
+        10.0,
+    );
+    line(&mut words, &["10", "20", "30"], 100.0, 250.0, 8.0);
+    line(
+        &mut words,
+        &["text", "below", "the", "chart"],
+        72.0,
+        400.0,
+        10.0,
+    );
+    let mut sheet = page(1, words);
+    sheet.charts = vec![librarian_charts::Chart {
+        frame: librarian_charts::Frame::new(90.0, 150.0, 400.0, 300.0),
+        title: None,
+        axes: Vec::new(),
+        corner: None,
+        categories: Vec::new(),
+        series: Vec::new(),
+        confidence: 0.9,
+        words: vec![4, 5, 6],
+        notes: Vec::new(),
+    }];
+    let region = |kind, y: f32, h: f32, order| ModelRegion {
+        kind,
+        bbox: Rect::new(70.0, y, 350.0, h),
+        score: 0.9,
+        order: Some(order),
+        also: Vec::new(),
+        table: None,
+    };
+    sheet.regions = Some(vec![
+        region(RegionKind::Text, 90.0, 14.0, 0),
+        region(RegionKind::Chart, 145.0, 160.0, 1),
+        region(RegionKind::Text, 390.0, 14.0, 2),
+    ]);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let parts = document.elements.iter();
+    let parts: Vec<_> = parts.map(|e| (e.role, e.chart.is_some())).collect();
+    assert_eq!(
+        parts,
+        [
+            (Role::Paragraph, false),
+            (Role::Picture, true),
+            (Role::Paragraph, false)
+        ]
+    );
+}
+
+/// The model often sees a whole title block, or a label and its text, as one
+/// region. Where the file states the type, each title stays one and a bold line
+/// keeps its own line. The type of a scan states nothing.
+#[test]
+fn type_that_the_file_states_parts_a_region() {
+    let read = |origin| {
+        let mut words = Vec::new();
+        line(&mut words, &["Annual", "Report"], 72.0, 100.0, 24.0);
+        line(
+            &mut words,
+            &["Sites", "and", "Buildings"],
+            72.0,
+            126.0,
+            16.0,
+        );
+        line(&mut words, &["Opening", "hours"], 72.0, 200.0, 10.0);
+        let bold = words.len() - 2;
+        for (row, texts) in [
+            [
+                "the", "gates", "open", "at", "eight", "in", "the", "morning",
+            ],
+            [
+                "and", "close", "again", "when", "it", "is", "getting", "dark",
+            ],
+        ]
+        .iter()
+        .enumerate()
+        {
+            line(&mut words, texts, 72.0, 212.0 + 12.0 * row as f32, 10.0);
+        }
+        words[bold..bold + 2].iter_mut().for_each(|w| w.font = 1);
+        words.iter_mut().for_each(|w| w.origin = origin);
+        let mut sheet = page(1, words);
+        let region = |kind, y: f32, h: f32, order| ModelRegion {
+            kind,
+            bbox: Rect::new(70.0, y, 400.0, h),
+            score: 0.9,
+            order: Some(order),
+            also: Vec::new(),
+            table: None,
+        };
+        sheet.regions = Some(vec![
+            region(RegionKind::SectionHeader, 78.0, 52.0, 0),
+            region(RegionKind::Text, 190.0, 40.0, 1),
+        ]);
+        let document = reconstruct(&DocumentInput {
+            format: "test".into(),
+            fonts: vec![
+                Font::default(),
+                Font {
+                    bold: true,
+                    ..Font::default()
+                },
+            ],
+            pages: vec![sheet],
+            outline: Vec::new(),
+        });
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let parts = document.elements.iter();
+        parts.map(|e| e.text.clone()).collect::<Vec<_>>()
+    };
+    let text = "the gates open at eight in the morning and close again when it is getting dark";
+    assert_eq!(
+        read(Origin::Native),
+        [
+            "Annual Report".to_owned(),
+            "Sites and Buildings".to_owned(),
+            format!("Opening hours\n{text}"),
+        ]
+    );
+    assert_eq!(
+        read(Origin::Ocr),
+        [
+            "Annual Report Sites and Buildings".to_owned(),
+            format!("Opening hours {text}"),
+        ]
+    );
+}
+
 /// Names printed left of a grid are its first column. The ends of the lines of
 /// a text column that stands there are not. The page model has read the page,
 /// so the drawn grid is asked before the finder of open tables.

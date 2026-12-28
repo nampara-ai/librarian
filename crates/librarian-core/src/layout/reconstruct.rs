@@ -70,6 +70,45 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e
 }
 
+/// Parts of one region that turned out to be no headings are one block again.
+/// The line on which the file set the second apart begins a new line.
+fn rejoin(elements: &mut Vec<Element>, flows: &mut Vec<(u32, u32)>, parted: &HashSet<(u32, u32)>) {
+    let mut kept: Vec<Element> = Vec::with_capacity(elements.len());
+    let mut places = Vec::with_capacity(flows.len());
+    for (element, place) in elements.drain(..).zip(flows.drain(..)) {
+        let first = element.words.first().map(|&word| (element.page, word));
+        let cut = first.is_some_and(|first| parted.contains(&first));
+        match kept.last_mut() {
+            Some(above)
+                if cut
+                    && places.last() == Some(&place)
+                    && above.role == element.role
+                    && !matches!(element.role, Role::Title | Role::Heading) =>
+            {
+                above.text.push('\n');
+                let shift = above.text.len() as u32;
+                above.text.push_str(&element.text);
+                above
+                    .spans
+                    .extend(element.spans.into_iter().map(|span| Span {
+                        start: span.start + shift,
+                        end: span.end + shift,
+                        ..span
+                    }));
+                above.bbox = above.bbox.union(&element.bbox);
+                above.words.extend(element.words);
+                above.bold &= element.bold;
+            }
+            _ => {
+                kept.push(element);
+                places.push(place);
+            }
+        }
+    }
+    *elements = kept;
+    *flows = places;
+}
+
 fn picture(ctx: &Ctx, bbox: Rect, words: Vec<u32>, tally: &mut Tally) -> Element {
     let mut e = element(ctx.page.number, Role::Picture, bbox);
     let composed = figure_text(ctx, &words);
@@ -315,9 +354,10 @@ struct PageResult {
     elements: Vec<Element>,
     /// Flow identity per element; elements of one column share a flow.
     flows: Vec<u32>,
-    /// What its type alone makes of a block that a region of the layout model
-    /// holds, by the first word of the block.
-    typed: Vec<(u32, Role)>,
+    /// The blocks of the regions of the layout model, by their first word: what
+    /// the type alone makes of one, and whether the model saw it as one with the
+    /// block above it.
+    typed: Vec<(u32, Role, bool)>,
     route: Route,
 }
 
@@ -1133,7 +1173,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
             !refuted
         });
-        super::panes::cut(ctx, &available)
+        let charts: Vec<Rect> = drawn.iter().map(|chart| chart.rect).collect();
+        super::panes::cut(ctx, &available, &charts)
     } else {
         Vec::new()
     };
@@ -1307,7 +1348,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
-    let mut typed: Vec<(u32, Role)> = Vec::new();
+    let mut typed: Vec<(u32, Role, bool)> = Vec::new();
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
     for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
         elements.push(element(number, Role::Picture, *background));
@@ -1385,9 +1426,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 if pane.kind.pictorial() {
                     blocks.push(picture(ctx, rect, pane.words.clone(), tally));
                 } else {
-                    for (draft, role) in pane.blocks(ctx) {
-                        typed.extend(draft.words.first().map(|&word| (word, role)));
-                        blocks.push(from_draft(number, draft, tally));
+                    for part in pane.blocks(ctx) {
+                        let first = part.draft.words.first();
+                        typed.extend(first.map(|&word| (word, part.typed, part.cut)));
+                        blocks.push(from_draft(number, part.draft, tally));
                     }
                 }
                 for mut e in blocks {
@@ -2342,6 +2384,7 @@ pub fn observe(
     let mut routing = Vec::new();
     let mut margins = Vec::new();
     let mut typeset: HashMap<(u32, u32), Role> = HashMap::new();
+    let mut parted: HashSet<(u32, u32)> = HashSet::new();
     let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
     let typed = super::typewriter::pages(&views, &input.fonts);
     let fonts = super::typewriter::code_fonts(&views, &input.fonts);
@@ -2360,8 +2403,12 @@ pub fn observe(
             stats: &stats,
         };
         let result = page_elements(&ctx, &mut tally);
-        let own = result.typed.iter();
-        typeset.extend(own.map(|&(word, role)| ((page.number, word), role)));
+        for (word, role, cut) in result.typed {
+            typeset.insert((page.number, word), role);
+            if cut {
+                parted.insert((page.number, word));
+            }
+        }
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
@@ -2621,6 +2668,7 @@ pub fn observe(
         elements[index].role = Role::Title;
     }
     super::outline::grade(&mut elements, page_count, title_index.is_some());
+    rejoin(&mut elements, &mut flows, &parted);
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())

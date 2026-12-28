@@ -147,7 +147,11 @@ fn leads_figure(page: &PageInput, block: &Rect) -> bool {
 
 /// A table that the model did not see. It reads most of the words as text, or
 /// it sees a picture there: the grid of a chart or the frames of a diagram.
+/// What the author declared a table is one.
 pub(super) fn refuted(ctx: &Ctx, table: &TableNode) -> bool {
+    if table.words().any(|id| super::tags::celled(ctx.page, id)) {
+        return false;
+    }
     let regions = || {
         let regions = ctx.page.regions.iter().flatten();
         regions.filter(|region| region.order.is_some())
@@ -188,10 +192,19 @@ pub(super) fn straddles(page: &PageInput, grid: &Rect) -> bool {
     crossed.count() > 1
 }
 
-/// Give each free word to the smallest region around its centre.
-pub(super) fn cut(ctx: &Ctx, free: &[bool]) -> Vec<Pane> {
+/// Give each free word to the smallest region around its centre. A picture that
+/// was read as a chart is not a region any more.
+pub(super) fn cut(ctx: &Ctx, free: &[bool], charts: &[Rect]) -> Vec<Pane> {
+    let read = |picture: &Rect| {
+        let shared = charts
+            .iter()
+            .map(|chart| chart.intersection_area(picture))
+            .sum::<f32>();
+        shared > 0.5 * picture.area()
+    };
     let mut panes: Vec<Pane> = settled(ctx.page)
         .into_iter()
+        .filter(|region| !(region.kind.pictorial() && read(&region.bbox)))
         .filter_map(|region| {
             Some(Pane {
                 kind: region.kind,
@@ -390,19 +403,27 @@ fn downward(boxes: &[Rect], keys: &[u32], beside: &[bool]) -> Vec<usize> {
 }
 
 fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
-    match node {
-        Node::Pane(at, _) => Some(panes[*at].rank),
-        Node::Table(table) => ctx
-            .page
-            .regions
-            .iter()
-            .flatten()
-            .map(|region| (region.bbox.intersection_area(&table.bbox), region))
-            .filter(|(shared, region)| *shared > 0.5 * region.bbox.area().min(table.bbox.area()))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .and_then(|(_, region)| region.order),
-        _ => None,
-    }
+    let place = match node {
+        Node::Pane(at, _) => return Some(panes[*at].rank),
+        Node::Table(table) => table.bbox,
+        Node::Chart(rect, _) => *rect,
+        _ => return None,
+    };
+    let regions = ctx.page.regions.iter().flatten();
+    regions
+        .map(|region| (region.bbox.intersection_area(&place), region))
+        .filter(|(shared, region)| *shared > 0.5 * region.bbox.area().min(place.area()))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .and_then(|(_, region)| region.order)
+}
+
+/// A block of a region.
+pub(super) struct Part {
+    pub draft: Draft,
+    /// What its type alone would make of it.
+    pub typed: Role,
+    /// The model saw it as one with the part above it.
+    pub cut: bool,
 }
 
 impl Pane {
@@ -435,10 +456,19 @@ impl Pane {
         })
     }
 
-    /// The blocks of the region, and what their type alone would make of them.
-    /// Running text keeps the items, code and entries measured in it. Anything
-    /// else that the model saw as one block is one, whatever its type sizes.
-    pub fn blocks(&self, ctx: &Ctx) -> Vec<(Draft, Role)> {
+    /// Whether the file itself sets a block apart from the one above it: every
+    /// block of a heading, a line broken on purpose, and a change of weight. The
+    /// type of a scan states nothing.
+    fn set_apart(&self, ctx: &Ctx, above: &Draft, draft: &Draft) -> bool {
+        let mut words = above.words.iter().chain(&draft.words);
+        !words.any(|&id| ctx.word(id).ocr_typography())
+            && (titular(self.kind) || draft.stacked || above.bold != draft.bold)
+    }
+
+    /// The blocks of the region. Running text keeps the items, code and entries
+    /// measured in it. Anything else that the model saw as one block is one,
+    /// except that a heading may stand in it where the file sets a block apart.
+    pub fn blocks(&self, ctx: &Ctx) -> Vec<Part> {
         let drafts = flow_blocks(ctx, &self.words);
         let role = self.role(ctx);
         let of = |role| drafts.iter().filter(move |draft| draft.role == role);
@@ -457,30 +487,31 @@ impl Pane {
                 role
             }
         };
-        let mut parts: Vec<(Draft, Role)> = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
         for draft in drafts {
             let typed = draft.role;
+            let cut = !itemized && !parts.is_empty();
             match parts.last_mut() {
-                Some((part, before)) if !itemized => {
-                    if *before == Role::Heading {
-                        *before = typed;
+                Some(part) if cut && !self.set_apart(ctx, &part.draft, &draft) => {
+                    if part.typed == Role::Heading {
+                        part.typed = typed;
                     }
-                    part.join(draft);
+                    part.draft.join(draft);
                 }
-                _ => parts.push((draft, typed)),
+                _ => parts.push(Part { draft, typed, cut }),
             }
         }
         // A numbered line in the margin is the heading of the clause beside it.
         if self.kind == RegionKind::Aside && role.is_none() && parts.len() == 1 {
             let words = self.words.iter().min().map(|&id| &ctx.word(id).text);
             let numbered = |text: &String| text.starts_with(|c: char| c.is_ascii_digit());
-            if parts[0].1 == Role::ListItem && words.is_some_and(numbered) {
-                parts[0].0.role = Role::Heading;
+            if parts[0].typed == Role::ListItem && words.is_some_and(numbered) {
+                parts[0].draft.role = Role::Heading;
                 return parts;
             }
         }
-        for (part, typed) in &mut parts {
-            part.role = role.unwrap_or(plain(*typed));
+        for part in &mut parts {
+            part.draft.role = role.unwrap_or(plain(part.typed));
         }
         parts
     }
