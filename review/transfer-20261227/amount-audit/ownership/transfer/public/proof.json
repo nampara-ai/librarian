@@ -1,0 +1,76 @@
+{
+  "truth_sha256": "ba9085d993ba90d8c0fee39d8536e1df27d44e543d834eb793fcb83d363f52af",
+  "pymupdf": "1.26.6",
+  "poppler": "pdftoppm version 26.05.0",
+  "cases": [
+    {
+      "id": "p012",
+      "original_sha256": "408c5eb37008b1c8e1f83621799afc136cbe98fe0443f28b921ad4b37d3f65cf",
+      "altered_sha256": "49ff7fea275ae7de9a7d61eb8b7c11314c1997232077e066c597d7c8dfb215ec",
+      "changed_ToUnicode_xrefs": [
+        12,
+        20,
+        28
+      ],
+      "verified_complete_pairs": 16,
+      "mupdf_noicc_source_and_pair_rgb144_sha256": "5250067065c0bf60c935bd68b3e1783badb58bede32059804fd1619ea9585b3b",
+      "mupdf_managed_pair_rgb144_sha256": "5250067065c0bf60c935bd68b3e1783badb58bede32059804fd1619ea9585b3b",
+      "poppler_pair_ppm144_sha256": "e16418c794dcb10535e4f61840dc2be4299ee72bdac150970274a343da73998f"
+    },
+    {
+      "id": "p054",
+      "original_sha256": "afb974048ba3e9d83239d26b2b906ea301e165fd6883aa8b6e3b44867cbc921e",
+      "altered_sha256": "949b3cdde1f3494f32675740e52851d4b45a925f7c85c774e192243b875df24f",
+      "changed_ToUnicode_xrefs": [
+        12,
+        20,
+        28
+      ],
+      "verified_complete_pairs": 14,
+      "mupdf_noicc_source_and_pair_rgb144_sha256": "4cb3565f3271d1503702691ddfc26c9fd21cab2a966f26bc9b8bd0c748c9a241",
+      "mupdf_managed_pair_rgb144_sha256": "4cb3565f3271d1503702691ddfc26c9fd21cab2a966f26bc9b8bd0c748c9a241",
+      "poppler_pair_ppm144_sha256": "80d4853265df766ec832d1a126c53ce72ea01fa0bcf3ec0e07ea0b4766284b17"
+    },
+    {
+      "id": "p153",
+      "original_sha256": "272028a209811a244157a530c266a0cfc7c5920c21823987abb36b6c5ed626d3",
+      "altered_sha256": "e7094bd36e157b1037ad58e8cf84e2ca3634fa9ade89cf26c6067cda88b05b42",
+      "changed_ToUnicode_xrefs": [
+        6,
+        22
+      ],
+      "verified_complete_pairs": 12,
+      "mupdf_noicc_source_and_pair_rgb144_sha256": "e552b8e605665d4b488928fe49d07da377c8c4f1a39f666d98ad376a43a93a5c",
+      "mupdf_managed_pair_rgb144_sha256": "e552b8e605665d4b488928fe49d07da377c8c4f1a39f666d98ad376a43a93a5c",
+      "poppler_pair_ppm144_sha256": "aa7ba126b8eca969a9a2b4f6e9061605999b1093781c8497f5281d9979b3ae18"
+    },
+    {
+      "id": "p162",
+      "original_sha256": "0cce56abd84d564d613dc73a673665144e23770117d400243470566ce55a37ed",
+      "altered_sha256": "9b536ac95e898bafe61fa61f4db9b3e3ddc89ef975284fdae0afe696d292489a",
+      "changed_ToUnicode_xrefs": [
+        11,
+        17,
+        21
+      ],
+      "verified_complete_pairs": 17,
+      "mupdf_noicc_source_and_pair_rgb144_sha256": "bbe5834b194a4afdb3b4954ddf91a48094fa965b81d07599372432b85b84bb81",
+      "mupdf_managed_pair_rgb144_sha256": "bbe5834b194a4afdb3b4954ddf91a48094fa965b81d07599372432b85b84bb81",
+      "poppler_pair_ppm144_sha256": "773a1c18a4cc169b6babcc111dd81bff3206bf352a5096960da7c342d93c93c6"
+    },
+    {
+      "id": "p355",
+      "original_sha256": "c761a7672b6864f9520e41c2de836b7f6b8de99de05719aa97d29e10ca66e959",
+      "altered_sha256": "80923f0c1a1da452828b195b89a41eed60addd8b4f305280521f8e3f3356ded1",
+      "changed_ToUnicode_xrefs": [
+        12,
+        20,
+        28
+      ],
+      "verified_complete_pairs": 18,
+      "mupdf_noicc_source_and_pair_rgb144_sha256": "d93f6d986ae1365f683cfa09f41d08b1d20214478c783a8d1a1e49a50b17a285",
+      "mupdf_managed_pair_rgb144_sha256": "d93f6d986ae1365f683cfa09f41d08b1d20214478c783a8d1a1e49a50b17a285",
+      "poppler_pair_ppm144_sha256": "d1994439a75fbd4b2527bdedb5a4e513307bb77996051ccb55036a9bd8ce5e22"
+    }
+  ]
+}

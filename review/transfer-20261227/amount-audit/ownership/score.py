@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from public.prepare import FAULT
+from transfer.public.prepare import FAULT as SECOND_FAULT
 
 HERE = Path(__file__).resolve().parent
 
@@ -125,7 +126,7 @@ def geometry(f, t):
                 overhang=not contains(t['cell'], f['bbox']))
 
 
-def score_doc(doc, arm, base, new, proof):
+def score_doc(doc, arm, base, new, proof, fault=FAULT):
     targets = doc['targets']
     a, oa = bucketize(base['findings'], targets)
     b, ob = bucketize(new['findings'], targets)
@@ -133,7 +134,7 @@ def score_doc(doc, arm, base, new, proof):
     rows = []
     for i, t in enumerate(targets):
         expected = normal(t['amount'])
-        raw = normal(t.get('metadata', expected.translate(FAULT) if arm == 'altered' else expected))
+        raw = normal(t.get('metadata', expected.translate(fault) if arm == 'altered' else expected))
         simple = classify(a[i], expected, raw, t['rect'])
         candidate = classify(b[i], expected, raw, t['rect'])
         complete = classify(all_hits[i], expected, raw, t['rect'], True)
@@ -142,6 +143,8 @@ def score_doc(doc, arm, base, new, proof):
                  baseline=simple, cells=candidate, all_readings=complete)
         if 'design' in doc:
             r['border'] = 'ruled' if proof[doc['design']]['ruled'][i] else 'open'
+            if 'merged' in proof[doc['design']]:
+                r['merged'] = proof[doc['design']]['merged'][i]
         for label, hits in [('baseline', a[i]), ('cells', b[i]), ('all_readings', all_hits[i])]:
             r[label+'_sign_error'] = bool(hits and (len(hits) != 1 or
                                             signs(hits[0]['proposed']) != signs(expected)))
@@ -182,18 +185,20 @@ def inventory(path, extension, ids):
     check({p.stem for p in path.glob('*.'+extension)} == set(ids), path)
 
 
-def run(public, synthetic, control, baseline, cells, output):
-    for line in (HERE/'SHA256SUMS').read_text().splitlines():
+def run(public, synthetic, control, baseline, cells, output, transfer=False):
+    root = HERE/'transfer' if transfer else HERE
+    fault = SECOND_FAULT if transfer else FAULT
+    for line in (root/'SHA256SUMS').read_text().splitlines():
         sha, name = line.split()
-        check(digest(HERE/name) == sha, name)
-    pairs = load(HERE/'public/proof.json')['cases']
-    fresh = load(HERE/'public/truth.json')
-    fake = load(HERE/'synthetic/truth.json')
-    proof = load(HERE/'synthetic/proof.json')['designs']
+        check(digest(root/name) == sha, name)
+    pairs = load(root/'public/proof.json')['cases']
+    fresh = load(root/'public/truth.json')
+    fake = load(root/'synthetic/truth.json')
+    proof = load(root/'synthetic/proof.json')['designs']
     hashes = {v['id']:v['sha256'] for d in proof.values() for v in d['files'].values()}
-    untouched = load(HERE/'control/truth.json')
-    cuts = load(HERE/'control/proof.json')['pages']
-    full = load(HERE/'control/manifest.json')['sources']
+    untouched = load(root/'control/truth.json')
+    cuts = load(root/'control/proof.json')['pages']
+    full = load(root/'control/manifest.json')['sources']
     groups = {v:(public/v, fresh, {p['id']:p[v+'_sha256'] for p in pairs})
               for v in ['original','altered']}
     for variant in ('authored','shifted'):
@@ -216,7 +221,7 @@ def run(public, synthetic, control, baseline, cells, output):
             n = doc['pages'] if arm == 'full' else 1
             coverage[stem] = dict(baseline=validate(before, n, False), cells=validate(after, n, True))
             if arm != 'full':
-                detail, other = score_doc(doc, arm, before, after, proof)
+                detail, other = score_doc(doc, arm, before, after, proof, fault)
                 rows.extend(detail)
                 outside.update(other)
         details = dict(work={k:sum((d[k] for d in coverage.values()), Counter())
@@ -224,7 +229,7 @@ def run(public, synthetic, control, baseline, cells, output):
         if rows:
             details['totals'] = summarize(rows)
             details['outside'] = outside
-            for key in ('design', 'mode', 'style', 'border'):
+            for key in ('design', 'mode', 'style', 'border', 'merged'):
                 by = defaultdict(list)
                 for row in rows:
                     if key in row:
@@ -245,4 +250,5 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     for arg in ('public','synthetic','control','baseline','cells','output'):
         cli.add_argument(arg,type=Path)
+    cli.add_argument('--transfer', action='store_true')
     run(**vars(cli.parse_args()))

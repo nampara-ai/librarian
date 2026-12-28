@@ -1,0 +1,49 @@
+{
+  "sources": [
+    {
+      "id": "d050",
+      "url": "https://www.craftonhills.edu/visitors-and-alumni/giving-to-chc/about-the-foundation/documents/audit-2024.pdf",
+      "host": "craftonhills.edu",
+      "pages": 17,
+      "size": 263858,
+      "sha256": "6ad0b6c84097a43564441dce41f3ed6866c2358ccc9e779a5b007873b14203c0",
+      "label_page": 13
+    },
+    {
+      "id": "d052",
+      "url": "https://www.cmfa-ca.com/wp-content/uploads/2025/02/California-Municipal-Finance-Authority-6.30.24-Issued-FS.pdf",
+      "host": "cmfa-ca.com",
+      "pages": 35,
+      "size": 617176,
+      "sha256": "f3c0dd6b7a2281b7e8b9f0b6b7f2c7bab40a14ae265bf488d5988117bf9eebf6",
+      "label_page": null
+    },
+    {
+      "id": "d068",
+      "url": "https://www.cavvyenergy.com/content/uploads/2025/08/CVVY-FS-June-30-2025-Final.pdf",
+      "host": "cavvyenergy.com",
+      "pages": 13,
+      "size": 313325,
+      "sha256": "6dc18b6fc901eece5a94afc77c06e73f89dc859576555e0d7030901b901146e3",
+      "label_page": 2
+    },
+    {
+      "id": "d069",
+      "url": "https://www.journeyenergy.ca/wp-content/uploads/Reports/Financial_Reports/JEI_FS_Q3_2025_FS.pdf",
+      "host": "journeyenergy.ca",
+      "pages": 17,
+      "size": 458219,
+      "sha256": "503f3bbc0f3133daf9711ab3d3dc655ba4cb05f539c958908271d469b9e6f86a",
+      "label_page": 4
+    },
+    {
+      "id": "d075",
+      "url": "https://s28.q4cdn.com/891672792/files/doc_financials/2025/q3/NexGen-Energy-Ltd-EX-99-1_Q3-2025-Financial-Statements-4.pdf",
+      "host": "s28.q4cdn.com",
+      "pages": 17,
+      "size": 212876,
+      "sha256": "b9009f2b812db0c908327a583f06babc115df3c6a1c57fddb7361dba0432839a",
+      "label_page": 4
+    }
+  ]
+}

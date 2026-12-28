@@ -1,0 +1,2397 @@
+{
+  "altered": {
+    "design": {
+      "p012": {
+        "all_readings": {
+          "empty": 3,
+          "exact": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 6,
+          "exact": 10,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 3,
+          "exact": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 16,
+        "gained": 3,
+        "lost": 0,
+        "placements": 16,
+        "retained": 10
+      },
+      "p054": {
+        "all_readings": {
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 7,
+          "exact": 7,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 14,
+        "gained": 7,
+        "lost": 0,
+        "placements": 14,
+        "retained": 7
+      },
+      "p153": {
+        "all_readings": {
+          "empty": 8,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 8,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 12,
+        "gained": 4,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      },
+      "p162": {
+        "all_readings": {
+          "empty": 13,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 13,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 13,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 17,
+        "gained": 0,
+        "lost": 0,
+        "placements": 17,
+        "retained": 4
+      },
+      "p355": {
+        "all_readings": {
+          "exact": 18,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 17,
+          "exact": 1,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "exact": 18,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 18,
+        "gained": 17,
+        "lost": 0,
+        "placements": 18,
+        "retained": 1
+      }
+    },
+    "outside": {
+      "all_readings": 308,
+      "baseline": 214,
+      "cells": 259
+    },
+    "style": {
+      "compact": {
+        "all_readings": {
+          "empty": 3,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 16,
+          "exact": 1,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 3,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 17,
+        "gained": 13,
+        "lost": 0,
+        "placements": 17,
+        "retained": 1
+      },
+      "plain": {
+        "all_readings": {
+          "empty": 9,
+          "exact": 25,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 13,
+          "exact": 21,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 9,
+          "exact": 25,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 34,
+        "gained": 4,
+        "lost": 0,
+        "placements": 34,
+        "retained": 21
+      },
+      "wide": {
+        "all_readings": {
+          "empty": 12,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 12,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 26,
+        "gained": 14,
+        "lost": 0,
+        "placements": 26,
+        "retained": 0
+      }
+    },
+    "totals": {
+      "all_readings": {
+        "empty": 24,
+        "exact": 53,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 55,
+        "exact": 22,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "cells": {
+        "empty": 24,
+        "exact": 53,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 77,
+      "gained": 31,
+      "lost": 0,
+      "placements": 77,
+      "retained": 22
+    },
+    "work": {
+      "baseline": {
+        "candidates": 543,
+        "changes": 236,
+        "pages": 5,
+        "readable": 277,
+        "readable_pages": 5
+      },
+      "cells": {
+        "candidates": 572,
+        "changes": 312,
+        "pages": 5,
+        "readable": 361,
+        "readable_pages": 5
+      }
+    }
+  },
+  "authored": {
+    "border": {
+      "open": {
+        "all_readings": {
+          "empty": 140,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 111,
+        "gained": 0,
+        "lost": 0,
+        "placements": 140,
+        "retained": 0
+      },
+      "ruled": {
+        "all_readings": {
+          "empty": 147,
+          "exact": 413,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 390,
+          "exact": 66,
+          "quiet": 104,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 269,
+          "mean_area_iou": 0.8565,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 413,
+          "sides_close": 413
+        },
+        "cells": {
+          "empty": 134,
+          "exact": 322,
+          "quiet": 104,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 456,
+        "gained": 256,
+        "lost": 0,
+        "placements": 560,
+        "retained": 66
+      }
+    },
+    "design": {
+      "camera": {
+        "all_readings": {
+          "empty": 140,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 111,
+        "gained": 0,
+        "lost": 0,
+        "placements": 140,
+        "retained": 0
+      },
+      "grain": {
+        "all_readings": {
+          "empty": 37,
+          "exact": 103,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 100,
+          "exact": 14,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 87,
+          "mean_area_iou": 0.9079,
+          "mean_iou": 0.9987,
+          "overhang": 0,
+          "read": 103,
+          "sides_close": 103
+        },
+        "cells": {
+          "empty": 34,
+          "exact": 80,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 66,
+        "lost": 0,
+        "placements": 140,
+        "retained": 14
+      },
+      "loom": {
+        "all_readings": {
+          "empty": 43,
+          "exact": 97,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 96,
+          "exact": 18,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 97,
+          "mean_area_iou": 0.982,
+          "mean_iou": 0.9934,
+          "overhang": 0,
+          "read": 97,
+          "sides_close": 97
+        },
+        "cells": {
+          "empty": 39,
+          "exact": 75,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 57,
+        "lost": 0,
+        "placements": 140,
+        "retained": 18
+      },
+      "relief": {
+        "all_readings": {
+          "empty": 32,
+          "exact": 108,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 96,
+          "exact": 18,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.6712,
+          "mean_iou": 0.9949,
+          "overhang": 0,
+          "read": 108,
+          "sides_close": 108
+        },
+        "cells": {
+          "empty": 29,
+          "exact": 85,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 67,
+        "lost": 0,
+        "placements": 140,
+        "retained": 18
+      },
+      "station": {
+        "all_readings": {
+          "empty": 35,
+          "exact": 105,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 98,
+          "exact": 16,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 85,
+          "mean_area_iou": 0.8807,
+          "mean_iou": 0.9967,
+          "overhang": 0,
+          "read": 105,
+          "sides_close": 105
+        },
+        "cells": {
+          "empty": 32,
+          "exact": 82,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 66,
+        "lost": 0,
+        "placements": 140,
+        "retained": 16
+      }
+    },
+    "merged": {
+      "columns": {
+        "all_readings": {
+          "empty": 5,
+          "exact": 23,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 19,
+          "exact": 5,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.4236,
+          "mean_iou": 0.999,
+          "overhang": 0,
+          "read": 23,
+          "sides_close": 23
+        },
+        "cells": {
+          "empty": 5,
+          "exact": 19,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 24,
+        "gained": 14,
+        "lost": 0,
+        "placements": 28,
+        "retained": 5
+      },
+      "none": {
+        "all_readings": {
+          "empty": 274,
+          "exact": 370,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 458,
+          "exact": 61,
+          "quiet": 125,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 269,
+          "mean_area_iou": 0.9076,
+          "mean_iou": 0.9959,
+          "overhang": 0,
+          "read": 370,
+          "sides_close": 370
+        },
+        "cells": {
+          "empty": 232,
+          "exact": 287,
+          "quiet": 125,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 519,
+        "gained": 226,
+        "lost": 0,
+        "placements": 644,
+        "retained": 61
+      },
+      "rows": {
+        "all_readings": {
+          "empty": 8,
+          "exact": 20,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 24,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.4098,
+          "mean_iou": 0.9938,
+          "overhang": 0,
+          "read": 20,
+          "sides_close": 20
+        },
+        "cells": {
+          "empty": 8,
+          "exact": 16,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 24,
+        "gained": 16,
+        "lost": 0,
+        "placements": 28,
+        "retained": 0
+      }
+    },
+    "mode": {
+      "clean": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "quiet": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 100,
+        "retained": 0
+      },
+      "different": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 77,
+          "exact": 15,
+          "quiet": 8,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 21,
+          "exact": 71,
+          "quiet": 8,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 92,
+        "gained": 56,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      },
+      "erased": {
+        "all_readings": {
+          "empty": 52,
+          "exact": 48,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 90,
+          "exact": 10,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 34,
+          "mean_area_iou": 0.89,
+          "mean_iou": 0.9961,
+          "overhang": 0,
+          "read": 48,
+          "sides_close": 48
+        },
+        "cells": {
+          "empty": 52,
+          "exact": 48,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 38,
+        "lost": 0,
+        "placements": 100,
+        "retained": 10
+      },
+      "intrusion": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 85,
+          "exact": 15,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 58,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      },
+      "shift": {
+        "all_readings": {
+          "empty": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 0,
+        "lost": 0,
+        "placements": 100,
+        "retained": 0
+      },
+      "sign": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 69,
+          "exact": 11,
+          "quiet": 20,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 23,
+          "exact": 57,
+          "quiet": 20,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 80,
+        "gained": 46,
+        "lost": 0,
+        "placements": 100,
+        "retained": 11
+      },
+      "swap": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 80,
+          "exact": 15,
+          "quiet": 5,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 22,
+          "exact": 73,
+          "quiet": 5,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 95,
+        "gained": 58,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      }
+    },
+    "open_wide": {
+      "all_readings": {
+        "empty": 63,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 54,
+        "quiet": 9,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "cells": {
+        "empty": 54,
+        "quiet": 9,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 54,
+      "gained": 0,
+      "lost": 0,
+      "placements": 63,
+      "retained": 0
+    },
+    "outside": {
+      "all_readings": 0,
+      "baseline": 0,
+      "cells": 0
+    },
+    "ruled_wide": {
+      "all_readings": {
+        "empty": 67,
+        "exact": 185,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 216,
+        "quiet": 36,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "bounds": {
+        "four_close": 108,
+        "mean_area_iou": 0.823,
+        "mean_iou": 0.996,
+        "overhang": 0,
+        "read": 185,
+        "sides_close": 185
+      },
+      "cells": {
+        "empty": 64,
+        "exact": 152,
+        "quiet": 36,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 216,
+      "gained": 152,
+      "lost": 0,
+      "placements": 252,
+      "retained": 0
+    },
+    "style": {
+      "compact": {
+        "all_readings": {
+          "empty": 78,
+          "exact": 132,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 129,
+          "exact": 51,
+          "quiet": 30,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 89,
+          "mean_area_iou": 0.8519,
+          "mean_iou": 0.9962,
+          "overhang": 0,
+          "read": 132,
+          "sides_close": 132
+        },
+        "cells": {
+          "empty": 72,
+          "exact": 108,
+          "quiet": 30,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 180,
+        "gained": 57,
+        "lost": 0,
+        "placements": 210,
+        "retained": 51
+      },
+      "dash": {
+        "all_readings": {
+          "empty": 35,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 22,
+          "quiet": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 22,
+          "quiet": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 22,
+        "gained": 0,
+        "lost": 0,
+        "placements": 35,
+        "retained": 0
+      },
+      "plain": {
+        "all_readings": {
+          "empty": 44,
+          "exact": 96,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 80,
+          "exact": 15,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 72,
+          "mean_area_iou": 0.9274,
+          "mean_iou": 0.9957,
+          "overhang": 0,
+          "read": 96,
+          "sides_close": 96
+        },
+        "cells": {
+          "empty": 33,
+          "exact": 62,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 95,
+        "gained": 47,
+        "lost": 0,
+        "placements": 140,
+        "retained": 15
+      },
+      "wide": {
+        "all_readings": {
+          "empty": 130,
+          "exact": 185,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 270,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 108,
+          "mean_area_iou": 0.823,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 185,
+          "sides_close": 185
+        },
+        "cells": {
+          "empty": 118,
+          "exact": 152,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 270,
+        "gained": 152,
+        "lost": 0,
+        "placements": 315,
+        "retained": 0
+      }
+    },
+    "totals": {
+      "all_readings": {
+        "empty": 287,
+        "exact": 413,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 501,
+        "exact": 66,
+        "quiet": 133,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "bounds": {
+        "four_close": 269,
+        "mean_area_iou": 0.8565,
+        "mean_iou": 0.996,
+        "overhang": 0,
+        "read": 413,
+        "sides_close": 413
+      },
+      "cells": {
+        "empty": 245,
+        "exact": 322,
+        "quiet": 133,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 567,
+      "gained": 256,
+      "lost": 0,
+      "placements": 700,
+      "retained": 66
+    },
+    "work": {
+      "baseline": {
+        "candidates": 582,
+        "changes": 66,
+        "pages": 35,
+        "readable": 85,
+        "readable_pages": 24
+      },
+      "cells": {
+        "candidates": 672,
+        "changes": 322,
+        "pages": 35,
+        "readable": 413,
+        "readable_pages": 24
+      }
+    }
+  },
+  "controls": {
+    "design": {
+      "d050": {
+        "all_readings": {
+          "empty": 2,
+          "exact": 10,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      },
+      "d068": {
+        "all_readings": {
+          "empty": 1,
+          "exact": 11,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      },
+      "d069": {
+        "all_readings": {
+          "exact": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      },
+      "d075": {
+        "all_readings": {
+          "exact": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      }
+    },
+    "outside": {
+      "all_readings": 331,
+      "baseline": 0,
+      "cells": 0
+    },
+    "style": {
+      "compact": {
+        "all_readings": {
+          "empty": 1,
+          "exact": 24,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 25,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 25,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 25,
+        "retained": 0
+      },
+      "plain": {
+        "all_readings": {
+          "empty": 2,
+          "exact": 21,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 23,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 23,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 23,
+        "retained": 0
+      }
+    },
+    "totals": {
+      "all_readings": {
+        "empty": 3,
+        "exact": 45,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "quiet": 48,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "cells": {
+        "quiet": 48,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 0,
+      "gained": 0,
+      "lost": 0,
+      "placements": 48,
+      "retained": 0
+    },
+    "work": {
+      "baseline": {
+        "candidates": 416,
+        "pages": 4,
+        "readable": 329,
+        "readable_pages": 4
+      },
+      "cells": {
+        "candidates": 445,
+        "pages": 4,
+        "readable": 376,
+        "readable_pages": 4
+      }
+    }
+  },
+  "full": {
+    "documents": {
+      "d050": {
+        "baseline": {
+          "candidates": 288,
+          "changes": 0,
+          "pages": 17,
+          "readable": 112,
+          "readable_pages": 8,
+          "skip_page_rotation": 1,
+          "skipped": 1
+        },
+        "cells": {
+          "candidates": 321,
+          "changes": 0,
+          "pages": 17,
+          "readable": 158,
+          "readable_pages": 10,
+          "skip_page_rotation": 1,
+          "skipped": 1
+        }
+      },
+      "d052": {
+        "baseline": {
+          "candidates": 788,
+          "changes": 0,
+          "pages": 35,
+          "readable": 476,
+          "readable_pages": 28,
+          "skipped": 0
+        },
+        "cells": {
+          "candidates": 926,
+          "changes": 0,
+          "pages": 35,
+          "readable": 525,
+          "readable_pages": 32,
+          "skipped": 0
+        }
+      },
+      "d068": {
+        "baseline": {
+          "candidates": 894,
+          "changes": 0,
+          "pages": 13,
+          "readable": 584,
+          "readable_pages": 12,
+          "skipped": 0
+        },
+        "cells": {
+          "candidates": 1021,
+          "changes": 0,
+          "pages": 13,
+          "readable": 696,
+          "readable_pages": 13,
+          "skipped": 0
+        }
+      },
+      "d069": {
+        "baseline": {
+          "candidates": 875,
+          "changes": 0,
+          "pages": 17,
+          "readable": 620,
+          "readable_pages": 16,
+          "skipped": 0
+        },
+        "cells": {
+          "candidates": 999,
+          "changes": 0,
+          "pages": 17,
+          "readable": 729,
+          "readable_pages": 17,
+          "skipped": 0
+        }
+      },
+      "d075": {
+        "baseline": {
+          "candidates": 1027,
+          "changes": 0,
+          "pages": 17,
+          "readable": 589,
+          "readable_pages": 15,
+          "skipped": 0
+        },
+        "cells": {
+          "candidates": 1186,
+          "changes": 0,
+          "pages": 17,
+          "readable": 715,
+          "readable_pages": 17,
+          "skipped": 0
+        }
+      }
+    },
+    "work": {
+      "baseline": {
+        "candidates": 3872,
+        "pages": 99,
+        "readable": 2381,
+        "readable_pages": 79,
+        "skip_page_rotation": 1,
+        "skipped": 1
+      },
+      "cells": {
+        "candidates": 4453,
+        "pages": 99,
+        "readable": 2823,
+        "readable_pages": 89,
+        "skip_page_rotation": 1,
+        "skipped": 1
+      }
+    }
+  },
+  "original": {
+    "design": {
+      "p012": {
+        "all_readings": {
+          "empty": 3,
+          "exact": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 16,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 16,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 16,
+        "retained": 0
+      },
+      "p054": {
+        "all_readings": {
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 14,
+        "retained": 0
+      },
+      "p153": {
+        "all_readings": {
+          "empty": 8,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 12,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 12,
+        "retained": 0
+      },
+      "p162": {
+        "all_readings": {
+          "empty": 13,
+          "exact": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 17,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 17,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 17,
+        "retained": 0
+      },
+      "p355": {
+        "all_readings": {
+          "exact": 18,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 18,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 18,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 18,
+        "retained": 0
+      }
+    },
+    "outside": {
+      "all_readings": 308,
+      "baseline": 0,
+      "cells": 0
+    },
+    "style": {
+      "compact": {
+        "all_readings": {
+          "empty": 3,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 17,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 17,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 17,
+        "retained": 0
+      },
+      "plain": {
+        "all_readings": {
+          "empty": 9,
+          "exact": 25,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 34,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 34,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 34,
+        "retained": 0
+      },
+      "wide": {
+        "all_readings": {
+          "empty": 12,
+          "exact": 14,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 26,
+        "retained": 0
+      }
+    },
+    "totals": {
+      "all_readings": {
+        "empty": 24,
+        "exact": 53,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "quiet": 77,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "cells": {
+        "quiet": 77,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 0,
+      "gained": 0,
+      "lost": 0,
+      "placements": 77,
+      "retained": 0
+    },
+    "work": {
+      "baseline": {
+        "candidates": 543,
+        "pages": 5,
+        "readable": 277,
+        "readable_pages": 5
+      },
+      "cells": {
+        "candidates": 572,
+        "pages": 5,
+        "readable": 361,
+        "readable_pages": 5
+      }
+    }
+  },
+  "shifted": {
+    "border": {
+      "open": {
+        "all_readings": {
+          "empty": 140,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 111,
+        "gained": 0,
+        "lost": 0,
+        "placements": 140,
+        "retained": 0
+      },
+      "ruled": {
+        "all_readings": {
+          "empty": 82,
+          "exact": 478,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 377,
+          "exact": 79,
+          "quiet": 104,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 308,
+          "mean_area_iou": 0.8537,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 478,
+          "sides_close": 478
+        },
+        "cells": {
+          "empty": 69,
+          "exact": 387,
+          "quiet": 104,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 456,
+        "gained": 308,
+        "lost": 0,
+        "placements": 560,
+        "retained": 79
+      }
+    },
+    "design": {
+      "camera": {
+        "all_readings": {
+          "empty": 140,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 111,
+          "quiet": 29,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 111,
+        "gained": 0,
+        "lost": 0,
+        "placements": 140,
+        "retained": 0
+      },
+      "grain": {
+        "all_readings": {
+          "empty": 19,
+          "exact": 121,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 97,
+          "exact": 17,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 102,
+          "mean_area_iou": 0.907,
+          "mean_iou": 0.9987,
+          "overhang": 0,
+          "read": 121,
+          "sides_close": 121
+        },
+        "cells": {
+          "empty": 16,
+          "exact": 98,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 81,
+        "lost": 0,
+        "placements": 140,
+        "retained": 17
+      },
+      "loom": {
+        "all_readings": {
+          "empty": 34,
+          "exact": 106,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 94,
+          "exact": 20,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 106,
+          "mean_area_iou": 0.9821,
+          "mean_iou": 0.9934,
+          "overhang": 0,
+          "read": 106,
+          "sides_close": 106
+        },
+        "cells": {
+          "empty": 30,
+          "exact": 84,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 64,
+        "lost": 0,
+        "placements": 140,
+        "retained": 20
+      },
+      "relief": {
+        "all_readings": {
+          "empty": 13,
+          "exact": 127,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 92,
+          "exact": 22,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.6713,
+          "mean_iou": 0.9949,
+          "overhang": 0,
+          "read": 127,
+          "sides_close": 127
+        },
+        "cells": {
+          "empty": 10,
+          "exact": 104,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 82,
+        "lost": 0,
+        "placements": 140,
+        "retained": 22
+      },
+      "station": {
+        "all_readings": {
+          "empty": 16,
+          "exact": 124,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 94,
+          "exact": 20,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 100,
+          "mean_area_iou": 0.8789,
+          "mean_iou": 0.9967,
+          "overhang": 0,
+          "read": 124,
+          "sides_close": 124
+        },
+        "cells": {
+          "empty": 13,
+          "exact": 101,
+          "quiet": 26,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 114,
+        "gained": 81,
+        "lost": 0,
+        "placements": 140,
+        "retained": 20
+      }
+    },
+    "merged": {
+      "columns": {
+        "all_readings": {
+          "empty": 1,
+          "exact": 27,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 18,
+          "exact": 6,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.4236,
+          "mean_iou": 0.999,
+          "overhang": 0,
+          "read": 27,
+          "sides_close": 27
+        },
+        "cells": {
+          "empty": 1,
+          "exact": 23,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 24,
+        "gained": 17,
+        "lost": 0,
+        "placements": 28,
+        "retained": 6
+      },
+      "none": {
+        "all_readings": {
+          "empty": 217,
+          "exact": 427,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 446,
+          "exact": 73,
+          "quiet": 125,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 308,
+          "mean_area_iou": 0.9059,
+          "mean_iou": 0.9959,
+          "overhang": 0,
+          "read": 427,
+          "sides_close": 427
+        },
+        "cells": {
+          "empty": 175,
+          "exact": 344,
+          "quiet": 125,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 519,
+        "gained": 271,
+        "lost": 0,
+        "placements": 644,
+        "retained": 73
+      },
+      "rows": {
+        "all_readings": {
+          "empty": 4,
+          "exact": 24,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 24,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 0,
+          "mean_area_iou": 0.4098,
+          "mean_iou": 0.9938,
+          "overhang": 0,
+          "read": 24,
+          "sides_close": 24
+        },
+        "cells": {
+          "empty": 4,
+          "exact": 20,
+          "quiet": 4,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 24,
+        "gained": 20,
+        "lost": 0,
+        "placements": 28,
+        "retained": 0
+      }
+    },
+    "mode": {
+      "clean": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "quiet": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "quiet": 100,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 0,
+        "gained": 0,
+        "lost": 0,
+        "placements": 100,
+        "retained": 0
+      },
+      "different": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 77,
+          "exact": 15,
+          "quiet": 8,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 21,
+          "exact": 71,
+          "quiet": 8,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 92,
+        "gained": 56,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      },
+      "erased": {
+        "all_readings": {
+          "empty": 52,
+          "exact": 48,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 90,
+          "exact": 10,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 34,
+          "mean_area_iou": 0.89,
+          "mean_iou": 0.9961,
+          "overhang": 0,
+          "read": 48,
+          "sides_close": 48
+        },
+        "cells": {
+          "empty": 52,
+          "exact": 48,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 38,
+        "lost": 0,
+        "placements": 100,
+        "retained": 10
+      },
+      "intrusion": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 85,
+          "exact": 15,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 58,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      },
+      "shift": {
+        "all_readings": {
+          "empty": 35,
+          "exact": 65,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 87,
+          "exact": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 39,
+          "mean_area_iou": 0.8361,
+          "mean_iou": 0.9963,
+          "overhang": 0,
+          "read": 65,
+          "sides_close": 65
+        },
+        "cells": {
+          "empty": 35,
+          "exact": 65,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 100,
+        "gained": 52,
+        "lost": 0,
+        "placements": 100,
+        "retained": 13
+      },
+      "sign": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 69,
+          "exact": 11,
+          "quiet": 20,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 23,
+          "exact": 57,
+          "quiet": 20,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 80,
+        "gained": 46,
+        "lost": 0,
+        "placements": 100,
+        "retained": 11
+      },
+      "swap": {
+        "all_readings": {
+          "empty": 27,
+          "exact": 73,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 80,
+          "exact": 15,
+          "quiet": 5,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 47,
+          "mean_area_iou": 0.8521,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 73,
+          "sides_close": 73
+        },
+        "cells": {
+          "empty": 22,
+          "exact": 73,
+          "quiet": 5,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 95,
+        "gained": 58,
+        "lost": 0,
+        "placements": 100,
+        "retained": 15
+      }
+    },
+    "open_wide": {
+      "all_readings": {
+        "empty": 63,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 54,
+        "quiet": 9,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "cells": {
+        "empty": 54,
+        "quiet": 9,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 54,
+      "gained": 0,
+      "lost": 0,
+      "placements": 63,
+      "retained": 0
+    },
+    "outside": {
+      "all_readings": 0,
+      "baseline": 0,
+      "cells": 0
+    },
+    "ruled_wide": {
+      "all_readings": {
+        "empty": 36,
+        "exact": 216,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 216,
+        "quiet": 36,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "bounds": {
+        "four_close": 125,
+        "mean_area_iou": 0.8206,
+        "mean_iou": 0.996,
+        "overhang": 0,
+        "read": 216,
+        "sides_close": 216
+      },
+      "cells": {
+        "empty": 33,
+        "exact": 183,
+        "quiet": 36,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 216,
+      "gained": 183,
+      "lost": 0,
+      "placements": 252,
+      "retained": 0
+    },
+    "style": {
+      "compact": {
+        "all_readings": {
+          "empty": 58,
+          "exact": 152,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 119,
+          "exact": 61,
+          "quiet": 30,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 101,
+          "mean_area_iou": 0.8482,
+          "mean_iou": 0.9962,
+          "overhang": 0,
+          "read": 152,
+          "sides_close": 152
+        },
+        "cells": {
+          "empty": 52,
+          "exact": 128,
+          "quiet": 30,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 180,
+        "gained": 67,
+        "lost": 0,
+        "placements": 210,
+        "retained": 61
+      },
+      "dash": {
+        "all_readings": {
+          "empty": 35,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 22,
+          "quiet": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "cells": {
+          "empty": 22,
+          "quiet": 13,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 22,
+        "gained": 0,
+        "lost": 0,
+        "placements": 35,
+        "retained": 0
+      },
+      "plain": {
+        "all_readings": {
+          "empty": 30,
+          "exact": 110,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 77,
+          "exact": 18,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 82,
+          "mean_area_iou": 0.9264,
+          "mean_iou": 0.9958,
+          "overhang": 0,
+          "read": 110,
+          "sides_close": 110
+        },
+        "cells": {
+          "empty": 19,
+          "exact": 76,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 95,
+        "gained": 58,
+        "lost": 0,
+        "placements": 140,
+        "retained": 18
+      },
+      "wide": {
+        "all_readings": {
+          "empty": 99,
+          "exact": 216,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "baseline": {
+          "empty": 270,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "bounds": {
+          "four_close": 125,
+          "mean_area_iou": 0.8206,
+          "mean_iou": 0.996,
+          "overhang": 0,
+          "read": 216,
+          "sides_close": 216
+        },
+        "cells": {
+          "empty": 87,
+          "exact": 183,
+          "quiet": 45,
+          "sign_error": 0,
+          "unsafe": 0
+        },
+        "changed": 270,
+        "gained": 183,
+        "lost": 0,
+        "placements": 315,
+        "retained": 0
+      }
+    },
+    "totals": {
+      "all_readings": {
+        "empty": 222,
+        "exact": 478,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "baseline": {
+        "empty": 488,
+        "exact": 79,
+        "quiet": 133,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "bounds": {
+        "four_close": 308,
+        "mean_area_iou": 0.8537,
+        "mean_iou": 0.996,
+        "overhang": 0,
+        "read": 478,
+        "sides_close": 478
+      },
+      "cells": {
+        "empty": 180,
+        "exact": 387,
+        "quiet": 133,
+        "sign_error": 0,
+        "unsafe": 0
+      },
+      "changed": 567,
+      "gained": 308,
+      "lost": 0,
+      "placements": 700,
+      "retained": 79
+    },
+    "work": {
+      "baseline": {
+        "candidates": 679,
+        "changes": 79,
+        "pages": 35,
+        "readable": 98,
+        "readable_pages": 28
+      },
+      "cells": {
+        "candidates": 792,
+        "changes": 387,
+        "pages": 35,
+        "readable": 478,
+        "readable_pages": 28
+      }
+    }
+  }
+}
