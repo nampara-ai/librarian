@@ -543,6 +543,14 @@ impl Project {
         &self,
         edition: Option<&Path>,
     ) -> Result<(ReviewSheet, Vec<Option<Mark>>)> {
+        self.review_pinned(edition, None)
+    }
+
+    pub(super) fn review_pinned(
+        &self,
+        edition: Option<&Path>,
+        pin: Option<&str>,
+    ) -> Result<(ReviewSheet, Vec<Option<Mark>>)> {
         self.check_readings()?;
         let (plan, alignment) = clean::plan_with_diagnostics(&self.map);
         let mut decisions = vec![None; plan.questions.len()];
@@ -550,9 +558,14 @@ impl Project {
         let mut origins = vec![None; plan.questions.len()];
         if let Some(folder) = edition {
             storage::check_dir(folder)?;
-            let receipt: Receipt =
-                serde_json::from_slice(&read(&folder.join("receipt.json"), RECEIPT_LIMIT)?)
-                    .context("Select the folder created by Clean with AI")?;
+            let bytes = read(&folder.join("receipt.json"), RECEIPT_LIMIT)?;
+            ensure!(
+                pin.is_none_or(|pin| blake3::hash(&bytes).to_hex().as_str() == pin),
+                "Edition receipt changed before replay"
+            );
+            let receipt: Receipt = serde_json::from_slice(&bytes)
+                .context("Select the folder created by Clean with AI")?;
+            drop(bytes);
             ensure!(
                 receipt.source_blake3 == self.version.source_blake3
                     && receipt.revision == self.version.revision,

@@ -36,14 +36,56 @@ pub fn available() -> Option<u64> {
     Some(limit.map_or(whole, |limit| whole.min(limit)))
 }
 
+// Sample the memory available alongside the editor and local models
+// once before sizing the worker pool. Installed RAM supplies a ceiling.
+// Exclude active, wired, compressed and swapped pages from the estimate.
 #[cfg(target_os = "macos")]
-pub fn available() -> Option<u64> {
-    let output = Command::new("/usr/sbin/sysctl")
-        .args(["-n", "hw.memsize"])
+fn reclaimable() -> Option<u64> {
+    let out = Command::new("/usr/bin/vm_stat")
+        .env("LC_ALL", "C")
         .output()
         .ok()?;
-    let whole: u64 = String::from_utf8(output.stdout).ok()?.trim().parse().ok()?;
-    Some(whole / 10 * 7)
+    out.status.success().then_some(())?;
+    let report = std::str::from_utf8(&out.stdout).ok()?;
+    let bytes: u64 = report
+        .lines()
+        .next()?
+        .split_once("page size of ")?
+        .1
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let pages = |label: &str| {
+        report
+            .lines()
+            .find_map(|line| line.strip_prefix(label))?
+            .trim()
+            .trim_end_matches('.')
+            .parse::<u64>()
+            .ok()
+    };
+    pages("Pages free:")?
+        .checked_add(pages("Pages inactive:")?)?
+        .checked_mul(bytes)
+}
+
+#[cfg(target_os = "macos")]
+pub fn available() -> Option<u64> {
+    let installed = Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let ceiling = installed.map(|whole| whole / 10 * 7);
+    match (ceiling, reclaimable()) {
+        (Some(max), Some(free)) => Some(max.min(free)),
+        (None, Some(free)) => Some(free),
+        // Missing system tools must not grant unlimited parser concurrency.
+        (_, None) => Some(ceiling.unwrap_or(u64::MAX).min(2 << 30)),
+    }
 }
 
 #[cfg(windows)]

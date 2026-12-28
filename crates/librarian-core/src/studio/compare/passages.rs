@@ -123,7 +123,7 @@ impl<'a> Hidden<'a> {
 /// A replayed table tracks edits by source slot. Without that history,
 /// conservatively withhold original word provenance for the edited table.
 pub(super) fn replaced(b: &Block, c: &Cell) -> bool {
-    b.edited && (b.original_cells.is_empty() || b.original_cells.contains_key(&(c.row, c.col)))
+    b.cell_replaced(c)
 }
 
 pub(super) fn cell<'a>(

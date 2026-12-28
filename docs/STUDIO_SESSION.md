@@ -168,6 +168,23 @@ v = Y * frame_height_px / page_height_pt - y_px
 
 Undo UI scaling and letterboxing first. Scale the two axes independently. Transform both rectangle corners and clip overlays to the PNG. An attached image returns the whole asset, reduced to fit the requested width and height cap if needed. Its frame has no PDF mapping. Use the block's destination `bbox` for placement. Keep source word and cell boxes anchored when moving a block.
 
+### Inspect one cell
+
+Send this request at the current project revision. Supply the table block ID from the same page and use the upper-left, zero-based row and column of the saved cell.
+
+```json
+{"id":36,"request":{"op":"at","revision":"R","action":{"op":"trace_cell","page":1,"block":"BLOCK_ID","row":1,"col":2}}}
+```
+
+A response contains `version` and `trace`. Confirm the source digest, revision, page, block and target address before showing the result. A session reopens the project to check the binding and revision for this request. Use `refresh` to take up changes made elsewhere. A moved or replaced project may require a fresh session.
+
+- `target` and every member of `links` include `row`, `col`, saved `text`, a source `bbox`, `kind`, `edited` and `inferred`. A link can represent a row label, a section, a column heading or a piece of an amount. A linked heading outside its printed span has `inferred` set. Even an in-span heading depends on the table reconstruction.
+- `row_role`, `header_source`, `origin` and `review` give context for the reading. Review codes concern the table. A link can be wrong even if the list of codes is empty.
+- `amount` can be null. Its decimal string represents the displayed units. A separately printed sign or currency can point to the heading above the digits. The request stays within one table. It does not carry over units from a previous page or perform a separate band check.
+- Source boxes remain in original page coordinates after moves or edits. Discard the result when the saved revision or selection changes. Keep unsaved drafts separate. Treat the reply as private document content.
+
+Removed tables, hidden layers, missing anchors and excessive requests fail without a partial reply. The response is limited to 128 links and 128 KiB of combined cell text.
+
 ### Search and pagination
 
 `search` takes `query` and optional `page,include_hidden,include_removed,offset,limit`. The query must fit 1024 UTF-8 bytes before trimming and contain non-whitespace. Literal matching lowercases Unicode scalars, maps final sigma to sigma and collapses whitespace runs. Matches stay within a field. The default scope is visible blocks excluding role `hidden`. `include_hidden:true` includes all other live blocks. `include_removed:true` independently includes removed blocks.

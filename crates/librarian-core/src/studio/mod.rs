@@ -236,6 +236,13 @@ pub struct Block {
 }
 
 impl Block {
+    // A journal tracks individual edits. Without that history, treat all
+    // cells in an edited table as potentially replaced.
+    pub(crate) fn cell_replaced(&self, c: &crate::layout::Cell) -> bool {
+        self.edited
+            && (self.original_cells.is_empty() || self.original_cells.contains_key(&(c.row, c.col)))
+    }
+
     /// A description or placement edit does not turn a detected figure into
     /// a manual crop. Never trim a source rectangle chosen by the operator.
     pub fn uses_automatic_crop(&self) -> bool {

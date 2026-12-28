@@ -2028,6 +2028,7 @@ dependencies = [
  "roxmltree",
  "rusqlite",
  "rustix",
+ "same-file",
  "schemars",
  "scraper",
  "serde",

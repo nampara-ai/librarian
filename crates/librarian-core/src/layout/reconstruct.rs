@@ -1,5 +1,6 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
+mod compare;
 use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
 use super::finder::Sheet;
 use super::geom::union_all;
@@ -1132,7 +1133,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .unwrap_or_else(|| {
                     super::tables::open::statements(ctx, sheet, field, &fields, &available)
                 });
-            for table in tables {
+            for mut table in tables {
+                super::tables::open::exclude_margin(ctx, &mut table);
                 if !table.words().all(|id| available[id as usize])
                     || super::tags::prose(page, table.words())
                 {
@@ -1392,6 +1394,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         elements.push(element(number, Role::Picture, *background));
         flows.push(u32::MAX);
     }
+    let mut candidates = None;
     let mut nodes = nodes.into_iter().enumerate().peekable();
     while let Some((flow, mut node)) = nodes.next() {
         if let Node::Table(head) = &mut node
@@ -1418,12 +1421,31 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     super::tables::columns::regroup(ctx, &mut table);
                 }
                 let second = super::tables::refine::separate_statement(ctx, &mut table);
-                for part in std::iter::once(table).chain(second) {
+                let replacement = if second.is_none() && compare::eligible(ctx, &table) {
+                    candidates
+                        .get_or_insert_with(|| {
+                            compare::Candidates::read(ctx, &grids, &captions, &figures, &numbering)
+                        })
+                        .choose(ctx, &table)
+                } else {
+                    None
+                };
+                let mut emit = |part: TableNode| {
                     if part.confidence < 0.6 {
                         uncertain_tables.push(part.bbox);
                     }
                     elements.push(from_table(ctx, number, part, tally));
                     flows.push(flow as u32);
+                };
+                if let Some(parts) = replacement {
+                    for part in parts {
+                        emit(part);
+                    }
+                } else {
+                    emit(table);
+                    if let Some(part) = second {
+                        emit(part);
+                    }
                 }
             }
             Node::Chart(_, at) => {

@@ -226,6 +226,14 @@ A regular set of horizontal bars, an axis and aligned labels can look like a two
 
 A vertical column chart can look like a table full of empty cells. Studio checks the printed scale, numeric labels and the column shapes together. When they agree, select the picture to see the whole panel. The text edition lists scale ticks first, then the printed values in groups from left to right. Within a stack, read from top to bottom. Category and legend text follows. Studio joins wrapped categories only when their position and the original word order agree. Check the picture for which series belongs to each colour. Studio keeps the original table and other source blocks as evidence. It does not infer missing numbers from heights.
 
+### Check a table cell
+
+**Trace a saved cell.** Use `librarian studio trace-cell PROJECT --revision REV --page PAGE --block ID --row R --col C` to inspect a single table in a Studio project. Read `REV` from `version.revision` and `ID` from the table block in `studio inspect`. Pages start at one. Rows and columns start at zero. For a merged cell, use its upper-left address. The private JSON contains the saved text, source boxes, possible row label, section rows and local headings. A sign and its digits may occupy separate cells. Edits can change these associations. Check the source before relying on a value. The command leaves the project unchanged.
+
+The `trace.target` address identifies the cell. Each item in `trace.links` points to a related cell in that same table. The decimal in `trace.amount`, when present, leaves units as printed. For instance, a heading may specify thousands. Trace does not multiply the decimal. The table can have missing headings, an uncertain section or a unit on an earlier page. Inspect neighboring pages when a statement continues. Save a draft before tracing the new text.
+
+The session form and response limits are documented in [Studio session](STUDIO_SESSION.md#inspect-one-cell).
+
 ### Check forms and covered text
 
 `inspect --page N` can include an `overlays` survey. Each item records the annotation index, kind, hidden flag and optional page rectangle. Links are read separately. The survey records widget and annotation presence without copying field values or note contents into the survey. A signature field can be empty. Studio does not verify signatures or establish that a redaction was applied.
@@ -338,6 +346,10 @@ In a saved AI edition, press `h` to show just the readings held for human review
 
 
 On macOS run the interactive command directly in your terminal. If your shell script redirects input, use the terminal device printed by `tty` before the redirect. macOS can reject keyboard events on the `/dev/tty` alias.
+`studio check-held PROJECT --edition EDITION --manual-only` checks unmarked manual questions within that edition. Its `librarian.manual_optical.v1` report uses the original question numbers and the same controls as the default report for held readings. Multiword changes, ambiguous boxes and protected pages cannot confirm a reading. The check treats a scan as ambiguous when it covers more than a quarter of another word’s width and at least half the shorter box’s height. A difference with `matches_alternative` supports only the indicated occurrence. The check leaves every question unchanged. Numbers still require a human decision.
+
+In `studio review`, press `r` to browse repeated changes in the current filter. Select a pair, then a location. Each location keeps its question number, context and review state. Use the arrow keys to move between matches, `p` to save the source page and `m` to return to the filter. Opening the list does not select an edit.
+
 To check a repeated OCR error, press `m` on a question. The list narrows to that exact current and alternative text within the active filter. Case, punctuation and direction matter. The original question anchors the group even after you mark it. Press `m` again to clear the group, including when the list is empty. Review each occurrence separately. `s` is unavailable in this view. Applying or undoing selections still works across filters.
 
 For scripts, preserve one-based positions in the original `questions` array across sorting and filtering. For example, defer question 1 if present. Refresh the plan after any interactive changes.
@@ -508,6 +520,8 @@ The Rust selection API checks the full proposal against the current plan even on
 If no in-scope reading is eligible, cleanup skips the weight digest, vote cache and model. It records an unused backend. Normal option validation and output checks still apply.
 
 ## Stop and resume
+
+The local likelihood scorer saves completed comparisons after validating its final reply and exit. Ctrl+C allows up to five seconds for the active comparison and an orderly exit. A forced stop or failed scorer may leave no new scores. Retry without `--fresh` to reuse saved decisions. When a fresh comparison returns no score, the earlier saved score for that question expires after validation. The project and any existing editions stay intact.
 
 On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Once the host pipe closes, Studio suppresses error text on stderr. Add `--job-errors` to receive a failure code on stdout. Ordinary shell jobs and `studio session` keep their original stdin behavior.
 

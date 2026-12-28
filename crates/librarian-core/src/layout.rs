@@ -115,6 +115,9 @@ pub enum Exclusion {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Word {
+    /// Exceptions to the PDF text mapping. Verify these values against the print.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabular_digits: Vec<GlyphReading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded: Option<Exclusion>,
     pub text: String,
@@ -420,6 +423,19 @@ pub struct Tag {
     pub colspan: u32,
 }
 
+/// A painted digit recovered from a named, shape-equivalent tabular variant.
+/// The index refers to the source PDFium character, independent of word grouping.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct GlyphReading {
+    /// UTF-8 start of this digit in its owning word.
+    pub byte: u32,
+    pub index: u32,
+    pub original: u32,
+    pub value: char,
+    pub bbox: Rect,
+    pub font_blake3: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +548,8 @@ impl PageInput {
                 && w.bbox.area() > 0.
                 && !w.rotated
                 && region.contains_center(&w.bbox)
+                // An inferred digit alone cannot establish raster coverage.
+                && (w.tabular_digits.is_empty() || w.corroborated)
                 && !w.text.contains('\u{fffd}')
                 && w.text.contains(char::is_alphanumeric)
             {

@@ -122,6 +122,50 @@ fn nearest(marks: &[f32], at: f32) -> usize {
         .unwrap_or(0)
 }
 
+/// Two printed lines can each have a label and one amount in different
+/// columns, leaving no column with two numbers to vote for a row break.
+/// Require the labels to share a left edge and each number to match its
+/// own label baseline. Never invent a balance on the empty side.
+fn alternating(ctx: &Ctx, table: &TableNode, members: &[usize], lines: &[f32], em: f32) -> bool {
+    let [upper, lower] = lines else {
+        return false;
+    };
+    if members.len() != 3 || !table.modelled || lower - upper < 0.9 * em {
+        return false;
+    }
+    let mut left = [f32::INFINITY; 2];
+    let mut values = [false; 2];
+    let mut labels = [false; 2];
+    for &i in members {
+        let c = &table.cells[i];
+        if c.header || c.colspan != 1 {
+            return false;
+        }
+        if c.col == 0 {
+            for &id in &c.words {
+                let w = ctx.word(id);
+                let at = nearest(lines, level(ctx, id));
+                left[at] = left[at].min(w.bbox.x);
+                labels[at] |= w.text.contains(char::is_alphabetic);
+            }
+        } else {
+            let text = content(ctx, &c.words);
+            if !text.contains(|ch: char| ch.is_ascii_digit()) || !value(&text) {
+                return false;
+            }
+            let at = nearest(lines, level(ctx, c.words[0]));
+            if c.words
+                .iter()
+                .any(|id| (level(ctx, *id) - lines[at]).abs() > 0.25 * em)
+            {
+                return false;
+            }
+            values[at] = true;
+        }
+    }
+    labels == [true; 2] && values == [true; 2] && (left[0] - left[1]).abs() < 0.5 * em
+}
+
 pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
     for row in (0..table.rows).rev() {
         let members: Vec<usize> = (0..table.cells.len())
@@ -174,15 +218,18 @@ pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
                 held.dedup();
                 held.len() == lines.len()
             });
-        if !even && (stacked == 0 || (stacked == 1 && members.len() > 2)) {
-            continue;
-        }
-        let marks: Vec<f32> = lines
-            .iter()
-            .zip(&votes)
-            .filter(|(_, votes)| even || **votes * 2 >= stacked)
-            .map(|(line, _)| *line)
-            .collect();
+        let marks: Vec<f32> = match stacked {
+            _ if even => lines,
+            0 if alternating(ctx, table, &members, &lines, size) => lines,
+            0 => continue,
+            1 if members.len() > 2 => continue,
+            _ => lines
+                .into_iter()
+                .zip(votes)
+                .filter(|(_, votes)| votes * 2 >= stacked)
+                .map(|(line, _)| line)
+                .collect(),
+        };
         let extra = marks.len().saturating_sub(1) as u32;
         if extra == 0 {
             continue;

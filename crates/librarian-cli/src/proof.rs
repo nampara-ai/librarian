@@ -131,6 +131,7 @@ pub struct Clean {
 #[cfg(not(feature = "rank-only"))]
 pub(crate) fn standalone_binary() -> Result<PathBuf> {
     librarian_native::studio::standalone_binary()
+        .context(JobIssue::Runtime)
         .context("Install llama-server offline or select a trusted executable with --llama-server")
 }
 
@@ -152,6 +153,10 @@ pub(crate) fn bundled_ranker() -> Result<Option<PathBuf>> {
 fn check_ranker(path: &Path) -> Result<()> {
     let metadata = path
         .symlink_metadata()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => anyhow::Error::new(error).context(JobIssue::Runtime),
+            _ => error.into(),
+        })
         .context("Cannot inspect librarian-rank")?;
     ensure!(metadata.is_file(), "Select a trusted librarian-rank file");
     #[cfg(unix)]
@@ -182,7 +187,7 @@ pub(crate) fn likelihood(
             .context(JobIssue::Model)
             .context("Cannot read the GGUF header")?;
         ensure!(&magic == b"GGUF", JobIssue::Model);
-        librarian_native::studio::bundled_ranker()?
+        librarian_native::studio::bundled_ranker().context(JobIssue::Runtime)?
     };
     Ok((
         Backend::Ranker {
@@ -227,7 +232,22 @@ impl Clean {
             librarian_native::studio::ProjectError::Stale
         );
         let mut send = progress_writer(None);
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut connected = false;
+        let completed = AtomicBool::new(false);
+        let stopping = AtomicBool::new(false);
         let mut report = |event: JobProgress| -> Result<()> {
+            if stopping.load(Ordering::Relaxed) {
+                return Err(JobIssue::Cancelled(
+                    "Stopped. Run again without --fresh to reuse saved decisions.",
+                )
+                .into());
+            }
+            if event.choices.phase == "connect" {
+                connected = true;
+            } else if connected && event.choices.phase == "compare" {
+                completed.store(true, Ordering::Relaxed);
+            }
             if self.progress {
                 send(&event)?;
             } else if std::io::stderr().is_terminal() {
@@ -252,21 +272,22 @@ impl Clean {
         #[cfg(not(feature = "rank-only"))]
         let (backend, profile) = if let Some(model) = self.model_file {
             let threads = self.threads.unwrap_or(3);
-            let ranker =
-                match (self.ranker, self.profile, &self.llama_server) {
-                    (_, Some(Protocol::Likelihood), Some(_)) => {
-                        anyhow::bail!("--profile likelihood cannot use --llama-server")
-                    }
-                    (Some(path), None | Some(Protocol::Likelihood), None) => Some(path),
-                    (Some(_), _, _) => {
-                        anyhow::bail!("--ranker requires likelihood without --llama-server")
-                    }
-                    (None, Some(Protocol::Likelihood), None) => Some(bundled_ranker()?.context(
+            let ranker = match (self.ranker, self.profile, &self.llama_server) {
+                (_, Some(Protocol::Likelihood), Some(_)) => {
+                    anyhow::bail!("--profile likelihood cannot use --llama-server")
+                }
+                (Some(path), None | Some(Protocol::Likelihood), None) => Some(path),
+                (Some(_), _, _) => {
+                    anyhow::bail!("--ranker requires likelihood without --llama-server")
+                }
+                (None, Some(Protocol::Likelihood), None) => {
+                    Some(bundled_ranker()?.context(JobIssue::Runtime).context(
                         "Install librarian-rank beside Librarian or specify --ranker PATH",
-                    )?),
-                    (None, None, None) => bundled_ranker()?,
-                    _ => None,
-                };
+                    )?)
+                }
+                (None, None, None) => bundled_ranker()?,
+                _ => None,
+            };
             if let Some(executable) = ranker {
                 likelihood(executable, model, threads)?
             } else {
@@ -386,13 +407,27 @@ impl Clean {
             },
             report,
         );
+        tokio::pin!(job);
         let result = tokio::select! {
             biased;
-            signal=shutdown.as_mut()=>signal.and_then(|()| match decision_cache {
-                CacheMode::Off=>Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into()),
-                _=>Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse completed decisions.").into()),
-            }),
-            result=job=>result,
+            signal = shutdown.as_mut() => {
+                signal?;
+                if decision_cache == CacheMode::Off {
+                    Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into())
+                } else if profile == Profile::Likelihood && completed.load(Ordering::Relaxed)
+                    && !librarian_native::studio::host::disconnected() {
+                    // Only a local ranker with finished work gets a grace period.
+                    // Propagate any validation failure instead of promising reuse.
+                    stopping.store(true, Ordering::Relaxed);
+                    match tokio::time::timeout(std::time::Duration::from_secs(5), job.as_mut()).await {
+                        Ok(result) => result,
+                        Err(_) => Err(JobIssue::Cancelled("Stopped. Could not confirm the last checkpoint. Use --fresh to recompute decisions.").into()),
+                    }
+                } else {
+                    Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse saved decisions.").into())
+                }
+            },
+            result = job.as_mut() => result,
         };
         if !self.progress && std::io::stderr().is_terminal() {
             eprintln!();

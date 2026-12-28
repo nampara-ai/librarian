@@ -85,6 +85,53 @@
 .ins-cells .ins-row > .ins-field { flex: 1 1 7em; }
 .ins-cells button { white-space: normal; overflow-wrap: anywhere; }
 .ins-cells :is(input, textarea) { box-sizing: border-box; }
+.ins-cells .ins-row:has(.ins-trace-toggle) > .ins-field { flex-basis: 5em; }
+.ins-cells .ins-trace-toggle {
+  margin-inline-start: auto;
+  min-height: 28px;
+  height: auto;
+  padding-inline: 6px;
+  color: var(--blue);
+}
+.ins-trace-toggle[aria-expanded="true"] { background: var(--tint); }
+.ins-trace {
+  gap: 3px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.ins-trace > .ins-stack { gap: 6px; }
+.ins-trace [role="status"] { font-weight: 600; color: var(--text); }
+.ins-trace-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  height: auto;
+  padding: 6px 8px;
+  background: var(--raised);
+  border-color: var(--line);
+  text-align: start;
+  line-height: 1.4;
+}
+.ins-trace-line, .ins-trace-amount {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  min-width: 0;
+}
+.ins-trace-address { color: var(--blue); }
+.ins-trace-link:is(:hover, :focus-visible) .ins-trace-address { text-decoration: underline; }
+.ins-trace-text { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; white-space: pre-wrap; }
+.ins-trace-amount {
+  padding: 6px 8px;
+  background: var(--bg);
+  border-radius: 5px;
+}
+.ins-trace-amount bdi { font-family: var(--mono); overflow-wrap: anywhere; }
+.ins-trace-amount p { flex-basis: 100%; }
+.ins-trace .ins-warning { margin-top: 3px; display: grid; gap: 2px; }
 .ins-selected-cell > span {
   border-inline-start: 3px solid var(--blue);
   padding: 4px 7px;
@@ -98,6 +145,10 @@
   outline-offset: 2px;
 }
 .ins-cells .ins-editor { scroll-margin-block: 3em; }
+.ins-cells:has(.ins-trace:not([hidden])) .ins-editor {
+  height: clamp(76px, 11cqh, 132px);
+  min-height: 64px;
+}
 @container (height < 460px) {
   .ins-cells .ins-editor { height: 28cqh; min-height: 4.5em; }
 }

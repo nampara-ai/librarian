@@ -1193,6 +1193,155 @@ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
         .unwrap_or_default()
 }
 
+// The last row of a statement can be just two totals. A printed rule
+// between them and an amount above is stronger than the wrapping score.
+fn ruled_amounts(ctx: &Ctx, above: &Course, below: &Course) -> bool {
+    if below.parts.len() < 2
+        || below.parts.iter().any(|p| !p.figure || p.from != p.to)
+        || !above
+            .parts
+            .iter()
+            .any(|p| p.figure && p.from == p.to && below.parts.iter().any(|q| q.from == p.from))
+    {
+        return false;
+    }
+    ctx.page.rules.iter().any(|line| {
+        line.h <= 1.5
+            && line.cy() > above.bbox.cy()
+            && line.cy() < below.bbox.cy()
+            && line.x <= below.bbox.x
+            && line.right() >= below.bbox.right()
+    })
+}
+
+// A margin label can line up with the column headings. Keep it in the
+// ordinary text flow when a page divider runs well past both ends of the
+// table and the table's own rules end on the other side of that divider.
+pub(crate) fn exclude_margin(ctx: &Ctx, table: &mut TableNode) {
+    if table.cols < 3 || table.rows < 4 || table.ruled || table.modelled {
+        return;
+    }
+    for col in [0, table.cols - 1] {
+        if table.cells.iter().any(|c| {
+            c.col <= col
+                && c.col + c.colspan > col
+                && (c.colspan != 1 || (!c.header && !c.words.is_empty()))
+        }) {
+            continue;
+        }
+        let mut labels = table
+            .cells
+            .iter()
+            .filter(|c| c.col == col && !c.words.is_empty());
+        let Some(label) = labels.next() else { continue };
+        if labels.next().is_some() {
+            continue;
+        }
+        let em = ctx.word(label.words[0]).size.max(1.);
+        let body = union_all(
+            table
+                .cells
+                .iter()
+                .filter(|c| c.col != col)
+                .flat_map(|c| c.words.iter())
+                .map(|id| ctx.word(*id).bbox),
+        );
+        let note = union_all(label.words.iter().map(|id| ctx.word(*id).bbox));
+        let (left, right) = if col == 0 {
+            (note.right(), body.x)
+        } else {
+            (body.right(), note.x)
+        };
+        let Some(divider) = ctx.page.rules.iter().find(|r| {
+            r.w <= 1.5
+                && r.x > left
+                && r.right() < right
+                && r.y < body.y - 2. * em
+                && r.bottom() > body.bottom() + 2. * em
+        }) else {
+            continue;
+        };
+        let across = |r: &Rect| {
+            r.h <= 1.5
+                && r.overlap_x(&body) >= 0.8 * body.w
+                && if col == 0 {
+                    r.x >= divider.right()
+                } else {
+                    r.right() <= divider.x
+                }
+        };
+        if !ctx
+            .page
+            .rules
+            .iter()
+            .any(|r| across(r) && (r.y - body.y).abs() <= 2. * em)
+            || !ctx
+                .page
+                .rules
+                .iter()
+                .any(|r| across(r) && (r.y - body.bottom()).abs() <= 2. * em)
+        {
+            continue;
+        }
+        table.cells.retain(|c| c.col != col);
+        if col == 0 {
+            for c in &mut table.cells {
+                c.col -= 1;
+            }
+        }
+        table.cols -= 1;
+        table.bbox = body;
+        break;
+    }
+}
+
+// In a two-column schedule the right heading may wrap upwards above
+// the left one. A thin line below both labels and a shared right edge
+// keep that stack in its own column even when it overhangs the digits.
+fn stacked_heading(ctx: &Ctx, plan: &Plan) -> Option<usize> {
+    if plan.tracks.len() != 2 {
+        return None;
+    }
+    let at = plan.courses.iter().position(|c| c.parts.len() > 1)?;
+    if !(1..=5).contains(&at) {
+        return None;
+    }
+    let leaf = &plan.courses[at];
+    let [left, right] = leaf.parts.as_slice() else {
+        return None;
+    };
+    let body = plan.courses.get(at + 1)?;
+    let em = plan.size;
+    let rule = ctx.page.rules.iter().any(|r| {
+        r.h <= 1.5
+            && r.x <= left.bbox.cx()
+            && r.right() >= right.bbox.cx()
+            && r.cy() > leaf.bbox.cy()
+            && r.cy() < body.bbox.cy()
+    });
+    if !rule
+        || left.bbox.right() + em >= right.bbox.x
+        || plan.courses[..at].iter().any(|c| {
+            c.parts.len() != 1
+                || c.bbox.x <= left.bbox.right()
+                || (c.bbox.right() - right.bbox.right()).abs() > em
+        })
+    {
+        return None;
+    }
+    let mut heading = plan.courses[..=at]
+        .iter()
+        .flat_map(|c| &c.parts)
+        .flat_map(|p| &p.words);
+    (heading.all(|&id| ctx.font(id).is_some_and(|f| f.bold))
+        && body
+            .parts
+            .iter()
+            .flat_map(|p| &p.words)
+            .any(|&id| ctx.font(id).is_some_and(|f| !f.bold)))
+    .then_some(at + 1)
+}
+
 fn assemble(ctx: &Ctx, plan: Plan, likely: f32) -> Option<TableNode> {
     assemble_bands(ctx, plan, likely, None)
 }
@@ -1230,7 +1379,19 @@ fn assemble_bands(
     } else {
         head
     };
+    let stacked = grid
+        .is_none()
+        .then(|| stacked_heading(ctx, &plan))
+        .flatten();
+    let head = stacked.unwrap_or(head);
     for course in &mut plan.courses[..head] {
+        if stacked.is_some() {
+            let start = 2 - course.parts.len();
+            for (i, part) in course.parts.iter_mut().enumerate() {
+                (part.from, part.to) = (start + i, start + i);
+            }
+            continue;
+        }
         let inks: Vec<(f32, f32)> = course
             .parts
             .iter()
@@ -1245,7 +1406,8 @@ fn assemble_bands(
     for (at, course) in plan.courses.iter().enumerate() {
         let joined = at > 0
             && at != head
-            && seams[at - 1] > 0.5
+            && ((stacked.is_some() && at < head) || seams[at - 1] > 0.5)
+            && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !grid.is_some_and(|g| {
                 g.row_edges
                     .iter()

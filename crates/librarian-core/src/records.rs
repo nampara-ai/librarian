@@ -4,6 +4,8 @@ mod amounts;
 mod bands;
 mod continuation;
 mod roles;
+mod trace;
+pub use trace::{Anchor, CellTrace, Relation, trace_cell};
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
 use schemars::JsonSchema;
@@ -125,6 +127,16 @@ struct Budget {
     axes: usize,
     spans: usize,
     headers: usize,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            axes: 500_000,
+            spans: 4_000_000,
+            headers: 8 * 1024 * 1024,
+        }
+    }
 }
 
 fn charge(remaining: &mut usize, n: usize) -> Result<(), &'static str> {
@@ -263,11 +275,7 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
     }
     check_references(&doc, &pages, positioned)?;
     let mut result = Vec::new();
-    let mut budget = Budget {
-        axes: 500_000,
-        spans: 4_000_000,
-        headers: 8 * 1024 * 1024,
-    };
+    let mut budget = Budget::default();
     let mut cells = 0;
     let captions = continuation::captions(&doc.elements);
     for e in doc.elements {

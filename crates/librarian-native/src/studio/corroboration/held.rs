@@ -1,9 +1,10 @@
-//! A read-only optical check for open model holds. No OCR cache, child
-//! project or model calls. Each pixel sheet lives only for its comparison.
+//! Read-only optical checks for open model holds or manual questions.
+//! No OCR cache, child project or model calls. Each pixel sheet lives only
+//! for its comparison.
 use super::{Location, ScanMatch, collect_page_matches, compare_with_locations, index, window};
 use crate::{
     parse::{self, ReadRaster},
-    studio::{Engine, Project, ProjectError, engine, host, render},
+    studio::{Engine, GuidanceKind, Project, ProjectError, engine, host, render},
 };
 use anyhow::{Result, ensure};
 use librarian_core::layout::{PageInput, Rect};
@@ -14,8 +15,8 @@ use std::{
     path::Path,
 };
 
-// The held check compares printed words. A text line expanded for layout
-// can overlap a neighboring line even when none of its ink does.
+// Compare printed words. A text line expanded for layout can overlap
+// a neighboring line even when none of its ink does.
 struct InkReader<'a>(&'a mut dyn ReadRaster);
 
 impl ReadRaster for InkReader<'_> {
@@ -95,6 +96,7 @@ fn check_page(
     optical: &PageInput,
     candidates: &[(usize, u32, &Question)],
     include_reading: bool,
+    scope: Scope,
     questions: &mut BTreeMap<usize, Finding>,
 ) -> Result<()> {
     let page = original.number;
@@ -111,7 +113,7 @@ fn check_page(
         return Ok(());
     }
 
-    // Measure the full selection, retaining locations only for open holds.
+    // Measure the full selection, retaining locations only for these questions.
     let mut locations: BTreeMap<_, _> = candidates
         .iter()
         .map(|&(_, slot, _)| (slot, Location::Ambiguous))
@@ -132,8 +134,30 @@ fn check_page(
     // the scan uses tall boxes. A second glyph in this slot still competes.
     // The same bounded window as the pairing pass fails closed on overflow.
     let ink = index(optical, |w| w.origin == librarian_core::layout::Origin::Ocr)?;
+    // A manual correction can change a number. A scan overlapping part of
+    // the next number can pass the ordinary center and area test. Require
+    // enough separation from all other live words, including unselected ones.
+    let neighbors = matches!(scope, Scope::Manual)
+        .then(|| index(original, |_| true))
+        .transpose()?;
     for (&slot, location) in &mut locations {
         if let Location::Unique(other) = *location {
+            if let Some(entries) = &neighbors {
+                let scan = &optical.words[other as usize];
+                let rect = scan.bbox;
+                if scan.text.contains(char::is_whitespace)
+                    || window(rect, entries).is_none_or(|near| {
+                        near.iter().any(|e| {
+                            e.slot != slot
+                                && rect.overlap_x(&e.rect) > 0.25 * e.rect.w
+                                && rect.overlap_y(&e.rect) >= 0.5 * rect.h.min(e.rect.h)
+                        })
+                    })
+                {
+                    *location = Location::Ambiguous;
+                    continue;
+                }
+            }
             let a = original.words[slot as usize].bbox;
             if window(a, &ink).is_none_or(|near| {
                 near.iter().any(|e| {
@@ -187,6 +211,12 @@ fn check_page(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Scope {
+    Held,
+    Manual,
+}
+
 impl Project {
     /// Passing no reader plans the job without opening PDFium or running OCR.
     pub fn check_held(
@@ -196,6 +226,50 @@ impl Project {
         reader: Option<Engine>,
         expected: Option<(&str, &str)>,
         include_reading: bool,
+        progress: impl FnMut(usize, usize, u32) -> Result<()>,
+    ) -> Result<HeldReport> {
+        self.check_optical(
+            root,
+            edition,
+            Scope::Held,
+            reader.map(|engine| (engine, include_reading)),
+            expected,
+            progress,
+        )
+    }
+
+    /// Check only unmarked manual questions covered by this edition.
+    /// With no reader, return the plan without opening PDFium or running OCR.
+    /// The `librarian.manual_optical.v1` report uses full-sheet question numbers.
+    /// Only a difference with `matches_alternative` set to true supports that
+    /// alternative at this occurrence. It never recommends or selects an edit.
+    /// `include_reading` adds private OCR text and bounds on differences only.
+    pub fn check_manual(
+        &self,
+        root: &Path,
+        edition: &Path,
+        reader: Option<Engine>,
+        expected: Option<(&str, &str)>,
+        include_reading: bool,
+        progress: impl FnMut(usize, usize, u32) -> Result<()>,
+    ) -> Result<HeldReport> {
+        self.check_optical(
+            root,
+            edition,
+            Scope::Manual,
+            reader.map(|engine| (engine, include_reading)),
+            expected,
+            progress,
+        )
+    }
+
+    fn check_optical(
+        &self,
+        root: &Path,
+        edition: &Path,
+        scope: Scope,
+        reader: Option<(Engine, bool)>,
+        expected: Option<(&str, &str)>,
         mut progress: impl FnMut(usize, usize, u32) -> Result<()>,
     ) -> Result<HeldReport> {
         host::check()?;
@@ -209,13 +283,28 @@ impl Project {
         let mut by_page = BTreeMap::<_, Vec<_>>::new();
         let mut questions = BTreeMap::new();
         for (i, q) in sheet.questions.iter().enumerate() {
-            if sheet.marks[i].is_some() || sheet.origins[i].and_then(|o| o.held).is_none() {
+            // A page-scoped edition has no origin outside its assessed page.
+            let Some(origin) = sheet.origins[i] else {
+                continue;
+            };
+            let selected = match scope {
+                Scope::Held => origin.held.is_some(),
+                Scope::Manual => q.review && matches!(origin.kind, GuidanceKind::Manual),
+            };
+            if !selected || sheet.marks[i].is_some() {
                 continue;
             }
             let page = q.page;
             let number = i + 1;
             let status = if sensitive.contains(&page) {
                 Finding::Protected { page }
+            } else if matches!(scope, Scope::Manual)
+                && (q.current.contains(char::is_whitespace)
+                    || q.alternative.contains(char::is_whitespace))
+            {
+                // A single label cannot confirm or rule out a detached page
+                // number. Split readings also need more than one word box.
+                Finding::NotComparable { page }
             } else if let [slot] = q.words.as_slice()
                 && slots.get(&page).is_some_and(|live| live.contains(slot))
                 && self.map.input.pages[page as usize - 1].words[*slot as usize].text == q.current
@@ -229,7 +318,7 @@ impl Project {
         }
         let pages: Vec<_> = by_page.keys().copied().collect();
         let mut used = None;
-        if let Some(choice) = reader
+        if let Some((choice, include_reading)) = reader
             && !pages.is_empty()
         {
             let engine = parse::pdfium(root, None)?;
@@ -261,6 +350,7 @@ impl Project {
                     &optical,
                     &candidates,
                     include_reading,
+                    scope,
                     &mut questions,
                 )?;
                 progress(done + 1, pages.len(), page)?;
@@ -275,7 +365,10 @@ impl Project {
                 ProjectError::MarksChanged
             );
             Ok(HeldReport {
-                schema: "librarian.held.v1",
+                schema: match scope {
+                    Scope::Held => "librarian.held.v1",
+                    Scope::Manual => "librarian.manual_optical.v1",
+                },
                 revision: sheet.revision,
                 source_blake3: sheet.source_blake3,
                 plan_id: sheet.plan_id,

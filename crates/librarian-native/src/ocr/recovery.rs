@@ -196,8 +196,7 @@ pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrW
         if resolved_tesseract_language(pack).is_err() {
             continue;
         }
-        let Ok(words) =
-            invoke(file.path(), &["stdout", "-l", pack, "tsv"], 45).and_then(|s| parse_tsv(&s))
+        let Ok(words) = invoke(file.path(), &super::tsv_args(pack), 45).and_then(|s| parse_tsv(&s))
         else {
             continue;
         };

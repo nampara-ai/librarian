@@ -14,7 +14,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use librarian_core::studio::{Edition, Patch};
 use librarian_native::studio::{
     Engine, ExportOptions, JobIssue, JobProgress, PATCH_LIMIT, Progress, Project, PublicationStep,
-    Recognize, Revision,
+    Recognize, Revision, restricted,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -49,11 +49,17 @@ impl Ocr {
 
 #[derive(Clone, Copy, ValueEnum, Debug)]
 pub(crate) enum LocalReader {
-    /// Try Vision on macOS, then bundled PaddleOCR and local Tesseract.
+    #[value(help = match (restricted(), cfg!(target_os = "macos")) {
+        (true, true) => "Use Apple Vision only. Requires librarian-vision beside Studio.",
+        (true, false) => "Use bundled PaddleOCR only.",
+        (false, true) => "Try Apple Vision, then bundled PaddleOCR, then local Tesseract.",
+        (false, false) => "Try bundled PaddleOCR, then local Tesseract.",
+    })]
     Auto,
     /// Require the bundled engine with word timings.
     Paddle,
     /// Require the local Tesseract executable and English data.
+    #[value(hide = restricted())]
     Tesseract,
     /// Use the accurate Apple Vision worker.
     #[cfg(target_os = "macos")]
@@ -417,6 +423,34 @@ pub enum InspectionStatus {
     Open,
 }
 
+#[derive(Args, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellTarget {
+    /// One-based PDF page.
+    #[arg(long, value_name = "N")]
+    page: u32,
+    /// Table block ID.
+    #[arg(long, value_name = "ID")]
+    block: String,
+    /// Zero-based physical row.
+    #[arg(long, value_name = "R")]
+    row: u32,
+    /// Zero-based physical column.
+    #[arg(long, value_name = "C")]
+    col: u32,
+}
+
+impl CellTarget {
+    fn trace(&self, project: &Project, revision: &str) -> Result<serde_json::Value> {
+        ensure!(
+            !revision.is_empty() && revision == project.version.revision,
+            librarian_native::studio::ProjectError::Stale
+        );
+        let report = project.cell_trace(self.page, &self.block, self.row, self.col)?;
+        Ok(serde_json::to_value(report)?)
+    }
+}
+
 #[derive(Subcommand)]
 pub enum Action {
     /// Compare two verified Studio projects, including words, tables and rendered source pages.
@@ -558,7 +592,7 @@ pub enum Action {
     Desk { project: Option<PathBuf> },
     /// Inspect selected ink locally and publish a new project with its own history.
     Reread(reread::Reread),
-    /// Compare open model holds with fresh page pixels. Emits evidence only.
+    /// Compare open holds or manual questions with fresh page pixels. Emits evidence only.
     CheckHeld(reread::CheckHeld),
     /// Compare alternate readings locally and publish a separate reading edition.
     Clean(Box<crate::proof::Clean>),
@@ -569,6 +603,14 @@ pub enum Action {
         page: Option<u32>,
         #[arg(long)]
         words: bool,
+    },
+    /// Trace a table cell at the current revision as JSON.
+    TraceCell {
+        project: PathBuf,
+        #[arg(long, value_name = "TOKEN")]
+        revision: String,
+        #[command(flatten)]
+        target: CellTarget,
     },
     /// Check whether embedded OCR regions contain visible contrast. Holds exit 2.
     Audit {
@@ -1039,6 +1081,15 @@ impl Action {
                     ensure!(!words, "Choose --page N to include --words");
                     emit(&summary(&p))?;
                 }
+                return Ok(0);
+            }
+            Self::TraceCell {
+                project,
+                revision,
+                target,
+            } => {
+                let p = Project::open(&project)?;
+                emit(&target.trace(&p, &revision)?)?;
                 return Ok(0);
             }
             Self::Findings { project, page } => {

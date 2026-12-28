@@ -35,6 +35,7 @@ enum Action {
         #[serde(default)]
         words: bool,
     },
+    TraceCell(super::CellTarget),
     Preview {
         page: u32,
         width: u32,
@@ -175,6 +176,8 @@ impl Session<'_> {
         ensure!(revision == p.version.revision, ProjectError::Stale);
         let next: Project = match action {
             Action::Page { page, words } => return Ok(serde_json::to_value(p.page(page, words)?)?),
+            // Check the on-disk revision without advancing the session's snapshot.
+            Action::TraceCell(target) => return target.trace(&p.refresh()?, &revision),
             Action::Preview { page, width, block } => {
                 let preview = p.preview_in_session(
                     self.root,

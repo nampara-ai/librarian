@@ -7,6 +7,7 @@ mod clip;
 mod decoding;
 mod face;
 mod facsimile;
+mod figures;
 mod forms;
 mod frames;
 mod illustrations;
@@ -30,6 +31,7 @@ mod spacing;
 mod standby;
 mod supplementary;
 pub(crate) mod symbols;
+mod tabular;
 mod transcript;
 mod type1;
 pub(crate) use frames::tiff_frames;
@@ -2348,6 +2350,7 @@ fn mine_with(
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
+    let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut cipher = cipher::Cipher::default();
     let mut restored: HashMap<u32, cipher::Mend> = HashMap::new();
@@ -2427,6 +2430,7 @@ fn mine_with(
                     p.compose();
                 }
                 words.push(Word {
+                    tabular_digits: Vec::new(),
                     ink_font: None,
                     superscript_start: raised,
                     scripts: if studio { Vec::new() } else { p.scripts() },
@@ -2482,6 +2486,8 @@ fn mine_with(
         };
         let mut after_accent = false;
         let mut struck = false;
+        let mut digits = tabular::Digits::default();
+        let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
@@ -2641,6 +2647,12 @@ fn mine_with(
             }
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
             let hidden = unpainted(&character);
+            if !hidden
+                && display.upright
+                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
+            {
+                tabular_digits.push(reading);
+            }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
@@ -2679,7 +2691,10 @@ fn mine_with(
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
-            if !studio && current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+            // A plot label can follow a tick in the PDF stream while sitting
+            // several lines above it. Close the word before recording its box
+            // so the editable map and Markdown agree about the two objects.
+            if current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
@@ -2855,6 +2870,7 @@ fn mine_with(
 
         check_pale_text(&page, width, height, &mut words, &pale);
         let mut tags = Vec::new();
+        tabular::bind(&mut words, &cells, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
@@ -2969,6 +2985,7 @@ fn mine_with(
         } else {
             layout::mark_words(&mut input, &drawn.tints, &marked);
         }
+        tabular::apply(&mut input.words, &mut input.bad_chars);
         for word in &mut input.words {
             if word.superscript_start.is_some()
                 && (word.excluded.is_some()

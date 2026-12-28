@@ -20,12 +20,16 @@ pub(super) fn same_glyph(
     let second = chars.get(first.index() + 1).ok()?;
     let scalar = pair(high, second.unicode_value())?;
     let bounds = first.tight_bounds().ok()?;
+    let font = first.font_name();
     if first.is_generated().ok()?
         || second.is_generated().ok()?
         || bounds != second.tight_bounds().ok()?
         || bounds.width().value <= 0.0
         || bounds.height().value <= 0.0
-        || first.font_name() != second.font_name()
+        || !bounds.width().value.is_finite()
+        || !bounds.height().value.is_finite()
+        || font.is_empty()
+        || font != second.font_name()
         || first.render_mode().ok()? != second.render_mode().ok()?
     {
         return None;

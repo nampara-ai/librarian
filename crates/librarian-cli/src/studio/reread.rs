@@ -209,6 +209,9 @@ pub struct CheckHeld {
     plan_id: Option<String>,
     #[arg(long, requires = "plan_id")]
     mark_revision: Option<String>,
+    /// Compare unmarked manual questions in this edition instead of model holds.
+    #[arg(long)]
+    manual_only: bool,
     /// Show the selected PDF page numbers without running OCR.
     #[arg(long, conflicts_with_all = ["reader", "progress"])]
     plan_only: bool,
@@ -232,13 +235,34 @@ impl CheckHeld {
             (!self.plan_only).then(|| self.reader.map_or(Engine::Auto, LocalReader::engine));
         let mut send = super::progress_writer(None);
         let report = tokio::task::block_in_place(|| {
-            project.check_held(root, &self.edition, reader, expected, self.include_reading, |done, total, page| {
+            let progress = |done: usize, total: usize, page: u32| {
                 check_stop(shutdown.as_mut())?;
                 if self.progress {
-                    send(&serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page}))?;
+                    send(
+                        &serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page}),
+                    )?;
                 }
                 Ok(())
-            })
+            };
+            if self.manual_only {
+                project.check_manual(
+                    root,
+                    &self.edition,
+                    reader,
+                    expected,
+                    self.include_reading,
+                    progress,
+                )
+            } else {
+                project.check_held(
+                    root,
+                    &self.edition,
+                    reader,
+                    expected,
+                    self.include_reading,
+                    progress,
+                )
+            }
         })?;
         check_stop(shutdown.as_mut())?;
         emit(&report)

@@ -56,7 +56,22 @@ fn checked_asset(
 }
 
 pub(crate) fn bundled_asset(engines: &Path, folder: &str, file: &str) -> Result<PathBuf> {
-    checked_asset(engines, folder, || assets::locate(engines, folder, file))
+    let result = checked_asset(engines, folder, || assets::locate(engines, folder, file));
+    if folder == "pdfium"
+        && restricted()
+        && let Err(error) = &result
+        && error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return result.with_context(|| {
+            format!(
+                "The staged PDFium bundle is missing or incomplete. Restore engines/pdfium \
+                 beside the Studio executable, including manifest.json and {file}"
+            )
+        });
+    }
+    result
 }
 
 fn structure_files() -> impl Iterator<Item = (&'static str, &'static str)> {

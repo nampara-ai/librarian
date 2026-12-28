@@ -93,6 +93,7 @@ mod support;
 pub use layers::LayerAudit;
 #[doc(hidden)]
 pub use layers::worker::ink_worker_if_requested;
+mod captions;
 mod plates;
 mod review;
 mod surface;
@@ -469,6 +470,29 @@ impl Import<'_> {
             markdown,
             pages,
             receipt,
+        })
+    }
+}
+
+#[derive(Serialize)]
+pub struct CellTraceView<'a> {
+    pub version: &'a Revision,
+    pub trace: librarian_core::records::CellTrace,
+}
+
+impl Project {
+    pub fn cell_trace(
+        &self,
+        page: u32,
+        block: &str,
+        row: u32,
+        col: u32,
+    ) -> Result<CellTraceView<'_>> {
+        let trace = librarian_core::records::trace_cell(&self.map, page, block, row, col)
+            .map_err(anyhow::Error::msg)?;
+        Ok(CellTraceView {
+            version: &self.version,
+            trace,
         })
     }
 }
