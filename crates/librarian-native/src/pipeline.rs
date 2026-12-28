@@ -253,7 +253,7 @@ async fn process(
     };
     let profile = if positioned {
         format!(
-            "layout-v8/{}/{}/{}",
+            "layout-v9/{}/{}/{}",
             config.processing.ocr,
             config.processing.ocr_language,
             local_reader
