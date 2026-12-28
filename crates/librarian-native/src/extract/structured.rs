@@ -227,7 +227,7 @@ pub(super) fn gif(library: &Library, job: i64, document: &str, path: &Path) -> R
 }
 
 pub(super) fn tiff(library: &Library, job: i64, document: &str, path: &Path) -> Result<()> {
-    crate::parse::tiff_frames(path, |page, _, open| {
+    crate::parse::tiff_frames(path, |page, ratio, open| {
         if !library.active(job)? {
             bail!("Job paused or cancelled");
         }
@@ -235,6 +235,19 @@ pub(super) fn tiff(library: &Library, job: i64, document: &str, path: &Path) -> 
         if observed(library, document, ordinal)? {
             return Ok(());
         }
-        image_page(library, job, document, ordinal, open()?)
+        let mut frame = open()?;
+        if (ratio - 1.0).abs() > 0.05 {
+            let target_h = (frame.height() as f32 * ratio).round().clamp(1.0, 16_000.0) as u32;
+            if target_h != frame.height()
+                && u64::from(frame.width()) * u64::from(target_h) <= 100_000_000
+            {
+                frame = frame.resize_exact(
+                    frame.width(),
+                    target_h,
+                    image::imageops::FilterType::Triangle,
+                );
+            }
+        }
+        image_page(library, job, document, ordinal, frame)
     })
 }
