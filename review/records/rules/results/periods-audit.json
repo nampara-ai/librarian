@@ -1,0 +1,610 @@
+{
+  "arms": {
+    "candidate": {
+      "has_warning": {
+        "emitted_figures": 512,
+        "exact": 76,
+        "incomplete": 216,
+        "tables": 31,
+        "tables_with_wrong_owner": 11,
+        "untraced_figures": 0,
+        "wrong_owner": 220,
+        "wrong_value": 0
+      },
+      "mixed_0_has_warning": {
+        "emitted_figures": 144,
+        "exact": 48,
+        "incomplete": 24,
+        "tables": 3,
+        "tables_with_wrong_owner": 3,
+        "untraced_figures": 0,
+        "wrong_owner": 72,
+        "wrong_value": 0
+      },
+      "mixed_22_has_warning": {
+        "emitted_figures": 60,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 2,
+        "untraced_figures": 0,
+        "wrong_owner": 60,
+        "wrong_value": 0
+      },
+      "mixed_22_sibling_only": {
+        "emitted_figures": 16,
+        "exact": 0,
+        "incomplete": 16,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "monthly_no_warning_on_page": {
+        "emitted_figures": 108,
+        "exact": 108,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "no_warning_on_page": {
+        "emitted_figures": 1092,
+        "exact": 900,
+        "incomplete": 192,
+        "tables": 39,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_38_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_38_84_has_warning": {
+        "emitted_figures": 44,
+        "exact": 12,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 2,
+        "untraced_figures": 0,
+        "wrong_owner": 32,
+        "wrong_value": 0
+      },
+      "parallel_0_38_84_sibling_only": {
+        "emitted_figures": 48,
+        "exact": 36,
+        "incomplete": 12,
+        "tables": 5,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_84_has_warning": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 7,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_84_sibling_only": {
+        "emitted_figures": 24,
+        "exact": 24,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_has_warning": {
+        "emitted_figures": 16,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 1,
+        "tables_with_wrong_owner": 1,
+        "untraced_figures": 0,
+        "wrong_owner": 16,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 48,
+        "incomplete": 48,
+        "tables": 4,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_sibling_only": {
+        "emitted_figures": 12,
+        "exact": 12,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_84_has_warning": {
+        "emitted_figures": 40,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 3,
+        "untraced_figures": 0,
+        "wrong_owner": 40,
+        "wrong_value": 0
+      },
+      "parallel_16_38_84_sibling_only": {
+        "emitted_figures": 44,
+        "exact": 32,
+        "incomplete": 12,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_84_has_warning": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 7,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_84_sibling_only": {
+        "emitted_figures": 24,
+        "exact": 24,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "sibling_only": {
+        "emitted_figures": 168,
+        "exact": 128,
+        "incomplete": 40,
+        "tables": 20,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "twins_no_warning_on_page": {
+        "emitted_figures": 72,
+        "exact": 72,
+        "incomplete": 0,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_38_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_38_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_4_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_4_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_38_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_38_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_4_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_4_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      }
+    },
+    "rootplus": {
+      "has_warning": {
+        "emitted_figures": 512,
+        "exact": 76,
+        "incomplete": 216,
+        "tables": 31,
+        "tables_with_wrong_owner": 11,
+        "untraced_figures": 0,
+        "wrong_owner": 220,
+        "wrong_value": 0
+      },
+      "mixed_0_has_warning": {
+        "emitted_figures": 144,
+        "exact": 48,
+        "incomplete": 24,
+        "tables": 3,
+        "tables_with_wrong_owner": 3,
+        "untraced_figures": 0,
+        "wrong_owner": 72,
+        "wrong_value": 0
+      },
+      "mixed_22_has_warning": {
+        "emitted_figures": 60,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 2,
+        "untraced_figures": 0,
+        "wrong_owner": 60,
+        "wrong_value": 0
+      },
+      "mixed_22_sibling_only": {
+        "emitted_figures": 16,
+        "exact": 0,
+        "incomplete": 16,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "monthly_no_warning_on_page": {
+        "emitted_figures": 108,
+        "exact": 108,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "no_warning_on_page": {
+        "emitted_figures": 1092,
+        "exact": 900,
+        "incomplete": 192,
+        "tables": 39,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_38_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_38_84_has_warning": {
+        "emitted_figures": 44,
+        "exact": 12,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 2,
+        "untraced_figures": 0,
+        "wrong_owner": 32,
+        "wrong_value": 0
+      },
+      "parallel_0_38_84_sibling_only": {
+        "emitted_figures": 48,
+        "exact": 36,
+        "incomplete": 12,
+        "tables": 5,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_84_has_warning": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 7,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_0_4_84_sibling_only": {
+        "emitted_figures": 24,
+        "exact": 24,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_has_warning": {
+        "emitted_figures": 16,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 1,
+        "tables_with_wrong_owner": 1,
+        "untraced_figures": 0,
+        "wrong_owner": 16,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 48,
+        "incomplete": 48,
+        "tables": 4,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_14_sibling_only": {
+        "emitted_figures": 12,
+        "exact": 12,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_38_84_has_warning": {
+        "emitted_figures": 40,
+        "exact": 0,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 3,
+        "untraced_figures": 0,
+        "wrong_owner": 40,
+        "wrong_value": 0
+      },
+      "parallel_16_38_84_sibling_only": {
+        "emitted_figures": 44,
+        "exact": 32,
+        "incomplete": 12,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_14_no_warning_on_page": {
+        "emitted_figures": 144,
+        "exact": 96,
+        "incomplete": 48,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_84_has_warning": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 7,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "parallel_16_4_84_sibling_only": {
+        "emitted_figures": 24,
+        "exact": 24,
+        "incomplete": 0,
+        "tables": 3,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "sibling_only": {
+        "emitted_figures": 168,
+        "exact": 128,
+        "incomplete": 40,
+        "tables": 20,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "twins_no_warning_on_page": {
+        "emitted_figures": 72,
+        "exact": 72,
+        "incomplete": 0,
+        "tables": 6,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_38_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_38_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_4_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_0_4_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_38_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_38_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_4_has_warning": {
+        "emitted_figures": 48,
+        "exact": 0,
+        "incomplete": 48,
+        "tables": 1,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "wide_16_4_no_warning_on_page": {
+        "emitted_figures": 96,
+        "exact": 96,
+        "incomplete": 0,
+        "tables": 2,
+        "tables_with_wrong_owner": 0,
+        "untraced_figures": 0,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      }
+    }
+  },
+  "report_sha256": "d78fd7b58a45da040b3b5e1e179f5a239a6b60b85a0b96e49c17e3c9491011ab",
+  "scope": "Exploratory table review audit after scoring. Routing and source omissions excluded."
+}

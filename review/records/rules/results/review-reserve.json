@@ -1,0 +1,83 @@
+{
+  "arms": {
+    "candidate": {
+      "all": {
+        "exact": 201,
+        "exact_n": 6137,
+        "figures": 214,
+        "multiple": 0,
+        "tables": 40,
+        "unassigned": 5936,
+        "wrong": 0
+      },
+      "geometry": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 0,
+        "unassigned": 6137,
+        "wrong": 0
+      },
+      "page_hold": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 10,
+        "unassigned": 6137,
+        "wrong": 0
+      },
+      "table_hold": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 10,
+        "unassigned": 6137,
+        "wrong": 0
+      }
+    },
+    "rootplus": {
+      "all": {
+        "exact": 201,
+        "exact_n": 6137,
+        "figures": 214,
+        "multiple": 0,
+        "tables": 40,
+        "unassigned": 5936,
+        "wrong": 0
+      },
+      "geometry": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 0,
+        "unassigned": 6137,
+        "wrong": 0
+      },
+      "page_hold": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 10,
+        "unassigned": 6137,
+        "wrong": 0
+      },
+      "table_hold": {
+        "exact": 0,
+        "exact_n": 6137,
+        "figures": 0,
+        "multiple": 0,
+        "tables": 10,
+        "unassigned": 6137,
+        "wrong": 0
+      }
+    }
+  },
+  "policy_sha256": "e6b97c1df2aeb48208bc97801b4e93d1823345d9dc19a3a4214131d303287d73",
+  "report_sha256": "fb055469bac3ab0e8026489a6dc7758cb81a46e277ca915a6a2497720beb699e",
+  "truth_sha256": "d6899f15520ee8375f7a9090ffe09dadfd93c4dad6ab93d851f9ec0528a3a0bb"
+}

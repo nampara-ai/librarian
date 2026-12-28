@@ -1,0 +1,66 @@
+{
+  "arms": {
+    "candidate": {
+      "additional_review": {
+        "emitted_figures": 168,
+        "exact": 128,
+        "incomplete": 40,
+        "tables": 20,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "omitted": 424,
+      "page_hold": {
+        "coverage": 0.4098360655737705,
+        "exact": 900,
+        "incomplete": 192,
+        "precision": 0.8241758241758241,
+        "released": 1092,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "table_hold": {
+        "coverage": 0.4681238615664845,
+        "exact": 1028,
+        "incomplete": 232,
+        "precision": 0.8158730158730159,
+        "released": 1260,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "targets": 2196
+    },
+    "rootplus": {
+      "additional_review": {
+        "emitted_figures": 168,
+        "exact": 128,
+        "incomplete": 40,
+        "tables": 20,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "omitted": 424,
+      "page_hold": {
+        "coverage": 0.4098360655737705,
+        "exact": 900,
+        "incomplete": 192,
+        "precision": 0.8241758241758241,
+        "released": 1092,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "table_hold": {
+        "coverage": 0.4681238615664845,
+        "exact": 1028,
+        "incomplete": 232,
+        "precision": 0.8158730158730159,
+        "released": 1260,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "targets": 2196
+    }
+  },
+  "audit_sha256": "21e63752ca8da65a13e07188814c08ea37e09fbea4627645394a7c0c9273ba38",
+  "report_sha256": "d78fd7b58a45da040b3b5e1e179f5a239a6b60b85a0b96e49c17e3c9491011ab"
+}

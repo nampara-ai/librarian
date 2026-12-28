@@ -1,0 +1,66 @@
+{
+  "arms": {
+    "candidate": {
+      "additional_review": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 1,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "omitted": 103,
+      "page_hold": {
+        "coverage": 0.7576107899807322,
+        "exact": 1966,
+        "incomplete": 0,
+        "precision": 1.0,
+        "released": 1966,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "table_hold": {
+        "coverage": 0.7606936416184971,
+        "exact": 1974,
+        "incomplete": 0,
+        "precision": 1.0,
+        "released": 1974,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "targets": 2595
+    },
+    "rootplus": {
+      "additional_review": {
+        "emitted_figures": 8,
+        "exact": 8,
+        "incomplete": 0,
+        "tables": 1,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "omitted": 103,
+      "page_hold": {
+        "coverage": 0.7576107899807322,
+        "exact": 1966,
+        "incomplete": 0,
+        "precision": 1.0,
+        "released": 1966,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "table_hold": {
+        "coverage": 0.7606936416184971,
+        "exact": 1974,
+        "incomplete": 0,
+        "precision": 1.0,
+        "released": 1974,
+        "wrong_owner": 0,
+        "wrong_value": 0
+      },
+      "targets": 2595
+    }
+  },
+  "audit_sha256": "0aeb98475c40eb1582eeb84ab40a30c88bc5e2767a320bd6b1415c9c647607f3",
+  "report_sha256": "e5ce1ff221cc177a0c11204a646d022f9cc468d1141186c8f30847318b2dad54"
+}
