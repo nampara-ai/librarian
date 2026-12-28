@@ -24,6 +24,8 @@ pub(crate) struct Grid {
     /// Most borders between the cells can be seen on the page. The others are
     /// inferred: from gaps between short rules, or from the seams of shading.
     pub solid: bool,
+    /// Several rows stand between two lines.
+    pub stacked: bool,
     pub row_edges: Vec<f32>,
     /// Implied borders that may cross the blank stub beside a group heading.
     /// Only a verified record reader may rely on those extra edges.
@@ -596,6 +598,54 @@ fn linked(page: &PageInput, rule: &Rect) -> bool {
             .any(|w| w.text.contains("://") || w.text.contains("www.") || w.text.contains('@'))
 }
 
+/// Do two lines with entries in several columns stand between two borders?
+fn stacked(page: &PageInput, hs: &[Stroke], vs: &[Stroke]) -> bool {
+    let left = hs.iter().map(|h| h.from).fold(f32::MAX, f32::min);
+    let right = hs.iter().map(|h| h.to).fold(f32::MIN, f32::max);
+    let ys = edges(hs.iter().map(|h| h.at).collect());
+    let xs = edges(vs.iter().map(|v| v.at).collect());
+    let mut multiple = 0;
+    let mut busy = 0;
+    for band in ys.windows(2) {
+        let mut words: Vec<&Word> = page
+            .words
+            .iter()
+            .filter(|w| w.excluded.is_none() && !w.rotated)
+            .filter(|w| {
+                let b = &w.bbox;
+                b.cy() > band[0] && b.cy() < band[1] && b.cx() > left && b.cx() < right
+            })
+            .collect();
+        words.sort_by(|a, b| a.bbox.cy().total_cmp(&b.bbox.cy()));
+        // (height of the line, columns with a word in it, those with a number)
+        type Columns = std::collections::BTreeSet<usize>;
+        let mut lines: Vec<(f32, Columns, Columns)> = Vec::new();
+        for word in words {
+            let col = xs.partition_point(|x| *x <= word.bbox.cx());
+            let y = word.bbox.cy();
+            if lines.last().is_none_or(|l| y - l.0 >= 0.5 * word.bbox.h) {
+                lines.push((y, Columns::new(), Columns::new()));
+            }
+            let line = lines.last_mut().unwrap();
+            line.1.insert(col);
+            if word.text.starts_with(|c: char| c.is_ascii_digit() || "$€£(-–".contains(c))
+                && word.text.contains(|c: char| c.is_ascii_digit())
+            {
+                line.2.insert(col);
+            }
+        }
+        busy += usize::from(!lines.is_empty());
+        let full = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
+        let whole: Vec<_> = lines.iter().filter(|l| full >= 2 && l.1.len() == full).collect();
+        let numbered = (1..=xs.len()).any(|col| {
+            let held = whole.iter().filter(|l| l.2.contains(&col)).count();
+            held >= 2 && held == whole.len()
+        });
+        multiple += usize::from(numbered && whole.len() >= 2);
+    }
+    multiple > 0 && 3 * multiple >= busy
+}
+
 /// Does text run through this place in more lines than it leaves open there?
 fn runs(page: &PageInput, edge: &Stroke) -> bool {
     let beside: Vec<&Rect> = page
@@ -1077,6 +1127,10 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         let right = hs.iter().map(|s| s.to).fold(f32::MIN, f32::max);
         let mut top = hs.iter().map(|s| s.at).fold(f32::MAX, f32::min);
         let mut bottom = hs.iter().map(|s| s.at).fold(f32::MIN, f32::max);
+        // Lines above the names, below them and below the last row, broken at
+        // the columns: the rows between two lines are not drawn.
+        let stacked =
+            !vs.is_empty() && vs.iter().all(|v| !v.drawn) && stacked(page, &hs, &vs);
         // A place at which only borders break is no column when text runs
         // through it.
         if vs.iter().any(|v| !v.drawn) {
@@ -1278,6 +1332,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 rows_only,
                 ambiguous,
                 solid,
+                stacked,
                 row_edges: ys,
                 with_implied_edges: None,
             })
@@ -1363,6 +1418,7 @@ fn spaced(grids: &mut Vec<Grid>) {
             rows_only: false,
             ambiguous: false,
             solid: true,
+            stacked: false,
             row_edges: ys,
             with_implied_edges: None,
         });
