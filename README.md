@@ -101,6 +101,8 @@ Focused OCR also checks damaged page references in a scanned back-of-book index.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
+Fresh Studio imports separate a distant glyph from an upright word when the vertical gap exceeds the incoming character size, with a one-point minimum. This keeps a chart label above its axis tick in a separate word box. Existing projects retain their saved words and review locations.
+
 Tesseract must support TSV word coordinates. Librarian requests this output directly. A local `TESSDATA_PREFIX` can point to a folder of trained data without a separate `configs/tsv` file. The Tesseract reader reports an error if the coordinate header is absent. The optional multilingual pass keeps its first reading if the specialist cannot return word boxes. Re-run older parse folders once to refresh results made before this check.
 
 Local likelihood cleanup checks the model and scorer before consulting saved decisions, even when every comparison has already been cached. Choose regular files for both. A symbolic link as the final path component is rejected. A changed input during comparison stops publication.

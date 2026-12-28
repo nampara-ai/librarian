@@ -2231,7 +2231,10 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
-            if !studio && current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+            // A plot label can follow a tick in the PDF stream while sitting
+            // several lines above it. Close the word before recording its box
+            // so the editable map and Markdown agree about the two objects.
+            if current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
