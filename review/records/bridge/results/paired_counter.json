@@ -1,0 +1,70 @@
+{
+  "against_bridge": {
+    "guarded": {
+      "all": {
+        "current": 954,
+        "gained": 474,
+        "lost": 0,
+        "neither": 306,
+        "prior": 480,
+        "retained": 480,
+        "targets": 1260
+      },
+      "lost_by_bridge_digit_core_claim_count": {},
+      "lost_by_case": {},
+      "lost_by_design": {},
+      "lost_by_rule": {},
+      "negative": {
+        "current": 214,
+        "gained": 124,
+        "lost": 0,
+        "neither": 83,
+        "prior": 90,
+        "retained": 90,
+        "targets": 297
+      }
+    },
+    "peer": {
+      "all": {
+        "current": 954,
+        "gained": 389,
+        "lost": 56,
+        "neither": 250,
+        "prior": 621,
+        "retained": 565,
+        "targets": 1260
+      },
+      "lost_by_bridge_digit_core_claim_count": {
+        "0": 56
+      },
+      "lost_by_case": {
+        "inline": 32,
+        "positive": 24
+      },
+      "lost_by_design": {
+        "Arrowroot Municipal Trust": 7,
+        "Hazel Strand Harbor": 12,
+        "Tern Creek Cooperative": 37
+      },
+      "lost_by_rule": {
+        "open": 56
+      },
+      "negative": {
+        "current": 214,
+        "gained": 113,
+        "lost": 10,
+        "neither": 73,
+        "prior": 111,
+        "retained": 101,
+        "targets": 297
+      }
+    }
+  },
+  "key_sha256": "b2ebe530c7da6f15a7e1a1d6aac3cc88f36ab8212abafe2b69d6e074156343a7",
+  "panel": "counter",
+  "results_sha256": {
+    "bridge": "a0b3e02ee67b163c5d3c1bacd684ef1ad2c1a66a05c95b306669a93b328b085a",
+    "guarded": "4a06d2d5af0ff6c914d3f19932b5de4970c1ad06f33111062042b3469ba2fb1e",
+    "peer": "ea83be500949d240581eb9e1dc63bd731006b4d38f45a196950bbc4b4bd8f40e"
+  }
+}
