@@ -1,0 +1,113 @@
+{
+  "checks": {
+    "h0": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "h1": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5,
+      "restricted": 3
+    },
+    "h2": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5,
+      "restricted": 3
+    },
+    "h3": {
+      "closing": 3,
+      "financing": 3,
+      "financing_with_blank": 2,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    },
+    "h4": {
+      "closing": 3,
+      "financing": 3,
+      "investing": 3,
+      "movement": 3,
+      "operating": 3,
+      "previous": 2,
+      "rejected_permutations": 5
+    }
+  },
+  "counts": {
+    "h0@1": {
+      "dash": 9,
+      "negative": 63,
+      "rows": 39,
+      "targets": 108
+    },
+    "h0@2": {
+      "negative": 12,
+      "rows": 10,
+      "targets": 30
+    },
+    "h1@1": {
+      "dash": 11,
+      "negative": 45,
+      "rows": 34,
+      "targets": 91
+    },
+    "h1@2": {
+      "dash": 22,
+      "negative": 21,
+      "rows": 26,
+      "targets": 56
+    },
+    "h2@1": {
+      "dash": 12,
+      "negative": 44,
+      "rows": 34,
+      "targets": 90
+    },
+    "h2@2": {
+      "dash": 10,
+      "negative": 22,
+      "rows": 21,
+      "targets": 53
+    },
+    "h3@1": {
+      "dash": 34,
+      "negative": 46,
+      "rows": 43,
+      "targets": 95
+    },
+    "h3@2": {
+      "blank": 2,
+      "dash": 66,
+      "negative": 34,
+      "rows": 48,
+      "targets": 76
+    },
+    "h4@1": {
+      "dash": 11,
+      "negative": 52,
+      "rows": 40,
+      "targets": 109
+    },
+    "h4@2": {
+      "negative": 11,
+      "rows": 8,
+      "targets": 24
+    }
+  }
+}

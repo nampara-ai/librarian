@@ -1,0 +1,946 @@
+[
+  {
+    "hits": [],
+    "id": 0,
+    "pages": 132,
+    "screen": "A",
+    "sha": "f8debcb38dfe48dd4689dd8f9f37bd38f8c36e727abcfe192920eb8b200e6f81",
+    "url": "https://s2.q4cdn.com/658802749/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 1,
+    "pages": 66,
+    "screen": "A",
+    "sha": "ed202cc563550fe3e27d492f4b6566d1f08abc47991cc0219fc52f7787f55660",
+    "url": "https://s201.q4cdn.com/714390239/files/doc_financials/2024/ar/Entergy-2024-Performance-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 2,
+    "pages": 103,
+    "screen": "A",
+    "sha": "53a8af82c8506a32c74caef48c9aa66fa6a20f0f7120ae4a563fc1654b131af5",
+    "url": "https://s202.q4cdn.com/528247721/files/doc_financials/2025/ar/10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 3,
+    "pages": 130,
+    "screen": "A",
+    "sha": "986ffa92adbfad6a79aced2dc04bfc1bb7b7eb395311b9dcc1e5e71ab9451ca0",
+    "url": "https://s201.q4cdn.com/389310288/files/doc_financials/2025/q4/3b345dfd-8bc1-4287-9de8-2789685c84e2.pdf"
+  },
+  {
+    "hits": [],
+    "id": 4,
+    "pages": 482,
+    "screen": "A",
+    "sha": "ea0a67a5b7c56569f1414cf15798b5d29664c352a100036db0ef836d69de4761",
+    "url": "https://s201.q4cdn.com/280976757/files/doc_financials/2024/q4/7ada61ee-7f64-4fd6-85d5-9c5be05d8fb3.pdf"
+  },
+  {
+    "hits": [],
+    "id": 5,
+    "pages": 237,
+    "screen": "A",
+    "sha": "20ab34e71084dfc16992396c41914f2a49c6e9fc849a1f5136516d192c94b487",
+    "url": "https://s203.q4cdn.com/714480614/files/doc_financials/2024/ar/EHC-2024-Annual-Report-and-Proxy.pdf"
+  },
+  {
+    "hits": [],
+    "id": 6,
+    "pages": 143,
+    "screen": "A",
+    "sha": "39e1af640e19f1bd2c3c04aa4a2211138586d4b26fe7f0aa87a5b27117cab296",
+    "url": "https://s206.q4cdn.com/229263571/files/doc_financials/2025/ar/v2/VABK-10K-2025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 7,
+    "pages": 164,
+    "screen": "A",
+    "sha": "660410f99097061563c9eec9bccb5f443e810d96b76db77d2fa4be71bdd0ce25",
+    "url": "https://s203.q4cdn.com/410697831/files/doc_financials/2025/ar/26-5378-1_494615_client-15.pdf"
+  },
+  {
+    "hits": [],
+    "id": 8,
+    "pages": 112,
+    "screen": "A",
+    "sha": "7aa35bf02bbe6e1fd2882c3ed29df4b90ff7a1ae80e3aafc533bf7d124ee2e44",
+    "url": "https://s25.q4cdn.com/731731733/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 9,
+    "pages": 117,
+    "screen": "A",
+    "sha": "e3d9965ca5b14615a7ee23284c01fccfefac1452a89cc3409eff78f26ff83192",
+    "url": "https://s202.q4cdn.com/536608393/files/doc_financials/2025/q4/JLL-10K-2025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 10,
+    "pages": 325,
+    "screen": "A",
+    "sha": "7ae02e894b0c0e89c2fbb2b8fe67158a43955e886c6c31c0e634bba1a1824089",
+    "url": "https://s201.q4cdn.com/405089319/files/doc_financials/2023/q4/4135145f-5438-4461-98b7-d4b8bce82c17.pdf"
+  },
+  {
+    "hits": [],
+    "id": 11,
+    "pages": 116,
+    "screen": "A",
+    "sha": "9213bc23b2a12c1274ad748a65590f8fd762fcd66e78ea6b2dcd13801cc203ac",
+    "url": "https://s206.q4cdn.com/300609545/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 12,
+    "pages": 88,
+    "screen": "A",
+    "sha": "4f70c7f3c499c29dc61bd6b65fbe4b54274482e40240048d358d5825d60bc056",
+    "url": "https://s29.q4cdn.com/602656811/files/doc_financials/2025/ar/2025AnnualReport_2.pdf"
+  },
+  {
+    "error": 22,
+    "id": 13,
+    "screen": "A",
+    "url": "https://s25.q4cdn.com/402942813/files/doc_financials/2025/q4/BY-10K-2025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 14,
+    "pages": 166,
+    "screen": "A",
+    "sha": "3e2b076c38363c5b1977ed35160f00a65f9c7fb03ee37424728f08cf39c6d9a4",
+    "url": "https://s26.q4cdn.com/577104185/files/doc_financials/2025/ar/Annual-Report-2025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 15,
+    "pages": 148,
+    "screen": "A",
+    "sha": "80cd5eeb71de941b6470de5f4642518cbb3e327d838655c6aa9c068e258d9c7e",
+    "url": "https://s201.q4cdn.com/185116910/files/doc_financials/2025/ar/2025-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 16,
+    "pages": 180,
+    "screen": "A",
+    "sha": "a0b125070e86b4e41e129621acf3e9c156a5b037015a5106d848125a572fff2c",
+    "url": "https://s25.q4cdn.com/135490573/files/doc_financials/2026/ar/2025_FCB_10K_ADA.pdf"
+  },
+  {
+    "hits": [],
+    "id": 17,
+    "pages": 137,
+    "screen": "A",
+    "sha": "3d81e3227f276e854e79a404db93bc5b52688e5d38b6fe0357f2f4935e68dfed",
+    "url": "https://s206.q4cdn.com/384350659/files/doc_financials/2025/q4/f3569f65-4255-409a-8dfb-6940298ec3c9_Q42025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 18,
+    "pages": 139,
+    "screen": "A",
+    "sha": "48712c8ab664641034a5f718e31ba69258261bc9523eea81184e306b75a8074c",
+    "url": "https://s203.q4cdn.com/212458750/files/doc_financials/2025/ar/2677c1db-5f49-4514-8812-4e5cb80725fe.pdf"
+  },
+  {
+    "error": 22,
+    "id": 19,
+    "screen": "A",
+    "url": "https://s1.q4cdn.com/535492436/files/doc_financials/2024/ar/13c819c7-e80b-4fc8-a916-d8864363a79f.pdf"
+  },
+  {
+    "error": 63,
+    "id": 20,
+    "screen": "A",
+    "url": "https://s1.q4cdn.com/181399363/files/doc_financials/2025/ar/2025-ENB-Annual-Report-Complete-Color-and-10K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 21,
+    "pages": 216,
+    "screen": "A",
+    "sha": "d9c3b508e32be8cac6bc3ec6e020a815bc290a813264635ba71780d9f228928d",
+    "url": "https://s23.q4cdn.com/523605151/files/doc_financials/2025/ar/2025-Annual-Report-and-Proxy-Statement.pdf"
+  },
+  {
+    "hits": [],
+    "id": 22,
+    "pages": 47,
+    "screen": "A",
+    "sha": "f3ede2f732db3296920f9a3a4f4f5dd632821fcb761a8a2b4a016de1e6b9ece7",
+    "url": "https://s28.q4cdn.com/901740613/files/doc_financials/2025/ar/Oregon-Bancorp-Inc-2025-Audit-FS-Final.pdf"
+  },
+  {
+    "hits": [],
+    "id": 23,
+    "pages": 168,
+    "screen": "A",
+    "sha": "03a5c9814b7ec204d619cca188a7c2a44b9f31d6deb7e3d2678d05e1b2294558",
+    "url": "https://s23.q4cdn.com/311307479/files/doc_financials/2024/ar/TPG-RE-FINANCE-TRUST-INC-_10K_2025_V1.pdf"
+  },
+  {
+    "hits": [],
+    "id": 24,
+    "pages": 296,
+    "screen": "A",
+    "sha": "25728eb2bd8b4dca5d41b017f9f64f4dea1656493dd2f9ddb37cbe63da551a8c",
+    "url": "https://s206.q4cdn.com/365175465/files/doc_financials/2024/ar/9e9e056e-b2ec-495f-9970-6848949cb8b7.pdf"
+  },
+  {
+    "hits": [],
+    "id": 25,
+    "pages": 234,
+    "screen": "A",
+    "sha": "6f8e834af381991f790a3b3daf95028326a6615feb43e822d8acbe9747699cbd",
+    "url": "https://s202.q4cdn.com/986265382/files/doc_financials/2024/ar/2024-annual-report-wrap-10-K-FINAL.pdf"
+  },
+  {
+    "error": 63,
+    "id": 26,
+    "screen": "A",
+    "url": "https://s25.q4cdn.com/437555238/files/doc_financials/2025/ar/Rithm-Capital-2025-Annual-Report_vSend.pdf"
+  },
+  {
+    "hits": [],
+    "id": 27,
+    "pages": 155,
+    "screen": "A",
+    "sha": "0380a08b7e4a947a475a0332ff1372a4a645deae79bd08b9b0aa9dab7cb1b301",
+    "url": "https://s24.q4cdn.com/652723797/files/doc_financials/2024/q4/cb4bad70-974d-4118-bbc9-57ce99d8df41.pdf"
+  },
+  {
+    "hits": [],
+    "id": 28,
+    "pages": 206,
+    "screen": "A",
+    "sha": "cfccf14e2153a53a45e02f1276c3d8b92b15b4cc3076b7735a935212971ad6d0",
+    "url": "https://s205.q4cdn.com/192956001/files/doc_financials/2025/ar/2025-Annual-Report-BCAL.pdf"
+  },
+  {
+    "hits": [],
+    "id": 29,
+    "pages": 107,
+    "screen": "A",
+    "sha": "1e2d02764c7e806e8b6e99126e518a84de0b4c5bcf1455bc909745fe7429e9ca",
+    "url": "https://s205.q4cdn.com/475777634/files/doc_financials/2025/ar/Condensed-OCFC-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 30,
+    "pages": 176,
+    "screen": "B",
+    "sha": "9a4e55e4e3bb9dab57193afe02d98b34d3820747b332e2300f656fffdc45d4e1",
+    "url": "https://s201.q4cdn.com/462663396/files/doc_financials/2025/ar/Primis-Bank-Annual-Report-2025-For-Computershare.pdf"
+  },
+  {
+    "hits": [],
+    "id": 31,
+    "pages": 192,
+    "screen": "B",
+    "sha": "4e21790e6a328ce454192e8ac36125c77ad8ce54a712297ab7b34d5992ca7429",
+    "url": "https://s201.q4cdn.com/350340056/files/doc_financials/2025/ar/OFG-2025-Annual-Report.pdf"
+  },
+  {
+    "error": 63,
+    "id": 32,
+    "screen": "B",
+    "url": "https://s205.q4cdn.com/636124780/files/doc_financials/2026/ar/RKT-2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 33,
+    "pages": 169,
+    "screen": "B",
+    "sha": "70bd595a3c93a3b8a28a90379f4ec887f6bbc4976a87caaa0bb663872d1985e9",
+    "url": "https://s203.q4cdn.com/292607202/files/doc_financials/2025/ar/2025-Annual-Report_web.pdf"
+  },
+  {
+    "hits": [],
+    "id": 34,
+    "pages": 156,
+    "screen": "B",
+    "sha": "2c8f4c10a4c549a281c8aaa53c4e399d6250d021686c439991d561b02d268a34",
+    "url": "https://s204.q4cdn.com/544806293/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 35,
+    "pages": 77,
+    "screen": "B",
+    "sha": "361c734707067a28fa20ad457500a675faf2f859f86144d7a54aaffaae1d31e4",
+    "url": "https://s205.q4cdn.com/410531350/files/doc_financials/2025/q2/9ada0623-3080-4dec-941c-1d67e9ea026e.pdf"
+  },
+  {
+    "error": 22,
+    "id": 36,
+    "screen": "B",
+    "url": "https://s201.q4cdn.com/471466897/files/doc_financials/2024/ar/2024-Chubb-Limited-Annual-Report-Final.pdf"
+  },
+  {
+    "hits": [],
+    "id": 37,
+    "pages": 140,
+    "screen": "B",
+    "sha": "aad4193eed86a6ff68b330170428b40b9d095b37fcd7b87075f64ff369533323",
+    "url": "https://s26.q4cdn.com/600558817/files/doc_financials/2025/ar/WaterStone-Annual-Report-2025.pdf"
+  },
+  {
+    "error": 22,
+    "id": 38,
+    "screen": "B",
+    "url": "https://s201.q4cdn.com/340896660/files/doc_financials/2025/ar/PFSI-2026-Annual-Report-FINAL.pdf"
+  },
+  {
+    "hits": [
+      34
+    ],
+    "id": 39,
+    "pages": 84,
+    "screen": "B",
+    "sha": "5098301b796719a377039f42380606c01ddb8ed8fd891d8d27160139f8b6989f",
+    "url": "https://s26.q4cdn.com/869230122/files/doc_financials/2025/CFBK-Annual-Report-2025.pdf"
+  },
+  {
+    "error": 22,
+    "id": 40,
+    "screen": "B",
+    "url": "https://s25.q4cdn.com/108963856/files/doc_financials/2025/q1/a0a5b7f3-6e65-4f82-ba2f-23c26339ea1b.pdf"
+  },
+  {
+    "hits": [],
+    "id": 41,
+    "pages": 178,
+    "screen": "B",
+    "sha": "7f1d734bbe90a02c6c4aa61e4d8612f6675fdefcd266dbeae00413402aa7d3c3",
+    "url": "https://s205.q4cdn.com/624760726/files/doc_financials/2025/ar/PMT-2025-Annual-Report-FINAL.pdf"
+  },
+  {
+    "hits": [],
+    "id": 42,
+    "pages": 148,
+    "screen": "B",
+    "sha": "a28edba1b993129ca5797c1fb81ef19e6564c21967f3c4665acf397b29e328da",
+    "url": "https://s2.q4cdn.com/179412928/files/doc_financials/2026/Ar/Merchants-Bancorp-2025-Annual-Report.pdf"
+  },
+  {
+    "error": 22,
+    "id": 43,
+    "screen": "B",
+    "url": "https://s27.q4cdn.com/951488432/files/doc_financials/annual/2025/TPHAnnualReport2025.pdf"
+  },
+  {
+    "hits": [],
+    "id": 44,
+    "pages": 65,
+    "screen": "B",
+    "sha": "918445f93367f6b8deee5b9eeaa01b898c72491330e3703e5f8d760668985b7c",
+    "url": "https://s206.q4cdn.com/934549934/files/doc_financials/2025/ar/Annual-Report-2025_Printer-Friendly_April-8_Final.pdf"
+  },
+  {
+    "error": 22,
+    "id": 45,
+    "screen": "B",
+    "url": "https://s29.q4cdn.com/862505870/files/doc_financials/2025/q4/FBRT-2025-10K-Final.pdf"
+  },
+  {
+    "hits": [],
+    "id": 46,
+    "pages": 55,
+    "screen": "B",
+    "sha": "f727d2eadd201c5d502640200970e88e65ac85aaa914c8f8d52758eae9a9fb16",
+    "url": "https://s25.q4cdn.com/385946476/files/doc_financials/2025/q2/ab14cc52-b736-4b23-acec-18be236b0ca5.pdf"
+  },
+  {
+    "hits": [],
+    "id": 47,
+    "pages": 120,
+    "screen": "B",
+    "sha": "dcb16e65401761c9ddf3e93cb4c19ca960f9c7fd8ed04ad7ecefbe2f2c81274c",
+    "url": "https://s25.q4cdn.com/382507959/files/doc_financials/2025/ar/ny20063445x3_ars_Getty-Realty-Corp_EDGAR_AsFiled.pdf"
+  },
+  {
+    "hits": [],
+    "id": 48,
+    "pages": 196,
+    "screen": "B",
+    "sha": "859a7864be42976df8dbea6d088759e487a86be7b84c8d0ba8e578af9de681a5",
+    "url": "https://s26.q4cdn.com/821943881/files/doc_financials/2025/ar/2025_Annual_Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 49,
+    "pages": 44,
+    "screen": "B",
+    "sha": "c63d3ebfc3848ca280be223228617566994fd039192c1768f769b7c5147450bf",
+    "url": "https://s203.q4cdn.com/179023092/files/doc_financials/2026/q1/NKSH_10Q_03-31-2026-to-Nasdaq.pdf"
+  },
+  {
+    "hits": [
+      58
+    ],
+    "id": 50,
+    "pages": 139,
+    "screen": "B",
+    "sha": "055806813be8c7f3a0fa16975f03d3cf6ffaf06635f3e3be6d46d842bc33029e",
+    "url": "https://s25.q4cdn.com/292140124/files/doc_financials/2025/ar/DIGITAL-2025-Annual-Report-and-10-K_3-31.pdf"
+  },
+  {
+    "hits": [],
+    "id": 51,
+    "pages": 86,
+    "screen": "B",
+    "sha": "d6da14d978d65bd1df091177cbe84d87b05f541b692420340d890a4ecc262eaa",
+    "url": "https://s29.q4cdn.com/923223030/files/doc_financials/2025/q1/55096849-48cc-4323-bb3a-56bbbabde1a1.pdf"
+  },
+  {
+    "error": 22,
+    "id": 52,
+    "screen": "B",
+    "url": "https://s26.q4cdn.com/781307269/files/doc_financials/2024/q4/UMH-Q4-2024-Financial-Supplement.pdf"
+  },
+  {
+    "hits": [],
+    "id": 53,
+    "pages": 132,
+    "screen": "B",
+    "sha": "a2697edaa7551af062076f94f6bae2c194bba4650024357fd17bcf5cc27c688a",
+    "url": "https://s204.q4cdn.com/731127281/files/doc_financials/2025/ar/Dorian-LPG-Ltd-Annual-Report-on-Form-10-K-1.pdf"
+  },
+  {
+    "hits": [
+      100
+    ],
+    "id": 54,
+    "pages": 161,
+    "screen": "B",
+    "sha": "9b9c09c6148d97aab3935c5540bb0f8e78af1a6dda0beb1d62dde79d97b0eb61",
+    "url": "https://s2.q4cdn.com/357237921/files/doc_financials/2024/q4/10-K.pdf"
+  },
+  {
+    "hits": [
+      141
+    ],
+    "id": 55,
+    "pages": 191,
+    "screen": "B",
+    "sha": "3aa9ff2b6c4b512fb3709159eb4993fc1edd39d57184844f46086d69f0536dda",
+    "url": "https://s2.q4cdn.com/510812146/files/doc_financials/2024/ar/Dominion-Energy-2024-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 56,
+    "pages": 281,
+    "screen": "B",
+    "sha": "28c9908627389c17f8c650f7474d99ba799d04ea06cf602729c55667eb0bac90",
+    "url": "https://s1.q4cdn.com/588671402/files/doc_financials/2024/q1/1Q24-Public-Storage-10-Q_FINAL.pdf"
+  },
+  {
+    "hits": [],
+    "id": 57,
+    "pages": 156,
+    "screen": "B",
+    "sha": "dc65d63b5f9ae5c77f7a2928c67429d4ae50a4e1aaa9397e1dc966cb4764bf5c",
+    "url": "https://s203.q4cdn.com/535621653/files/doc_financials/2025/ar/AnnualReport-2025-EN.pdf"
+  },
+  {
+    "hits": [],
+    "id": 58,
+    "pages": 48,
+    "screen": "B",
+    "sha": "246b4bd4c8b7be442e83f572bd71b7b3502f0523c2451ad50346afd62cee37e9",
+    "url": "https://s203.q4cdn.com/683785430/files/doc_financials/2025/ar/sound_point_a25_FR2-Web2.pdf"
+  },
+  {
+    "hits": [],
+    "id": 59,
+    "pages": 94,
+    "screen": "B",
+    "sha": "f3063810cc8061d7e0feb5a8f398a97c9a007ef2db35d6f8ca55e7f488d9c771",
+    "url": "https://s23.q4cdn.com/956522167/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 60,
+    "pages": 31,
+    "screen": "B",
+    "sha": "20f6c8d73b1757d50d011419f2ca5eddb0091010279b7d1488a5868962e9cdf0",
+    "url": "https://s22.q4cdn.com/994559668/files/doc_financials/2025/q3/2025-NSG-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 61,
+    "pages": 214,
+    "screen": "B",
+    "sha": "42cc89d832a7608cdaf4cb1633300e86a3417642d77a465da1ed8a6f15e20d3b",
+    "url": "https://s24.q4cdn.com/286931391/files/doc_financials/2024/ar/KT_Annual_Report_2024_low_res_04_03_25.pdf"
+  },
+  {
+    "hits": [],
+    "id": 62,
+    "pages": 248,
+    "screen": "B",
+    "sha": "d21e8610834bf29c1aaec134551c8e3489b0db76cfb8c73d0f9bc6ceb60a0bb3",
+    "url": "https://s205.q4cdn.com/172110365/files/doc_financials/2024/ar/440861-4_2_Fulton-Financial-NPS-AR-Combo_WR.pdf"
+  },
+  {
+    "hits": [],
+    "id": 63,
+    "pages": 104,
+    "screen": "B",
+    "sha": "2a62bb34cdb6282a1e23ec5ad231b8cc59d744f575339fdd3873f53abd52a149",
+    "url": "https://s21.q4cdn.com/672210836/files/doc_financials/2024/ar/annual-report-2024.pdf"
+  },
+  {
+    "hits": [],
+    "id": 64,
+    "pages": 128,
+    "screen": "B",
+    "sha": "842c70bdc15aa5c0caa7fe317f247213dfc6537d232448a17dd1e2fa29fd6ae9",
+    "url": "https://s205.q4cdn.com/431073563/files/doc_financials/2025/ar/2025-ANNUAL-REPORT.pdf"
+  },
+  {
+    "hits": [],
+    "id": 65,
+    "pages": 61,
+    "screen": "B",
+    "sha": "97ba2ac063947e349eae02b7fa19ee5299fd52637c8698503c12e5f119fa5944",
+    "url": "https://s27.q4cdn.com/132913738/files/doc_financials/2024/q1/f20928af-2a11-41db-bc28-dd58b476192d.pdf"
+  },
+  {
+    "error": 22,
+    "id": 66,
+    "screen": "B",
+    "url": "https://s202.q4cdn.com/570400837/files/doc_financials/2024/q2/Rithm-Capital-Q2-2024-Earnings-Supplement_vShare2.pdf"
+  },
+  {
+    "hits": [
+      93
+    ],
+    "id": 67,
+    "pages": 200,
+    "screen": "B",
+    "sha": "14c7fd9dd7057165004c402123f0527a29fd4fb51044a71cfd82b5349bb0bfdd",
+    "url": "https://s26.q4cdn.com/750150140/files/doc_financials/2024/ar/American-Water-2024-Annual-Report.pdf"
+  },
+  {
+    "hits": [
+      90
+    ],
+    "id": 68,
+    "pages": 213,
+    "screen": "C",
+    "sha": "36349d86f65866c4b2a58936da54e7acf92269d0eb8d71a63ce8352dab6225f7",
+    "url": "https://s202.q4cdn.com/757723766/files/doc_financials/2019/ar/cigna-2019-annual-report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 69,
+    "pages": 81,
+    "screen": "C",
+    "sha": "d9592cb7848bdcd59efaec5662f4880bb80e80f530da14898e7f195d77225022",
+    "url": "https://s22.q4cdn.com/386734942/files/doc_financials/2022/q4/CSL-2022-Form-10-K_AS-FILED.pdf"
+  },
+  {
+    "error": 22,
+    "id": 70,
+    "screen": "C",
+    "url": "https://s1.q4cdn.com/677769242/files/doc_financials/2020/ar/Chubb-Limited-2019-Form-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 71,
+    "pages": 177,
+    "screen": "C",
+    "sha": "9582c38bc167df6f70d5bd299a6dfbbefa833e27ef1b02c0ab1831e57b62f592",
+    "url": "https://s204.q4cdn.com/949661285/files/doc_financials/2019/q4/10k19.pdf"
+  },
+  {
+    "hits": [],
+    "id": 72,
+    "pages": 85,
+    "screen": "C",
+    "sha": "37367528a28bc94998a7a561b2d0b710623fa2aee14c4176c79b8c3f3fa5e96c",
+    "url": "https://s201.q4cdn.com/761236765/files/doc_financials/2022/q4/a1371879-88d6-495d-b4a4-aff318692775.pdf"
+  },
+  {
+    "hits": [],
+    "id": 73,
+    "pages": 173,
+    "screen": "C",
+    "sha": "229b23b580d32ea393ffb5257b7064f5d2986a7e86e92ea9cb2db350c6a5d054",
+    "url": "https://s25.q4cdn.com/256215179/files/doc_financials/2019/ar/2019-AnnRep10KProxy_FINAL_032320.pdf"
+  },
+  {
+    "hits": [],
+    "id": 74,
+    "pages": 94,
+    "screen": "C",
+    "sha": "cda7531d331d77e5abc2673506f7a0a75811dc0b151818fa8b0984c7245ce05e",
+    "url": "https://s27.q4cdn.com/660241321/files/doc_financials/2020/q4/Sirius-2020-Audited-Financials.pdf"
+  },
+  {
+    "hits": [
+      42
+    ],
+    "id": 75,
+    "pages": 113,
+    "screen": "C",
+    "sha": "4f1ab52c0b22ec4f36eb5caf11afe07a6360e4ea99025ae3f41093c6fe6bee48",
+    "url": "https://s202.q4cdn.com/436759741/files/doc_financials/annual/0001352010-23-000013.pdf"
+  },
+  {
+    "hits": [
+      87
+    ],
+    "id": 76,
+    "pages": 144,
+    "screen": "C",
+    "sha": "343f20c2a6e63f52ae6dc6aaf9e0e6008d91f8391629679d20fca49434bd3cfe",
+    "url": "https://s205.q4cdn.com/822170610/files/doc_financials/2019/q4/Q4-2019-Form-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 77,
+    "pages": 92,
+    "screen": "C",
+    "sha": "b2486966ce050804c0404fa449f522714886746c6aec65b975b504ba2f6a999c",
+    "url": "https://s201.q4cdn.com/928444072/files/doc_financials/2024/q4/Form-10-K-December-31-2024.pdf"
+  },
+  {
+    "hits": [],
+    "id": 78,
+    "pages": 171,
+    "screen": "C",
+    "sha": "36c64a8bf158efb32a005487cd353491f383e5ac0e17ada91e8d24a682b43730",
+    "url": "https://s28.q4cdn.com/290566189/files/doc_financials/2023/ar/cbl-cbl-associates-properties-inc-annual-report-pursuant-to-section-13-or-15-d-10-k-2024-02-29.pdf"
+  },
+  {
+    "error": 22,
+    "id": 79,
+    "screen": "C",
+    "url": "https://s23.q4cdn.com/875492008/files/doc_financials/2022/ar/ocfc013_10k_2022_web.pdf"
+  },
+  {
+    "hits": [],
+    "id": 80,
+    "pages": 152,
+    "screen": "C",
+    "sha": "3eef77d646946670ab746bda491da3897a6e4c694e057614d1d44648747348d5",
+    "url": "https://s201.q4cdn.com/286818350/files/doc_financials/2023/ar/form-10-k-wsfs-12-31-2023_final-as-filed.pdf"
+  },
+  {
+    "hits": [],
+    "id": 81,
+    "pages": 21,
+    "screen": "C",
+    "sha": "5ff2b820433bac04432fb81436789f5faa416b32158a7f08dd133ab103b59a9a",
+    "url": "https://s23.q4cdn.com/172692177/files/doc_financials/2023/q4/Exhibit-99-1-4Q-2023-Press-Release_-1-25-Pre-Final-15.pdf"
+  },
+  {
+    "hits": [],
+    "id": 82,
+    "pages": 140,
+    "screen": "C",
+    "sha": "4c60eaf640bd3a8ceb4a491fa2cccdb79676af176b30aa8c437e770c9a8be239",
+    "url": "https://s25.q4cdn.com/401438117/files/doc_financials/2022/ar/final-annual-report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 83,
+    "pages": 291,
+    "screen": "C",
+    "sha": "a24ec4b989b20764f0eb8851395123361ffb8e995efaf50c7817f73949d8c0cf",
+    "url": "https://s201.q4cdn.com/630564768/files/doc_financials/2020/q4/Q4-2020-Form-10-K.pdf"
+  },
+  {
+    "hits": [
+      43
+    ],
+    "id": 84,
+    "pages": 107,
+    "screen": "C",
+    "sha": "023f6c0cd713f4279ae79d5bb236e957c3c29b21bc8bf0f7b761fbbaccb59482",
+    "url": "https://s204.q4cdn.com/436357164/files/doc_financials/2022/q4/0001206264-23-000060.pdf"
+  },
+  {
+    "hits": [],
+    "id": 85,
+    "pages": 104,
+    "screen": "C",
+    "sha": "f7cea001080e5a89b128603374479271dc6b3c423cebfcdf566260d730394d7e",
+    "url": "https://s27.q4cdn.com/679580685/files/doc_financials/2024/q4/Stewart-2024-Form-10-K-1.pdf"
+  },
+  {
+    "hits": [
+      185
+    ],
+    "id": 86,
+    "pages": 222,
+    "screen": "C",
+    "sha": "7dd0f57298c2dc1caaf78a9877d7b73a14eae9228266c10def50687d3cc3ef56",
+    "url": "https://s24.q4cdn.com/382246808/files/doc_financials/2024/ar/Newmont-2024-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 87,
+    "pages": 32,
+    "screen": "C",
+    "sha": "c91c74e61475e15560fb0585717e41d38745f887e69909da5c3c20c7c84304df",
+    "url": "https://s205.q4cdn.com/738446123/files/doc_financials/2025/q4/KMPR-2025-12-31-2025-EX-99-2-Supplement-FINAL-02-04-26.pdf"
+  },
+  {
+    "hits": [],
+    "id": 88,
+    "pages": 199,
+    "screen": "C",
+    "sha": "823d32451f8bc9dd236d203ef7e7a917188a5b822dbad20b2fd6ec44ff22c4cc",
+    "url": "https://s203.q4cdn.com/780206090/files/doc_financials/2023/ar/10K-2023.pdf"
+  },
+  {
+    "error": 22,
+    "id": 89,
+    "screen": "C",
+    "url": "https://s25.q4cdn.com/260250619/files/doc_financials/2024/q4/2024-10-K-2-27-25.pdf"
+  },
+  {
+    "hits": [],
+    "id": 90,
+    "pages": 126,
+    "screen": "C",
+    "sha": "222230def3479dce4fa1d1f877cdad1214d85f15f9861e8305c92d4954aa9ca6",
+    "url": "https://s202.q4cdn.com/597253230/files/doc_financials/2024/ar/2024-Annual-Report-3.pdf"
+  },
+  {
+    "error": 22,
+    "id": 91,
+    "screen": "C",
+    "url": "https://s24.q4cdn.com/723050407/files/doc_financials/2024/ar/Form-10-K.pdf"
+  },
+  {
+    "hits": [
+      133
+    ],
+    "id": 92,
+    "pages": 150,
+    "screen": "C",
+    "sha": "6a40a660f476557b4bf37806969111ddf3b2242cac5c8713e9d5eb00e1fe0618",
+    "url": "https://s22.q4cdn.com/567650046/files/doc_financials/2024/q4/2024-MBIA-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 93,
+    "pages": 193,
+    "screen": "C",
+    "sha": "8054b1a6573dd08e504d4e36e62a873f1a8f4ec04f7d854075bf161417fd8b7c",
+    "url": "https://s205.q4cdn.com/950744987/files/doc_financials/2025/q4/2025-10-K-2-26-26.pdf"
+  },
+  {
+    "hits": [],
+    "id": 94,
+    "pages": 128,
+    "screen": "C",
+    "sha": "a1d4d72fc7c7d4cf4193bf3e09077f0dbf8647fe4be4c08c5ed2f365a269bab5",
+    "url": "https://s25.q4cdn.com/479285134/files/doc_financials/2024/q4/MA-12-31-2024-10-K-as-filed-with-exhibits.pdf"
+  },
+  {
+    "error": 22,
+    "id": 95,
+    "screen": "C",
+    "url": "https://s201.q4cdn.com/421938110/files/doc_financials/2025/q1/KMPR-2025-03-31-2025-EX-99-2-Supplement-Final.pdf"
+  },
+  {
+    "hits": [],
+    "id": 96,
+    "pages": 108,
+    "screen": "C",
+    "sha": "c18673f2b5330889a6d03a4041e01ef9d3c27fbc3320437334b68fd17c7c2c80",
+    "url": "https://s25.q4cdn.com/975009107/files/doc_financials/2025/ar/Form-10-K.pdf"
+  },
+  {
+    "hits": [],
+    "id": 97,
+    "pages": 132,
+    "screen": "C",
+    "sha": "e2baf5b538c7c6744d3d3398b3fdce48b1daaaf760a7a2204d8bc70b913dfe6d",
+    "url": "https://s25.q4cdn.com/469397844/files/doc_financials/2024/ar/2024-Annual-Report-Webhost.pdf"
+  },
+  {
+    "error": 22,
+    "id": 98,
+    "screen": "C",
+    "url": "https://s28.q4cdn.com/599997874/files/doc_financials/2025/ar/The-First-Bancorp-2025-annual-report-pdf.pdf"
+  },
+  {
+    "hits": [],
+    "id": 99,
+    "pages": 159,
+    "screen": "C",
+    "sha": "b8567e0ab0c744884f6f4d75c047fe70538210aef287de2df574e16498a3c862",
+    "url": "https://s202.q4cdn.com/796556884/files/doc_financials/2025/q4/20-F-Fidelis-Insurance-Holdings-Limited-2025.pdf"
+  },
+  {
+    "error": 22,
+    "id": 100,
+    "screen": "C",
+    "url": "https://s22.q4cdn.com/805855654/files/doc_financials/2024/ar/Assurant-2024-Annual-Report_ADA-for-Online_04-01-25.pdf"
+  },
+  {
+    "hits": [],
+    "id": 101,
+    "pages": 231,
+    "screen": "C",
+    "sha": "3c36f48a944a4d369b52eeb2dfdd41ecf1d3524b893a4ed4ed24322130395d66",
+    "url": "https://s21.q4cdn.com/107231992/files/doc_financials/2025/ar/2025_AnnualReport_Digital-ARS-Final.pdf"
+  },
+  {
+    "hits": [],
+    "id": 102,
+    "pages": 208,
+    "screen": "C",
+    "sha": "31d6d445455409ebc4e1e4e8f931041996148e8d93c9ebb310027ddbf81d56ef",
+    "url": "https://s206.q4cdn.com/265218871/files/doc_financials/2025/ar/CRCL_AR_2026_WO13_WKV_PR-1.pdf"
+  },
+  {
+    "hits": [],
+    "id": 103,
+    "pages": 199,
+    "screen": "C",
+    "sha": "e8f698ad34070b68338eb229cc8694d347bd523038c08427180217efb91c24f0",
+    "url": "https://s202.q4cdn.com/991673667/files/doc_financials/2025/ar/Annual-Report-KVUE_AR_2025_WO20_WR.pdf"
+  },
+  {
+    "hits": [],
+    "id": 104,
+    "pages": 104,
+    "screen": "C",
+    "sha": "527598e32def2e2d16dab0568f903d7be7d0a3bcf5e01aeba7f2ee996c665381",
+    "url": "https://s25.q4cdn.com/440516453/files/doc_financials/2023/ar/2023-Annual-Report-1.pdf"
+  },
+  {
+    "hits": [
+      73,
+      100
+    ],
+    "id": 105,
+    "pages": 144,
+    "screen": "C",
+    "selected": 100,
+    "sha": "9746ef844991d7fa3add1c6e296b19da29ab05c017592775cee9966365432511",
+    "url": "https://s26.q4cdn.com/501783028/files/doc_financials/2023/ar/4c2573f0-1a2a-4eb4-8428-dcfb8bd02f31.pdf"
+  },
+  {
+    "hits": [],
+    "id": 106,
+    "pages": 172,
+    "screen": "C",
+    "sha": "4c2fed90f9821b184f372a794f99314a2c54513d0ffe8dfa793c6565d403002d",
+    "url": "https://s203.q4cdn.com/265353345/files/doc_financials/2025/q4/TCPC_10-K_Q4_2025-vF.pdf"
+  },
+  {
+    "hits": [],
+    "id": 107,
+    "pages": 110,
+    "screen": "C",
+    "sha": "b1d5285db5e35e56c7012cdd82732cac0b322771700ddfd5ee42b4e45198bca3",
+    "url": "https://s205.q4cdn.com/607960604/files/doc_financials/2023/ar/2023-annual-report.pdf"
+  },
+  {
+    "hits": [
+      42
+    ],
+    "id": 108,
+    "pages": 132,
+    "screen": "C",
+    "sha": "0c328b442e26535c9fa97b5652afe26c0f035b48e9f2ac51b11e2a735ac0f9da",
+    "url": "https://s1.q4cdn.com/843629197/files/doc_financials/2025/ar/EQR_2025_Annual_Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 109,
+    "pages": 102,
+    "screen": "C",
+    "sha": "fe97d1b0039cc176f535ed66e528a6efd8298eb2510d49568374ffec0b5ee0c4",
+    "url": "https://s205.q4cdn.com/976395199/files/doc_financials/2024/ar/fe3b95c7-36cc-4f81-b483-29269153d998.pdf"
+  },
+  {
+    "hits": [],
+    "id": 110,
+    "pages": 146,
+    "screen": "C",
+    "sha": "45e7cee4f38833f3a78cc9e1af0ca2be6e0d46ad765d06588e227010b83b5ae1",
+    "url": "https://s205.q4cdn.com/133937190/files/doc_financials/2025/q4/CoreWeave-Inc-FY25-10-K-7.pdf"
+  },
+  {
+    "hits": [],
+    "id": 111,
+    "pages": 115,
+    "screen": "C",
+    "sha": "745a8dc87ba1943f21270d4afa58a134ca00ba8364dd35b65cb07761d34962ff",
+    "url": "https://s1.q4cdn.com/498755859/files/doc_financials/2024/ar/Final-MAA-2024_Form_10-K_2-7-25.pdf"
+  },
+  {
+    "hits": [
+      73,
+      90
+    ],
+    "id": 112,
+    "pages": 124,
+    "screen": "C",
+    "sha": "a7bc8ed72c05b928bd194dd301ac8ff8aa3e9540131371984d66d46e72c2e5bb",
+    "url": "https://s204.q4cdn.com/935421280/files/doc_financials/2025/ar/2025_SON_Annual-Report_031626.pdf"
+  },
+  {
+    "hits": [
+      106
+    ],
+    "id": 113,
+    "pages": 112,
+    "screen": "C",
+    "sha": "3f2015317ea8e1b31f2b88244350f681ef274e9e4317e092e47a5e87c09a3d12",
+    "url": "https://s25.q4cdn.com/161720633/files/doc_financials/2025/ar/2025-Annual-Report.pdf"
+  },
+  {
+    "hits": [],
+    "id": 114,
+    "pages": 73,
+    "screen": "C",
+    "sha": "df0dae04b2b6fb456afa9b73f421883ffb848fd2ba0565fcea900563aa1c524c",
+    "url": "https://s203.q4cdn.com/494743694/files/doc_financials/2024/ar/2024-Annual-Report-Published-to-Website.pdf"
+  },
+  {
+    "hits": [
+      60
+    ],
+    "id": 115,
+    "pages": 112,
+    "screen": "C",
+    "sha": "f58a3354fff3bf109415e4872097883eac7f20c1912876405520d5a084aa80db",
+    "url": "https://s25.q4cdn.com/550667411/files/doc_financials/2025/ar/Ciena-2025-Annual-Report1.pdf"
+  },
+  {
+    "hits": [],
+    "id": 116,
+    "pages": 155,
+    "screen": "C",
+    "sha": "50cac483c251c86c751082d1a9af36e826bc1f02f03d783e1580e0d2dfdce592",
+    "url": "https://s28.q4cdn.com/274719349/files/doc_financials/2026/ar/KRC-2026-10K-Final-Bookmarked-PDF.pdf"
+  },
+  {
+    "hits": [
+      81
+    ],
+    "id": 117,
+    "pages": 383,
+    "screen": "C",
+    "selected": 81,
+    "sha": "1539298eb45c67c46b020ff2fbca5944b7a00881c5ba26452786c5d37df14e2d",
+    "url": "https://s21.q4cdn.com/997934001/files/doc_financials/2024/q4/0001267238-25-000008.pdf"
+  }
+]
