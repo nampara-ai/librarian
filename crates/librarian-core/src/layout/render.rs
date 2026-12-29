@@ -203,7 +203,8 @@ fn marked(span: &Span, mut piece: String, setting: Setting, html: bool, script: 
     piece
 }
 
-/// How many spans are one marked phrase with raised or lowered parts inside.
+/// How many spans are one marked phrase with raised or lowered parts inside. A phrase
+/// ends with its line where the line break is kept.
 fn same_marks(text: &str, spans: &[Span]) -> usize {
     let script = |span: &Span| span.superscript || span.subscript;
     let marks = |span: &Span| {
@@ -217,7 +218,8 @@ fn same_marks(text: &str, spans: &[Span]) -> usize {
     }
     let run = spans.windows(2).take_while(|pair| {
         let gap = text.get(pair[0].end as usize..pair[1].start as usize);
-        marks(&pair[1]) == whole && gap.is_some_and(|gap| gap.trim().is_empty())
+        let blank = gap.is_some_and(|gap| gap.trim().is_empty() && !gap.contains('\n'));
+        marks(&pair[1]) == whole && blank
     });
     let run = 1 + run.count();
     1 + spans[..run]
@@ -1208,6 +1210,13 @@ mod tests {
             ),
             "*word*<sup>1</sup> plain"
         );
+        let lines = dressed(
+            "one\ntwo",
+            &[span(0, 3, false), span(4, 7, false)],
+            0,
+            Setting::Prose,
+        );
+        assert!(lines.starts_with("*one*") && lines.ends_with("*two*"));
     }
 
     #[test]
