@@ -234,7 +234,7 @@ fn capture_plan(
                 .collect()
         };
         for studio::targets::Check { bbox, probe } in focus.remove(&n).unwrap_or_default() {
-            if probe.is_some_and(|p| p.raised()) && super::render::sensitive(page) {
+            if probe.is_some_and(|p| p.raised() || p.subject()) && super::render::sensitive(page) {
                 continue;
             }
             if !regions.iter().any(|r| r.bbox.contains_center(&bbox)) {
@@ -378,6 +378,12 @@ impl Project {
             .chain(work.structure_pages.iter().copied())
             .collect();
         if total > 0 || map.input.pages.iter().any(|p| p.words.iter().any(embedded)) {
+            let subjects = work
+                .pages
+                .iter()
+                .flat_map(|job| &job.regions)
+                .any(|target| target.probe.is_some_and(|p| p.subject()))
+                .then(|| studio::targets::SubjectWords::collect(map, |n| !fixed.contains(&n)));
             let input = &mut map.input;
             let path = parse::pdfium_engine(root)?;
             let pdfium = parse::pdfium(root, Some(&path))?;
@@ -551,6 +557,17 @@ impl Project {
                             );
                             page.raster_regions[slot] = region;
                             rebuild.insert(n);
+                        } else if let Some(probe) = target.probe.filter(|p| p.subject()) {
+                            parse::raster::read_subject(
+                                &pdf.pages().get(i as i32)?,
+                                page,
+                                target.bbox,
+                                &mut reader,
+                                font,
+                                probe,
+                                subjects.as_ref().context("Missing index vocabulary")?,
+                            )
+                            .with_context(|| format!("Checking an index subject on page {n}"))?;
                         } else if let Some(probe) = target.probe.filter(|p| p.raised()) {
                             parse::raster::read_raised(
                                 &pdf.pages().get(i as i32)?,

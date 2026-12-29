@@ -52,22 +52,25 @@ extension Workspace {
             return reply(nil, "Project revision changed. Refresh and inspect it before continuing.")
         }
         if kind == "check-held" {
-            guard let edition = project.edition, isDigest(pin), isDigest(sourceDigest),
+            guard let mode = data["scope"] as? String, let scope = HeldRequest.Scope(rawValue:mode),
+                  let edition = project.edition, isDigest(pin), isDigest(sourceDigest),
                   let plan = data["plan_id"] as? String, isDigest(plan),
                   let marks = data["mark_revision"] as? String, isDigest(marks) else {
                 return reply(nil,"Attach a clean edition and refresh the review before checking these words.")
             }
             guard let name = (data["reader"] ?? "vision") as? String,
                   let reader = HeldRequest.Reader(rawValue: name) else {
-                return reply(nil,"Choose macOS Vision or Paddle OCR to check held words.")
+                return reply(nil,"Choose macOS Vision or Paddle OCR to check print.")
             }
             guard reader != .paddle || paddleAssetsPresent else {
                 return reply(nil,"Run System check to confirm this copy of Studio includes Paddle OCR.")
             }
-            let held = HeldRequest(reader:reader, revision:pin, sourceDigest:sourceDigest,
+            let held = HeldRequest(scope:scope, reader:reader, revision:pin, sourceDigest:sourceDigest,
                                    plan:plan, marks:marks, pageCount:pageCount)
-            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader",reader.rawValue,
-                                         "--plan-id",plan,"--mark-revision",marks,"--include-reading","--progress"], held:held, reply:reply)
+            var args = route + [project.url.path,"--edition",edition.path,"--reader",reader.rawValue,
+                                "--plan-id",plan,"--mark-revision",marks,"--include-reading","--progress"]
+            if scope == .manual { args.append("--manual-only") }
+            return launch(kind, args, held:held, reply:reply)
         }
         if kind == "image" {
             return Panels.pick(.image, in: window) { [self] url in

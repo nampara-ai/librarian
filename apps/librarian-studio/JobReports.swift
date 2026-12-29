@@ -262,6 +262,17 @@ enum JobReports {
 /// Keep the disputed OCR word local. Never forward file paths or raw diagnostics.
 struct HeldRequest {
     enum Reader: String { case vision, paddle }
+    enum Scope: String {
+        case held, manual
+
+        var schema: String {
+            switch self {
+            case .held: return "librarian.held.v1"
+            case .manual: return "librarian.manual_optical.v1"
+            }
+        }
+    }
+    let scope: Scope
 
     let reader: Reader
     let revision: String
@@ -281,7 +292,7 @@ struct HeldRequest {
     }
 
     func summary(_ raw: Object) -> Object? {
-        guard raw["schema"] as? String == "librarian.held.v1",
+        guard raw["schema"] as? String == scope.schema,
               raw["revision"] as? String == revision,
               raw["source_blake3"] as? String == sourceDigest,
               raw["plan_id"] as? String == plan,
@@ -298,7 +309,7 @@ struct HeldRequest {
         }
 
         let scanned = Set(pages)
-        var accounted = Set<Int>()
+        var pageOutcome: [Int:String] = [:]
         var records: Object = [:]
         for (key, value) in questions {
             guard let id = Int(key), id > 0, String(id) == key,
@@ -306,15 +317,19 @@ struct HeldRequest {
                   let n = Self.slot(entry["page"]), n > 0, Int(n) <= pageCount else { return nil }
             let page = Int(n)
             var record: Object = ["page": page, "status": status]
+            // Noncomparable words are filtered before OCR. For the other words,
+            // protection and missing text are outcomes of the entire page.
+            if status != "not_comparable" && scanned.contains(page) {
+                let outcome = (status == "protected" || status == "no_text") ? status : "read"
+                if let prior = pageOutcome[page], prior != outcome { return nil }
+                pageOutcome[page] = outcome
+            }
             switch status {
-            case "protected":
-                if scanned.contains(page) { accounted.insert(page) }
-            case "not_comparable":
+            case "protected", "not_comparable":
                 break
             case "no_text", "no_distinct_match", "difference":
                 guard scanned.contains(page) else { return nil }
-                accounted.insert(page)
-                if status == "no_distinct_match", entry["reason"] != nil {
+                if status == "no_distinct_match" {
                     guard let reason = entry["reason"] as? String, entry["reading"] == nil else { return nil }
                     switch reason {
                     case "matches_current":
@@ -342,8 +357,8 @@ struct HeldRequest {
             }
             records[key] = record
         }
-        guard scanned == accounted else { return nil }
-        return ["revision":revision, "source_blake3":sourceDigest, "reader":used,
+        guard scanned == Set(pageOutcome.keys) else { return nil }
+        return ["scope":scope.rawValue, "revision":revision, "source_blake3":sourceDigest, "reader":used,
                 "plan_id":plan, "mark_revision":marks,
                 "pages":pages, "questions":records]
     }

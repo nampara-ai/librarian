@@ -2,9 +2,9 @@
   'use strict';
   const {$,call,tag,notice,error,dialog,quantity,pairs}=studioUI;
   const titles={doctor:'System check',import:'Import PDF',reread:'Reread',clean:'Clean with AI',
-    'check-held':'Check held words',verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
+    'check-held':'Check print',verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
   const labels={doctor:'Checking local tools',import:'Preparing import',reread:'Planning reread',clean:'Preparing proposal',
-    'check-held':'Reading held words from the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
+    'check-held':'Checking readings against the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
   const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
     connect:'Preparing model',compare:'Comparing readings',publish:'Preparing edition'};
   const rereadModes={
@@ -81,7 +81,7 @@
       current=kind; stopping=false; showingPage=false; started=performance.now();
       rereadMode=kind==='reread' && !params.planOnly ? rereadModes[params.mode] : null;
       heldLabel=kind==='check-held' ? heldReaders.get(params.reader) : null;
-      const label=heldLabel ? heldLabel+' · Checking held words' :
+      const label=heldLabel ? heldLabel+(params.scope==='manual' ? ' · Checking manual readings' : ' · Checking held words') :
         rereadMode ? rereadMode.phase || 'Preparing reread' : labels[kind];
       $('step').textContent='';
       $('phase').textContent=label;
@@ -113,15 +113,19 @@
       try { return await call('job',{...params,kind}); }
       finally { done(); }
     }
-    async function checkHeld(sheet,reader) {
-      if (current) throw new Error('Finish the current job before checking held words.');
-      if (!heldReaders.has(reader)) throw new Error('Choose a local reader for held words.');
-      const params={...api.pins(),reader,plan_id:sheet.plan_id,mark_revision:sheet.mark_revision};
+    async function checkHeld(sheet,reader,scope) {
+      if (current) throw new Error('Finish the current job before checking print.');
+      if (!heldReaders.has(reader)) throw new Error('Choose a local reader to check print.');
+      if (scope!=='manual' && scope!=='held') throw new Error('Choose a review group to check.');
+      const params={...api.pins(),reader,scope,plan_id:sheet.plan_id,mark_revision:sheet.mark_revision};
       // The optional reader needs the signed kit's own files. Vision needs no preflight.
       if (reader==='paddle' && paddleAssets!==true) {
         const check=await checkTools();
         if (stopping || check?.cancelled) return null;
-        if (!check?.ok) throw new Error(check?.message || 'System check could not verify the local tools.');
+        if (!check?.ok) {
+          notice(check?.message || 'System check could not verify the local tools.',true);
+          return null;
+        }
         if (paddleAssets===false) {
           notice('Paddle OCR files are missing or invalid. Use a Studio package that includes them.',true);
           return null;
