@@ -53,6 +53,7 @@ fontdue = "0.9.3"
 ttf-parser = "0.25.1"
 ndarray = "0.17.2"
 unicode-normalization = "0.1"
+memchr = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
