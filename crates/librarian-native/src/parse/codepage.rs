@@ -191,7 +191,7 @@ fn read(text: &str, (source, page): (Source, Page)) -> Option<String> {
 fn named(font: &str) -> Option<(Source, Page, bool)> {
     let name = font.split_once('+').map_or(font, |(_, name)| name);
     let family = name.split(['-', ',', ' ']).next().unwrap_or(name);
-    if name.starts_with("VNI-") {
+    if name.starts_with("VNI-") || name.starts_with("VNT-") {
         return Some((Source::Windows, Page::Marked, false));
     }
     let national = name.trim_start_matches('.').starts_with("Vn");
@@ -262,7 +262,8 @@ fn renew(word: &mut Word, read: impl Fn(&str) -> Option<String>) -> u32 {
 pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
     let names: Vec<_> = input.fonts.iter().map(|font| named(&font.name)).collect();
     let native = |word: &&Word| word.origin == Origin::Native && word.excluded.is_none();
-    for (font, margin) in margins.iter_mut().enumerate() {
+    // All fonts are judged by the words of the file, before any of them is read anew.
+    let judged = margins.iter().enumerate().map(|(font, margin)| {
         let words = || {
             input
                 .pages
@@ -271,7 +272,7 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
                 .filter(native)
         };
         let name = names.get(font).copied().flatten();
-        let best = if let Some((source, page, _)) = name {
+        if let Some((source, page, _)) = name {
             // A heading alone has too few letters to judge by.
             let kin = |word: &&Word| {
                 let name = names.get(word.font as usize).copied().flatten();
@@ -292,7 +293,11 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
             readings.max_by(|a, b| a.0.total_cmp(&b.0))
         } else {
             None
-        };
+        }
+    });
+    let judged: Vec<_> = judged.collect();
+    for (font, (margin, best)) in margins.iter_mut().zip(judged).enumerate() {
+        let name = names.get(font).copied().flatten();
         let Some((found, reading, certainty)) = best else {
             continue;
         };
@@ -391,6 +396,39 @@ mod tests {
         );
         doubt(&mut input, &foreign);
         assert_eq!(input.pages[0].doubtful as usize, shifted.split(' ').count());
+    }
+
+    #[test]
+    fn a_heading_is_read_with_the_table_of_the_text_beside_it() {
+        let text =
+            "Tònh Thaân Nghieäp, ñeå suoát ngaøy nhôù boån phaän vaø nöôùc Vieät Nam ñoäc laäp";
+        let words = text.split(' ').map(|text| (0, text));
+        let words = words.chain([(1, "Thôøi"), (1, "khoùa")]).enumerate();
+        let words = words.map(|(line, (font, text))| {
+            json!({
+                "text": text, "font": font, "line": line, "size": 10.0,
+                "bbox": {"x": 0.0, "y": 0.0, "w": 9.0, "h": 9.0}
+            })
+        });
+        let font =
+            |name: &str| json!({"name": name, "bold": false, "italic": false, "mono": false});
+        let mut input: DocumentInput = serde_json::from_value(json!({
+            "format": "librarian.layout-input.v1",
+            "fonts": [font("VNI-Times"), font("VNI-Elephant")],
+            "pages": [{"number": 1, "width": 600.0, "height": 800.0,
+                "words": words.collect::<Vec<_>>(),
+                "images": [], "rules": [], "text_chars": 200, "bad_chars": 0}]
+        }))
+        .unwrap();
+        let mut margins = margins(&input);
+        mend(&mut input, &mut margins);
+        let words: Vec<_> = input.pages[0]
+            .words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect();
+        assert_eq!(words[words.len() - 2..], ["Thời", "khóa"]);
+        assert_eq!(words[0], "Tịnh");
     }
 
     #[test]

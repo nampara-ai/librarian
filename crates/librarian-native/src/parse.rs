@@ -2763,9 +2763,13 @@ fn mine_with(
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
             // The parts of a fraction and the limits of a sum follow each other in
-            // the file and stand one over the other on the page.
+            // the file and stand one over the other on the page, each on its own line.
+            // An accent that is a glyph of its own shares the line of its letter.
+            let level = character.origin().ok();
+            let level = level.map(|(x, y)| display.point(x.value, y.value).1);
             let stacked = |p: &Pending| {
-                bbox.overlap_x(&p.bbox) > 0.0
+                level.is_none_or(|level| (level - p.baseline).abs() > 0.1 * size.max(1.0))
+                    && bbox.overlap_x(&p.bbox) > 0.0
                     && bbox.overlap_y(&p.bbox) == 0.0
                     && p.bbox.h >= 0.35 * p.size.max(1.0)
                     && bbox.h >= 0.35 * size.max(1.0)
