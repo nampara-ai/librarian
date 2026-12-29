@@ -3,6 +3,7 @@
 pub(super) mod annotated;
 pub(super) mod bounds;
 pub(super) mod columns;
+pub(super) mod contents;
 pub(super) mod continuation;
 pub(super) mod framed;
 pub(super) mod grouped;

@@ -1225,10 +1225,13 @@ fn page_elements(
     }
 
     // A page made entirely of labels may yield no text field.
-    if learned
-        && table_boxes.is_empty()
-        && let Some(table) = super::tables::paint::standalone(ctx, &available)
-            .or_else(|| super::tables::framed::schedule(ctx, &available))
+    if table_boxes.is_empty()
+        && let Some(table) = (if learned {
+            super::tables::paint::standalone(ctx, &available)
+                .or_else(|| super::tables::framed::schedule(ctx, &available))
+        } else {
+            super::tables::contents::painted_index(ctx, &available)
+        })
         && !figures
             .iter()
             .any(|r| r.intersection_area(&table.bbox) > 0.)
