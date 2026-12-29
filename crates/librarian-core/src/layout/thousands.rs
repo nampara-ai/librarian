@@ -206,6 +206,12 @@ pub(crate) fn numbers(page: &PageInput, stats: &DocStats) -> Vec<Vec<u32>> {
         .collect()
 }
 
+/// The numbers of every page that are printed with a space inside, as the ids of their words.
+pub(crate) fn numbers_of(pages: &[PageInput]) -> Vec<Vec<Vec<u32>>> {
+    let stats = DocStats::measure(pages.iter());
+    pages.iter().map(|page| numbers(page, &stats)).collect()
+}
+
 /// The page with every such number as one word, when there is one.
 pub(super) fn joined(page: &PageInput, stats: &DocStats) -> Option<Joined> {
     let mut named: HashSet<u32> = page

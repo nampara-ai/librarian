@@ -8,6 +8,12 @@ use super::{
 };
 use crate::layout::Rect;
 
+/// Whether a word is the short name of a state of the United States: TX.
+pub fn abbreviated(word: &str) -> bool {
+    let low = word.to_lowercase();
+    word.len() == 2 && word != low && STATES.iter().any(|s| s.0 == low)
+}
+
 const STATES: &[(&str, &str)] = &[
     ("al", "alabama"),
     ("ak", "alaska"),

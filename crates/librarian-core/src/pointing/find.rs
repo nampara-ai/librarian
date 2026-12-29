@@ -1,6 +1,7 @@
 //! Candidates for one value: where a field's caption stands on the page and
 //! which printed words the caption points to.
 use super::{
+    habits::Habits,
     near::{self, Meaning},
     number,
     shape::{Field, Kind},
@@ -97,6 +98,8 @@ pub struct Wanted<'a> {
     /// Whose value it is, as a schema token, where others have one too: the
     /// operator of operator_zip beside tenant_zip.
     whose: Option<usize>,
+    /// The name does not ask for another paper that this one refers to.
+    own: bool,
 }
 
 pub struct Lens<'a> {
@@ -124,6 +127,44 @@ pub struct Site {
     near: f32,
     /// The form prints the number that the key names, and the words of the key.
     pub sealed: bool,
+    /// Words behind the caption that only say its rate: VAT 15% on fees.
+    remark: usize,
+}
+
+impl Site {
+    /// Count the words behind the caption that name a rate, and what it is taken of.
+    /// They are no value of a field that asks for the amount.
+    fn rate(&mut self, sheet: &Sheet) {
+        const OF: &[&str] = &["on", "of", "auf", "von", "sur", "de", "su", "op"];
+        let last = *self.words.last().expect("a site holds words");
+        let end = sheet.segments[sheet.words[last].segment].words.end;
+        let print = |w: usize| sheet.words[w].text.as_str();
+        let low = |w: usize| print(w).to_lowercase();
+        let mut seen = false;
+        let mut w = last + 1;
+        while w < end {
+            let figures = print(w).contains(|c: char| c.is_ascii_digit());
+            let mark = w + 1 < end && print(w + 1).trim_start_matches('.').starts_with('%');
+            if print(w).contains('%') || figures && mark {
+                seen = true;
+                w += 1 + usize::from(!print(w).contains('%'));
+            } else if figures && seen && OF.contains(&low(w - 1).as_str()) {
+                w += 1;
+            } else if figures || value::sign(print(w)) && print(w) != "(" {
+                break;
+            } else if seen || matches!(low(w).as_str(), "@" | "at" | "(" | "à" | "zu" | ":") {
+                w += 1;
+            } else {
+                break;
+            }
+        }
+        if seen {
+            self.remark = w - last - 1;
+            self.colon |= sheet.words[w - 1].colon;
+            self.ends |= w == end;
+            self.runs_on = false;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -259,6 +300,9 @@ impl Lens<'_> {
                     meaning: near::meaning(&field.name),
                     measured: value::measured(field),
                     whose: None,
+                    own: !text::tokens(&field.name)
+                        .iter()
+                        .any(|t| REFERS.contains(&t.as_str())),
                     block: field.leaf()
                         && matches!(field.kind, Kind::Text)
                         && text::tokens(&field.name)
@@ -514,6 +558,7 @@ impl Lens<'_> {
                         avoid: 0.,
                         near: 0.,
                         sealed: named,
+                        remark: 0,
                         words,
                     },
                 ));
@@ -587,6 +632,7 @@ impl Lens<'_> {
                         .fold(0., f32::max),
                     near: self.near(field, sheet, &pair.caption),
                     sealed: false,
+                    remark: 0,
                 });
             }
         }
@@ -708,6 +754,7 @@ impl Lens<'_> {
                                 avoid: 0.,
                                 near: 0.,
                                 sealed: false,
+                                remark: 0,
                             };
                             let flag = |b: bool| f32::from(u8::from(b));
                             let rank = |s: &Site| {
@@ -787,6 +834,7 @@ impl Lens<'_> {
                     avoid: 0.,
                     near,
                     sealed: false,
+                    remark: 0,
                     words,
                 });
             }
@@ -880,7 +928,7 @@ pub fn candidates(
     lens: &Lens<'_>,
     sheets: &[Sheet],
     vocabulary: &Vocabulary,
-    comma: bool,
+    habits: &Habits,
 ) -> Vec<Candidate> {
     let mut sites: Vec<(usize, Site)> = Vec::new();
     for (at, sheet) in sheets.iter().enumerate() {
@@ -977,11 +1025,17 @@ pub fn candidates(
                 site.likeness *= 0.6;
             }
         }
+        if lens.wanted[f].own && refers(sheet, &site) {
+            site.likeness *= 0.6;
+        }
         let paper = Paper {
             sheet,
             taken: &taken[site.sheet],
-            comma,
+            habits,
         };
+        if lens.wanted[f].sort == Sort::Money {
+            site.rate(sheet);
+        }
         for spot in regions(&paper, &site, lens.wanted[f].block) {
             let wanted = &lens.wanted[f];
             out.extend(candidate(f, wanted, &paper, &site, spot));
@@ -999,7 +1053,7 @@ pub fn candidates(
                     let paper = Paper {
                         sheet,
                         taken: &free,
-                        comma,
+                        habits,
                     };
                     let spot = Spot {
                         place: Place::Box,
@@ -1271,11 +1325,11 @@ fn units(word: &str) -> bool {
 }
 
 /// A sheet as a caption is read on it: the words that belong to other captions,
-/// and whether the document writes decimals with a comma.
+/// and how the document writes its numbers.
 struct Paper<'a> {
     sheet: &'a Sheet,
     taken: &'a [bool],
-    comma: bool,
+    habits: &'a Habits,
 }
 
 /// The print at one place beside a caption, and its distance in sizes of the type.
@@ -1319,9 +1373,10 @@ fn regions(paper: &Paper<'_>, site: &Site, block: bool) -> Vec<Spot> {
         }
         run
     };
-    let rest = clear(last + 1, s.words.end);
+    let from = last + 1 + site.remark;
+    let rest = clear(from, s.words.end);
     let blocked =
-        (last + 1..s.words.end).any(|w| sheet.words[w].text.chars().any(char::is_alphanumeric));
+        (from..s.words.end).any(|w| sheet.words[w].text.chars().any(char::is_alphanumeric));
     if !rest.is_empty() {
         out.push(Spot {
             place: Place::Inline,
@@ -1468,14 +1523,14 @@ fn candidate(
     let Paper {
         sheet,
         taken,
-        comma,
+        habits,
     } = *paper;
     let Spot {
         place,
         words: region,
         distance,
     } = spot;
-    let number = wanted.measured || wanted.sort == Sort::Amount;
+    let number = wanted.measured || wanted.sort.counts();
     if place == Place::Before && wanted.sort != Sort::Mark && !number {
         return None;
     }
@@ -1501,7 +1556,7 @@ fn candidate(
         })?;
         (0..best.0, best.1)
     } else {
-        value::find(wanted.sort, &words, comma)?
+        value::find(wanted.sort, &words, &tied(sheet, &region), habits)?
     };
     let mut value: Vec<usize> = region[chosen].to_vec();
     // Yes and No printed side by side are the names of two boxes. The one with a
@@ -1590,6 +1645,38 @@ fn candidate(
         value,
         place,
         features,
+    })
+}
+
+/// Which words go on with the number of the word before them.
+pub fn tied(sheet: &Sheet, words: &[usize]) -> Vec<bool> {
+    let next = words
+        .windows(2)
+        .map(|w| w[1] == w[0] + 1 && sheet.words[w[1]].tied);
+    std::iter::once(false).chain(next).collect()
+}
+
+/// Words of a caption that names another paper: Refer Inv No, Original invoice.
+const REFERS: &[&str] = &[
+    "refer",
+    "refers",
+    "ref",
+    "reference",
+    "original",
+    "related",
+    "against",
+    "previous",
+    "prior",
+];
+
+/// Whether the caption, or the words in front of it, speak of another paper.
+fn refers(sheet: &Sheet, site: &Site) -> bool {
+    let first = site.words[0];
+    let from = sheet.segments[sheet.words[first].segment].words.start;
+    let before = (from..first).rev().take_while(|&w| !sheet.words[w].colon);
+    before.take(3).chain(site.words.iter().copied()).any(|w| {
+        let words = text::tokens(&sheet.words[w].text);
+        words.iter().any(|t| REFERS.contains(&t.as_str()))
     })
 }
 

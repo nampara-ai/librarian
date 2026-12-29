@@ -42,6 +42,22 @@ const CELL: &[f32] = &[
     3.761, // full
 ];
 
+/// What the made-up pages could not teach, in log odds, set by hand on the
+/// development half of the benchmark. The text layer of a page that has to be read
+/// with OCR loses letters without a trace, and on real pages the words that follow a
+/// caption without a gap are more often something else than on made-up ones.
+const UNREAD: f32 = -2.;
+const FOLLOWS: f32 = -1.2;
+
+/// The confidence of a single value after what is known of its page and its place.
+pub fn lowered(sure: f32, unread: bool, follows: bool) -> f32 {
+    let sure = sure.clamp(0.01, 0.99);
+    let sum = (sure / (1. - sure)).ln()
+        + if unread { UNREAD } else { 0. }
+        + if follows { FOLLOWS } else { 0. };
+    1. / (1. + (-sum).exp())
+}
+
 /// The estimate that a value is right, or none when nothing was measured.
 pub fn belief(signals: &[f32]) -> Option<f32> {
     let weights = [SINGLE, CELL]

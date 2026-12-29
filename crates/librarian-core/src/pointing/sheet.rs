@@ -1,7 +1,10 @@
 //! The words of a page as lines and segments. A segment is a run of words with
 //! no wide gap and no drawn line between them.
 use crate::layout::{Document, PageInput, Rect};
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 pub struct Word {
     pub text: String,
@@ -13,6 +16,8 @@ pub struct Word {
     pub segment: usize,
     pub tokens: Vec<u32>,
     pub colon: bool,
+    /// Goes on with the number of the word before: 649.63 after 25.
+    pub tied: bool,
 }
 
 pub struct Segment {
@@ -80,8 +85,27 @@ pub fn union(a: Rect, b: &Rect) -> Rect {
     }
 }
 
+/// Where a word that holds a caption and its value divides: NIF:501234567, No.4417.
+fn halves(word: &str) -> Option<usize> {
+    if word.contains('@') || word.contains("//") {
+        return None;
+    }
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).count();
+    if let Some((i, mark)) = word.char_indices().find(|(_, c)| matches!(c, ':' | '：')) {
+        let (left, rest) = (&word[..i], &word[i + mark.len_utf8()..]);
+        let begins = |c: char| c.is_alphanumeric() || "$€£(-".contains(c);
+        return (letters(left) >= 2 && rest.starts_with(begins)).then_some(i + mark.len_utf8());
+    }
+    // A point divides only behind a word that is known to announce a number.
+    let (left, rest) = word.rsplit_once('.')?;
+    let digits = rest.len() >= 4 && rest.bytes().all(|b| b.is_ascii_digit());
+    let announces = || super::text::announces(left);
+    (digits && letters(left) >= 2 && announces()).then_some(left.len() + 1)
+}
+
 pub fn read(
     page: &PageInput,
+    numbers: &[Vec<u32>],
     document: &Document,
     bold: impl Fn(u32) -> bool,
     vocabulary: &mut Vocabulary,
@@ -115,6 +139,7 @@ pub fn read(
         .iter()
         .filter(|r| r.w <= 1.5 && r.h > 4.)
         .collect();
+    let parts: BTreeSet<u32> = numbers.iter().flat_map(|n| &n[1..]).copied().collect();
     let mut sheet = Sheet {
         number: page.number,
         words: vec![],
@@ -165,22 +190,40 @@ pub fn read(
                 });
             }
             let id = sheet.segments.len() - 1;
-            let segment = &mut sheet.segments[id];
-            segment.words.end = at + 1;
-            segment.bbox = union(segment.bbox, &w.bbox);
-            sheet.words.push(Word {
-                text: w.text.clone(),
-                index: i as u32,
-                bbox: w.bbox,
-                size: w.size,
-                bold: bold(w.ink_font.unwrap_or(w.font)),
-                segment: id,
-                tokens: super::text::tokens(&w.text)
-                    .into_iter()
-                    .map(|t| vocabulary.id(t))
-                    .collect(),
-                colon: w.text.ends_with([':', '：']),
-            });
+            let pieces: Vec<&str> = match halves(&w.text) {
+                Some(at) => vec![&w.text[..at], &w.text[at..]],
+                None => vec![&w.text],
+            };
+            let letters = w.text.chars().count().max(1) as f32;
+            let mut from = w.bbox.x;
+            for (n, piece) in pieces.iter().enumerate() {
+                let wide = w.bbox.w * piece.chars().count() as f32 / letters;
+                let own = Rect {
+                    x: from,
+                    w: wide,
+                    ..w.bbox
+                };
+                from += wide;
+                let segment = &mut sheet.segments[id];
+                segment.words.end = at + n + 1;
+                segment.bbox = union(segment.bbox, &own);
+                sheet.words.push(Word {
+                    text: (*piece).to_owned(),
+                    index: i as u32,
+                    bbox: own,
+                    size: w.size,
+                    bold: bold(w.ink_font.unwrap_or(w.font)),
+                    segment: id,
+                    // An address of the web names nothing: invoices@example.com.
+                    tokens: super::text::tokens(piece)
+                        .into_iter()
+                        .filter(|_| !w.text.contains('@') && !w.text.contains("www."))
+                        .map(|t| vocabulary.id(t))
+                        .collect(),
+                    colon: piece.ends_with([':', '：']),
+                    tied: n == 0 && parts.contains(&(i as u32)),
+                });
+            }
             last = Some(i);
         }
         sheet.lines.push(first..sheet.segments.len());
@@ -240,6 +283,34 @@ impl Sheet {
             .find(|&w| self.words[w].colon)
             .map_or(words.end, |w| w + 1);
         words.start..end
+    }
+
+    /// Whether another number stands right under some words, as in a column.
+    pub fn column(&self, words: &[usize]) -> bool {
+        let Some(&first) = words.first() else {
+            return false;
+        };
+        let area = words.iter().fold(self.words[first].bbox, |a, &w| {
+            union(a, &self.words[w].bbox)
+        });
+        let size = self.words[first].size.max(4.);
+        let line = self.segments[self.words[first].segment].line;
+        let under = self
+            .lines
+            .iter()
+            .skip(line + 1)
+            .take(2)
+            .flat_map(Clone::clone);
+        under.into_iter().map(|s| &self.segments[s]).any(|s| {
+            let print = &self.words[s.words.start..s.words.end];
+            s.bbox.y - bottom(&area) < 2.6 * size
+                && s.bbox.x < right(&area)
+                && right(&s.bbox) > area.x
+                && print.iter().all(|w| !w.text.contains(char::is_alphabetic))
+                && print
+                    .iter()
+                    .any(|w| w.text.contains(|c: char| c.is_ascii_digit()))
+        })
     }
 
     /// Attach the fields that the form reader found on this page.

@@ -6,7 +6,7 @@ const SAME: &[&[&str]] = &[
     &[
         "number", "no", "nr", "num", "nbr", "numero", "nummer", "numéro", "número", "nº", "n°", "№",
     ],
-    &["date", "dt", "dated", "datum", "fecha", "dato"],
+    &["date", "dt", "dated", "datum", "fecha", "dato", "data"],
     &[
         "amount", "amt", "betrag", "importe", "montant", "importo", "bedrag", "valor",
     ],
@@ -154,6 +154,16 @@ const SAME: &[&[&str]] = &[
     &["unit", "uom", "einheit", "unidad", "unité"],
     &["order", "bestellung", "pedido", "commande", "ordine"],
     &["purchase", "po"],
+    &["receipt", "recibo", "quittung", "reçu", "ricevuta"],
+    &[
+        "quotation",
+        "quote",
+        "angebot",
+        "cotización",
+        "devis",
+        "preventivo",
+        "offerte",
+    ],
     &["page", "seite", "página", "pagina"],
     &["signature", "unterschrift", "firma"],
     &[
@@ -193,8 +203,65 @@ const SAME: &[&[&str]] = &[
 const ALSO: &[(&[&str], &[&str])] = &[
     (
         &["customer", "customer name"],
-        &["bill to", "billed to", "sold to", "invoice to"],
+        &["bill to", "billed to", "sold to", "invoice to", "credit to"],
     ),
+    (
+        &[
+            "number order",
+            "number order purchase",
+            "number purchase",
+            "order purchase",
+        ],
+        &[
+            "purchase order number",
+            "purchase number",
+            "purchase order",
+            "order number",
+            "your order",
+            "customer order",
+        ],
+    ),
+    (
+        &["number quotation"],
+        &[
+            "quotation number",
+            "quotation",
+            "estimate number",
+            "offer number",
+        ],
+    ),
+    (
+        &["delivery number"],
+        &[
+            "delivery note number",
+            "delivery note",
+            "dispatch number",
+            "waybill number",
+        ],
+    ),
+    (
+        &["until valid"],
+        &[
+            "valid through",
+            "expires",
+            "expires on",
+            "expiry date",
+            "expiration date",
+        ],
+    ),
+    (
+        &["balance opening"],
+        &[
+            "beginning balance",
+            "balance brought forward",
+            "previous balance",
+        ],
+    ),
+    (
+        &["balance closing"],
+        &["ending balance", "new balance", "balance carried forward"],
+    ),
+    (&["account holder"], &["account name", "name of account"]),
     (&["supplier", "name supplier"], &["sold by", "issued by"]),
     (
         &[
@@ -206,12 +273,77 @@ const ALSO: &[(&[&str], &[&str])] = &[
             "balance due",
             "amount due total",
         ],
-        &["total due", "amount due", "balance due", "amount payable"],
+        &[
+            "total due",
+            "amount due",
+            "balance due",
+            "amount payable",
+            "grand total",
+            "total credit",
+            "total payable",
+            "total including tax",
+            "total inclusive",
+            "total tax inclusive",
+            "total tax included",
+        ],
+    ),
+    (
+        &[
+            "subtotal",
+            "amount subtotal",
+            "sub total",
+            "amount net",
+            "net total",
+        ],
+        &[
+            "subtotal",
+            "sub total",
+            "total excluding tax",
+            "total exclusive",
+            "total before tax",
+            "net amount",
+            "net total",
+        ],
+    ),
+    (
+        &["tax", "amount tax", "sales tax", "tax total"],
+        &["tax", "total tax", "tax amount", "sales tax"],
     ),
     (&["date due", "date due payment"], &["pay by", "payable by"]),
     (
-        &["date", "date invoice", "date issue"],
-        &["issued", "issued on"],
+        &[
+            "date",
+            "date invoice",
+            "date issue",
+            "credit date note",
+            "date document",
+            "date statement",
+            "date receipt",
+            "date quotation",
+        ],
+        &[
+            "date",
+            "issued",
+            "issued on",
+            "issue date",
+            "tax date",
+            "document date",
+            "invoice date",
+            "credit date",
+        ],
+    ),
+    (
+        &[
+            "invoice number",
+            "identifier invoice",
+            "invoice",
+            "credit note number",
+        ],
+        &[
+            "tax invoice number",
+            "document number",
+            "credit note number",
+        ],
     ),
     (
         &["description", "description item"],
@@ -246,8 +378,14 @@ const LIGHT: &[&str] = &[
     "de", "la", "le", "el", "du", "des", "del", "di", "et", "y", "e", "s",
 ];
 
+/// Codes of money that are no words: Amount ZAR says Amount.
+const MONEY: &[&str] = &[
+    "usd", "eur", "gbp", "zar", "nad", "zmw", "chf", "cad", "aud", "nzd", "jpy", "cny", "inr",
+    "sek", "nok", "dkk", "pln", "czk", "huf", "brl", "mxn", "sgd", "hkd",
+];
+
 pub fn light(token: &str) -> bool {
-    LIGHT.contains(&token)
+    LIGHT.contains(&token) || MONEY.contains(&token)
 }
 
 fn canonical(token: &str) -> String {
@@ -274,6 +412,13 @@ fn canonical(token: &str) -> String {
     token.to_owned()
 }
 
+/// Whether a word stands before a number that it names: Tel, No, Contrib.
+pub fn announces(word: &str) -> bool {
+    let own = word.trim_matches(|c: char| !c.is_alphanumeric());
+    let kind = |t: &String| matches!(t.as_str(), "number" | "phone" | "fax" | "tax" | "account");
+    tokens(own).last().is_some_and(kind) || super::plain::taxpayers(own).is_some()
+}
+
 /// Lower-case tokens of a caption or a key. Handles snake_case, camelCase,
 /// digits beside letters, and the marks # and %.
 pub fn tokens(text: &str) -> Vec<String> {
@@ -285,6 +430,8 @@ pub fn tokens(text: &str) -> Vec<String> {
             out.push(canonical(&std::mem::take(word)));
         }
     };
+    // The only common word that is written with a capital inside.
+    let text = text.replace("MwSt", "Mwst");
     let mut letters = text.chars().peekable();
     while let Some(c) = letters.next() {
         match c {

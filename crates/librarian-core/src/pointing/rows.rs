@@ -3,9 +3,10 @@
 //! that map. A table that names the keys in its first column is read sideways.
 use super::{
     find::Lens,
+    habits::Habits,
     shape::Kind,
     sheet::Vocabulary,
-    value::{self, Habits, Sort},
+    value::{self, Sort},
 };
 use crate::{
     layout::{Cell, Element, Rect},
@@ -217,7 +218,7 @@ pub fn crossed(lens: &Lens<'_>, grid: &Grid) -> Option<Crossed> {
         all.next().filter(|_| all.next().is_none())
     };
     let head = only(&|f| named(f, HEADS))?;
-    let value = only(&|f| f != head && (lens.wanted[f].sort == Sort::Amount || named(f, VALUES)))?;
+    let value = only(&|f| f != head && (lens.wanted[f].sort.counts() || named(f, VALUES)))?;
     let table = &grid.table;
     let mut names = std::collections::BTreeSet::new();
     let columns: Vec<u32> = (0..table.cols)
@@ -306,7 +307,12 @@ pub fn starts(lens: &Lens<'_>, grid: &Grid, map: &Mapping) -> Starts {
         .columns
         .iter()
         .enumerate()
-        .filter(|(f, _)| matches!(lens.wanted[*f].sort, Sort::Amount | Sort::Date | Sort::Code))
+        .filter(|(f, _)| {
+            matches!(
+                lens.wanted[*f].sort,
+                Sort::Amount | Sort::Money | Sort::Date | Sort::Code
+            )
+        })
         .filter_map(|(_, c)| Some((*c)?.0))
         .filter(|&c| holds(table, map.from, c))
         .collect();
@@ -360,16 +366,26 @@ pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Voca
         })
         .collect();
     let context = near.iter().flat_map(|s| ids(s)).collect();
-    let mut extent = vec![(f32::MAX, f32::MIN); table.cols as usize];
-    for c in table
-        .records
-        .iter()
-        .flat_map(|r| &r.cells)
-        .filter(|c| c.colspan == 1 && !c.text.trim().is_empty())
-    {
-        let e = &mut extent[c.col as usize];
-        *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
-    }
+    // A column stands where its figures stand. A label over several columns
+    // names a place only for a column that has nothing below it.
+    let printed = |under: bool| {
+        let mut extent = vec![(f32::MAX, f32::MIN); table.cols as usize];
+        let rows = table.records.iter();
+        let rows = rows.filter(|r| (r.row >= table.header_rows) == under);
+        for c in rows
+            .flat_map(|r| &r.cells)
+            .filter(|c| c.colspan == 1 && !c.text.trim().is_empty())
+        {
+            let e = &mut extent[c.col as usize];
+            *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
+        }
+        extent
+    };
+    let extent = printed(true)
+        .into_iter()
+        .zip(printed(false))
+        .map(|(below, label)| if below.0 <= below.1 { below } else { label })
+        .collect();
     let digits = (0..table.cols)
         .map(|c| digits(column(&table, c, 0)))
         .collect();
@@ -386,10 +402,52 @@ pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Voca
     }
 }
 
+/// A sum that a page hands on to the next is no record: Carried forward.
+fn carried(row: &records::Row) -> bool {
+    let cell = row.cells.iter().find(|c| !c.text.trim().is_empty());
+    let words = cell.map_or(vec![], |c| super::text::tokens(&c.text));
+    let own: Vec<&str> = words.iter().map(String::as_str).collect();
+    let pair = |w: &[&str]| {
+        matches!(w, ["carried" | "brought", "forward" | "over" | "down"])
+            || matches!(w, ["à" | "a", "reporter"] | ["suma", "sigue"])
+    };
+    own.len() <= 6
+        && (own.windows(2).any(pair) || matches!(own[..], ["übertrag" | "transport" | "riporto"]))
+}
+
+/// The label of a sum can stand right of the first column, below the quantities or
+/// the prices: words in a column that holds figures in the records above, and
+/// beside them nothing but figures.
+fn summed(table: &Table, from: u32, row: &records::Row) -> bool {
+    let start = |c: &Cell| c.text.trim().chars().next();
+    let words = |c: char| c.is_alphabetic();
+    let mut printed = row.cells.iter().filter(|c| start(c).is_some());
+    let Some(label) = printed.next().filter(|c| c.col > 0) else {
+        return false;
+    };
+    let figures = |c: &Cell| c.text.contains(|c: char| c.is_ascii_digit());
+    let mut beside = printed.peekable();
+    if !start(label).is_some_and(words) || beside.peek().is_none() || !beside.all(figures) {
+        return false;
+    }
+    let at = |row: &records::Row, col: u32| cell(row, col).and_then(start);
+    let above = |r: &&records::Row| r.row >= from && r.role == Row::Data && at(r, 0).is_some();
+    let mut above = table
+        .records
+        .iter()
+        .take_while(|r| r.row < row.row)
+        .filter(above)
+        .filter_map(|r| at(r, label.col))
+        .peekable();
+    above.peek().is_some() && !above.any(words)
+}
+
 /// The rows that hold records, from a given row on.
 pub fn body(table: &Table, from: u32) -> impl Iterator<Item = &records::Row> {
     table.records.iter().filter(move |r| {
         r.row >= from
+            && !carried(r)
+            && !summed(table, from, r)
             && (matches!(r.role, Row::Data | Row::Unresolved)
                 || (r.row < table.header_rows && r.role != Row::Blank))
     })
@@ -428,9 +486,9 @@ fn fit<'a>(
             Kind::Choice(options) => value::option(options, text).map_or(0., |o| o.1),
             _ => {
                 let words: Vec<&str> = text.split_whitespace().collect();
-                value::find(wanted.sort, &words, habits.comma).map_or(0., |(r, f)| {
+                value::find(wanted.sort, &words, &[], habits).map_or(0., |(r, f)| {
                     // 27 KG is a number with its unit.
-                    let unit = wanted.sort == Sort::Amount
+                    let unit = wanted.sort.counts()
                         && r.start == 0
                         && words.len() - r.len() <= 2
                         && words[r.end..]
@@ -724,10 +782,7 @@ fn priced(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<(u
         &["description", "item", "product", "service", "name"],
         Sort::Text,
     )?;
-    let cost = named(
-        &["total", "amount", "price", "charge", "cost"],
-        Sort::Amount,
-    )?;
+    let cost = named(&["total", "amount", "price", "charge", "cost"], Sort::Money)?;
     let left = (0..table.cols - 1).find(|&c| grid.digits[c as usize].is_some_and(|d| d < 0.4))?;
     let last = table.cols - 1;
     let (fit, cells) = fit(lens, cost, column(table, last, 0), habits);
@@ -766,6 +821,18 @@ fn name_column(lens: &Lens<'_>, grid: &Grid, columns: &mut [Option<(u32, f32)>],
     }
 }
 
+/// Whether a block adds up the records of the table before it: it is narrower and
+/// opens with a sum.
+pub fn sums(before: &Grid, grid: &Grid) -> bool {
+    let printed = grid.table.records.iter().flat_map(|r| &r.cells);
+    let mut opening = printed.map(|c| super::text::tokens(&c.text));
+    grid.table.cols < before.table.cols
+        && opening.find(|t| !t.is_empty()).is_some_and(|t| {
+            let mut first = t.iter().take(2);
+            first.any(|t| t == "total" || t == "subtotal")
+        })
+}
+
 /// Read a table that has no header of its own through the map of an earlier
 /// one, when its columns stand in the same places and hold the same kind of
 /// print. `root` is the table that carries the header.
@@ -778,6 +845,9 @@ pub fn follow(
     at: usize,
     habits: &Habits,
 ) -> Option<Mapping> {
+    if sums(before, grid) {
+        return None;
+    }
     let mut columns = vec![None; first.columns.len()];
     let (mut fits, mut count, mut misfits) = (0., 0, 0);
     // A column that was blank so far must not take the place of a filled one.
@@ -859,7 +929,10 @@ pub fn follow(
                 .collect::<std::collections::BTreeSet<u32>>()
         };
         let (a, b) = (words(root), words(grid));
-        if a.intersection(&b).count() * 2 < a.union(&b).count() {
+        let common = a.intersection(&b).count();
+        // A running head above the same header adds words of its own.
+        let inside = a.len() >= 3 && common * 5 >= a.len() * 4;
+        if common * 2 < a.union(&b).count() && !inside {
             return None;
         }
     }
