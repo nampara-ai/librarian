@@ -3426,6 +3426,110 @@ const SYMBOLS: &[(char, &str)] = &[
     ('⌋', "rfloor"),
     ('⌈', "lceil"),
     ('⌉', "rceil"),
+    ('\u{b5}', "mu"),
+    ('\u{2206}', "Delta"),
+    ('\u{2126}', "Omega"),
+    ('ϱ', "varrho"),
+    ('ϖ', "varpi"),
+    ('ϰ', "varkappa"),
+    ('⊤', "top"),
+    ('⊥', "perp"),
+    ('⟂', "perp"),
+    ('ℓ', "ell"),
+    ('ℏ', "hbar"),
+    ('ℵ', "aleph"),
+    ('ℜ', "Re"),
+    ('ℑ', "Im"),
+    ('℘', "wp"),
+    ('∠', "angle"),
+    ('⋆', "star"),
+    ('†', "dagger"),
+    ('‡', "ddagger"),
+    ('∵', "because"),
+    ('∴', "therefore"),
+    ('∙', "bullet"),
+    ('⋄', "diamond"),
+    ('⊙', "odot"),
+    ('⊖', "ominus"),
+    ('⊘', "oslash"),
+    ('⊎', "uplus"),
+    ('⊔', "sqcup"),
+    ('⊓', "sqcap"),
+    ('⊞', "boxplus"),
+    ('⊠', "boxtimes"),
+    ('∖', "setminus"),
+    ('≪', "ll"),
+    ('≫', "gg"),
+    ('≍', "asymp"),
+    ('≐', "doteq"),
+    ('≜', "triangleq"),
+    ('≲', "lesssim"),
+    ('≳', "gtrsim"),
+    ('⩽', "leqslant"),
+    ('⩾', "geqslant"),
+    ('≺', "prec"),
+    ('≻', "succ"),
+    ('≼', "preccurlyeq"),
+    ('≽', "succcurlyeq"),
+    ('⪯', "preceq"),
+    ('⪰', "succeq"),
+    ('⊊', "subsetneq"),
+    ('⊋', "supsetneq"),
+    ('⊈', "nsubseteq"),
+    ('⊑', "sqsubseteq"),
+    ('⊒', "sqsupseteq"),
+    ('∋', "ni"),
+    ('∄', "nexists"),
+    ('∤', "nmid"),
+    ('∣', "mid"),
+    ('∦', "nparallel"),
+    ('⊢', "vdash"),
+    ('⊣', "dashv"),
+    ('⊨', "models"),
+    ('⋈', "bowtie"),
+    ('□', "square"),
+    ('■', "blacksquare"),
+    ('△', "triangle"),
+    ('▽', "triangledown"),
+    ('▲', "blacktriangle"),
+    ('↑', "uparrow"),
+    ('↓', "downarrow"),
+    ('↕', "updownarrow"),
+    ('⇑', "Uparrow"),
+    ('⇓', "Downarrow"),
+    ('↗', "nearrow"),
+    ('↘', "searrow"),
+    ('↖', "nwarrow"),
+    ('↙', "swarrow"),
+    ('↪', "hookrightarrow"),
+    ('↩', "hookleftarrow"),
+    ('↠', "twoheadrightarrow"),
+    ('⇀', "rightharpoonup"),
+    ('⇁', "rightharpoondown"),
+    ('⇌', "rightleftharpoons"),
+    ('⇄', "rightleftarrows"),
+    ('⇝', "rightsquigarrow"),
+    ('⟶', "longrightarrow"),
+    ('⟵', "longleftarrow"),
+    ('⟷', "longleftrightarrow"),
+    ('⟹', "Longrightarrow"),
+    ('⟸', "Longleftarrow"),
+    ('⟺', "Longleftrightarrow"),
+    ('⟼', "longmapsto"),
+    ('⋮', "vdots"),
+    ('⋱', "ddots"),
+    ('⋃', "bigcup"),
+    ('⋂', "bigcap"),
+    ('⋁', "bigvee"),
+    ('⋀', "bigwedge"),
+    ('⨆', "bigsqcup"),
+    ('⨄', "biguplus"),
+    ('⨀', "bigodot"),
+    ('⨁', "bigoplus"),
+    ('⨂', "bigotimes"),
+    ('∐', "coprod"),
+    ('∬', "iint"),
+    ('∭', "iiint"),
 ];
 
 /// The marks that stand over a letter.
@@ -3465,6 +3569,12 @@ const MARKED: [(char, &str); 9] = [
         '\u{30c}',
         "aǎcčdďeěgǧhȟiǐjǰkǩlľnňoǒrřsštťuǔzžAǍCČDĎEĚGǦHȞIǏKǨLĽNŇOǑRŘSŠTŤUǓZŽ",
     ),
+];
+
+/// Functions with a command of their own.
+const FUNCTIONS: [&str; 23] = [
+    "sin", "cos", "tan", "sec", "csc", "cot", "sinh", "cosh", "tanh", "exp", "log", "ln", "lim",
+    "sup", "inf", "max", "min", "det", "dim", "ker", "arg", "deg", "gcd",
 ];
 
 /// The letter and the mark of an accented letter.
@@ -3540,39 +3650,29 @@ fn encode_atom(text: &str) -> String {
             .flatten()
             .collect();
     }
-    if matches!(
-        clean.as_str(),
-        "sin"
-            | "cos"
-            | "tan"
-            | "sec"
-            | "csc"
-            | "cot"
-            | "sinh"
-            | "cosh"
-            | "tanh"
-            | "exp"
-            | "log"
-            | "ln"
-            | "lim"
-            | "sup"
-            | "inf"
-            | "max"
-            | "min"
-            | "det"
-            | "dim"
-            | "ker"
-            | "arg"
-            | "deg"
-            | "gcd"
-    ) {
+    if FUNCTIONS.contains(&clean.as_str()) {
         return format!("\\{clean}");
     }
     let mut out = String::new();
+    let mut done = 0;
     let chars: Vec<char> = clean.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
-        if ACCENTS.iter().any(|(mark, _)| *mark == c) {
+        if ACCENTS.iter().any(|(mark, _)| *mark == c) || i < done {
             continue;
+        }
+        // A function with its bracket in one word, like cos(v).
+        if c.is_ascii_lowercase() && (i == 0 || !chars[i - 1].is_alphabetic()) {
+            let run = chars[i..].iter().take_while(|c| c.is_ascii_alphabetic());
+            let run: String = run.collect();
+            if FUNCTIONS.contains(&run.as_str()) {
+                out.push('\\');
+                out.push_str(&run);
+                done = i + run.len();
+                if chars.get(done).is_some_and(|c| c.is_alphabetic()) {
+                    out.push(' ');
+                }
+                continue;
+            }
         }
         let accent = chars
             .get(i + 1)
@@ -3611,6 +3711,7 @@ fn encode_atom(text: &str) -> String {
             continue;
         }
         match c {
+            '‖' | '∥' => out.push_str("\\|"),
             '−' | '–' => out.push('-'),
             '′' => out.push('\''),
             '{' | '}' | '#' | '%' | '&' | '$' | '_' => {
@@ -3653,6 +3754,35 @@ fn long_arrows(latex: String) -> String {
         }
     }
     out
+}
+
+/// A part of a formula that is a word of a language, such as "for" or "if", and stands
+/// apart from its neighbours.
+fn speech(items: &[Expr], at: usize) -> Option<&str> {
+    let Expr::Atom { text, bbox, .. } = &items[at] else {
+        return None;
+    };
+    let short = ["if", "or", "in", "is", "of", "on", "as", "by", "at", "to"];
+    // A letter is half as wide as the type is high, and a blank a quarter or more.
+    let letters: Vec<char> = text.chars().collect();
+    let blank = 0.44 * bbox.w / letters.len().max(1) as f32;
+    let gap = |other: Option<&Expr>, before: bool| {
+        other.is_none_or(|other| {
+            let other = other.bbox();
+            let gap = match before {
+                true => bbox.x - other.right(),
+                false => other.x - bbox.right(),
+            };
+            gap >= blank
+        })
+    };
+    // Such as the dxdy of an integral.
+    let steps = letters.len() % 2 == 0 && letters.iter().step_by(2).all(|c| *c == 'd');
+    let word = letters.iter().all(|c| c.is_alphabetic())
+        && !steps
+        && (is_prose_word(text) || short.contains(&text.as_str()));
+    let apart = gap(at.checked_sub(1).map(|at| &items[at]), true) && gap(items.get(at + 1), false);
+    (word && apart).then_some(text)
 }
 
 /// Serialize a recovered `Expr` tree into clean, literal LaTeX without
@@ -3731,7 +3861,29 @@ pub fn expr_to_latex(expr: &Expr) -> String {
         }
         Expr::Seq { items, .. } => {
             let mut out = String::new();
+            let mut words = false;
             for (at, item) in items.iter().enumerate() {
+                if let Some(word) = speech(items, at) {
+                    match out.strip_suffix('}').filter(|_| words).map(str::len) {
+                        Some(end) => out.truncate(end),
+                        None => out.push_str(if out.is_empty() {
+                            "\\text{"
+                        } else {
+                            " \\text{ "
+                        }),
+                    }
+                    if words {
+                        out.push(' ');
+                    }
+                    out.push_str(word);
+                    out.push('}');
+                    words = true;
+                    continue;
+                }
+                if words {
+                    out.insert(out.len() - 1, ' ');
+                    words = false;
+                }
                 // The pieces of a long stroke are one sign.
                 if let (
                     Expr::Atom { text, bbox, .. },
