@@ -1142,6 +1142,19 @@ A result with every field empty has an F1 of 0.195 on the development half and o
 
 Every value given was a run of words of its document. Of the true values that were not given, 68 percent belong to lists by default and 75 percent with `--fast`.
 
+**Where the true values go.** Every true value belongs to one class. The figures are means over the types, measured on 2026-12-29.
+
+| Class | Development, default | Development, `--fast` | Held out, `--fast` |
+| --- | --- | --- | --- |
+| Exact | 49.7 % | 29.8 % | 29.6 % |
+| Empty, and the value stands in the text that was read | 32.5 % | 25.8 % | 28.4 % |
+| Empty, and the value does not stand in the text that was read: a page was not read, or only OCR finds it | 0.8 % | 29.0 % | 36.0 % |
+| Found, and written differently from the true value | 3.2 % | 2.1 % | 2.1 % |
+| Empty, and the value is not printed as such: a yes or no, a kind, a computed value | 7.7 % | 10.9 % | 0.6 % |
+| Wrong | 6.0 % | 2.3 % | 3.3 % |
+
+The table has three reservations. The second class is an upper limit, because a short value such as `1` can stand on the page by chance: with only the values of four letters or digits and more it is 25.1, 19.9 and 23.2 percent. The held-out half was not read with OCR, so that values which are not printed count there as not read. The default column rests on the earlier page readings named above.
+
 **Confidence.** The share of right values by the confidence they were given, over all values of the development half.
 
 | Confidence | Single values, default | Single values, `--fast` | Table cells, default | Table cells, `--fast` |
@@ -1205,6 +1218,17 @@ The row for 2 corrected documents was measured before the last change to lists o
 | `total` | 70 of 75 | 3 | 2 | 75 of 89 | 14 | 0 |
 
 All fields but the address were right on 16 of 75 papers of the development half and on 5 of 90 held out. The number of the paper was right on 54 percent of the development papers and on 39 percent of the others, so the rule for numbers is partly fitted to the papers it was written on. 165 of the 200 photos were read with OCR, 47 of them by the present program and the others by an earlier build with an earlier page layout model. On the 23 photos of the development half that were read both ways every count was the same.
+
+**Tried and left out.** These changes were measured on 2026-12-29 and are not in the program. The third was measured on top of the first and is compared with it, the others with the program described here.
+
+| Change | Development | Held out, `--fast` |
+| --- | --- | --- |
+| On a page in `needs_ocr`, withhold every table cell below 0.5 instead of 0.25 | `--fast`: exact 29.8 to 29.6 %, wrong 4.4 to 4.0 % | exact 29.6 to 28.2 %, wrong 5.4 to 5.3 %, F1 0.459 to 0.446 |
+| The same for lists that leave more than a fifth of their cells empty there | `--fast`: 3 right values fewer, 71 wrong or invented ones fewer | 334 right values fewer, 34 wrong or invented ones fewer, F1 0.459 to 0.446 |
+| Read a header that stands inside a table as the head of the rows below it | default: 3 right values more, 223 wrong or invented ones more, F1 0.621 to 0.612 | filled in 13.1 to 17.9 %, F1 0.446 to 0.443 |
+| Use the page structure models only on pages whose words come from OCR | 60 invoices: every value the same. 10 other files with their own text: 4,301 instead of 4,389 right values | not measured |
+
+The first two would have cleared one list of 35 wrong values, which stays as it is. Lists under a second header inside one frame, and forms whose records take several lines without a column that counts them, are not read. Of the ten files in the last row, two have 71 and 30 right values fewer without the models and one has 3 fewer, five have 2 to 4 more, and two are the same.
 
 **Without a schema** 40.2 percent of the true values stand in the result on the development half, and 33.0 percent with `--fast`.
 
