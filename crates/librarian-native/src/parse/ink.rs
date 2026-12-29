@@ -183,16 +183,27 @@ fn dress(page: &mut PageInput, image: &DynamicImage, first: u32, layered: bool) 
     if !layered {
         raised::mark(page, &gray, sx, sy);
     }
-    let lines = super::raster::runs(&gray, false)
-        .into_iter()
-        .filter(|run| run.h <= (gray.height() as f32 / 250.0).max(5.0))
+    let mut runs = super::raster::runs(&gray, false);
+    runs.retain(|run| run.h <= (gray.height() as f32 / 250.0).max(5.0));
+    let lines = runs
+        .iter()
         .map(|run| Rect::new(run.x / sx, run.cy() / sy, run.w / sx, 0.0))
         .collect();
     let drawn = std::mem::replace(&mut page.rules, lines);
     let struck: Vec<bool> = page.words.iter().map(|w| w.marks.strikeout).collect();
     layout::mark_words(page, &[], &[]);
     for (word, before) in page.words.iter_mut().zip(struck) {
-        word.marks.strikeout &= before || !word.text.chars().any(barred);
+        let through = |run: &&Rect| {
+            let (y, bounds) = (run.cy() / sy, &word.bbox);
+            let shared = bounds.right().min(run.right() / sx) - bounds.x.max(run.x / sx);
+            (bounds.y..bounds.bottom()).contains(&y) && 2.0 * shared > bounds.w
+        };
+        word.marks.strikeout &= before
+            || !word.text.chars().any(barred)
+                && runs
+                    .iter()
+                    .filter(through)
+                    .any(|run| crosses(&gray, run, word.size * sy));
     }
     let sampled = std::mem::replace(&mut page.rules, drawn);
     // A scan can supply the same evidence through a fresh reading or an
@@ -200,6 +211,25 @@ fn dress(page: &mut PageInput, image: &DynamicImage, first: u32, layered: bool) 
     if page.rules.is_empty() && (layered || page.words.iter().all(|w| w.origin == Origin::Ocr)) {
         page.rules = transcript_rules(&page.words, &sampled);
     }
+}
+
+/// Whether a dark run through a word is a line of its own. A line also crosses the
+/// white gaps between the letters. The strokes of heavy type that have grown together
+/// do not.
+fn crosses(gray: &GrayImage, run: &Rect, size: f32) -> bool {
+    const GAPS: f32 = 0.12;
+    let reach = ((0.25 * size) as u32).max(3);
+    let (top, end) = (run.y as u32, run.bottom() as u32);
+    let inked = |x: u32, from: u32, to: u32| {
+        let mut rows = from..to.min(gray.height());
+        rows.any(|y| gray.get_pixel(x, y)[0] < 150)
+    };
+    let columns = run.x as u32..(run.right() as u32).min(gray.width());
+    let gaps = columns.filter(|&x| {
+        let above = inked(x, top.saturating_sub(reach), top.saturating_sub(1));
+        !above && !inked(x, end + 1, end + reach)
+    });
+    gaps.count() as f32 >= GAPS * run.w
 }
 
 // Three matching horizontal rules can bound a header and its records.
@@ -442,6 +472,29 @@ mod tests {
             word.bbox.x = 62.;
         }
         assert!(transcript_rules(&words, &rules).is_empty());
+    }
+
+    #[test]
+    fn letters_that_have_grown_together_are_not_struck_out() {
+        // Five letters as frames of 16 by 20 with a bar at half height.
+        let word = |gap: u32, line: bool| {
+            let mut image = GrayImage::from_pixel(120, 40, image::Luma([255]));
+            for at in 0..5 {
+                let left = 10 + at * (16 + gap);
+                for (x, y) in (0..16).flat_map(|x| (0..20).map(move |y| (x, y))) {
+                    if x < 3 || x > 12 || y < 3 || y > 16 || (9..11).contains(&y) {
+                        image.put_pixel(left + x, 10 + y, image::Luma([0]));
+                    }
+                }
+            }
+            let width = 5 * 16 + 4 * gap;
+            for x in 0..width * u32::from(line) {
+                image.put_pixel(10 + x, 19, image::Luma([0]));
+                image.put_pixel(10 + x, 20, image::Luma([0]));
+            }
+            crosses(&image, &Rect::new(10.0, 19.0, width as f32, 2.0), 28.0)
+        };
+        assert!(word(4, true) && !word(0, false));
     }
 
     #[test]
