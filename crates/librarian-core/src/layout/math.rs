@@ -1907,7 +1907,13 @@ fn complete(
                 && own.bbox.overlap_x(&limit.bbox) > 0.0
                 && gap <= 0.35 * body
         };
-        let part = within(&own.bbox) || limits.iter().any(second) || grown.iter().any(limit);
+        // The brackets of a matrix reach into each of its rows.
+        let reaches = towers(own, body)
+            && own.bbox.cx() > area.x
+            && own.bbox.cx() < area.right()
+            && own.bbox.overlap_y(&area) > 0.4 * area.h;
+        let part =
+            within(&own.bbox) || reaches || limits.iter().any(second) || grown.iter().any(limit);
         !own.hidden && !all.contains(&id) && part
     };
     // Brackets that a program has drawn as shapes.
@@ -3382,6 +3388,7 @@ const SYMBOLS: &[(char, &str)] = &[
     ('·', "cdot"),
     ('∗', "ast"),
     ('∘', "circ"),
+    ('◦', "circ"),
     ('≤', "leq"),
     ('≥', "geq"),
     ('≠', "neq"),
@@ -3749,6 +3756,8 @@ fn long_arrows(latex: String) -> String {
         (["=", "\\Rightarrow"], "\\Longrightarrow"),
         (["\\leftarrow", "-"], "\\longleftarrow"),
         (["\\Leftarrow", "="], "\\Longleftarrow"),
+        (["\\leftarrow", "\\rightarrow"], "\\longleftrightarrow"),
+        (["\\Leftarrow", "\\Rightarrow"], "\\Longleftrightarrow"),
     ] {
         for between in ["", " "] {
             out = out.replace(&parts.join(between), name);
@@ -4166,6 +4175,38 @@ mod tests {
                 .iter()
                 .any(|r| r.intersection_area(&unread) > 0.9 * unread.area())
         );
+    }
+
+    #[test]
+    fn the_middle_row_of_a_matrix_is_no_formula() {
+        let mut words = vec![
+            word("Next", 72.0, 95.0, 24.0, 8.0, 103.0),
+            word("f", 227.0, 155.0, 4.6, 8.4, 163.4),
+            word("=", 235.9, 157.9, 8.0, 5.1, 163.4),
+            word("(8)", 485.6, 154.4, 12.6, 12.0, 163.4),
+        ];
+        for (row, y) in [140.5, 154.9, 169.4].into_iter().enumerate() {
+            let text = format!("A{row}");
+            words.push(word(&text, 285.4, y, 17.7, 8.4, y + 8.5));
+        }
+        for x in [251.8, 333.2] {
+            words.push(word("⎡", x, 138.9, 4.0, 21.5, 139.4));
+            words.push(word("⎣", x, 160.4, 4.0, 21.5, 160.9));
+        }
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![letters()],
+            pages: vec![PageInput {
+                number: 1,
+                width: 612.0,
+                height: 792.0,
+                words,
+                ..PageInput::default()
+            }],
+            outline: vec![],
+        });
+        assert!(doc.stats.accounted());
+        assert!(doc.elements.iter().all(|e| e.role != Role::Formula));
     }
 
     #[test]
