@@ -3,6 +3,7 @@
 mod amounts;
 mod bands;
 mod continuation;
+mod prices;
 mod roles;
 mod schedules;
 pub use schedules::{PrintedColumn, PrintedRow, PrintedSlot, PrintedText, Schedule, ScheduleCheck};
@@ -303,6 +304,11 @@ fn read_layout(
     {
         return Err(SOURCE);
     }
+    let priced = doc.format == "pdf"
+        && !positioned.is_empty()
+        && positioned
+            .iter()
+            .all(|p| p.words.iter().all(|w| w.explicit_origin));
     check_references(&doc, &pages, positioned)?;
     let mut result = Vec::new();
     let mut budget = Budget::default();
@@ -321,6 +327,13 @@ fn read_layout(
         result.push(projected);
     }
     continuation::link(&mut result, captions);
+    if priced {
+        prices::verify(&mut result, bytes)
+    } else {
+        for table in &mut result {
+            table.printed_prices.clear()
+        }
+    }
     Ok(Report {
         schema: "librarian-records-v1".into(),
         layout_blake3: digest,
@@ -506,7 +519,11 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
     let checks = amounts::check(&mut records, &columns, &mut review);
-    let printed_prices = if header_rows == 0 && e.cols == 2 && e.origin == layout::Origin::Native {
+    let printed_prices = if header_rows == 0
+        && e.cols == 2
+        && e.origin == layout::Origin::Native
+        && !records.iter().flat_map(|r| &r.cells).any(|c| c.header)
+    {
         amounts::printed_prices(&records)
     } else {
         Vec::new()

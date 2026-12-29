@@ -30,15 +30,15 @@ pub struct Link {
 }
 
 #[derive(Deserialize)]
-struct Page {
-    number: u32,
-    words: Vec<Word>,
-    rules: Vec<Rect>,
+pub(super) struct Page {
+    pub(super) number: u32,
+    pub(super) words: Vec<Word>,
+    pub(super) rules: Vec<Rect>,
 }
 
 #[derive(Deserialize)]
-struct Pages {
-    pages: Vec<Page>,
+pub(super) struct Pages {
+    pub(super) pages: Vec<Page>,
 }
 
 pub(super) fn attach(report: &mut Report, bytes: &[u8]) -> Result<(), &'static str> {
