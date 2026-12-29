@@ -15,6 +15,7 @@ mod ink;
 mod leftward;
 mod letters;
 mod level;
+mod omitted;
 mod operators;
 mod outlines;
 mod pictures;
@@ -2825,6 +2826,27 @@ fn mine_with(
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
+            // Letters beyond the first plane may be missing where others are read.
+            let wide = |c: PdfPageTextChar<'_>| (0xd800..0xdc00).contains(&c.unicode_value());
+            if display.upright
+                && rotation == 0
+                && let Some(again) = tagged
+                && chars.iter().any(wide)
+            {
+                let letters = again.omitted(index as u32).into_iter().map(|own| {
+                    let bounds = PdfRect::new_from_values(own.bottom, own.left, own.top, own.right);
+                    omitted::Letter {
+                        text: own.text,
+                        bbox: to_rect(bounds),
+                        baseline: display.point(own.origin.0, own.origin.1).1,
+                        size: own.size,
+                        font: own.font,
+                    }
+                });
+                let letters: Vec<omitted::Letter> = letters.collect();
+                text_chars += letters.len() as u32;
+                omitted::restore(letters, &fonts, &mut words, &mut cells);
+            }
             let typed = |first: usize| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
