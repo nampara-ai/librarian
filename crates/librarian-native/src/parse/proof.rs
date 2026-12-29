@@ -9,7 +9,7 @@ const SAMPLES: usize = 8;
 const REACH: usize = 48;
 
 #[derive(Default, Clone, Copy)]
-struct Look {
+pub(super) struct Look {
     words: usize,
     odd: usize,
     letters: usize,
@@ -65,7 +65,7 @@ fn sound(word: &Word) -> bool {
 }
 
 impl Look {
-    fn add(&mut self, text: &str) {
+    pub(super) fn add(&mut self, text: &str) {
         for c in text.chars().filter(char::is_ascii_alphabetic) {
             self.letters += 1;
             self.vowels += usize::from("aeiouy".contains(c.to_ascii_lowercase()));
@@ -76,7 +76,7 @@ impl Look {
         }
     }
 
-    fn strange(self) -> bool {
+    pub(super) fn strange(self) -> bool {
         (self.odd >= 2 && self.odd * 10 >= self.words)
             || (self.letters >= 60
                 && (self.vowels * 100 < self.letters * 24 || self.vowels * 100 > self.letters * 62))
@@ -181,6 +181,18 @@ fn sheet(image: &DynamicImage, page: &PageInput, samples: &[Sample]) -> (RgbImag
         ends.push(y - gap / 2);
     }
     (canvas, ends)
+}
+
+pub(super) fn language(page: &PageInput, font: u32, image: &DynamicImage) -> Option<&'static str> {
+    let runs = samples(page, font);
+    if runs.len() < 2 {
+        return None;
+    }
+    let (canvas, ends) = sheet(image, page, &runs);
+    if ends.len() != runs.len() {
+        return None;
+    }
+    crate::ocr::recovery::language(&DynamicImage::ImageRgb8(canvas))
 }
 
 fn refuted(

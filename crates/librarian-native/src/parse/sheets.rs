@@ -4,6 +4,7 @@ use image::DynamicImage;
 use librarian_core::layout::{self, PageInput, Rect};
 
 pub(super) struct Sheet<'p> {
+    pub faces: Option<[u32; 2]>,
     pub retry: bool,
     pub index: usize,
     pub page: &'p mut PageInput,
@@ -27,6 +28,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     mut save_crop: Option<SaveCrop<'_>>,
 ) -> Result<Reading> {
     let Sheet {
+        faces,
         retry,
         index,
         page,
@@ -41,7 +43,14 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         index,
         ..Reading::default()
     };
+    let mixed = if let (Some(faces), Some(image)) = (faces, image.as_ref()) {
+        done.read = Some(page.number);
+        super::mixed::recover(page, image, faces)?
+    } else {
+        false
+    };
     if let (Some(image), Some(reader)) = (&image, reader.as_deref_mut())
+        && !mixed
         && !unreadable.is_empty()
     {
         done.read = Some(page.number);

@@ -2,6 +2,7 @@
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
 mod clip;
+mod color_boxes;
 mod decoding;
 mod face;
 mod facsimile;
@@ -12,6 +13,7 @@ mod illustrations;
 mod ink;
 mod leftward;
 mod level;
+mod mixed;
 mod operators;
 mod paint;
 mod pictures;
@@ -153,6 +155,10 @@ impl Reader {
 }
 
 impl ReadRaster for Box<dyn ReadRaster + Send> {
+    fn multilingual(&self) -> bool {
+        (**self).multilingual()
+    }
+
     fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
         (**self).observe(image)
     }
@@ -175,6 +181,10 @@ impl Hand<'_> {
 }
 
 pub(crate) trait ReadRaster {
+    fn multilingual(&self) -> bool {
+        false
+    }
+
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         None
     }
@@ -192,6 +202,10 @@ pub(crate) trait ReadRaster {
 }
 
 impl ReadRaster for Reader {
+    fn multilingual(&self) -> bool {
+        matches!(self, Reader::Paddle(engine) if engine.multilingual)
+    }
+
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         let recruit: Recruit = match self {
             Reader::Paddle(engine) => {
@@ -776,6 +790,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
+        let check_scripts = legacy && reader.as_deref().is_some_and(ReadRaster::multilingual);
         let DocumentInput {
             pages: sheets,
             fonts,
@@ -797,6 +812,11 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 && !cropping
                 && unreadable.is_empty()
                 && transcript::suspect(page, &regions);
+            let faces = if check_scripts && !retry {
+                mixed::nominate(page)
+            } else {
+                None
+            };
             // Workers disable optional drawing on retry. A bad appearance
             // stream must not prevent recovery of the original transcript.
             if legacy
@@ -824,11 +844,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     ink::layer(page, &image, first);
                 }
             }
-            if unreadable.is_empty() && regions.is_empty() {
+            if faces.is_none() && unreadable.is_empty() && regions.is_empty() {
                 return Ok(None);
             }
-            let read =
-                retry || !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+            let read = faces.is_some()
+                || retry
+                || !unreadable.is_empty()
+                || regions.iter().any(|(_, selected)| *selected);
             let image = if read || cropping {
                 let source = pdf.pages().get(index as i32);
                 let drawn = source
@@ -853,6 +875,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 0
             };
             let sheet = sheets::Sheet {
+                faces,
                 retry,
                 index,
                 page,
@@ -1441,17 +1464,16 @@ struct Drawn {
     fills: Vec<Rect>,
     drawings: Vec<Rect>,
     outlined: Vec<Rect>,
+    colors: color_boxes::Paint,
     tints: Vec<Rect>,
     paths: usize,
 }
 
-fn tint(object: &PdfPageObject<'_>) -> bool {
-    object.fill_color().is_ok_and(|c| {
-        let [r, g, b] = [c.red(), c.green(), c.blue()].map(f32::from);
-        let (low, high) = (r.min(g).min(b), r.max(g).max(b));
-        let light = 0.299 * r + 0.587 * g + 0.114 * b;
-        c.alpha() > 0 && high >= 200.0 && high - low >= 0.25 * high && light >= 150.0
-    })
+fn tint(c: &PdfColor) -> bool {
+    let [r, g, b] = [c.red(), c.green(), c.blue()].map(f32::from);
+    let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+    let light = 0.299 * r + 0.587 * g + 0.114 * b;
+    c.alpha() > 0 && high >= 200.0 && high - low >= 0.25 * high && light >= 150.0
 }
 
 const PATH_BUDGET: usize = 6000;
@@ -1574,11 +1596,18 @@ fn walk<'a>(
                         *curved = true;
                     }
                 };
+                let mut contours = color_boxes::Path::default();
+                let maybe_rectangles = filled && !stroked && segments.len().is_multiple_of(5);
                 for segment in segments.iter() {
                     let raw = (segment.x().value, segment.y().value);
                     let user = apply(chain, raw.0, raw.1);
                     let point = display.point(user.0, user.1);
-                    match segment.segment_type() {
+                    let kind = segment.segment_type();
+                    let close = segment.is_close();
+                    if maybe_rectangles {
+                        contours.push(point, kind == PdfPathSegmentType::MoveTo, close);
+                    }
+                    match kind {
                         PdfPathSegmentType::MoveTo => {
                             start = Some(point);
                             cursor = Some(point);
@@ -1595,9 +1624,7 @@ fn walk<'a>(
                         }
                         _ => {}
                     }
-                    if segment.is_close()
-                        && let (Some(from), Some(to)) = (cursor, start)
-                    {
+                    if close && let (Some(from), Some(to)) = (cursor, start) {
                         edge(from, to, &mut curved);
                         cursor = start;
                     }
@@ -1610,8 +1637,13 @@ fn walk<'a>(
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);
-                    if tint(&object) {
-                        drawn.tints.push(rect);
+                    if let Ok(c) = object.fill_color() {
+                        if tint(&c) {
+                            drawn.tints.push(rect);
+                        }
+                        if maybe_rectangles {
+                            drawn.colors.accept(contours, rect, &c);
+                        }
                     }
                 }
             }
@@ -2235,10 +2267,17 @@ fn mine_pdf(
             markup(&page, display)
         };
         let mut form = forms::Form::default();
+        let mut retry_clipped = false;
         let mut own = usize::MAX;
         let number = index as u32 + 1;
         if !studio {
-            form = forms::survey(&page, display, number, check)?;
+            match forms::survey(&page, display, number, check) {
+                Ok(found) => form = found,
+                Err(err) if err.is::<paint::Inconclusive>() && page.annotations().is_empty() => {
+                    retry_clipped = true
+                }
+                Err(err) => return Err(err),
+            }
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2264,9 +2303,16 @@ fn mine_pdf(
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
-        let Ok(text) = page.text() else {
-            pages.push(unopened(pdf, index));
-            continue;
+        let (text, omitted_clipped_runs) = if retry_clipped {
+            let (checked, n) = paint::visible_text(&page, display, number, check)
+                .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
+            (checked, Some(n))
+        } else {
+            let Ok(text) = page.text() else {
+                pages.push(unopened(pdf, index));
+                continue;
+            };
+            (text, None)
         };
         let chars = text.chars();
         let mut current: Option<Pending> = None;
@@ -2694,9 +2740,11 @@ fn mine_pdf(
             markers_checked: false,
             overlays,
             omitted_printable_widgets: (form.omitted_widgets > 0).then_some(form.omitted_widgets),
+            omitted_clipped_runs,
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
+            color_boxes: drawn.colors.finish(),
             outlined: drawn.outlined,
             residue: None,
             frames: added.fills,

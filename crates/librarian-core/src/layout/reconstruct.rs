@@ -1,5 +1,6 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
+mod bars;
 mod compare;
 mod fields;
 mod optical;
@@ -27,6 +28,7 @@ const COVERED: f32 = 0.9;
 
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
+        source_figure: None,
         image_asset: None,
         display: false,
         id: String::new(),
@@ -2755,6 +2757,9 @@ pub fn observe(
             }
         }
     }
+    // The bar outlines are in displayed coordinates. Keep ordinary table
+    // reconstruction and cross-page continuation independent of them.
+    bars::expand(&mut elements, &input.pages, &page_index);
     let mut chars_out = 0u64;
     for e in &elements {
         let Some(&page) = page_index.get(&e.page) else {
