@@ -1641,6 +1641,7 @@ fn walk<'a>(
                     drawn.outlined.push(rect);
                 }
                 if drawn.paths > PATH_BUDGET || segments.len() > SEGMENT_BUDGET {
+                    drawn.colors.incomplete();
                     drawn.drawings.push(rect);
                     continue;
                 }
@@ -2835,6 +2836,7 @@ fn mine_pdf(
                 words[i].excluded = Some(Exclusion::Covered);
             }
         }
+        let (color_boxes, rendered_boxes) = drawn.colors.finish(&page, display, &words);
         let mut input = PageInput {
             regions: None,
             number,
@@ -2857,7 +2859,8 @@ fn mine_pdf(
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
-            color_boxes: drawn.colors.finish(),
+            color_boxes,
+            rendered_boxes,
             outlined: drawn.outlined,
             residue: None,
             frames: added.fills,

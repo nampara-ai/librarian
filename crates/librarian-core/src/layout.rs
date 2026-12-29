@@ -487,6 +487,10 @@ pub struct PageInput {
     pub ligature: Option<LigatureReading>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_boxes: Vec<ColorBox>,
+    /// Interior colors measured on the composite page at closed path
+    /// locations. Includes neutral fills. These are never redaction masks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rendered_boxes: Vec<ColorBox>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_text: Vec<CoveredText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
