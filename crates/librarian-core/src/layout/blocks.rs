@@ -838,8 +838,25 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 let (tail, head) = (face(previous.words.last()), face(line.words.first()));
                 let lower = text.chars().next().is_some_and(char::is_lowercase);
                 let open = !sentence_end(&before);
-                let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
-                let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
+                // The line before was full: this first word did not fit there. A
+                // phrase in bold or italics can fill that line and end here.
+                let wrapped = line.words.first().is_some_and(|id| {
+                    previous.bbox.right() + 0.25 * size + ctx.word(*id).bbox.w > right
+                });
+                let emphasized = |tail: bool, line: bool| tail && (!line || wrapped);
+                let carried =
+                    tail.0 == head.0 && open && (lower || emphasized(tail.0, previous.bold));
+                let leaned = tail.1 == head.1 && open && emphasized(tail.1, previous.italic);
+                // The initial of a name looks like the letter of a list item.
+                let capital = |text: &str| {
+                    let mut text = text.chars();
+                    text.next().is_some_and(char::is_uppercase) && text.next() == Some('.')
+                };
+                let initial = capital(&text)
+                    && open
+                    && wrapped
+                    && !before.trim_end().ends_with(':')
+                    && !capital(&first.text(ctx));
                 // Widely led display text can wrap a final phrase on a
                 // short follow-up line. Require an open, aligned run.
                 let wrap = display
@@ -872,7 +889,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         && !leaned
                         && (!open || !lower))
                     || previous.mono != line.mono
-                    || list_marker(&text).is_some()
+                    || (list_marker(&text).is_some() && !initial)
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)

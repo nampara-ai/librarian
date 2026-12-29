@@ -788,6 +788,7 @@ On 2026-11-10 the owner supplied a six-page product brochure with photographs, a
 | The shaded header band was left out of the table | Borders that run past the last drawn line to a common end close a row |
 | A line of text was divided at the edge of a figure | A line of text is never divided by the edge of a figure |
 | An italic lead-in was separated from its sentence | An italic line that runs on into a sentence is not a separate block |
+| A phrase in bold or italics that ran over a line end was divided into two paragraphs, and so was a name whose initial began a line | When the first word of a line did not fit on the line before and the sentence goes on, the line belongs to that paragraph |
 | The footer, set partly in large type, was taken as a table | Widely different sizes within one column are not a table |
 | Footnotes marked with daggers were merged | A reference mark opens a footnote |
 
