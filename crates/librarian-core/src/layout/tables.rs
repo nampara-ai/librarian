@@ -10,6 +10,7 @@ pub(super) mod grouped;
 pub(super) mod ledger;
 pub mod open;
 pub(super) mod paint;
+mod paired_labels;
 pub(super) mod paired_rows;
 mod panels;
 pub(super) mod periods;
