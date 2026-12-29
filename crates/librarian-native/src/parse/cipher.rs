@@ -77,6 +77,11 @@ const SPOTS: usize = 8;
 const AGAINST: f32 = -3.9;
 const PLAIN: f32 = -0.36;
 const SAMPLE: usize = 16;
+/// Two fonts with one font file are compared by so many glyphs, which are looked for in
+/// so many characters. As many must have another character to keep the fonts apart.
+const SAMPLED: usize = 40;
+const REACH: usize = 1500;
+const DIFFERENT: usize = 3;
 const FEWEST: usize = 5;
 /// So many of the most frequent glyphs decide on a font.
 const MOST: usize = 256;
@@ -224,7 +229,9 @@ impl Mend {
 #[derive(Default)]
 pub struct Cipher {
     faces: Vec<Typeface>,
-    known: HashMap<[u8; 32], usize>,
+    /// The typefaces of each font file. Two fonts of a document can share it, where one
+    /// has the text and the other only the numbers of its glyphs.
+    known: HashMap<[u8; 32], Vec<usize>>,
     here: HashMap<PdfFontToken, usize>,
     last: Option<usize>,
     /// The font and the glyph of each character of the page.
@@ -238,6 +245,9 @@ pub struct Cipher {
     /// The places on the page with the number of the blank for a character.
     blanks: HashMap<usize, usize>,
 }
+
+/// The characters of the page from one on, each with its box.
+type Ahead<'a, 'b> = &'a [(PdfPageTextChar<'b>, Option<[f32; 4]>)];
 
 fn identity(name: &str, data: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 4096;
@@ -315,6 +325,11 @@ fn astray(claim: char) -> bool {
     lost(claim) || (claim.is_control() && claim != HYPHEN)
 }
 
+/// The extent of a glyph as a key. Its last digit depends on the size of the type.
+fn rounded(cage: Cage) -> [i16; 4] {
+    cage.map(|v| (v * 1000.0).round() as i16)
+}
+
 /// How well a shape agrees with a character, whichever the case of the letter.
 fn favour(likely: &[f32], claim: char) -> Option<f32> {
     let claim = if claim == HYPHEN { '-' } else { claim };
@@ -346,6 +361,27 @@ fn repeated(outlines: &[Vec<f32>], one: usize, other: usize) -> bool {
 }
 
 impl Typeface {
+    /// How many of these glyphs have the same character here, and how many another one.
+    fn shared(&self, sample: &[Key]) -> (usize, usize) {
+        let near = |a: [i16; 4], b: [i16; 4]| (0..4).all(|i| (a[i] - b[i]).abs() <= 3);
+        let (mut same, mut other) = (0, 0);
+        for key in sample {
+            if self.glyphs.contains_key(key) {
+                same += 1;
+                continue;
+            }
+            let drawn = |own: &&Key| near(own.cage, key.cage);
+            let (mut agreed, mut met) = (false, false);
+            for own in self.glyphs.keys().filter(drawn) {
+                met = true;
+                agreed |= akin(key.claim, own.claim.encode_utf8(&mut [0; 4]));
+            }
+            same += usize::from(agreed);
+            other += usize::from(met && !agreed);
+        }
+        (same, other)
+    }
+
     fn examine(&self, claim: char, cage: Cage) -> Sighting {
         let drawn = self.program.as_ref().map(|program| program.drawn(cage));
         let drawn = drawn.unwrap_or_default();
@@ -1114,7 +1150,7 @@ impl Cipher {
                 ' ' => beside.next().is_none() && !super::symbols::large(&character.font_name()),
                 _ => beside.any(|other| Some(other) == *bounds),
             };
-            let found = (!joint).then(|| self.note(character, claim)).flatten();
+            let found = (!joint).then(|| self.note(&drawn[at..], claim)).flatten();
             if let Some(set) = self.open.take().and_then(|face| self.faces[face].pictures) {
                 self.pictures.insert(character.index(), set);
             }
@@ -1261,17 +1297,60 @@ impl Cipher {
         }
     }
 
-    fn face(&mut self, character: &PdfPageTextChar<'_>) -> Option<usize> {
+    /// The typeface among those of one font file that has the characters of this font
+    /// for the same glyphs. None if each of them has others.
+    fn kindred(
+        &self,
+        family: &[usize],
+        token: PdfFontToken,
+        ahead: Ahead<'_, '_>,
+    ) -> Option<usize> {
+        let mut sample: Vec<Key> = Vec::new();
+        for (character, _) in ahead.iter().take(REACH) {
+            let claim = character.unicode_char().unwrap_or('\0');
+            if astray(claim) || claim.is_whitespace() || sample.iter().any(|k| k.claim == claim) {
+                continue;
+            }
+            let object = character.text_object();
+            if !object.is_ok_and(|object| object.font().token() == token) {
+                continue;
+            }
+            if let Some(cage) = measured(character).filter(|cage| inked(*cage)) {
+                let cage = rounded(cage);
+                sample.push(Key { claim, cage });
+            }
+            if sample.len() == SAMPLED {
+                break;
+            }
+        }
+        let fits = family.iter().filter_map(|at| {
+            let (same, other) = self.faces[*at].shared(&sample);
+            let apart = other >= DIFFERENT && other > same;
+            (!apart).then_some((same, *at))
+        });
+        // The first one, unless another one agrees better.
+        fits.rev().max_by_key(|(same, _)| *same).map(|(_, at)| at)
+    }
+
+    fn face(&mut self, character: &PdfPageTextChar<'_>, ahead: Ahead<'_, '_>) -> Option<usize> {
         let object = character.text_object().ok()?;
         let font = object.font();
-        self.open = self.here.get(&font.token()).copied();
+        let token = font.token();
+        self.open = self.here.get(&token).copied();
         if self.open.is_some() {
             return self.open;
         }
         let mut data = font.data().unwrap_or_default();
         let name = character.font_name();
         let key = identity(&name, &data);
-        let face = *self.known.entry(key).or_insert_with(|| {
+        let family = self.known.get(&key).map_or(&[][..], Vec::as_slice);
+        // Usually there is one, and no other font of the page has it.
+        let rival = family.len() > 1 || self.here.values().any(|face| family.contains(face));
+        let known = match rival {
+            true => self.kindred(family, token, ahead),
+            false => family.first().copied(),
+        };
+        let face = known.unwrap_or_else(|| {
             mend(&mut data);
             let program = Program::read(&data, &name);
             self.faces.push(Typeface {
@@ -1284,15 +1363,18 @@ impl Cipher {
                 },
                 ..Typeface::default()
             });
-            self.faces.len() - 1
+            let face = self.faces.len() - 1;
+            self.known.entry(key).or_default().push(face);
+            face
         });
-        self.here.insert(font.token(), face);
+        self.here.insert(token, face);
         self.open = Some(face);
         self.open
     }
 
-    fn note(&mut self, character: &PdfPageTextChar<'_>, claim: char) -> Option<(usize, u32)> {
-        let Some(at) = self.face(character) else {
+    fn note(&mut self, ahead: Ahead<'_, '_>, claim: char) -> Option<(usize, u32)> {
+        let character = &ahead.first()?.0;
+        let Some(at) = self.face(character, ahead) else {
             self.pause();
             return None;
         };
@@ -1314,7 +1396,7 @@ impl Cipher {
         let face = &mut self.faces[at];
         let key = Key {
             claim,
-            cage: cage.map(|v| (v * 1000.0).round() as i16),
+            cage: rounded(cage),
         };
         let id = match face.glyphs.get(&key) {
             Some(id) => {
