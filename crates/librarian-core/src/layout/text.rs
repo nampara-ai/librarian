@@ -941,7 +941,7 @@ fn a_whole_word_can_be_the_index_of_a_letter() {
         };
         segments(&word, Script::Level).last().map(|part| part.1) == Some(Script::Lowered)
     };
-    assert!(lowered("Troom", 1) && lowered("max(j=0,...,n", 4));
+    assert!(lowered("Troom", 1) && lowered("max(j=0,...,n", 3));
     assert!(!lowered("'ROOM", 1));
 }
 

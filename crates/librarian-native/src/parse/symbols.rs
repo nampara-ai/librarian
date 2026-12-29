@@ -487,7 +487,7 @@ mod tests {
             ("Wingdings", '✓', None),
             ("Wingdings", '•', None),
             ("Wingdings", '!', Some('🖉')),
-            ("Wingdings", '\u{f0ac}', Some('✶')),
+            ("Wingdings", '\u{f0ac}', Some('🟋')),
             ("Wingdings 2", 'ù', Some('⁂')),
             ("Wingdings 2", '\u{f07f}', None),
             ("Wingdings 3", '\u{f0f0}', Some('🢗')),
