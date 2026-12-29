@@ -215,6 +215,31 @@ fn split(text: &str) -> bool {
     })
 }
 
+/// Whether no language writes a word so: with a sign between its letters, or with three
+/// letters or more of which none is a letter without a mark.
+fn alien(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| c.is_alphabetic());
+    let strange =
+        letters.clone().count() >= 3 && letters.all(|c| ('\u{80}'..'\u{250}').contains(&c));
+    strange || split(text)
+}
+
+/// Whether the few words of a font are wrong as they stand, and whole in the reading that
+/// another font of the file has.
+fn shared<'a>(words: impl Iterator<Item = &'a Word>, reading: (Source, Page)) -> bool {
+    let (mut wrong, mut open) = (0, 0);
+    for word in words {
+        if !read(&word.text, reading).is_some_and(|text| !split(&text)) {
+            return false;
+        }
+        match alien(&word.text) {
+            true => wrong += 1,
+            false => open += usize::from(!word.text.is_ascii()),
+        }
+    }
+    wrong > 0 && wrong >= open
+}
+
 /// The margin of the words in another reading, and how many of them have one.
 fn tried<'a>(words: impl Iterator<Item = &'a Word>, reading: (Source, Page)) -> Option<(f32, f32)> {
     let mut fluency = Fluency::default();
@@ -295,7 +320,22 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
             None
         }
     });
-    let judged: Vec<_> = judged.collect();
+    let mut judged: Vec<_> = judged.collect();
+    // A headline alone has too few letters to judge by.
+    let mut known: Vec<_> = judged.iter().flatten().copied().collect();
+    known.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (font, (margin, best)) in margins.iter().zip(&mut judged).enumerate() {
+        let open = best.is_none() && margin.is_none_or(|margin| margin < 0.0);
+        if open && names.get(font).copied().flatten().is_none() {
+            let words = || {
+                let words = input.pages.iter().flat_map(|page| &page.words);
+                words
+                    .filter(native)
+                    .filter(|word| word.font as usize == font)
+            };
+            *best = known.iter().copied().find(|own| shared(words(), own.1));
+        }
+    }
     for (font, (margin, best)) in margins.iter_mut().zip(judged).enumerate() {
         let name = names.get(font).copied().flatten();
         let Some((found, reading, certainty)) = best else {
@@ -429,6 +469,31 @@ mod tests {
             .collect();
         assert_eq!(words[words.len() - 2..], ["Thời", "khóa"]);
         assert_eq!(words[0], "Tịnh");
+    }
+
+    #[test]
+    fn a_headline_is_read_like_the_other_fonts_of_its_file() {
+        let coded = |text: &str| {
+            let (codes, _, _) = WINDOWS_1251.encode(text);
+            WINDOWS_1252.decode(&codes).0.into_owned()
+        };
+        let word = |text: &str| Word {
+            text: text.into(),
+            ..Word::default()
+        };
+        let reads = |texts: &[&str]| {
+            let words: Vec<Word> = texts.iter().map(|text| word(text)).collect();
+            shared(words.iter(), READINGS[0])
+        };
+        assert!(reads(&[
+            &coded("Новини"),
+            &coded("з"),
+            &coded("50-річчям"),
+            "2018"
+        ]));
+        assert!(!reads(&["déjà", "vu"]));
+        assert!(!reads(&["25°C", "été"]));
+        assert!(!reads(&["Contents"]));
     }
 
     #[test]
