@@ -262,3 +262,38 @@ fn a_units_cell_a_printed_dash_and_a_lone_label_keep_the_amounts_beside_them() {
     assert!(!table.review.contains("inferred_section"));
     assert!(table.records[3].section_rows.is_empty());
 }
+
+#[test]
+fn a_total_below_an_exception_of_units_is_checked_on_the_printed_numbers() {
+    let mut rows = [
+        ["", "Note", "2024"],
+        ["", "(in millions, except per share amounts)", ""],
+        ["Products", "(7)", "12.5"],
+        ["Services", "8", "(2.5)"],
+        ["Total", "", "10.0"],
+        ["Earnings per share", "9", "1.25"],
+    ];
+    let shared = |rows: &[[&str; 3]]| {
+        let mut v = fixture(rows);
+        let cells = v["document"]["elements"][0]["cells"]
+            .as_array_mut()
+            .unwrap();
+        cells.remove(5);
+        cells[4]["colspan"] = json!(2);
+        for c in &mut cells[3..5] {
+            c["header"] = json!(true);
+        }
+        read(&v)
+    };
+    let table = shared(&rows);
+    for record in &table.records[2..] {
+        let columns: Vec<u32> = record.figures.iter().map(|f| f.col).collect();
+        assert_eq!(columns, [2], "the number of a note is no amount");
+    }
+    assert_eq!(table.checks[0].residuals, ["0"]);
+    assert!(!table.review.contains("mixed_units"));
+    // Without a total that adds up the unit of these rows stays open.
+    rows[4][2] = "11.0";
+    let table = shared(&rows);
+    assert!(table.review.contains("total_disagrees") && table.review.contains("mixed_units"));
+}

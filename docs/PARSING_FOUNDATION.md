@@ -452,7 +452,7 @@ The output can contain sensitive text, amounts and positions. Restrict access as
 | `ambiguous_amount` | At least one row holds signs, digits or parentheses that could not be read as one amount under one heading. The uncertain figures are left out |
 | `duplicate_header_path` | Two columns have the same heading path from different heading cells |
 | `character_count_mismatch` | The parser counted a different number of letters and digits in the file and in the result. The code stands on every table of the report |
-| `mixed_units` | The line of units names an exception, such as amounts per share. No total is checked in the table |
+| `mixed_units` | The line of units names an exception, such as amounts per share, and the unit of at least one row stays open |
 | `inferred_section` | A label alone on its row was taken for the heading of a section |
 
 **Measures beside year series.** Under a Year heading, a bold series name and an italic measure in parentheses can occupy several rows in the first column. For consecutive years, `records` can link each data row to those printed rows in `section_rows`. The table then carries `inferred_period_section` for review. Read the linked cells in order. The original cells retain any footnote.
@@ -467,9 +467,9 @@ Use `librarian records FILE.layout.json --check-bands [--expect-layout HASH]` on
 
 **Printed schedules.** Run `librarian records NAME.layout.json --check-schedules --expect-layout HASH --source ORIGINAL.pdf` in a shell. Use a PDF parsed with `--words` and the `layout_blake3` from its trusted parse receipt. Both file checks must pass. This command can also take `--check-bands`. The optional `schedule_checks` list is separate from the ordinary tables. Each page has a review list and at most one proposed reading of a ruled heading and aligned native figures. A missing candidate means the reader declined the page. A reading can end early. Check the rest of the page.
 
-**Mixed units.** A shared units line such as `(in thousands, except per share amounts)` can sit under headings with years or dates. When each field has its own printed heading immediately above that line, `records` can address figures on a previously empty row. `mixed_units` calls for checking the full column path and row label. The amounts are signed as displayed. This fallback never scales a number, supplies a missing figure, enables an arithmetic hint or carries a unit to another page.
+**Mixed units.** A shared units line such as `(in thousands, except per share amounts)` can sit under headings with years or dates. Each column whose own heading is printed immediately above that line then has its figures, signed as displayed. A column with another heading, such as the number of a note, gives no figure. Totals are checked on the printed numbers, because a list adds up in whatever unit it is printed. Amounts and amounts per share in one list are not added. The reader never scales a number and carries no such unit to another page. `mixed_units` is set when the unit of at least one row stays open: the row is not part of a total that adds up, and neither its label nor that of its section says that it is an amount per share or a rate.
 
-Recovery under a shared units exception requires at least two columns whose headings are years or dates. Only the values printed in such columns can be recovered. A column with another heading, such as a number of a note, gives no figure. The rule abstains when the row contains a second text label. A section such as `2022 (restated)` blocks carrying a prior year into that section.
+A section such as `2022 (restated)` blocks carrying a prior year into that section.
 
 **Printed rates.** For a single labeled row, a percentage in its own headed cell can appear in `figures` with `symbol` set to `%`. For example, `21.00 %` yields `21.00` and `(0.24) %` yields `-0.24`. The reader keeps the percent sign with the digits in the original cell. It never divides by 100, adds these rates into a total, proposes a swap with them or uses them as evidence for a page continuation.
 

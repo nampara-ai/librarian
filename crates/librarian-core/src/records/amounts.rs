@@ -159,17 +159,29 @@ fn one_stub(cells: &[Cell]) -> bool {
         .all(|c| !c.text.chars().any(char::is_alphabetic))
 }
 
-// Below a mixed caption only a printed period names a field of amounts. In
-// particular a Note (7) or an ID is not a negative amount, even when that
-// column has its own heading.
-fn dated(column: &Column) -> bool {
+// Below a mixed caption that several headings share, only a printed period
+// names a field of amounts. In particular a Note (7) or an ID is not a
+// negative amount, even when that column has its own heading.
+fn aside(column: &Column, columns: &[Column]) -> bool {
+    let leaf = column.header_cells.last();
     let above = column.path.iter().rev().nth(1);
-    above.is_some_and(|heading| super::roles::period(heading))
+    mixed(column)
+        && above.is_some_and(|heading| !super::roles::period(heading))
+        && columns
+            .iter()
+            .filter(|c| c.header_cells.last() == leaf)
+            .count()
+            > 1
+}
+
+fn mixed(column: &Column) -> bool {
+    column.path.last().is_some_and(|text| qualified_unit(text))
 }
 
 // A mixed-units note can identify the fields above it without assigning
 // a scale to any particular row. Restrict this to complete captions with
-// an explicit exception. It cannot justify arithmetic or inherited units.
+// an explicit exception. The printed numbers of a list still add up to its
+// total, but no unit can be inherited from the note.
 fn qualified_unit(text: &str) -> bool {
     if text.len() > 128 {
         return false;
@@ -206,7 +218,7 @@ fn qualified_unit(text: &str) -> bool {
 // A spanner exposed by a blank subheading is still a parent. A leaf must
 // have one physical parent chain across its entire width, even if different
 // parents happen to print the same text. Resolve this outside the row scan.
-fn leaf_owners(columns: &[Column], allow_mixed: bool) -> Vec<Option<[u32; 2]>> {
+fn leaf_owners(columns: &[Column]) -> Vec<Option<[u32; 2]>> {
     let mut leaves: BTreeSet<_> = columns
         .iter()
         .filter_map(|c| c.header_cells.last().copied())
@@ -231,14 +243,12 @@ fn leaf_owners(columns: &[Column], allow_mixed: bool) -> Vec<Option<[u32; 2]>> {
         // every column of this cell. A column owns the heading that covers it
         // alone; the columns under a shared one stay unowned. In particular do
         // not infer a divider across a gap or join numbers across it.
-        let mut mixed = false;
         if owner.is_none()
             && group.len() > 1
-            && group[0].path.last().is_some_and(|text| {
-                mixed = qualified_unit(text);
-                !text.trim().is_empty()
-                    && (!mixed || allow_mixed && group.iter().filter(|c| dated(c)).count() > 1)
-            })
+            && group[0]
+                .path
+                .last()
+                .is_some_and(|text| !text.trim().is_empty())
             && let Some((&bottom, above)) = path.split_last()
             && leaves.contains(&bottom)
             && let Some(&[row, _]) = above.last()
@@ -254,7 +264,6 @@ fn leaf_owners(columns: &[Column], allow_mixed: bool) -> Vec<Option<[u32; 2]>> {
             let owns = |c: &Column| {
                 over(c).filter(|h| {
                     h[1] == c.col
-                        && (!mixed || dated(c))
                         && columns
                             .get(c.col as usize + 1)
                             .is_none_or(|next| !next.header_cells.contains(h))
@@ -454,12 +463,7 @@ fn values(
 // one independently owned figure per remaining column, including its sign.
 pub(super) fn period_figures(row: &Row, columns: &[Column]) -> Option<Vec<Figure>> {
     let mut ambiguous = false;
-    let (figures, complete) = values(
-        &row.cells,
-        Some(0),
-        &leaf_owners(columns, false),
-        &mut ambiguous,
-    );
+    let (figures, complete) = values(&row.cells, Some(0), &leaf_owners(columns), &mut ambiguous);
     (complete
         && !ambiguous
         && figures.len() + 1 == columns.len()
@@ -582,12 +586,30 @@ fn after_total(parent: &Row, terms: &[Row], target: &str, columns: &[Column]) ->
     })
 }
 
+fn per_share(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    let mut words = label.split(|c: char| !c.is_alphabetic());
+    words.any(|word| word == "per") && words.any(|word| matches!(word, "share" | "unit"))
+}
+
+/// Whether the label of a row or of its section names the exception of its unit.
+fn excepted(row: &Row, rows: &[Row]) -> bool {
+    let named = |r: &Row| per_share(stub(r)) || non_additive(stub(r));
+    let section = |stamp: &u32| rows.iter().find(|r| r.row == *stamp);
+    named(row) || row.section_rows.iter().filter_map(section).any(named)
+}
+
 fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
     let block = &rows[first..=end];
     if block.len() < 3 || !block.iter().all(|r| r.complete_figures) {
         return false;
     }
     let final_row = &rows[end];
+    // Amounts and amounts per share do not add up.
+    let apart = |r: &Row| per_share(stub(r));
+    if block.iter().any(apart) && !block.iter().all(apart) {
+        return false;
+    }
     // A printed rate, including units in the shared title, or a change
     // of units in a row makes the full-width check unsafe.
     if final_row
@@ -731,13 +753,15 @@ pub(super) fn check(
     review: &mut BTreeSet<String>,
 ) -> Vec<Check> {
     let mut out = Vec::new();
-    let owners = leaf_owners(columns, false);
+    let owners = leaf_owners(columns);
+    let aside: Vec<bool> = columns.iter().map(|c| aside(c, columns)).collect();
     let mut ambiguous = false;
     for r in rows
         .iter_mut()
         .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
     {
         (r.figures, r.complete_figures) = values(&r.cells, r.label_col, &owners, &mut ambiguous);
+        r.figures.retain(|f| !aside[f.col as usize]);
         // Project a period as a candidate row name without treating a
         // time series as evidence for a cross-footing suggestion.
         if r.label_col == Some(0) && r.cells[0].text.trim().bytes().all(|b| b.is_ascii_digit()) {
@@ -747,34 +771,14 @@ pub(super) fn check(
     if ambiguous {
         review.insert("ambiguous_amount".into());
     }
-    if columns
+    // A total has the unit of its table, and so have the rows that add up to it.
+    let mut open: Vec<bool> = rows
         .iter()
-        .any(|c| c.path.last().is_some_and(|s| qualified_unit(s)))
-    {
-        let extra = leaf_owners(columns, true);
-        if extra != owners {
-            review.insert("mixed_units".into());
-            for row in rows.iter_mut().filter(|r| {
-                matches!(r.role, Kind::Data | Kind::Total)
-                    && r.figures.is_empty()
-                    && !r.complete_figures
-                    && one_stub(&r.cells)
-            }) {
-                // Never replace an existing reading or clear its veto.
-                let mut caution = false;
-                let (mut figures, _) = values(&row.cells, row.label_col, &extra, &mut caution);
-                figures.retain(|f| {
-                    f.parts.iter().all(|&col| {
-                        owners[col as usize].is_none() && extra[col as usize] == Some(f.header)
-                    })
-                });
-                row.figures = figures;
-                if caution {
-                    review.insert("ambiguous_amount".into());
-                }
-            }
-        }
-    }
+        .map(|r| {
+            let printed = |f: &Figure| mixed(&columns[f.col as usize]);
+            !excepted(r, rows) && r.figures.iter().any(printed)
+        })
+        .collect();
     let mut first = 0;
     for (i, row) in rows.iter().enumerate() {
         match row.role {
@@ -785,6 +789,8 @@ pub(super) fn check(
                 {
                     if check.residuals.iter().any(|s| s != "0") {
                         review.insert("total_disagrees".into());
+                    } else {
+                        open[first..=i].fill(false);
                     }
                     out.push(check);
                 } else {
@@ -795,6 +801,9 @@ pub(super) fn check(
         }
         first = i + 1;
     }
+    if open.contains(&true) {
+        review.insert("mixed_units".into());
+    }
     out
 }
 
@@ -803,7 +812,7 @@ pub(super) fn check(
 /// when every occupied slot completes an adjacent signed decimal and
 /// all headings over the suffix also cover the number. Never move the punctuation.
 pub(super) fn suffixes(rows: &[Row], columns: &[Column]) -> Vec<usize> {
-    let owners = leaf_owners(columns, false);
+    let owners = leaf_owners(columns);
     let mut eligible = vec![None; columns.len()];
     for row in rows {
         let label = label_end(&row.cells, row.label_col);
