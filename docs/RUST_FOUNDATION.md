@@ -824,6 +824,8 @@ In the terminal choose **Reread locally → Selective** or **Reread locally → 
 
 Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
 
+A printed price column can continue below the item grid. The native reader checks the closing rules, aligned labels, currency signs and column edges. When the evidence agrees, the item headings stay over their own columns and a separate two-column table holds the summary. Its first amount is data. A blank amount stays blank. The final open row requires two borders ending together.
+
 On native pages without layout proposals, the parser checks numeric rows against the drawn columns before using whitespace to infer a table. For a ruled heading above unruled rows, each record must fit the leaf columns. The reader stops at a full-width separator and declines ambiguous leaf headings. An enclosing frame may surround the whole table. A competing grid, an overlapping figure or an unassigned readable word can prevent the join. A repeated heading can be removed across a page break only when the heading rows form a prefix. Data between section headings stay in the reading copy.
 
 For managed engines, `engines install` stops on an unrecognized or missing archive checksum in an existing manifest. Keep that engine folder and move it aside before reinstalling the pinned version. The installer can still update recognized versions listed for upgrade.

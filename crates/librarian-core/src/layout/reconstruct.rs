@@ -738,6 +738,27 @@ fn page_elements(
             atoms.push(Node::Table(table));
         }
     }
+    // A price column may continue below the full grid. Resolve both
+    // parts before independent text fields compete for the same labels.
+    if let [grid] = grids.as_slice()
+        && !ocr_layer
+        && !ocr_read
+        && table_boxes.is_empty()
+        && figure_caption(&grid.bbox) != Some(true)
+        && let Some(pair) = super::tables::settlement::read(ctx, grid, &available)
+        && pair
+            .iter()
+            .all(|t| !figures.iter().any(|b| b.intersection_area(&t.bbox) > 0.))
+    {
+        for table in pair {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
     // An inferred field can run across two independent ruled tables
     // with a note between them. Neither grid owns the other's words.
     if learned && grids.len() <= 128 && fields.len() <= 64 {
