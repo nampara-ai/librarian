@@ -210,6 +210,25 @@ fn marks(span: &Span) -> Marks {
     [span.bold, span.italic, line.0, line.1, line.2]
 }
 
+/// Whether Markdown takes the signs around a piece for marks. It wants a blank or
+/// a sign outside of marks that touch a sign, and a printed asterisk or tilde
+/// inside them can be taken for the end.
+fn recognized_marks(piece: &str, core: &str, before: Option<char>, after: Option<char>) -> bool {
+    let signs = ['*', '~'];
+    let (opens, closes) = (piece.starts_with(signs), piece.ends_with(signs));
+    let letter = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace() && !sign(c));
+    let inner = piece.trim_matches(signs);
+    let outside = |edge: Option<char>, next: Option<char>| !edge.is_some_and(sign) || !letter(next);
+    !(opens || closes)
+        || !core.contains(signs)
+            && (!opens || outside(inner.chars().next(), before))
+            && (!closes || outside(inner.chars().next_back(), after))
+}
+
+fn sign(c: char) -> bool {
+    !c.is_alphanumeric() && !c.is_whitespace()
+}
+
 /// The span with those of its marks that are chosen.
 fn with_marks(span: &Span, chosen: impl Fn(usize) -> bool) -> Span {
     let own = marks(span);
@@ -388,9 +407,15 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         marked(&outer, inner, setting, setting.html() || html, false)
                     };
                     let piece = whole(false);
-                    let clash = piece.starts_with(['*', '~', '`'])
-                        && piece.chars().next() == out.chars().last();
-                    if clash { whole(true) } else { piece }
+                    let before = out.chars().last();
+                    let after = text[start + lead + core.len()..].chars().next();
+                    let clash =
+                        piece.starts_with(['*', '~', '`']) && piece.chars().next() == before;
+                    if clash || !recognized_marks(&piece, core, before, after) {
+                        whole(true)
+                    } else {
+                        piece
+                    }
                 }
             };
             out.push_str(&piece);
@@ -1292,6 +1317,22 @@ mod tests {
             dressed("one two three", &parts, 0, Setting::Html),
             "<i>one <b>two</b> three</i>"
         );
+    }
+
+    #[test]
+    fn marks_that_markdown_would_not_recognize_become_tags() {
+        let bold = |text: &str, end: u32| {
+            let span = Span {
+                end,
+                bold: true,
+                ..Span::default()
+            };
+            dressed(text, &[span], 0, Setting::Prose)
+        };
+        assert_eq!(bold("費用：每位", 9), "<b>費用：</b>每位");
+        assert_eq!(bold("Fee: 5 EUR", 4), "**Fee:** 5 EUR");
+        assert_eq!(bold("Fees 5 EUR", 3), "**Fee**s 5 EUR");
+        assert_eq!(bold("* A note", 8), "<b>* A note</b>");
     }
 
     #[test]
