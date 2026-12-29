@@ -37,6 +37,7 @@ mod supplementary;
 pub(crate) mod symbols;
 mod thai;
 mod transcript;
+mod twice;
 mod type1;
 pub(crate) use decoding::Alphabets;
 pub(crate) use frames::tiff_frames;
@@ -796,6 +797,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         notation::separate(&mut input);
+        twice::separate(&mut input);
         let legacy = pass == RasterPass::Legacy;
         let mut margins = if legacy {
             fluency::margins(&input)

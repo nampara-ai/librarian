@@ -115,6 +115,8 @@ pub enum Exclusion {
     Doubtful,
     /// A sign of musical notation.
     Notation,
+    /// The lower one of two copies of a word in one place.
+    Repeated,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
