@@ -87,9 +87,13 @@ pub fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
     )
 }
 
+/// Where the text recognizer is, for the check of restored fonts.
+static ENGINES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 /// Bind PDFium: an explicit library path, the managed engine folder, or the
 /// engines folder bundled beside the executable.
 pub fn pdfium(library_root: &Path, explicit: Option<&Path>) -> Result<Pdfium> {
+    let _ = ENGINES.set(library_root.join("engines"));
     let path: PathBuf = match explicit {
         Some(path) => path.to_owned(),
         None => pdfium_engine(library_root)?,
@@ -2282,6 +2286,7 @@ fn mine_with(
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut cipher = cipher::Cipher::default();
+    let mut proofreader = crate::ocr::Proofreader::at(ENGINES.get());
     let mut restored: HashMap<u32, cipher::Mend> = HashMap::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
@@ -2332,12 +2337,13 @@ fn mine_with(
         };
         let chars = text.chars();
         if !studio {
-            cipher.survey(&chars, |spot| {
+            let ink = |spot: cipher::Spot| {
                 let [left, low, right, high] = spot.area;
                 let area = to_rect(PdfRect::new_from_values(low, left, high, right));
                 let turns = display.rotation + spot.turns;
                 pictures::cells(&page, (width, height), area, cipher::SIDE, turns)
-            });
+            };
+            cipher.survey(&chars, ink, |lines| proofreader.read(lines));
         }
         let mut current: Option<Pending> = None;
         // The gaps between letters without a blank, with the line of each.

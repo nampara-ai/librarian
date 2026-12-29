@@ -1,11 +1,18 @@
 //! Fonts whose text layer does not say what is drawn. Every glyph is known by
 //! its exact extent, which finds it again in the font program of the file. A
 //! font that contradicts the text layer is read by its own names and tables.
+//! A font without names is read by the shapes of its glyphs, and what they say
+//! is printed only where a second reading bears it out.
 mod cambria;
+mod decode;
+mod letters;
 mod order;
 pub(super) mod program;
+mod proof;
+mod shape;
 mod signs;
 mod sketch;
+mod twins;
 mod witness;
 mod wording;
 
@@ -14,13 +21,21 @@ pub use sketch::SIDE;
 use super::decoding::lost;
 use super::supplementary;
 use super::symbols::Set;
+use decode::Sign;
+use image::RgbImage;
 use librarian_core::{
     layout::{Restoration, Restored},
     lexicon::recognized,
 };
 use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, PdfPageTextChars, ToPdfFontToken};
 use program::{Cage, Program, akin, mend, sketches};
-use std::{collections::HashMap, rc::Rc};
+use shape::NET;
+use sketch::Sketch;
+use std::{
+    collections::{BTreeSet, HashMap},
+    rc::Rc,
+};
+use twins::{round, tall};
 use unicode_normalization::UnicodeNormalization;
 use witness::Vouch;
 
@@ -48,6 +63,7 @@ impl Spot {
 }
 
 const MEMORY: usize = 6000;
+const REPEATED: f32 = 0.97;
 const PROVEN: usize = 5;
 /// PDFium's mark for a hyphen at the end of a line.
 const HYPHEN: char = '\u{2}';
@@ -57,6 +73,19 @@ const LARGEST: usize = 4 << 20;
 /// On so many pages the ink of a glyph is examined, in so many places on each.
 const TRIES: u8 = 3;
 const SPOTS: usize = 8;
+/// The likelihood, as a logarithm, below which a shape speaks against a character.
+const AGAINST: f32 = -3.9;
+const PLAIN: f32 = -0.36;
+const SAMPLE: usize = 16;
+const FEWEST: usize = 5;
+/// So many of the most frequent glyphs decide on a font.
+const MOST: usize = 256;
+const CERTAIN: f32 = 0.8;
+/// A glyph read with less certainty stays unread.
+const SURE: f32 = 0.9;
+const DEAREST: f32 = 6.0;
+/// Stands for a character that is not drawn.
+const BLANK: u32 = u32::MAX - 1;
 /// Printed for a glyph that the font does not tell from another one.
 const UNREAD: &str = "\u{fffd}";
 
@@ -117,8 +146,15 @@ struct Typeface {
     /// Whether a character of the file that could be right is contradicted.
     mistaken: bool,
     fresh: bool,
-    /// Its names cannot be right, whatever they say against the text layer.
     healthy: bool,
+    /// What the shapes say, by sighting.
+    solved: Vec<Option<(Box<str>, f32)>>,
+    /// The number of glyphs when the shapes were last asked, without a verdict.
+    weighed: usize,
+    /// What the reader of shapes made of each glyph.
+    looks: HashMap<u16, Option<Vec<f32>>>,
+    /// Whether the recognizer saw this character in the glyph.
+    borne: HashMap<(u16, char), bool>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -127,6 +163,8 @@ enum Trust {
     Exceptions,
     /// The text layer is wrong throughout.
     Whole,
+    /// The text layer is wrong and the font has no names.
+    Shapes,
     /// Neither the text layer nor the font says what is drawn.
     Nothing,
 }
@@ -134,6 +172,7 @@ enum Trust {
 /// The character that is drawn, where the text layer has another one.
 pub struct Better<'a> {
     pub text: &'a str,
+    pub by: Restoration,
     pub certainty: f32,
 }
 
@@ -142,6 +181,7 @@ impl From<Better<'_>> for Mend {
         Self {
             characters: 1,
             certainty: better.certainty,
+            shaped: better.by == Restoration::Shapes,
         }
     }
 }
@@ -152,12 +192,14 @@ pub struct Mend {
     characters: u32,
     /// The sum over the characters.
     certainty: f32,
+    shaped: bool,
 }
 
 impl std::ops::AddAssign for Mend {
     fn add_assign(&mut self, other: Self) {
         self.characters += other.characters;
         self.certainty += other.certainty;
+        self.shaped |= other.shaped;
     }
 }
 
@@ -168,7 +210,11 @@ impl Mend {
 
     pub fn report(self) -> Restored {
         Restored {
-            by: Restoration::Names,
+            by: if self.shaped {
+                Restoration::Shapes
+            } else {
+                Restoration::Names
+            },
             certainty: self.certainty / self.characters.max(1) as f32,
             characters: self.characters,
         }
@@ -267,6 +313,36 @@ fn coded(claim: char, text: &str) -> bool {
 
 fn astray(claim: char) -> bool {
     lost(claim) || (claim.is_control() && claim != HYPHEN)
+}
+
+/// How well a shape agrees with a character, whichever the case of the letter.
+fn favour(likely: &[f32], claim: char) -> Option<f32> {
+    let claim = if claim == HYPHEN { '-' } else { claim };
+    let other = if claim.is_lowercase() {
+        claim.to_uppercase().next()
+    } else {
+        claim.to_lowercase().next()
+    };
+    [Some(claim), other]
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let c = program::plain(c);
+            NET.classes.iter().position(|class| *class == c)
+        })
+        .map(|class| likely[class])
+        .reduce(f32::max)
+}
+
+/// The best character of a shape, if it is clearly one.
+fn clear(likely: &[f32]) -> Option<char> {
+    let class = likely.iter().position(|v| *v > PLAIN)?;
+    NET.classes.get(class).copied()
+}
+
+/// Whether two outlines are the same drawing, as when a font holds a digit twice.
+fn repeated(outlines: &[Vec<f32>], one: usize, other: usize) -> bool {
+    sketch::likeness(&outlines[one], &outlines[other]) > REPEATED
 }
 
 impl Typeface {
@@ -376,26 +452,43 @@ impl Typeface {
         if let Some(text) = self.sightings.get(id as usize).and_then(|seen| seen.told) {
             return Some(Better {
                 text,
+                by: Restoration::Names,
                 certainty: 1.0,
             });
         }
         let trust = self.trusted?;
+        if trust == Trust::Shapes {
+            let (text, certainty) = if id == BLANK {
+                (" ", 1.0)
+            } else {
+                let (text, certainty) = self.solved.get(id as usize)?.as_ref()?;
+                (&**text, *certainty)
+            };
+            return Some(Better {
+                text,
+                by: Restoration::Shapes,
+                certainty,
+            });
+        }
         if trust == Trust::Nothing {
             return Some(Better {
                 text: UNREAD,
+                by: Restoration::Names,
                 certainty: 0.0,
             });
         }
-        let seen = &self.sightings[id as usize];
+        let seen = self.sightings.get(id as usize)?;
         if seen.several {
             let shown = self.apart.get(&index);
             return Some(shown.map_or(
                 Better {
                     text: UNREAD,
+                    by: Restoration::Names,
                     certainty: 0.0,
                 },
                 |text| Better {
                     text,
+                    by: Restoration::Names,
                     certainty: 1.0,
                 },
             ));
@@ -410,12 +503,20 @@ impl Typeface {
             }
             _ => return None,
         };
-        Some(Better { text, certainty })
+        Some(Better {
+            text,
+            by: Restoration::Names,
+            certainty,
+        })
     }
 
     /// Decide on what the text layer and the font program make of the same passage.
-    fn judge(&mut self, ink: Ink<'_>, others: &[Typeface]) {
+    fn judge(&mut self, ink: Ink<'_>, reader: proof::Reader<'_>, others: &[Typeface]) {
         if !std::mem::take(&mut self.fresh) || self.healthy {
+            return;
+        }
+        if self.trusted == Some(Trust::Shapes) {
+            self.solve(ink, reader, others);
             return;
         }
         if self.known() {
@@ -437,10 +538,17 @@ impl Typeface {
         if self.numbered() && self.nameless() {
             self.count();
         }
-        if self.trusted.is_some() {
-            if self.trusted != Some(Trust::Nothing) {
-                self.confirm(ink, others);
+        if self.trusted == Some(Trust::Nothing) {
+            // The shapes of the glyphs may still tell.
+            self.trusted = None;
+            self.solve(ink, reader, others);
+            if self.trusted.is_none() && !self.healthy {
+                self.trusted = Some(Trust::Nothing);
             }
+            return;
+        }
+        if self.trusted.is_some() {
+            self.confirm(ink, others);
             return;
         }
         let count = |wanted: fn(&Finding) -> bool| {
@@ -450,6 +558,7 @@ impl Typeface {
         let sound = count(|f| *f == Finding::Sound);
         let refuted = count(|f| matches!(f, Finding::Refuted(_) | Finding::Torn(true)));
         let wrong = refuted + count(|f| matches!(f, Finding::Doubted(_)));
+        let silent = self.sightings.len() - sound - wrong;
         // Codes for letters are no evidence against the names.
         let coded = self.sightings.iter().filter(|seen| match &seen.finding {
             Finding::Refuted(text) => coded(seen.claim, text),
@@ -470,6 +579,9 @@ impl Typeface {
             });
         } else if wrong > 0 && wrong >= 2 * sound && self.improved() {
             self.trusted = Some(Trust::Whole);
+        } else if silent > sound + wrong {
+            self.solve(ink, reader, others);
+            return;
         }
         self.confirm(ink, others);
     }
@@ -590,9 +702,9 @@ impl Typeface {
         total > 0 && (numbered || signs * 10 >= total * 9) && spelled * 10 >= total * 9
     }
 
-    /// The glyph that the ink shows, among those of the same extent. Glyphs of one
-    /// name need not be told apart.
-    fn settle(&mut self, id: usize, ink: Ink<'_>, names: &[Option<String>]) -> Option<u16> {
+    /// The glyph that the ink shows, among those of the same extent. Glyphs of one name,
+    /// or without names of one drawing, need not be told apart.
+    fn settle(&mut self, id: usize, ink: Ink<'_>, names: Option<&[Option<String>]>) -> Option<u16> {
         let seen = &mut self.sightings[id];
         // They stay for the second opinion, which looks at the same places.
         let spots = seen.spots.clone();
@@ -603,7 +715,9 @@ impl Typeface {
             let outlines: Vec<Vec<f32>> = outlines
                 .map(|sketch| Some(sketch?.raster(area)))
                 .collect::<Option<_>>()?;
-            let same = |a: usize, b: usize| names[a] == names[b];
+            let same = |a: usize, b: usize| {
+                names.map_or_else(|| repeated(&outlines, a, b), |names| names[a] == names[b])
+            };
             if (1..outlines.len()).all(|other| same(0, other)) {
                 return Some(seen.places[0]);
             }
@@ -617,7 +731,8 @@ impl Typeface {
                     continue;
                 };
                 let first = (0..best).find(|other| same(best, *other)).unwrap_or(best);
-                if let (true, Some(text)) = (seen.several, &names[first]) {
+                let name = names.and_then(|names| names[first].as_ref());
+                if let (true, Some(text)) = (seen.several, name) {
                     self.apart.insert(spot.index, text.clone());
                 }
                 if !seen.shown.contains(&seen.places[first]) {
@@ -648,7 +763,7 @@ impl Typeface {
             let names = self.names(&seen.places);
             let places = seen.places.clone();
             self.sightings[id].several = astray(seen.claim) && names.iter().any(|n| *n != names[0]);
-            let place = self.settle(id, ink, &names);
+            let place = self.settle(id, ink, Some(&names));
             let at = place.and_then(|place| places.iter().position(|p| *p == place));
             let text = at.and_then(|at| names[at].clone());
             let named = names.iter().all(Option::is_some);
@@ -662,11 +777,303 @@ impl Typeface {
             };
         }
     }
+
+    /// Glyphs of the same extent are told apart by the order of their codes.
+    fn placed(&self) -> Vec<Vec<u16>> {
+        let mut groups: HashMap<&[u16], BTreeSet<char>> = HashMap::new();
+        let mut shifts: HashMap<i64, usize> = HashMap::new();
+        for seen in &self.sightings {
+            match seen.places.as_slice() {
+                [] => {}
+                [place] => {
+                    let shift = i64::from(u32::from(seen.claim)) - i64::from(*place);
+                    *shifts.entry(shift).or_default() += 1;
+                }
+                places => {
+                    groups.entry(places).or_default().insert(seen.claim);
+                }
+            }
+        }
+        let shift = shifts
+            .iter()
+            .max_by_key(|(shift, count)| (**count, **shift));
+        let shift = shift.map_or(0, |(shift, _)| *shift);
+        let sightings = self.sightings.iter().map(|seen| {
+            let Some(claims) = groups.get(seen.places.as_slice()) else {
+                return seen.places.clone();
+            };
+            let mut places = seen.places.clone();
+            places.sort_unstable();
+            if claims.len() == places.len() {
+                let rank = claims.iter().position(|claim| *claim == seen.claim);
+                return vec![places[rank.unwrap_or(0)]];
+            }
+            let due = i64::from(u32::from(seen.claim)) - shift;
+            match places.iter().find(|place| i64::from(**place) == due) {
+                Some(place) => vec![*place],
+                None => places,
+            }
+        });
+        sightings.collect()
+    }
+
+    /// The likelihood of each character for each glyph.
+    fn look(&mut self, ids: &[usize], places: &[Vec<u16>]) -> Vec<Option<Vec<f32>>> {
+        let new = ids.iter().flat_map(|id| &places[*id]).copied();
+        let new: BTreeSet<u16> = new.filter(|p| !self.looks.contains_key(p)).collect();
+        let new: Vec<u16> = new.into_iter().collect();
+        let drawn = sketches(&self.data, &new).into_iter();
+        let read = drawn.map(|sketch| sketch.and_then(|sketch| NET.read(&sketch)));
+        self.looks.extend(new.into_iter().zip(read));
+        let each = ids.iter().map(|id| {
+            let likely = places[*id].iter().filter_map(|p| self.looks[p].clone());
+            likely.reduce(|a, b| a.iter().zip(b).map(|(a, b)| a.max(b)).collect())
+        });
+        each.collect()
+    }
+
+    fn supported(&self, id: usize, likely: &[f32]) -> Option<bool> {
+        let claim = self.sightings[id].claim;
+        let favour = favour(likely, claim).filter(|_| !astray(claim))?;
+        Some(favour > AGAINST)
+    }
+
+    /// How many glyphs look like their character, how many do not, and how
+    /// many have none.
+    fn agreement(&self, ids: &[usize], likely: &[Option<Vec<f32>>]) -> (usize, usize, usize) {
+        let (mut with, mut against, mut missing) = (0, 0, 0);
+        for (id, likely) in ids.iter().zip(likely) {
+            let Some(likely) = likely else { continue };
+            match self.supported(*id, likely) {
+                Some(true) => with += 1,
+                _ if clear(likely).is_none() => {}
+                Some(false) => against += 1,
+                None => missing += usize::from(astray(self.sightings[*id].claim)),
+            }
+        }
+        (with, against, missing)
+    }
+
+    /// Read the font by its shapes, when they speak against the text layer.
+    fn solve(&mut self, ink: Ink<'_>, reader: proof::Reader<'_>, others: &[Typeface]) {
+        if self.trusted.is_none() && 4 * self.sightings.len() < 5 * self.weighed {
+            return;
+        }
+        self.weighed = self.sightings.len();
+        let mut uses = vec![0_u32; self.sightings.len()];
+        for id in self.heard.iter().filter(|id| **id != GAP) {
+            uses[*id as usize] += 1;
+        }
+        let mut places = self.placed();
+        let mut ranked: Vec<usize> = (0..uses.len())
+            .filter(|id| uses[*id] > 0 && !places[*id].is_empty())
+            .collect();
+        ranked.sort_by_key(|id| std::cmp::Reverse(uses[*id]));
+        if self.trusted.is_none() {
+            let first = &ranked[..ranked.len().min(SAMPLE)];
+            let likely = self.look(first, &places);
+            let (with, against, missing) = self.agreement(first, &likely);
+            let odd = ranked.iter().any(|id| astray(self.sightings[*id].claim));
+            if against + missing == 0 && with >= SAMPLE / 2 && !odd {
+                self.healthy = true;
+                self.data = Vec::new();
+                self.looks = HashMap::new();
+                return;
+            }
+        }
+        let most = &ranked[..ranked.len().min(MOST)];
+        let likely = self.look(most, &places);
+        let (with, against, missing) = self.agreement(most, &likely);
+        // The text layer is wrong throughout, or it has lost some characters of
+        // a font that is otherwise read as it is written.
+        let whole = against >= FEWEST && against + missing >= with;
+        let patch = !whole && missing > 0 && with >= 2 * PROVEN;
+        if !(patch || whole) && self.trusted.is_none() {
+            return;
+        }
+        let mut likely = self.look(&ranked, &places);
+        let mut torn = vec![false; self.sightings.len()];
+        for (id, likely) in ranked.iter().zip(&mut likely) {
+            if self.sightings[*id].places.len() < 2 {
+                continue;
+            }
+            if let Some(place) = self.settle(*id, ink, None) {
+                places[*id] = vec![place];
+                *likely = self.look(&[*id], &places).remove(0);
+            } else {
+                torn[*id] = true;
+            }
+        }
+        let mut order: Vec<usize> = (0..ranked.len()).filter(|i| likely[*i].is_some()).collect();
+        order.sort_by_key(|i| (places[ranked[*i]][0], self.sightings[ranked[*i]].claim));
+        let signs: Vec<Sign> = order
+            .iter()
+            .map(|i| Sign {
+                likely: likely[*i].clone().unwrap(),
+                known: Some(self.sightings[ranked[*i]].claim).filter(|claim| {
+                    let likely = likely[*i].as_ref().unwrap();
+                    let against = self.supported(ranked[*i], likely) == Some(false);
+                    patch && !astray(*claim) && !(against && clear(likely).is_some())
+                }),
+            })
+            .collect();
+        let index: HashMap<u32, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(at, i)| (ranked[*i] as u32, at))
+            .collect();
+        let mut words: HashMap<Vec<usize>, u32> = HashMap::new();
+        for word in self.heard.split(|id| *id == GAP) {
+            let word: Vec<usize> = word
+                .iter()
+                .filter_map(|id| index.get(id).copied())
+                .collect();
+            if !word.is_empty() {
+                *words.entry(word).or_default() += 1;
+            }
+        }
+        let mut words: Vec<(Vec<usize>, u32)> = words.into_iter().collect();
+        words.sort();
+        let Some(reading) = decode::decode(&signs, &words) else {
+            return;
+        };
+        let weight = |at: usize| uses[ranked[order[at]]] as f32;
+        let total: f32 = (0..signs.len()).map(weight).sum();
+        let sure: f32 = reading
+            .signs
+            .iter()
+            .enumerate()
+            .map(|(at, s)| s.1 * weight(at))
+            .sum();
+        if sure < CERTAIN * total || reading.cost > DEAREST {
+            return;
+        }
+        // Zero and the letter O look alike, and so do one and two letters.
+        // The signs beside them and their width tell them apart.
+        let mut beside = vec![(0_u32, 0_u32); signs.len()];
+        let read = |at: usize| reading.signs[at].0;
+        for (word, count) in &words {
+            for pair in word.windows(2).filter(|pair| pair[0] != pair[1]) {
+                for (at, other) in [(pair[0], read(pair[1])), (pair[1], read(pair[0]))] {
+                    if other.is_ascii_digit() {
+                        beside[at].0 += count;
+                    } else if other.is_alphabetic() && !tall(other) && !round(other) {
+                        beside[at].1 += count;
+                    }
+                }
+            }
+        }
+        let owned = |digit: char| reading.signs.iter().any(|(c, _)| *c == digit);
+        let place = |at: usize| places[ranked[order[at]]][0];
+        let drawn: Vec<u16> = (0..signs.len()).map(place).collect();
+        let drawn = sketches(&self.data, &drawn).into_iter().enumerate();
+        let twins: Vec<twins::Sign> = drawn
+            .map(|(at, sketch)| twins::Sign {
+                read: read(at),
+                sure: reading.signs[at].1 >= SURE,
+                clear: clear(&signs[at].likely) == Some(read(at)),
+                advance: sketch.map_or(0.0, |sketch| sketch.advance),
+                digits: beside[at].0,
+                letters: beside[at].1,
+            })
+            .collect();
+        let figure = twins::figure(&twins);
+        let said: Vec<Option<(char, f32)>> = (0..signs.len())
+            .map(|at| {
+                let (c, certainty) = reading.signs[at];
+                if signs[at].known.is_some() {
+                    return Some((c, certainty));
+                }
+                let told = match tall(c) || round(c) {
+                    true => twins::told(twins[at], figure)?,
+                    false => c,
+                };
+                let twice = told != c && owned(told);
+                let certainty = match told.is_ascii_digit() {
+                    true => reading.alike[at],
+                    false => certainty,
+                };
+                let sure = certainty >= SURE && !torn[ranked[order[at]]] && !twice;
+                sure.then_some((told, certainty))
+            })
+            .collect();
+        let mut asked: Vec<(u16, char)> = (0..signs.len())
+            .filter(|at| signs[*at].known.is_none())
+            .filter_map(|at| Some((place(at), said[at]?.0)))
+            .filter(|pair| !self.borne.contains_key(pair))
+            .collect();
+        asked.sort_unstable();
+        asked.dedup();
+        let drawn: Vec<u16> = asked.iter().map(|(place, _)| *place).collect();
+        let drawn = sketches(&self.data, &drawn);
+        let glyphs: Vec<(char, &Sketch)> = asked
+            .iter()
+            .zip(&drawn)
+            .filter_map(|((_, c), sketch)| Some((*c, sketch.as_ref()?)))
+            .collect();
+        if glyphs.len() == asked.len() && !asked.is_empty() {
+            // Without a recognizer nothing confirms a digit.
+            let borne = proof::confirmed(&glyphs, reader).unwrap_or_else(|| {
+                let letters = glyphs.iter().map(|(c, _)| !c.is_ascii_digit());
+                letters.collect()
+            });
+            let (mut fit, mut odd) = (0, 0);
+            for ((pair, (c, sketch)), borne) in asked.into_iter().zip(&glyphs).zip(borne) {
+                let Some(cage) = sketch.cage() else {
+                    continue;
+                };
+                // A sound font of the document has this drawing for another character.
+                let cells = sketch.raster(sketch::grown(cage));
+                if witness::borne(others, cage, &cells, *c) == Some(false) {
+                    self.trusted = None;
+                    self.healthy = true;
+                    return;
+                }
+                let formed = witness::formed(*c, sketch.form(cage));
+                fit += usize::from(formed == Some(true));
+                odd += usize::from(formed == Some(false));
+                self.borne.insert(pair, borne && formed != Some(false));
+            }
+            if odd > fit {
+                return;
+            }
+        }
+        let firm: Vec<bool> = (0..signs.len())
+            .map(|at| {
+                let borne = said[at].and_then(|(c, _)| self.borne.get(&(place(at), c)));
+                borne.copied().unwrap_or(false)
+            })
+            .collect();
+        // In a font that is wrong throughout, a glyph without an outline stays unread.
+        let unread = whole.then(|| (UNREAD.into(), 0.0));
+        self.solved = vec![unread; self.sightings.len()];
+        for (at, i) in order.iter().enumerate() {
+            let id = ranked[*i];
+            let claim = self.sightings[id].claim;
+            self.solved[id] = None;
+            if signs[at].known.is_some() {
+                continue;
+            }
+            let Some((c, certainty)) = said[at].filter(|_| firm[at]) else {
+                self.solved[id] = Some((UNREAD.into(), 0.0));
+                continue;
+            };
+            if claim != c && !(claim == HYPHEN && akin('-', &c.to_string())) {
+                self.solved[id] = Some((c.to_string().into(), certainty));
+            }
+        }
+        self.trusted = Some(Trust::Shapes);
+    }
 }
 
 impl Cipher {
     /// Look at all characters of a page and weigh what the fonts say about them.
-    pub fn survey(&mut self, chars: &PdfPageTextChars<'_>, ink: impl Fn(Spot) -> Option<Vec<f32>>) {
+    pub fn survey(
+        &mut self,
+        chars: &PdfPageTextChars<'_>,
+        ink: impl Fn(Spot) -> Option<Vec<f32>>,
+        mut reader: impl FnMut(&[RgbImage]) -> Option<Vec<Vec<char>>>,
+    ) {
         // Fonts are known by their handle only as long as a page holds them.
         self.here.clear();
         self.page.clear();
@@ -718,7 +1125,7 @@ impl Cipher {
         for at in 0..self.faces.len() {
             let mut face = std::mem::take(&mut self.faces[at]);
             face.apart.clear();
-            face.judge(&ink, &self.faces);
+            face.judge(&ink, &mut reader, &self.faces);
             face.sightings.iter_mut().for_each(|s| s.spots.clear());
             self.faces[at] = face;
         }
@@ -902,7 +1309,7 @@ impl Cipher {
         let cage = measured(character)?;
         if !inked(cage) {
             self.pause();
-            return None;
+            return (!claim.is_whitespace()).then_some((at, BLANK));
         }
         let face = &mut self.faces[at];
         let key = Key {
@@ -935,7 +1342,7 @@ impl Cipher {
                 id
             }
         };
-        if face.heard.len() < MEMORY {
+        if !face.healthy && face.heard.len() < MEMORY {
             face.heard.push(id);
             self.last = Some(at);
         }

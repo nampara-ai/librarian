@@ -89,7 +89,7 @@ fn interchangeable(one: char, other: char) -> bool {
 }
 
 /// Whether the sound fonts of the document give a drawing to this character.
-fn borne(others: &[Typeface], cage: Cage, cells: &[f32], c: char) -> Option<bool> {
+pub(super) fn borne(others: &[Typeface], cage: Cage, cells: &[f32], c: char) -> Option<bool> {
     let sound = others.iter().filter(|other| other.agreed());
     let mut known = sound
         .filter_map(|other| other.calls(cage, cells))

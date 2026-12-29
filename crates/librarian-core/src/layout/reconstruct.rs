@@ -1505,7 +1505,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             font.is_some_and(|f| f.restored.is_some())
         })
         .collect();
-    if !restored.is_empty() {
+    let shaped = restored
+        .iter()
+        .filter_map(|w| ctx.fonts[w.font as usize].restored);
+    let shaped = shaped.filter(|r| r.by == Restoration::Shapes);
+    if let Some(least) = shaped.map(|r| r.certainty).reduce(f32::min) {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "the text layer gives wrong characters for a font; they were restored from the shapes of its letters with a certainty of {:.0} percent",
+            100.0 * least
+        ));
+    } else if !restored.is_empty() {
         reasons.push("the text layer gives wrong characters for a font; they were restored from the glyph names of the font".to_owned());
     }
     let unread = |w: &&&Word| w.text.contains(char::REPLACEMENT_CHARACTER);

@@ -69,6 +69,8 @@ pub struct Font {
 pub enum Restoration {
     /// The glyph names and the character table inside the font.
     Names,
+    /// The shapes of the letters, the letter pairs of the language and the order of the glyphs.
+    Shapes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]

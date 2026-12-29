@@ -42,12 +42,20 @@ impl<'a> Outlines<'a> {
         }
     }
 
-    /// Whether the outline was drawn to its end.
-    pub fn draw(&self, place: u16, pen: &mut dyn OutlineBuilder) -> bool {
-        match self {
-            Self::Table(face) => face.outline_glyph(GlyphId(place), pen).is_some(),
-            Self::Compact(font) => font.outline(GlyphId(place), pen).is_ok(),
-            Self::First(font) => font.outline(usize::from(place), pen),
-        }
+    /// The distance to the next glyph, when the outline was drawn to its end.
+    pub fn draw(&self, place: u16, pen: &mut dyn OutlineBuilder) -> Option<f32> {
+        let id = GlyphId(place);
+        let advance = match self {
+            Self::Table(face) => {
+                face.outline_glyph(id, pen)?;
+                face.glyph_hor_advance(id)
+            }
+            Self::Compact(font) => {
+                font.outline(id, pen).ok()?;
+                font.glyph_width(id)
+            }
+            Self::First(font) => return font.outline(usize::from(place), pen),
+        };
+        Some(f32::from(advance.unwrap_or_default()))
     }
 }

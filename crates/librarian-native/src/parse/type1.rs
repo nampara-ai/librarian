@@ -190,10 +190,11 @@ impl Type1 {
     }
 
     /// Whether the outline of a glyph was drawn to its end.
-    pub fn outline(&self, place: usize, builder: &mut dyn OutlineBuilder) -> bool {
+    /// The distance to the next glyph, when the outline was drawn to its end.
+    pub fn outline(&self, place: usize, builder: &mut dyn OutlineBuilder) -> Option<f32> {
         let mut pen = Pen::new(self, builder);
-        let code = self.glyphs.get(place);
-        code.and_then(|(_, code)| pen.run(code, 0)).is_some()
+        pen.run(&self.glyphs.get(place)?.1, 0)?;
+        Some(pen.advance.unwrap_or_default())
     }
 }
 
@@ -216,6 +217,7 @@ struct Pen<'a, 'b> {
     at: (f32, f32),
     /// Where the glyph begins on its line.
     side: f32,
+    advance: Option<f32>,
     stack: Vec<f32>,
     /// What the interpreter of the page gives back to a glyph.
     given: Vec<f32>,
@@ -231,6 +233,7 @@ impl<'a, 'b> Pen<'a, 'b> {
             builder,
             at: (0.0, 0.0),
             side: 0.0,
+            advance: None,
             stack: Vec::new(),
             given: Vec::new(),
             flex: None,
@@ -338,8 +341,8 @@ impl<'a, 'b> Pen<'a, 'b> {
                 }
                 (11, _) => return Some(false),
                 (13, _) => {
-                    let [side, _] = self.taken()?;
-                    self.begin(side, 0.0);
+                    let [side, advance] = self.taken()?;
+                    self.begin(side, 0.0, advance);
                 }
                 (14, _) => {
                     self.close();
@@ -366,8 +369,8 @@ impl<'a, 'b> Pen<'a, 'b> {
                     return self.join(parts, depth);
                 }
                 (12, 7) => {
-                    let [side, base, _, _] = self.taken()?;
-                    self.begin(side, base);
+                    let [side, base, advance, _] = self.taken()?;
+                    self.begin(side, base, advance);
                 }
                 (12, 12) => {
                     let (below, above) = (self.stack.pop()?, self.stack.pop()?);
@@ -383,10 +386,11 @@ impl<'a, 'b> Pen<'a, 'b> {
         Some(false)
     }
 
-    fn begin(&mut self, side: f32, base: f32) {
+    fn begin(&mut self, side: f32, base: f32, advance: f32) {
         // A part of a joined letter keeps the place that was given to it.
         self.at = (self.at.0 + side, self.at.1 + base);
         self.side = side;
+        self.advance.get_or_insert(advance);
     }
 
     /// A letter and its accent. Both are named by the standard encoding.
@@ -555,7 +559,7 @@ mod tests {
         let font = Type1::parse(&data).unwrap();
         let drawn = |place: usize| {
             let mut points = Points::default();
-            assert!(font.outline(place, &mut points));
+            assert!(font.outline(place, &mut points).is_some());
             (font.name(place).unwrap().to_owned(), points.0)
         };
         assert_eq!((font.em, font.len()), (500.0, 4));

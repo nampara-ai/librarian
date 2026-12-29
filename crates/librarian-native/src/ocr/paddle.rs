@@ -599,6 +599,51 @@ fn listen<T>(
     Ok(hear(values, classes, width as f32 / steps as f32))
 }
 
+/// Reads prepared lines without a page. The model is loaded for the first line.
+pub(crate) struct Proofreader {
+    engines: Option<PathBuf>,
+    reader: Option<Recognizer>,
+}
+
+impl Proofreader {
+    pub fn at(engines: Option<&PathBuf>) -> Self {
+        Self {
+            engines: engines.cloned(),
+            reader: None,
+        }
+    }
+
+    /// The letters of each line, or nothing when the recognizer cannot be used.
+    pub fn read(&mut self, lines: &[RgbImage]) -> Option<Vec<Vec<char>>> {
+        if let Some(engines) = self.engines.take() {
+            let installed = crate::assets::missing(&engines, &["rec", "onnxruntime"]).is_empty();
+            let open = || {
+                let environment = crate::inference::environment(&engines)?;
+                Recognizer::open(&environment, &engines, "rec", 1)
+            };
+            self.reader = installed.then(open).and_then(Result::ok);
+        }
+        let Recognizer {
+            sessions, letters, ..
+        } = self.reader.as_mut()?;
+        let session = sessions.first_mut()?;
+        inline(|| {
+            let lines = lines.iter().map(|line| {
+                let reading = listen(session, line, letters.len(), |values, classes, stride| {
+                    Reading::of(spelling::heard(values, classes), stride)
+                })?;
+                let letters = reading
+                    .runs
+                    .iter()
+                    .flat_map(|run| letters[run.letter].chars());
+                Ok(letters.collect())
+            });
+            lines.collect::<Result<Vec<Vec<char>>>>()
+        })
+        .ok()
+    }
+}
+
 impl Paddle {
     pub fn load(engines: &Path) -> Result<Self> {
         Self::staffed(engines, crate::inference::threads())

@@ -13,6 +13,7 @@ mod strip;
 mod support;
 mod vision;
 pub use paddle::Paddle;
+pub(crate) use paddle::Proofreader;
 pub use vision::{ROOM as VISION_ROOM, Service, Vision};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

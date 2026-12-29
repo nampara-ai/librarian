@@ -16,10 +16,12 @@ pub struct Form {
 /// An outline flattened to straight edges, in parts of the type size.
 #[derive(Default)]
 pub struct Sketch {
-    edges: Vec<(Point, Point)>,
+    pub edges: Vec<(Point, Point)>,
     start: Point,
     at: Point,
     em: f32,
+    /// The distance to the next glyph.
+    pub advance: f32,
 }
 
 impl Sketch {
@@ -33,6 +35,44 @@ impl Sketch {
     fn line(&mut self, to: Point) {
         self.edges.push((self.at, to));
         self.at = to;
+    }
+
+    pub fn cage(&self) -> Option<Cage> {
+        let mut cage = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (x, y) in self.edges.iter().flat_map(|(a, b)| [*a, *b]) {
+            cage = [
+                cage[0].min(x),
+                cage[1].min(y),
+                cage[2].max(x),
+                cage[3].max(y),
+            ];
+        }
+        (cage[2] > cage[0] && cage[3] > cage[1]).then_some(cage)
+    }
+
+    /// What the reader of shapes looks at: the filled cells and the proportions.
+    pub fn features(&self) -> Option<Vec<f32>> {
+        let cage = self.cage()?;
+        let mut values = self.raster(cage);
+        values.iter_mut().for_each(|v| *v = *v * 2.0 - 1.0);
+        let [l, b, r, t] = cage;
+        let (wide, high) = (r - l, t - b);
+        let measures = [
+            wide,
+            high,
+            b,
+            t,
+            l,
+            self.advance - r,
+            0.5 * (wide.max(0.01) / high.max(0.01)).ln(),
+            (8.0 * b).tanh(),
+            (8.0 * (t - 0.6)).tanh(),
+            (20.0 * b).tanh(),
+            (20.0 * (high - 0.15)).tanh(),
+            (20.0 * (wide - 0.15)).tanh(),
+        ];
+        values.extend(measures.map(|v| 3.0 * v));
+        Some(values)
     }
 
     /// The part of each cell of an area, usually the glyph's own box, that is filled.
@@ -207,7 +247,7 @@ pub fn shown(
 }
 
 /// The part of each cell that closed lines of edges fill, from the top row down.
-fn fill(edges: impl Iterator<Item = (Point, Point)>, wide: usize, high: usize) -> Vec<f32> {
+pub fn fill(edges: impl Iterator<Item = (Point, Point)>, wide: usize, high: usize) -> Vec<f32> {
     let across = wide + 1;
     let n = wide as f32;
     let mut area = vec![0.0_f32; across * high + 2];
