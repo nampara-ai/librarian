@@ -316,3 +316,132 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::fluency::{Fluency, doubt, foreign, margins};
+    use serde_json::json;
+
+    #[test]
+    fn letters_borrowed_from_the_other_alphabet_do_not_make_a_text_foreign() {
+        let margin = |text: &str| {
+            let mut words = Fluency::default();
+            text.split(' ').for_each(|word| words.add(word));
+            words.margin().unwrap()
+        };
+        let text =
+            "інші операційні доходи підприємства за звітний період і адміністративні витрати";
+        assert!(margin(text) > 0.0);
+        assert!((margin(text) - margin(&text.replace('і', "i"))).abs() < 1e-6);
+    }
+
+    #[test]
+    fn letters_that_spell_no_language_are_decoded_or_reported() {
+        let french = "Le tribunal a rejeté la demande présentée par la société dans le délai fixé";
+        let ukrainian = "Суд відхилив позовну заяву товариства подану після закінчення строку";
+        let misread = WINDOWS_1252
+            .decode_without_bom_handling(&WINDOWS_1251.encode(ukrainian).0)
+            .0
+            .into_owned();
+        let shifted: String = french
+            .chars()
+            .map(|c| {
+                if c == ' ' {
+                    c
+                } else {
+                    char::from_u32(u32::from(c) + 3).unwrap()
+                }
+            })
+            .collect();
+        let words: Vec<_> = [french, &misread, &shifted]
+            .iter()
+            .enumerate()
+            .flat_map(|(font, text)| text.split(' ').map(move |word| (font, word)))
+            .enumerate()
+            .map(|(line, (font, text))| {
+                json!({
+                    "text": text, "font": font, "line": line, "size": 10.0,
+                    "bbox": {"x": 0.0, "y": 0.0, "w": 9.0, "h": 9.0}
+                })
+            })
+            .collect();
+        let font = json!({"name": "A", "bold": false, "italic": false, "mono": false});
+        let mut input: DocumentInput = serde_json::from_value(json!({
+            "format": "librarian.layout-input.v1",
+            "fonts": [font, font, font],
+            "pages": [{"number": 1, "width": 600.0, "height": 800.0, "words": words,
+                "images": [], "rules": [], "text_chars": 200, "bad_chars": 0}]
+        }))
+        .unwrap();
+        let mut margins = margins(&input);
+        mend(&mut input, &mut margins);
+        let foreign: Vec<bool> = margins.into_iter().map(foreign).collect();
+        assert_eq!(foreign, [false, false, true]);
+        let text = |font: u32| {
+            let words = input.pages[0].words.iter().filter(|w| w.font == font);
+            words.map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(text(0), french);
+        assert_eq!(text(1), ukrainian);
+        assert!(
+            input.fonts[1]
+                .restored
+                .is_some_and(|r| r.by == Restoration::CodePage)
+        );
+        doubt(&mut input, &foreign);
+        assert_eq!(input.pages[0].doubtful as usize, shifted.split(' ').count());
+    }
+
+    #[test]
+    fn fonts_of_other_regions_are_read_by_their_own_tables() {
+        let read = |font: &str, stored: &str| {
+            let words = stored.split(' ').enumerate().map(|(line, text)| {
+                json!({
+                    "text": text, "font": 0, "line": line, "size": 10.0,
+                    "bbox": {"x": 0.0, "y": 0.0, "w": 9.0, "h": 9.0}
+                })
+            });
+            let mut input: DocumentInput = serde_json::from_value(json!({
+                "format": "librarian.layout-input.v1",
+                "fonts": [{"name": font, "bold": false, "italic": false, "mono": false}],
+                "pages": [{"number": 1, "width": 600.0, "height": 800.0,
+                    "words": words.collect::<Vec<_>>(),
+                    "images": [], "rules": [], "text_chars": 200, "bad_chars": 0}]
+            }))
+            .unwrap();
+            input.pages[0].words[0].superscript_start = Some(stored.find(' ').unwrap() as u32);
+            let mut margins = margins(&input);
+            mend(&mut input, &mut margins);
+            let words = &input.pages[0].words;
+            assert_eq!(words[0].superscript_start, Some(words[0].text.len() as u32));
+            let words: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+            words.join(" ")
+        };
+        let greek = "ÙË˜ ÌÂ 18 Û˘ÓÔÏÈÎ¿ Ì·ıËÙ¤˜ ÛÂ Ì›· ÁÈÔÚÙ‹, ¤Ó· ·Ú¯·›Ô ÊÂÛÙÈ‚¿Ï ÌÂ ÙË ‚Ô‹ıÂÈ· Î·È Û˘Á¯ÚfiÓˆ˜ ÂÓËÌÂÚÒıËÎ·Ó ÁÈ· ÙË ˙ˆ‹ ÛÙËÓ ·Ú¯·›· ÂÏÏ¿‰· Î·È „˘¯·ÁˆÁ‹ıËÎ·Ó";
+        assert_eq!(
+            read("GrTimes", greek),
+            "της με 18 συνολικά μαθητές σε μία γιορτή, ένα αρχαίο φεστιβάλ με τη βοήθεια και συγχρόνως ενημερώθηκαν για τη ζωή στην αρχαία ελλάδα και ψυχαγωγήθηκαν"
+        );
+        assert_eq!(
+            read(
+                "GeoTimes",
+                "ÌÉßÉÓ (ÖÞÒÀÅÉ ØÏÍÄÁÉÓ) ÂÀÍÝáÀÃÄÁÉÓ ÒÄÂÉÓÔÒÀÝÉÀ ÌÏÌÆÀÃÄÁÉÓ ÈÀÒÉÙÉ"
+            ),
+            "მიწის (უძრავი ქონების) განცხადების რეგისტრაცია მომზადების თარიღი"
+        );
+        assert_eq!(
+            read(
+                "VNI-Times",
+                "Tònh Thaân Nghieäp, ñeå suoát ngaøy nhôù boån phaän vaø nöôùc Vieät Nam ñoäc laäp"
+            ),
+            "Tịnh Thân Nghiệp, để suốt ngày nhớ bổn phận và nước Việt Nam độc lập"
+        );
+        let national = "Céng hoµ x· héi chñ nghÜa ViÖt Nam §éc lËp Tù do H¹nh phóc";
+        let spoken = "Cộng hoà xã hội chủ nghĩa Việt Nam Độc lập Tự do Hạnh phúc";
+        assert_eq!(read(".VnTime", national), spoken);
+        assert_eq!(read("ABCDEF+.VnTimeH", national), spoken.to_uppercase());
+        let french = "Le tribunal a rejeté la demande présentée par la société dans le délai fixé";
+        assert_eq!(read("VNI-Times", french), french);
+    }
+}
