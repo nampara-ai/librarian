@@ -30,6 +30,7 @@ pub struct Figure {
     #[serde(rename = "decimal", serialize_with = "decimal")]
     #[schemars(with = "String")]
     cents: i128,
+    /// Printed currency or percent sign. Percentages are never rescaled.
     pub symbol: Option<char>,
     /// Column of the digit-bearing cell.
     pub col: u32,
@@ -148,10 +149,84 @@ pub(super) fn unit(text: &str) -> bool {
     UNIT.is_match(trimmed.trim())
 }
 
+// Recovery across a previously ambiguous caption or a currency
+// placeholder is valid only when the row has one printed stub. A
+// secondary textual column can own a later number (or its sign).
+fn one_stub(cells: &[Cell]) -> bool {
+    cells
+        .iter()
+        .skip(1)
+        .all(|c| !c.text.chars().any(char::is_alphabetic))
+}
+
+// For a mixed caption recover only a consecutive run of physically
+// printed years. In particular a Note (7) or an ID outside the run is
+// not a negative amount, even when that column has its own heading.
+fn year_columns(columns: &[Column]) -> bool {
+    let mut previous = None;
+    let mut direction = None;
+    for column in columns {
+        let Some(s) = column.path.iter().rev().nth(1) else {
+            return false;
+        };
+        let printed = s.trim();
+        if printed.len() != 4 || !printed.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let Ok(year @ 1800..=2199) = printed.parse::<i32>() else {
+            return false;
+        };
+        if let Some(prev) = previous {
+            let advance: i32 = year - prev;
+            if advance.abs() != 1 || *direction.get_or_insert(advance) != advance {
+                return false;
+            }
+        }
+        previous = Some(year);
+    }
+    direction.is_some()
+}
+
+// A mixed-units note can identify the fields above it without assigning
+// a scale to any particular row. Restrict this to complete captions with
+// an explicit exception. It cannot justify arithmetic or inherited units.
+fn qualified_unit(text: &str) -> bool {
+    if text.len() > 128 {
+        return false;
+    }
+    let s = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let s = s
+        .strip_prefix('(')
+        .and_then(|v| v.strip_suffix(')'))
+        .unwrap_or(&s)
+        .trim();
+    let Some((base, exception)) = s.split_once(" except ") else {
+        return false;
+    };
+    let exception = exception.strip_prefix("for ").unwrap_or(exception);
+    matches!(
+        exception,
+        "%" | "percentages"
+            | "rates"
+            | "per share amounts"
+            | "per share data"
+            | "share amounts"
+            | "share data"
+            | "per unit amounts"
+            | "per unit data"
+            | "share and per share data"
+            | "share and per share amounts"
+    ) && unit(base.strip_suffix(',').unwrap_or(base))
+}
+
 // A spanner exposed by a blank subheading is still a parent. A leaf must
 // have one physical parent chain across its entire width, even if different
 // parents happen to print the same text. Resolve this outside the row scan.
-fn leaf_owners(columns: &[Column]) -> Vec<Option<[u32; 2]>> {
+fn leaf_owners(columns: &[Column], allow_mixed: bool) -> Vec<Option<[u32; 2]>> {
     let mut leaves: BTreeSet<_> = columns
         .iter()
         .filter_map(|c| c.header_cells.last().copied())
@@ -177,7 +252,9 @@ fn leaf_owners(columns: &[Column]) -> Vec<Option<[u32; 2]>> {
         // divider across an incomplete group or join numbers across it.
         if owner.is_none()
             && group.len() > 1
-            && group[0].path.last().is_some_and(|text| unit(text))
+            && group[0].path.last().is_some_and(|text| {
+                unit(text) || (allow_mixed && qualified_unit(text) && year_columns(group))
+            })
             && let Some((&bottom, above)) = path.split_last()
             && leaves.contains(&bottom)
             && let Some(&[row, _]) = above.last()
@@ -244,6 +321,7 @@ fn values(
         return (out, false);
     }
     let mut complete = !crosses_heading(&cells[0], owners);
+    let single_label = one_stub(cells);
     let anchor = |col: u32| owners[col as usize];
     let stub = anchor(end);
     for group in cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
@@ -252,6 +330,48 @@ fn values(
         let mut parts = Vec::new();
         let mut number = None;
         let owned = header.is_some() && header != stub;
+        // An accounting dash in a separately headed currency cell is
+        // incomplete. It cannot supply a sign to another column. Retain
+        // the warning and never use this row for an arithmetic check.
+        if owned
+            && let [cell] = group
+            && cell.colspan == 1
+            && plain(cell)
+            && !cell.header
+            && let Some(mark) = cell.text.trim().strip_prefix(['$', '£', '€', '¥'])
+            && mark.trim_start() == "—"
+        {
+            if !single_label {
+                *ambiguous = true;
+                return (vec![], false);
+            }
+            *ambiguous = true;
+            complete = false;
+            continue;
+        }
+        // A percent sign has to be part of the same single, headed
+        // value. Record the displayed rate and its symbol without
+        // letting it enter a sum, an exchange hint or a continuation.
+        if single_label
+            && owned
+            && let [cell] = group
+            && !cell.header
+            && cell.colspan == 1
+            && plain(cell)
+            && let Some(header) = header
+            && let Some(printed) = cell.text.trim().strip_suffix('%')
+            && let Some((cents, None)) = amount(printed)
+        {
+            complete = false;
+            out.push(Figure {
+                cents,
+                symbol: Some('%'),
+                col: cell.col,
+                parts: vec![cell.col],
+                header,
+            });
+            continue;
+        }
         let mut valid = true;
         let mut sign = false;
         let mut fragment = false;
@@ -328,7 +448,12 @@ fn values(
 // one independently owned figure per remaining column, including its sign.
 pub(super) fn period_figures(row: &Row, columns: &[Column]) -> Option<Vec<Figure>> {
     let mut ambiguous = false;
-    let (figures, complete) = values(&row.cells, Some(0), &leaf_owners(columns), &mut ambiguous);
+    let (figures, complete) = values(
+        &row.cells,
+        Some(0),
+        &leaf_owners(columns, false),
+        &mut ambiguous,
+    );
     (complete
         && !ambiguous
         && figures.len() + 1 == columns.len()
@@ -362,6 +487,160 @@ fn comparable(a: &Column, b: &Column) -> bool {
         return l == m && u != v && r == s;
     }
     false
+}
+
+// A residual describes one uninterrupted list. Resolve the printed
+// scope without ever looking for a combination of numbers that balances.
+fn stub(row: &Row) -> &str {
+    let Some(cell) = row.cells.first() else {
+        return "";
+    };
+    let mut text = cell.text.as_str();
+    // A baseline number can name a class or a level. Only strip
+    // an actual superscript reference when comparing category names.
+    if let Some(span) = cell
+        .spans
+        .last()
+        .filter(|s| s.superscript && s.end as usize == text.len())
+        && let Some((base, reference)) = text.split_at_checked(span.start as usize)
+        && !reference.is_empty()
+        && reference.bytes().all(|b| b.is_ascii_digit())
+    {
+        text = base;
+    }
+    text.trim()
+}
+
+// A rate in the name of an expense does not turn the expense into
+// a rate. Test explicit units and the measure at the end of the name.
+fn non_additive(label: &str) -> bool {
+    let s = label.trim_end_matches(|c: char| !c.is_alphabetic());
+    label.contains(['%', '‰'])
+        || s.to_ascii_lowercase().ends_with("basis points")
+        || s.split(|c: char| !c.is_alphabetic())
+            .next_back()
+            .is_some_and(|word| {
+                [
+                    "rate",
+                    "rates",
+                    "percentage",
+                    "percentages",
+                    "percent",
+                    "ratio",
+                    "ratios",
+                    "yield",
+                    "yields",
+                ]
+                .iter()
+                .any(|s| word.eq_ignore_ascii_case(s))
+            })
+}
+
+fn family(label: &str) -> Option<&str> {
+    let s = label.trim_end_matches(':').trim().strip_prefix("total")?;
+    if !s.is_empty() && !s.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(s.trim())
+}
+
+fn after_total(parent: &Row, terms: &[Row], target: &str, columns: &[Column]) -> bool {
+    // A transition to a separate named family must be supported by
+    // each term, or by a title explicitly naming the two siblings.
+    let prev = stub(parent).to_ascii_lowercase();
+    let Some(peer) = family(&prev) else {
+        return false;
+    };
+    let has_name = |s: &str| {
+        s.to_ascii_lowercase()
+            .strip_suffix(target)
+            .is_some_and(|p| p.is_empty() || p.ends_with(char::is_whitespace))
+    };
+    if target.is_empty() || peer.is_empty() || has_name(peer) || !has_name(stub(&terms[0])) {
+        return false;
+    }
+    if terms.iter().all(|r| has_name(stub(r))) {
+        return true;
+    }
+    if peer.len() > 100 || target.len() > 100 {
+        return false;
+    }
+    let pair = format!("{peer} and {target}");
+    columns.first().is_some_and(|c| {
+        c.path.iter().any(|p| {
+            p.len() <= 512
+                && p.to_ascii_lowercase()
+                    .strip_prefix(&pair)
+                    .is_some_and(|s| s.is_empty() || s.starts_with(char::is_whitespace))
+        })
+    })
+}
+
+fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
+    let block = &rows[first..=end];
+    if block.len() < 3 || !block.iter().all(|r| r.complete_figures) {
+        return false;
+    }
+    let final_row = &rows[end];
+    // A printed rate, including units in the shared title, or a change
+    // of units in a row makes the full-width check unsafe.
+    if final_row
+        .figures
+        .iter()
+        .any(|v| columns[v.col as usize].path.iter().any(|s| non_additive(s)))
+        || block.iter().map(stub).any(|s| {
+            non_additive(s)
+                || s.split('(')
+                    .skip(1)
+                    .filter_map(|part| part.split_once(')'))
+                    .any(|(part, _)| unit(part))
+        })
+    {
+        return false;
+    }
+    let Some(parent) = first.checked_sub(1).map(|i| &rows[i]) else {
+        return true;
+    };
+    if parent.role == Kind::Header {
+        return true;
+    }
+    let total = stub(final_row).to_ascii_lowercase();
+    let Some(target) = family(&total) else {
+        return false;
+    };
+    if parent.role == Kind::Total {
+        return after_total(parent, &rows[first..end], target, columns);
+    }
+    if parent.role != Kind::Section {
+        return false;
+    }
+    let group = stub(parent)
+        .trim_end_matches(':')
+        .trim()
+        .to_ascii_lowercase();
+    if group.is_empty() || non_additive(&group) {
+        return false;
+    }
+    if target.is_empty() {
+        return first < 2
+            || matches!(rows[first - 2].role, Kind::Header | Kind::Total)
+            || (rows[first - 2].role == Kind::Section
+                && (first == 2 || rows[first - 3].role == Kind::Header))
+            || group.rsplit_once('(').is_some_and(|(name, scale)| {
+                !name.trim().is_empty() && scale.strip_suffix(')').is_some_and(unit)
+            });
+    }
+    // Preserve simple time panels. Names such as “Total other costs”
+    // and “Costs” still identify the same local group.
+    if group.len() == 4 && matches!(group.parse::<u16>(), Ok(1800..=2199)) {
+        return true;
+    }
+    let group = group.strip_prefix("components of ").unwrap_or(&group);
+    let agrees = |a: &str, b: &str| a == b || b.strip_suffix('s') == Some(a);
+    let mut terms = target.split_whitespace();
+    group
+        .split_whitespace()
+        .all(|part| terms.any(|term| agrees(part, term)))
 }
 
 fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
@@ -446,7 +725,7 @@ pub(super) fn check(
     review: &mut BTreeSet<String>,
 ) -> Vec<Check> {
     let mut out = Vec::new();
-    let owners = leaf_owners(columns);
+    let owners = leaf_owners(columns, false);
     let mut ambiguous = false;
     for r in rows
         .iter_mut()
@@ -462,12 +741,42 @@ pub(super) fn check(
     if ambiguous {
         review.insert("ambiguous_amount".into());
     }
+    if columns
+        .iter()
+        .any(|c| c.path.last().is_some_and(|s| qualified_unit(s)))
+    {
+        let extra = leaf_owners(columns, true);
+        if extra != owners {
+            review.insert("mixed_units".into());
+            for row in rows.iter_mut().filter(|r| {
+                matches!(r.role, Kind::Data | Kind::Total)
+                    && r.figures.is_empty()
+                    && !r.complete_figures
+                    && one_stub(&r.cells)
+            }) {
+                // Never replace an existing reading or clear its veto.
+                let mut caution = false;
+                let (mut figures, _) = values(&row.cells, row.label_col, &extra, &mut caution);
+                figures.retain(|f| {
+                    f.parts.iter().all(|&col| {
+                        owners[col as usize].is_none() && extra[col as usize] == Some(f.header)
+                    })
+                });
+                row.figures = figures;
+                if caution {
+                    review.insert("ambiguous_amount".into());
+                }
+            }
+        }
+    }
     let mut first = 0;
     for (i, row) in rows.iter().enumerate() {
         match row.role {
             Kind::Data => continue,
             Kind::Total => {
-                if let Some(check) = check_block(&rows[first..=i], columns) {
+                if checkable_scope(rows, first, i, columns)
+                    && let Some(check) = check_block(&rows[first..=i], columns)
+                {
                     if check.residuals.iter().any(|s| s != "0") {
                         review.insert("total_disagrees".into());
                     }
@@ -488,7 +797,7 @@ pub(super) fn check(
 /// when every occupied slot completes an adjacent signed decimal and
 /// all headings over the suffix also cover the number. Never move the punctuation.
 pub(super) fn suffixes(rows: &[Row], columns: &[Column]) -> Vec<usize> {
-    let owners = leaf_owners(columns);
+    let owners = leaf_owners(columns, false);
     let mut eligible = vec![None; columns.len()];
     for row in rows {
         let label = label_end(&row.cells, row.label_col);
