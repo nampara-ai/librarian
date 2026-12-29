@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "vendor_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "vendor_address": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "vendor_tax_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "customer_tax_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "invoice_number": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "invoice_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "tax": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "total": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}

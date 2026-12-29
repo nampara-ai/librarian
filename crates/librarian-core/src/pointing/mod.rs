@@ -3,18 +3,23 @@
 //! sufficient evidence stays empty and says why.
 mod aligned;
 mod blanks;
+mod check;
 mod choose;
 mod find;
 mod flat;
+mod habits;
 mod learn;
 mod letter;
 mod loose;
-mod near;
+pub mod near;
 mod number;
+mod plain;
 mod post;
+mod reckon;
 mod rows;
 mod shape;
 mod sheet;
+mod sums;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -231,7 +236,7 @@ struct Reader<'a> {
     sheets: Vec<sheet::Sheet>,
     pages: &'a [PageInput],
     vocabulary: sheet::Vocabulary,
-    habits: value::Habits,
+    habits: habits::Habits,
     grids: Vec<rows::Grid>,
     chooser: &'a dyn Chooser,
     titles: Vec<&'a Element>,
@@ -321,11 +326,18 @@ fn fullness(found: &mut [Found]) {
 
 /// Give every value the confidence that such values deserved on the pages the
 /// estimate was fitted on, and withhold those below the limit.
-fn believe(found: &mut [Found], data: &mut Value, certain: f32) {
+fn believe(found: &mut [Found], data: &mut Value, certain: f32, unread: &[u32]) {
     for f in found.iter_mut().filter(|f| f.status == Status::Found) {
-        let Some(sure) = trust::belief(&f.signals) else {
+        let measured = trust::belief(&f.signals);
+        let unread = f.page.is_some_and(|p| unread.contains(&p));
+        if measured.is_none() && !unread {
             continue;
-        };
+        }
+        let mut sure = measured.unwrap_or(f.confidence);
+        // The cells of a table support each other. They were as often right there.
+        if f.place != Some(Place::Cell) {
+            sure = trust::lowered(sure, unread, f.place == Some(Place::Inline));
+        }
         f.confidence = sure;
         // An entry of a plain list has no name to stay behind.
         let entry = f
@@ -358,10 +370,19 @@ pub fn review_below(place: Option<Place>) -> f32 {
 /// Say which of the given values a person should look at. A printed total that its
 /// rows do not add up to lowers the confidence of these rows and changes nothing
 /// else.
-fn review(found: &mut [Found]) {
+fn review(found: &mut [Found], unread: &[u32]) {
     for f in found.iter_mut().filter(|f| f.status == Status::Found) {
+        if f.page.is_some_and(|p| unread.contains(&p)) {
+            f.review.push("unreliable_text".into());
+        }
         if f.review.iter().any(|r| r == "total_disagrees") {
             f.confidence *= 0.7;
+        }
+        let print = f.printed.as_deref().unwrap_or("");
+        let name = f.path.rsplit('/').next().unwrap_or("");
+        if check::verdict(name, print) == Some(false) {
+            f.review.push("check_digit".into());
+            f.confidence *= 0.6;
         }
         if f.confidence < review_below(f.place) {
             f.review.push("low_confidence".into());
@@ -459,19 +480,18 @@ fn look(
 ) -> (sheet::Vocabulary, learn::Page) {
     let mut vocabulary = sheet::Vocabulary::default();
     let bold = |font: u32| input.fonts.get(font as usize).is_some_and(|f| f.bold);
+    let numbers = layout::thousands::numbers_of(&input.pages);
     let mut sheets: Vec<_> = input
         .pages
         .iter()
-        .map(|p| sheet::read(p, document, bold, &mut vocabulary))
+        .zip(&numbers)
+        .map(|(p, n)| sheet::read(p, n, document, bold, &mut vocabulary))
         .collect();
     for sheet in &mut sheets {
         sheet.attach(answers, &mut vocabulary);
     }
-    let habits = value::habits(
-        sheets
-            .iter()
-            .flat_map(|s| s.words.iter().map(|w| w.text.as_str())),
-    );
+    let sizes: Vec<(f32, f32)> = input.pages.iter().map(|p| (p.width, p.height)).collect();
+    let habits = habits::of(&sheets, &sizes);
     let mut grids = Vec::new();
     let mut near: Vec<String> = Vec::new();
     for e in &document.elements {
@@ -620,11 +640,12 @@ pub fn fill(
         _ => return Err("The schema must describe a record or a list of records".into()),
     }
     fullness(&mut reader.found);
-    believe(&mut reader.found, &mut data, certain);
+    let needs_ocr = needs_ocr(document);
+    believe(&mut reader.found, &mut data, certain, &needs_ocr);
     if let Kind::Object(fields) = &shape.kind {
         reader.recall(fields, taught, &mut data);
     }
-    review(&mut reader.found);
+    review(&mut reader.found, &needs_ocr);
     emptied(shape, &mut data);
     if !record {
         reader.found.iter_mut().for_each(|f| f.signals.clear());
@@ -635,7 +656,7 @@ pub fn fill(
         data,
         fields: reader.found,
         tables: checked(document),
-        needs_ocr: needs_ocr(document),
+        needs_ocr,
         claims: reader.claims,
     })
 }
@@ -748,7 +769,7 @@ impl Reader<'_> {
 
     fn gather(&self, leaves: &Leaves<'_>) -> Vec<Candidate> {
         let lens = lens(leaves, &self.vocabulary);
-        find::candidates(&lens, &self.sheets, &self.vocabulary, self.habits.comma)
+        find::candidates(&lens, &self.sheets, &self.vocabulary, &self.habits)
     }
 
     fn at(&self, page: u32) -> usize {
@@ -780,10 +801,17 @@ impl Reader<'_> {
             })
             .cloned()
             .collect();
-        let scores: Vec<f32> = candidates
+        let mut scores: Vec<f32> = candidates
             .iter()
-            .map(|c| self.chooser.score(&lens, c))
+            .map(|c| {
+                // Over a column of numbers a caption names them all and not one.
+                let many = c.place == Place::Below
+                    && lens.wanted[c.field].sort.counts()
+                    && self.sheets[c.site.sheet].column(&c.value);
+                self.chooser.score(&lens, c) * if many { 0.6 } else { 1. }
+            })
             .collect();
+        sums::settle(&lens, &candidates, &mut scores, &self.sheets, &self.habits);
         let mut count = 0;
         for (f, ((field, _, at), choice)) in leaves
             .iter()
@@ -964,7 +992,10 @@ impl Reader<'_> {
                     .collect();
                 let part = match sort {
                     value::Sort::Text => Some(0..print.len()),
-                    _ => value::find(sort, &print, self.habits.comma).map(|f| f.0),
+                    _ => {
+                        let tied = find::tied(sheet, &seen.words);
+                        value::find(sort, &print, &tied, &self.habits).map(|f| f.0)
+                    }
                 };
                 let part = part.unwrap_or(0..0);
                 let printed = trimmed(&print[part.clone()].join(" ")).to_owned();
@@ -1263,7 +1294,7 @@ impl Reader<'_> {
             };
             let rival = near.get(1).map_or(0., |n| n.0);
             let sure = if said >= 0.45 && said > rival + 0.1 {
-                0.8
+                0.65
             } else if near.len() == 1 {
                 0.6
             } else if said >= 0.45 {
@@ -2164,6 +2195,15 @@ impl Reader<'_> {
     /// The band or the heading above a table, as the cell it would be.
     /// What the document says of itself without a caption, where none was found.
     fn uncaptioned(&mut self, leaves: &Leaves<'_>, path: &str, data: &mut Value) {
+        let total = leaves.iter().find_map(|(field, _, at)| {
+            let here = format!("{path}{at}");
+            let found = self.found.iter().find(|f| f.path == here)?;
+            let known = sums::total(&field.name) && found.status == Status::Found;
+            let sheet = found.page.filter(|_| known).map(|p| self.at(p))?;
+            let words = self.sheets[sheet].words.iter().enumerate();
+            let held = words.filter(|(_, w)| found.words.contains(&w.index));
+            Some((sheet, held.map(|(i, _)| i).collect::<Vec<usize>>()))
+        });
         for (field, _, at) in leaves {
             let Some(ask) = letter::asks(field) else {
                 continue;
@@ -2174,10 +2214,18 @@ impl Reader<'_> {
                 .map(|o| &self.found[o])
                 .filter(|f| f.status == Status::Found);
             let held = held.map_or(0., |f| f.confidence);
-            let Some(said) = letter::read(ask, field, &self.sheets) else {
+            let Some(said) = letter::read(
+                ask,
+                field,
+                &self.sheets,
+                total.as_ref().map(|t| (t.0, &t.1[..])),
+                &self.habits,
+            ) else {
                 continue;
             };
-            if held >= 0.7 || said.sure <= held || said.sure < self.certain {
+            // An equation or a check digit is more than a caption.
+            let proved = said.sure >= 0.85;
+            if !proved && (held >= 0.7 || said.sure <= held) || said.sure < self.certain {
                 continue;
             }
             let sheet = &self.sheets[said.sheet];
@@ -2253,7 +2301,12 @@ impl Reader<'_> {
                 && g.bbox.x < bbox.x + bbox.w
                 && g.bbox.x + g.bbox.w > bbox.x
         });
-        (!taken).then(|| Cell {
+        // A numbered title belongs to one table: Table 3. A heading holds until the next.
+        let one = title.text.split_whitespace().take(2).any(|w| {
+            let w = w.trim_matches(['.', ':']);
+            !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())
+        });
+        (!(taken && one)).then(|| Cell {
             text: title.text.clone(),
             bbox: title.bbox,
             words: title.words.clone(),
@@ -2873,7 +2926,11 @@ pub fn unsourced(report: &Report, pages: &BTreeMap<u32, Vec<String>>) -> usize {
                 .words
                 .iter()
                 .filter_map(|&w| page?.get(w as usize))
-                .map(|w| plain(w))
+                // A caption and its value can be one word: Total:12,50.
+                .flat_map(|w| {
+                    let parts = w.split([':', '：', '.']).filter(|p| p.len() < w.len());
+                    std::iter::once(plain(w)).chain(parts.map(plain).collect::<Vec<_>>())
+                })
                 .collect();
             let printed = f.printed.as_deref().unwrap_or("");
             printed

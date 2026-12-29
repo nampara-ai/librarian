@@ -293,7 +293,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
     }
     if unread.0 > 0 {
         eprintln!(
-            "Note: {} of the documents have pages whose text is missing or cannot be relied on, {} pages in all. {}",
+            "Note: The text is missing or cannot be relied on in {} of the documents, on {} pages in all. {}",
             unread.0,
             unread.1,
             match (request.fast, ocr) {

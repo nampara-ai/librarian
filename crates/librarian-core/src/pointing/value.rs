@@ -1,6 +1,8 @@
 //! Printed values: which words of a region form a value of the wanted sort, and
 //! what they mean. The printed words are always kept beside the meaning.
 use super::{
+    habits::{self, Habits},
+    letter::{CODES, SIGNS},
     shape::{Field, Kind},
     text,
 };
@@ -11,6 +13,8 @@ use std::ops::Range;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sort {
     Amount,
+    /// An amount of money, which a percentage is not.
+    Money,
     Date,
     Code,
     Email,
@@ -19,8 +23,45 @@ pub enum Sort {
     Text,
 }
 
+impl Sort {
+    pub fn counts(self) -> bool {
+        matches!(self, Sort::Amount | Sort::Money)
+    }
+}
+
+/// Whether a field asks for money and says nothing of a rate.
+fn money(field: &Field) -> bool {
+    const MONEY: &[&str] = &[
+        "amount", "total", "subtotal", "tax", "price", "balance", "fee", "cost", "payment",
+        "salary", "premium", "charge", "wages", "freight", "shipping", "duty", "due", "paid",
+        "deposit", "revenue",
+    ];
+    const OTHER: &[&str] = &[
+        "rate",
+        "percent",
+        "percentage",
+        "pct",
+        "ratio",
+        "share",
+        "interest",
+        "margin",
+        "yield",
+        "quantity",
+        "count",
+        "number",
+        "weight",
+        "days",
+        "year",
+    ];
+    let words = text::tokens(&field.name);
+    let has = |any: &[&str]| words.iter().any(|w| any.contains(&w.as_str()));
+    let about = field.about.to_lowercase();
+    has(MONEY) && !has(OTHER) && !about.contains("percent") && !about.contains('%')
+}
+
 pub fn expected(field: &Field) -> Sort {
     match field.kind {
+        Kind::Number | Kind::Integer if money(field) => return Sort::Money,
         Kind::Number | Kind::Integer => return Sort::Amount,
         Kind::Boolean => return Sort::Mark,
         Kind::Date => return Sort::Date,
@@ -67,7 +108,11 @@ pub fn expected(field: &Field) -> Sort {
         "salary", "premium", "charge", "wages",
     ]) && !has(&["number", "identifier", "method", "terms", "code"])
     {
-        Sort::Amount
+        if money(field) {
+            Sort::Money
+        } else {
+            Sort::Amount
+        }
     } else if [
         "number",
         "identifier",
@@ -140,14 +185,25 @@ pub fn amount(printed: &str, comma: bool) -> Option<f64> {
             _ => return None,
         }
     }
+    // Names of money that are not among the codes and signs.
     const MONEY: &[&str] = &[
-        "", "usd", "eur", "gbp", "us", "chf", "cad", "aud", "zar", "r", "inr", "rs", "jpy", "sek",
-        "nok", "dkk", "pln", "kr", "rm", "sgd", "hkd", "cny", "rmb", "brl", "mxn", "nad", "zmw",
-        "c", "ca", "au",
+        "", "rs", "kr", "rmb", "c", "ca", "au", "us", "n", "a", "s", "hk", "nz",
     ];
-    // C$ 107 is an amount, C107 is a code.
-    let coded = matches!(letters.as_str(), "c" | "ca" | "au" | "us") && !body.contains('$');
-    if !MONEY.contains(&letters.as_str()) || coded || (open && !closed) {
+    let code = letters.to_uppercase();
+    // C$ 107 is an amount, C107 is a code. K 25.50 is one of Zambia, K-1 and 25K are not.
+    let named = match letters.as_str() {
+        "c" | "ca" | "au" | "us" | "n" | "a" | "s" | "hk" | "nz" => body.contains('$'),
+        "k" => {
+            let rest = body.trim_start_matches(['(', '-', '−', ' ']);
+            rest.starts_with("k ") || rest.starts_with('k') && rest.contains(['.', ','])
+        }
+        l => {
+            MONEY.contains(&l)
+                || CODES.contains(&code.as_str())
+                || SIGNS.iter().any(|(sign, _)| sign.eq_ignore_ascii_case(l))
+        }
+    };
+    if !named || (open && !closed) {
         return None;
     }
     let value = plain_number(digits.trim_end_matches(['.', ',']), comma)?;
@@ -161,7 +217,11 @@ fn plain_number(digits: &str, comma: bool) -> Option<f64> {
     let grouped = |s: &str, mark: char| {
         let mut parts = s.split(mark);
         let first = parts.next().unwrap_or("");
-        (1..=3).contains(&first.len()) && parts.all(|p| p.len() == 3 || p.len() == 2)
+        let rest: Vec<&str> = parts.collect();
+        // 1,00,000 is grouped as in India. 30.01.19 is a date.
+        (1..=3).contains(&first.len())
+            && rest.iter().all(|p| p.len() == 3 || p.len() == 2)
+            && rest.last().is_some_and(|p| p.len() == 3)
     };
     let (dots, commas) = (digits.matches('.').count(), digits.matches(',').count());
     let decimal = match (dots, commas) {
@@ -380,41 +440,83 @@ fn coded(word: &str) -> bool {
     w.bytes().any(|b| b.is_ascii_digit()) && !w.contains('@')
 }
 
+/// Whether a word is a sign of money or of a negative amount that stands alone.
+pub fn sign(word: &str) -> bool {
+    let w = bare(word);
+    let name = w.trim_matches(['(', '-', '−']);
+    !w.is_empty()
+        && (name.is_empty()
+            || name == "K"
+            || CODES.contains(&name)
+            || SIGNS.iter().any(|(sign, _)| *sign == name))
+}
+
+/// Where the amount ends that begins at a word, with the signs around it.
+fn counted(words: &[&str], tied: &[bool], from: usize, habits: &Habits) -> Option<usize> {
+    let n = words.len();
+    // Up to two signs may stand alone in front of it: - $ 500.00.
+    let lead = words[from..].iter().take(2).take_while(|w| sign(w)).count();
+    let first = from + lead;
+    if first >= n || !words[first].bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let reads = |end: usize| {
+        let print: Vec<&str> = words[from..end].iter().map(|w| bare(w)).collect();
+        amount(&print.join(" "), habits.comma).is_some()
+    };
+    let mut end = first + 1;
+    // A number set in boxes, one figure in each: 3 3 . 3 3.
+    let figure = |w: &&&str| {
+        w.len() == 1 && w.contains(|c: char| c.is_ascii_digit() || matches!(c, '.' | ','))
+    };
+    let boxed = words[first..].iter().take_while(figure).count();
+    if boxed > 2 {
+        end = first + boxed;
+    }
+    while end < n && tied.get(end) == Some(&true) {
+        end += 1;
+    }
+    if tied.is_empty() && habits::grouped(&words[first..]) {
+        end = n;
+    }
+    // A bracket, a sign or a unit may stand alone behind it.
+    if end < n && matches!(bare(words[end]), "%" | ")" | "CR" | "-") {
+        end += usize::from(reads(end + 1));
+    }
+    reads(end).then_some(end)
+}
+
 /// The first run of words in a region that reads as the wanted sort, with a fit
 /// between 0 and 1.
-pub fn find(sort: Sort, words: &[&str], comma: bool) -> Option<(Range<usize>, f32)> {
+///
+/// `tied` says of every word whether it goes on with the number of the word before.
+/// It is empty for the words of a cell.
+pub fn find(
+    sort: Sort,
+    words: &[&str],
+    tied: &[bool],
+    habits: &Habits,
+) -> Option<(Range<usize>, f32)> {
     let n = words.len();
     if n == 0 {
         return None;
     }
     match sort {
-        Sort::Amount => {
-            for i in 0..n {
-                // A money sign, an opening bracket or a sign may stand alone.
-                let sign = matches!(
-                    bare(words[i]),
-                    "$" | "€" | "£" | "(" | "-" | "USD" | "EUR" | "GBP" | "US$" | "R" | "($" | "−"
-                );
-                if sign && i + 1 < n {
-                    // Or two of them: - $ 500.00.
-                    let money = matches!(bare(words[i + 1]), "$" | "€" | "£") && i + 2 < n;
-                    let mut j = i + 2 + usize::from(money);
-                    if j < n && matches!(bare(words[j]), ")" | "CR" | "-") {
-                        j += 1;
-                    }
-                    if amount(&words[i..j].concat(), comma).is_some() {
-                        return Some((i..j, 1. - 0.08 * i.min(5) as f32));
-                    }
+        Sort::Amount | Sort::Money => {
+            let mut passed = 0;
+            let mut i = 0;
+            while i < n {
+                let Some(end) = counted(words, tied, i, habits) else {
+                    i += 1;
+                    continue;
+                };
+                let rate = words[i..end].iter().any(|w| w.contains('%'));
+                if rate && sort == Sort::Money {
+                    passed += end - i;
+                    i = end;
+                    continue;
                 }
-                if words[i].bytes().any(|b| b.is_ascii_digit())
-                    && amount(bare(words[i]), comma).is_some()
-                {
-                    let mut j = i + 1;
-                    if j < n && matches!(bare(words[j]), "%" | ")" | "CR") {
-                        j += 1;
-                    }
-                    return Some((i..j, 1. - 0.08 * i.min(5) as f32));
-                }
+                return Some((i..end, 1. - 0.08 * (i - passed).min(5) as f32));
             }
             None
         }
@@ -590,12 +692,6 @@ pub fn option(options: &[String], printed: &str) -> Option<(usize, f32)> {
     best
 }
 
-pub struct Habits {
-    /// The comma is the decimal mark.
-    pub comma: bool,
-    pub day_first: bool,
-}
-
 /// Turn printed words into the value the schema asks for. None when they do not
 /// read as that type: a printed value is never bent into one.
 pub fn meaning(field: &Field, printed: &str, habits: &Habits) -> Option<Value> {
@@ -624,39 +720,5 @@ pub fn meaning(field: &Field, printed: &str, habits: &Habits) -> Option<Value> {
         Kind::Choice(options) => option(options, printed).map(|(i, _)| json!(options[i])),
         Kind::Text => Some(json!(printed)),
         Kind::Object(_) | Kind::List(_) => None,
-    }
-}
-
-/// Decimal mark and order of day and month, voted on by the whole document.
-pub fn habits<'a>(words: impl Iterator<Item = &'a str>) -> Habits {
-    let (mut comma, mut dot, mut day, mut mon) = (0u32, 0u32, 0u32, 0u32);
-    for word in words {
-        let w = bare(word).trim_matches(|c: char| !c.is_ascii_digit());
-        let mut tail = w.bytes().rev();
-        if w.len() >= 4
-            && tail.next().is_some_and(|b| b.is_ascii_digit())
-            && tail.next().is_some_and(|b| b.is_ascii_digit())
-        {
-            match tail.next() {
-                Some(b',') => comma += 1,
-                Some(b'.') if !w.contains(',') || w.rfind(',') < w.rfind('.') => dot += 1,
-                _ => {}
-            }
-        }
-        let parts: Vec<&str> = w.split(['/', '.', '-']).collect();
-        if let [a, b, c] = parts[..]
-            && c.len() >= 2
-            && a.len() <= 2
-            && let (Ok(x), Ok(y)) = (a.parse::<u32>(), b.parse::<u32>())
-        {
-            day += u32::from(x > 12 && x <= 31 && y <= 12);
-            mon += u32::from(y > 12 && y <= 31 && x <= 12);
-            // Dotted dates are written day first.
-            day += u32::from(w.contains('.') && x <= 31 && y <= 12);
-        }
-    }
-    Habits {
-        comma: comma > dot,
-        day_first: day > mon,
     }
 }

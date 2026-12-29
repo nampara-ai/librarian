@@ -4,12 +4,13 @@
 use super::{
     Report, Status,
     find::area,
+    habits::Habits,
     rows::{self, Grid},
     shape::{Field, Kind},
     sheet::{Sheet, right},
     text,
     twin::Slot,
-    value::{self, Habits},
+    value,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

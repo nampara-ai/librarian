@@ -433,3 +433,207 @@ fn a_corrected_copy_of_a_form_shows_where_the_values_stand() {
         json!({"licensee": "Ambrose Lindqvist", "surface": "2,480", "code": null})
     );
 }
+
+const PAPER: &str = r#"{"type": "object", "properties": {
+    "invoice_number": {"type": "string"},
+    "invoice_date": {"type": "string", "format": "date"},
+    "currency": {"type": "string", "description": "Code of the currency"},
+    "subtotal": {"type": "number"},
+    "tax": {"type": "number"},
+    "total": {"type": "number"}}}"#;
+
+#[test]
+fn an_amount_is_whole_and_is_not_its_rate() {
+    let report = read(
+        vec![page(
+            1,
+            &[
+                &[(60., "Papeterie Duval SARL")],
+                &[(60., "Invoice No:"), (170., "F-311")],
+                &[(60., "Refer Invoice No:"), (170., "F-207")],
+                &[(60., "Date:"), (170., "04/09/2025")],
+                &[(60., "Item"), (300., "Total")],
+                &[(60., "Paper"), (300., "12 300,50")],
+                &[(60., "Ink"), (300., "1 200,00")],
+                &[(60., "Total exclusive"), (300., "13 500,50 €")],
+                &[(60., "VAT 20% on goods"), (300., "2 700,10 €")],
+                &[(60., "Sub total"), (300., "16 200,60 €")],
+                &[(60., "Total"), (300., "16 200,60 €")],
+            ],
+        )],
+        PAPER,
+    );
+    assert_eq!(
+        report.data,
+        json!({"invoice_number": "F-311", "invoice_date": "2025-09-04", "currency": "EUR",
+            "subtotal": 13500.5, "tax": 2700.1, "total": 16200.6})
+    );
+}
+
+#[test]
+fn a_number_of_something_else_does_not_fill_an_empty_field() {
+    let report = read(
+        vec![page(
+            1,
+            &[
+                &[(60., "Harlan Tool Supply")],
+                &[(60., "invoices@harlantool.example VAT No: 4418820937")],
+                &[(60., "Tel 512 555 0143")],
+                &[(60., "Date:"), (170., "04/09/2025")],
+                &[(60., "Austin, TX 78701")],
+                &[(60., "Total"), (300., "$ 87.50")],
+            ],
+        )],
+        PAPER,
+    );
+    assert_eq!(report.data["invoice_number"], json!(null));
+    assert_eq!(report.data["invoice_date"], json!("2025-04-09"));
+    assert_eq!(report.data["total"], json!(87.5));
+}
+
+#[test]
+fn a_value_of_an_unread_page_is_never_as_certain_as_one_of_a_good_page() {
+    let lines: &[&[(f32, &str)]] = &[
+        &[(60., "Invoice Number:"), (170., "INV-2204")],
+        &[(60., "Total:"), (170., "$ 87.50")],
+    ];
+    let good = read(vec![page(1, lines)], PAPER);
+    let mut scan = page(1, lines);
+    scan.words.iter_mut().for_each(|w| w.hidden = true);
+    let input = DocumentInput {
+        format: "pdf".into(),
+        fonts: vec![layout::Font::default()],
+        pages: vec![scan],
+        outline: vec![],
+    };
+    let mut document = reconstruct(&input);
+    document.pages[0].tier = layout::Tier::Ocr;
+    let task = Task {
+        shape: &read_shape(PAPER).unwrap(),
+        chooser: &Weights::default(),
+        certain: 0.,
+        record: false,
+        taught: &[],
+    };
+    let poor = fill(&input, &document, &[], "", &task).unwrap();
+    assert_eq!(poor.needs_ocr, [1]);
+    let sure = |r: &Report, path: &str| {
+        let f = r.fields.iter().find(|f| f.path == path).unwrap().clone();
+        (f.confidence, f.review)
+    };
+    for path in ["/invoice_number", "/total"] {
+        let ((good, _), (poor, why)) = (sure(&good, path), sure(&poor, path));
+        assert!(poor < good, "{path}: {poor} against {good}");
+        assert!(why.contains(&"unreliable_text".to_owned()));
+    }
+}
+
+#[test]
+fn a_sum_with_its_label_below_the_quantities_is_no_record() {
+    let rows = [
+        ["Item", "Pieces", "Each", "Amount"],
+        ["", "Count", "EUR", "EUR"],
+        ["Blue pump", "2", "40.00", "80.00"],
+        ["", "", "", "12.00"],
+        ["", "Goods", "", "92.00"],
+        ["", "Rate 5%", "", "4.60"],
+        ["All of it", "USD", "", "96.60"],
+    ];
+    let none = json!({"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0});
+    let cells: Vec<Value> = (0..28)
+        .map(|n| json!({"row": n / 4, "col": n % 4, "text": rows[n / 4][n % 4], "bbox": none}))
+        .collect();
+    let element = json!({"id": "e1", "page": 1, "role": "table", "text": "", "order": 0,
+        "bbox": none, "font_size": 10.0, "origin": "native", "confidence": 1.0,
+        "rows": 7, "cols": 4, "cells": cells});
+    let mut table = records::of(&serde_json::from_value(element).unwrap()).unwrap();
+    let read =
+        |table: &records::Table| -> Vec<u32> { rows::body(table, 1).map(|r| r.row).collect() };
+    table.records[6].role = records::Kind::Total;
+    assert_eq!(read(&table), [1, 2, 3]);
+    // Words in that column of a record make it a column of words.
+    table.records[2].cells[1].text = "two".into();
+    assert_eq!(read(&table), [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_check_digit_holds_for_issued_numbers_and_for_no_other_figure_in_a_place() {
+    let known = [
+        ("iban", "GB82 WEST 1234 5698 7654 32"),
+        ("vin", "1M8GDM9AXKP042788"),
+        ("cusip", "037833100"),
+        ("isin", "US0378331005"),
+        ("npi", "1234567893"),
+        ("routing_number", "021000021"),
+        ("ean", "4006381333931"),
+    ];
+    let other = |print: &str, i: usize| {
+        let mut all: Vec<char> = print.chars().collect();
+        let digit = all[i].to_digit(10)?;
+        all[i] = char::from_digit((digit + 1) % 10, 10)?;
+        Some(all.into_iter().collect::<String>())
+    };
+    for (name, print) in known {
+        assert_eq!(check::verdict(name, print), Some(true), "{name}");
+        for wrong in (2..print.len()).filter_map(|i| other(print, i)) {
+            assert_eq!(check::verdict(name, &wrong), Some(false), "{name} {wrong}");
+        }
+    }
+    for (word, print) in [
+        ("nipc", "501 964 843"),
+        ("ustidnr", "DE136695976"),
+        ("siren", "404 833 048"),
+        ("piva", "00743110157"),
+        ("nip", "8567346215"),
+        ("cif", "J99216582"),
+        ("abn", "83 914 571 673"),
+        ("cnpj", "16.727.230/0001-97"),
+        ("cvr", "13585628"),
+        ("orgnr", "988 077 917"),
+        ("", "GB980780684"),
+        ("", "BE0428759497"),
+    ] {
+        assert_eq!(check::issued(word, print), Some(true), "{print}");
+        for wrong in (3..print.len()).filter_map(|i| other(print, i)) {
+            assert_eq!(check::issued(word, &wrong), Some(false), "{wrong}");
+        }
+    }
+    // The number of an employer in the United States has no check digit.
+    assert_ne!(check::issued("ein", "12-3456780"), Some(false));
+}
+
+#[test]
+fn a_receipt_is_read_by_its_sums_and_its_check_digits() {
+    let report = read(
+        vec![page(
+            1,
+            &[
+                &[(60., "Backhaus Lindgruber")],
+                &[(60., "Am Anger 7")],
+                &[(60., "04177 Leipzig")],
+                &[(60., "Tel. 0341 5550199")],
+                &[(60., "USt-IdNr.: DE136695976")],
+                &[(60., "Rechnung Nr. R 26/1187")],
+                &[(60., "Kasse 2"), (160., "14.11.2026"), (260., "08:52")],
+                &[(60., "Roggenbrot"), (260., "4,20")],
+                &[(60., "Kaffee"), (260., "3,10")],
+                &[(60., "Zu zahlen EUR"), (260., "7,30")],
+                &[(60., "Bar"), (260., "10,00")],
+                &[(60., "Rückgeld"), (260., "2,70")],
+                &[(60., "7%"), (120., "3,93"), (190., "0,27"), (260., "4,20")],
+                &[(60., "19%"), (120., "2,61"), (190., "0,49"), (260., "3,10")],
+            ],
+        )],
+        r#"{"type": "object", "properties": {
+            "vendor_address": {"type": "string"}, "vendor_tax_id": {"type": "string"},
+            "customer_tax_id": {"type": "string"}, "invoice_number": {"type": "string"},
+            "date": {"type": "string", "format": "date"}, "total": {"type": "number"}}}"#,
+    );
+    assert_eq!(report.data["total"], 7.3);
+    assert_eq!(report.data["date"], "2026-11-14");
+    assert_eq!(report.data["vendor_tax_id"], "DE136695976");
+    assert_eq!(report.data["customer_tax_id"], Value::Null);
+    assert_eq!(report.data["invoice_number"], "R 26/1187");
+    let address = report.data["vendor_address"].as_str().unwrap();
+    assert!(address.contains("Am Anger 7") && address.contains("04177 Leipzig"));
+}

@@ -398,8 +398,9 @@ pub fn describe(layout: &[u8]) -> Result<Report, String> {
         found: vec![],
     };
     let mut before: Option<(String, Vec<String>)> = None;
+    let numbers = layout::thousands::numbers_of(&input.pages);
     for (at, page) in input.pages.iter().enumerate() {
-        let mut sheet = sheet::read(page, &input.document, bold, &mut vocabulary);
+        let mut sheet = sheet::read(page, &numbers[at], &input.document, bold, &mut vocabulary);
         sheet.attach(&forms.document.fields, &mut vocabulary);
         let mut used = vec![false; sheet.words.len()];
         let place: BTreeMap<u32, usize> = sheet
@@ -475,10 +476,11 @@ pub fn describe(layout: &[u8]) -> Result<Report, String> {
             reading.keep(at, &sheet, &caption, &words, place, sure);
         }
     }
-    super::review(&mut reading.found);
+    let needs_ocr = super::needs_ocr(&input.document);
+    super::review(&mut reading.found, &needs_ocr);
     let mut report = Report {
         tables: super::checked(&input.document),
-        needs_ocr: super::needs_ocr(&input.document),
+        needs_ocr,
         schema: SCHEMA.into(),
         source_blake3: input.source_blake3,
         data: reading.data.into(),
