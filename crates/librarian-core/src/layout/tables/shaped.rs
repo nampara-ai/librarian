@@ -202,6 +202,7 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
     drop_empty_tracks(&mut table);
     if !spelled {
         settle_headers(ctx, &mut table);
+        super::periods::separate(ctx, &mut table);
     }
     Some(table)
 }
