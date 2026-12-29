@@ -10,16 +10,45 @@ const NEAR: f32 = 0.1;
 /// farther one is a shadow.
 const THICK: std::ops::Range<f32> = 0.005..0.05;
 
-/// The distance of two copies, in units of the type size.
+/// The word without the signs around it, such as quotation marks.
+fn core(word: &Word) -> &str {
+    word.text.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+/// The distance of two copies, in units of the type size. One copy may lack the
+/// signs that the other has before or behind the word.
 fn apart(one: &Word, two: &Word) -> Option<f32> {
     let size = one.size.max(two.size).max(1.0);
-    let edges = |word: &Word| {
-        let place = word.bbox;
-        [place.x, place.right(), place.y, place.bottom()]
+    let (own, other) = (one.bbox, two.bbox);
+    let signs = |word: &Word| {
+        let at = word.text.find(core(word)).unwrap_or(0);
+        (at, word.text.len() - at - core(word).len())
     };
-    let pairs = edges(one).into_iter().zip(edges(two));
-    let far = pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max) / size;
-    let alike = one.text == two.text && (one.size - two.size).abs() <= NEAR * size;
+    let (first, second) = (signs(one), signs(two));
+    let edge = |length: (usize, usize), step: f32| match length.0.cmp(&length.1) {
+        std::cmp::Ordering::Equal => step.abs(),
+        // The edge of the word with more signs lies farther out.
+        std::cmp::Ordering::Greater => step.max(0.0),
+        std::cmp::Ordering::Less => (-step).max(0.0),
+    };
+    let far = [
+        edge((first.0, second.0), own.x - other.x),
+        edge((first.1, second.1), other.right() - own.right()),
+    ];
+    let level = match one.text == two.text {
+        true => (own.y - other.y)
+            .abs()
+            .max((own.bottom() - other.bottom()).abs()),
+        false => (one.baseline - two.baseline).abs(),
+    };
+    let far = far.into_iter().fold(level, f32::max) / size;
+    let rightward = |word: &Word| {
+        let leftward = |c: char| librarian_core::layout::bidi::kind(c).right_to_left();
+        !word.rotated && !word.text.contains(leftward)
+    };
+    let alike = core(one) == core(two)
+        && (one.text == two.text || rightward(one))
+        && (one.size - two.size).abs() <= NEAR * size;
     (alike && far < NEAR).then_some(far)
 }
 
@@ -37,20 +66,25 @@ pub fn separate(input: &mut DocumentInput) {
         let mut order: Vec<usize> = (0..words.len()).filter(|at| seen(&words[*at])).collect();
         order.sort_by(|a, b| {
             let (a, b) = (&words[*a], &words[*b]);
-            let line = a.bbox.y.total_cmp(&b.bbox.y);
-            a.text.cmp(&b.text).then(line)
+            let line = a.baseline.total_cmp(&b.baseline);
+            core(a).cmp(core(b)).then(line)
         });
         let mut copies: Vec<(usize, usize, f32)> = Vec::new();
         for (at, one) in order.iter().enumerate() {
             let own = &words[*one];
             let beside = order[at + 1..].iter().take_while(|two| {
                 let other = &words[**two];
-                other.text == own.text
-                    && other.bbox.y - own.bbox.y < NEAR * own.size.max(other.size).max(1.0)
+                core(other) == core(own)
+                    && other.baseline - own.baseline < NEAR * own.size.max(other.size).max(1.0)
             });
             copies.extend(beside.filter_map(|two| {
                 let far = apart(own, &words[*two])?;
-                Some((*one.min(two), *one.max(two), far))
+                let order = |at: &usize| (words[*at].text.len(), *at);
+                let (lower, upper) = match order(one) < order(two) {
+                    true => (*one, *two),
+                    false => (*two, *one),
+                };
+                Some((lower, upper, far))
             }));
         }
         for (lower, upper, _) in &copies {
@@ -86,6 +120,7 @@ mod tests {
             text: text.into(),
             size: 10.0,
             bbox: Rect::new(x, y, 20.0, 7.0),
+            baseline: y + 7.0,
             ..Word::default()
         };
         let words = vec![
@@ -100,6 +135,10 @@ mod tests {
             word("0", 40.0, 80.0),
             word("0", 40.0, 81.5),
             word("again", 40.0, 40.0),
+            word("\u{201e}title", 40.0, 95.0),
+            word("title", 40.9, 95.0),
+            word("(3)", 40.0, 99.0),
+            word("3", 70.0, 99.0),
         ];
         let mut input = DocumentInput {
             format: "pdf".into(),
@@ -117,7 +156,7 @@ mod tests {
             .map(|(at, word)| (at, input.fonts[word.font as usize].bold))
             .collect();
         let plain = |at| (at, false);
-        let rest = [6, 7, 8, 9, 10].map(plain);
+        let rest = [6, 7, 8, 9, 10, 11, 13, 14].map(plain);
         assert_eq!(left[..2], [(1, false), (4, true)]);
         assert_eq!(left[2..], rest);
     }
