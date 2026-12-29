@@ -154,9 +154,9 @@ pub struct Parsed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Why text of this file was not read. The note says it in words.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub degraded: Option<Cause>,
-    /// Pages on which an OCR engine would have read something.
+    #[serde(default, alias = "degraded", skip_serializing_if = "Option::is_none")]
+    pub degradation: Option<Degradation>,
+    /// Pages with text that a requested reader did not read, from 1.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_pages: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -167,33 +167,77 @@ pub struct Parsed {
     pub kept: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// The aliases are the names in the records of earlier versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Cause {
-    /// The reader was stopped with OCR, models or saved pictures.
-    Stopped,
+pub enum Degradation {
     /// Pages need OCR and no local engine is installed.
-    NoEngine,
+    #[serde(alias = "no_engine")]
+    OcrUnavailable,
+    /// Pages could not be opened or drawn for OCR.
+    OcrIncomplete,
+    /// The reader was stopped while it drew a page to look for more text.
+    ReducedInspection,
+    /// The reader was stopped with OCR, models or saved pictures.
+    #[serde(alias = "stopped")]
+    ReducedRetry,
 }
 
-/// Page numbers as ranges: 1-3, 7.
+/// Page numbers as ranges: 1-3, 7. The note stays short even on long runs of
+/// alternating pages; `unread_pages` is always complete.
 fn ranges(pages: &[u32]) -> String {
-    let runs = pages.chunk_by(|a, b| a + 1 == *b);
-    let shown = runs.map(|run| match run {
-        [first, .., last] => format!("{first}-{last}"),
-        _ => run[0].to_string(),
-    });
-    shown.collect::<Vec<_>>().join(", ")
+    let runs: Vec<&[u32]> = pages
+        .chunk_by(|a, b| a.checked_add(1) == Some(*b))
+        .collect();
+    let mut shown: Vec<String> = runs
+        .iter()
+        .take(8)
+        .map(|run| match run {
+            [first, .., last] => format!("{first}-{last}"),
+            _ => run[0].to_string(),
+        })
+        .collect();
+    let rest: usize = runs.iter().skip(8).map(|run| run.len()).sum();
+    if rest > 0 {
+        shown.push(format!("and {rest} more"));
+    }
+    shown.join(", ")
 }
 
 impl Parsed {
     pub fn status(&self) -> &'static str {
-        self.degraded.map_or("parsed", |_| "degraded")
+        self.degradation.map_or("parsed", |_| "degraded")
+    }
+
+    /// The degradation in words. `loss` is the reason why the reader was stopped.
+    fn limitation(&self, loss: Option<&str>) -> Option<String> {
+        let pages = ranges(&self.unread_pages);
+        let loss = loss.map_or(String::new(), |loss| format!(": {loss}"));
+        Some(match self.degradation? {
+            Degradation::OcrUnavailable => format!(
+                "page(s) {pages} need OCR and were not read, because no local OCR engine is installed. Run `librarian engines install`"
+            ),
+            Degradation::OcrIncomplete => {
+                format!("page(s) {pages} could not be opened or drawn for OCR")
+            }
+            Degradation::ReducedInspection => format!(
+                "read without the search for more text in drawn pages, because the reader was stopped while it drew one{loss}"
+            ),
+            Degradation::ReducedRetry => {
+                let unread = match pages.as_str() {
+                    "" => String::new(),
+                    pages => format!(". Page(s) {pages} need OCR and were not read"),
+                };
+                format!(
+                    "read without OCR, models or saved pictures, because the reader was stopped with them{loss}{unread}"
+                )
+            }
+        })
     }
 
     /// What the reader of the results has to know, for the error stream.
     pub fn warning(&self) -> Option<String> {
-        let kind = self.degraded.map_or("Note on", |_| "Degraded");
+        let kind = self.degradation.map_or("Note on", |_| "Degraded");
         let note = self.note.as_ref()?;
         Some(format!("{kind} {}: {note}", self.source.display()))
     }
@@ -201,13 +245,10 @@ impl Parsed {
     fn line(&self) -> serde_json::Value {
         let mut line = self.summary();
         if let Some(line) = line.as_object_mut() {
-            line.insert("status".into(), self.status().into());
             line.insert("format".into(), self.format.clone().into());
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
-            line.insert("note".into(), self.note.clone().into());
-            line.insert("unread_pages".into(), self.unread_pages.clone().into());
             line.insert("images".into(), self.images.len().into());
             line.insert("attachments".into(), self.attachments.len().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
@@ -220,6 +261,10 @@ impl Parsed {
 
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
+            "status": self.status(),
+            "degradation": self.degradation,
+            "unread_pages": self.unread_pages,
+            "note": self.note,
             "source": self.source.display().to_string(),
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
@@ -289,17 +334,17 @@ impl Outcome {
     }
 
     pub fn degraded(&self) -> usize {
-        let degraded = self.files.iter().filter(|file| file.degraded.is_some());
+        let degraded = self.files.iter().filter(|file| file.degradation.is_some());
         degraded.count()
     }
 
     /// Did everything take place that was asked for? An automatic run asks for
     /// OCR only where an engine is installed.
     fn whole(&self, automatic: bool) -> bool {
-        let asked = |cause: Cause| cause == Cause::Stopped || !automatic;
+        let asked = |cause| cause != Degradation::OcrUnavailable || !automatic;
         self.failures.is_empty()
             && self.skipped == 0
-            && !self.files.iter().any(|f| f.degraded.is_some_and(asked))
+            && !self.files.iter().any(|f| f.degradation.is_some_and(asked))
     }
 
     pub fn pages(&self) -> u64 {
@@ -477,7 +522,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 16;
+const PARSE_REVISION: u32 = 17;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -722,20 +767,19 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             .files
             .first()
             .context("Stopped before the file was parsed")?;
-        io::stdout()
+        let incomplete = request.stopping() || !outcome.whole(request.automatic);
+        if let Err(error) = io::stdout()
             .lock()
-            .write_all(markdown.unwrap_or_default().as_bytes())?;
+            .write_all(markdown.unwrap_or_default().as_bytes())
+            && !(incomplete && error.kind() == io::ErrorKind::BrokenPipe)
+        {
+            return Err(error.into());
+        }
         if let Some(warning) = parsed.warning() {
             eprintln!("{warning}");
         }
-        let mut summary = parsed.summary();
-        summary["status"] = parsed.status().into();
-        summary["note"] = parsed.note.clone().into();
-        summary["unread_pages"] = parsed.unread_pages.clone().into();
-        eprintln!("{summary}");
-        return Ok(u8::from(
-            request.stopping() || !outcome.whole(request.automatic),
-        ));
+        eprintln!("{}", parsed.summary());
+        return Ok(u8::from(incomplete));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();

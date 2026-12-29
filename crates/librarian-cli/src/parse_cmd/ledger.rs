@@ -291,7 +291,13 @@ impl Destination {
                 }
             };
             match line.status.as_str() {
-                "parsed" | "degraded" if line.result.is_some() && line.error.is_none() => {
+                "parsed" | "degraded"
+                    if line.error.is_none()
+                        && line
+                            .result
+                            .as_ref()
+                            .is_some_and(|v| v.status() == line.status) =>
+                {
                     // Only the last successful writer of a pair can reuse it.
                     // A failure neither transfers ownership nor loses a retry.
                     if let Some(old) = known.remove(&line.source) {
@@ -389,7 +395,8 @@ impl Ledger {
     }
 
     pub fn settled(&self, source: &Path) -> Option<&Parsed> {
-        self.earlier(source).filter(|result| result.note.is_none())
+        self.earlier(source)
+            .filter(|result| result.degradation.is_none() && result.note.is_none())
     }
 
     pub fn write<'a>(

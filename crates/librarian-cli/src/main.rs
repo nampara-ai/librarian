@@ -346,12 +346,12 @@ enum Command {
     /// electronic invoices in XML. Nothing is sent to a provider.
     ///
     /// A file is degraded when text in it was not read: the reader was stopped
-    /// with OCR, models or saved pictures and the file was read without them,
-    /// or pages need OCR and no engine is installed. A line on standard error
-    /// names the file, the reason and the pages, also with --json, where
-    /// `status` is `degraded`. The exit status is 1 if a file failed, if the
-    /// reader was stopped, if a value of --ocr was given and no engine is
-    /// installed for pages that need it, or if the run was stopped.
+    /// and the file was read again with less, pages need OCR and no engine is
+    /// installed, or pages could not be opened or drawn for OCR. A line on
+    /// standard error names the file, the reason and the pages, also with
+    /// --json, where `status` is `degraded` and `degradation` names the cause.
+    /// The exit status is 1 if a file failed or is degraded, or if the run was
+    /// stopped. Without a value of --ocr a missing engine alone leaves it at 0.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,

@@ -1,11 +1,11 @@
-use super::{Cause, Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, ranges, worker};
+use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, worker};
 use anyhow::{Context, Result, bail};
 use librarian_native::{
     parse,
     parse_outputs::{Artifact, Outputs, Staged},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -101,6 +101,7 @@ fn end(child: &mut Child) {
 #[derive(Clone, Default)]
 struct Trouble {
     losses: Vec<String>,
+    lost_drawing: bool,
     reduced: bool,
     alone: bool,
     retried: bool,
@@ -177,7 +178,6 @@ pub struct Crew<'a> {
     heard: bool,
     early: usize,
     shown: Instant,
-    notes: HashSet<String>,
     crowd: usize,
 }
 
@@ -272,7 +272,6 @@ impl<'a> Crew<'a> {
             heard: false,
             early: 0,
             shown: Instant::now(),
-            notes: HashSet::new(),
             crowd,
         }
     }
@@ -456,7 +455,9 @@ impl<'a> Crew<'a> {
             known,
             reduced: trouble.is_some_and(|t| t.reduced),
             lean: trouble.is_some(),
-            look: trouble.is_none(),
+            // A normal reader retry still needs the visual search for
+            // residual text. Skip it only when drawing itself was interrupted.
+            look: trouble.is_none_or(|t| !t.lost_drawing && !t.reduced),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
         line.push(b'\n');
@@ -563,16 +564,8 @@ impl<'a> Crew<'a> {
         record.attempts = 1;
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
-            if trouble.reduced {
-                record.degraded = Some(Cause::Stopped);
-                let unread = match record.unread_pages.as_slice() {
-                    [] => String::new(),
-                    pages => format!(". Page(s) {} need OCR and were not read", ranges(pages)),
-                };
-                let last = trouble.losses.last().map_or("", String::as_str);
-                record.note = Some(format!(
-                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}{unread}"
-                ));
+            if record.degradation.is_some() {
+                record.note = record.limitation(trouble.losses.last().map(String::as_str));
             }
         }
         let staged =
@@ -899,11 +892,6 @@ impl<'a> Crew<'a> {
                     self.shown = Instant::now();
                 }
             }
-            Reply::Note(text) => {
-                if self.notes.insert(text.clone()) {
-                    progress(&text);
-                }
-            }
             Reply::Unable(error) => bail!("{error}"),
             Reply::Broken(error) => self.workers[at].fault = Some(Fault::Reader(error)),
             Reply::Failed(error) => {
@@ -971,6 +959,9 @@ impl<'a> Crew<'a> {
         }
         if let Some(held) = worker.held.take() {
             self.discard(&held);
+            if worker.drawing {
+                self.trouble.entry(held.item).or_default().lost_drawing = true;
+            }
             match self.lost(held.item, fault) {
                 Ok(true) => queue.alone.push_back(held.item),
                 Ok(false) => queue.again.push_back(held.item),
@@ -1040,6 +1031,7 @@ impl Queue {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Degradation, ledger::NAME};
     use super::*;
 
     #[test]
@@ -1102,7 +1094,11 @@ mod tests {
         assert_eq!(crew.lost(0, killed()), Ok(false));
         // The last try without OCR and models runs alone.
         assert_eq!(crew.lost(0, killed()), Ok(true));
-        let last = crew.finish(held(), read).record;
+        let less = Parsed {
+            degradation: Some(Degradation::ReducedRetry),
+            ..read
+        };
+        let last = crew.finish(held(), less).record;
         let line = last.line();
         assert_eq!(
             (&line["status"], &line["attempts"]),
@@ -1122,20 +1118,31 @@ mod tests {
         };
         assert!(!whole.whole(true), "the exit status is not 0");
         // `auto` asks for OCR only where an engine is installed.
-        whole.files[0].degraded = Some(Cause::NoEngine);
+        whole.files[0].degradation = Some(Degradation::OcrUnavailable);
         assert_eq!((whole.whole(true), whole.whole(false)), (true, false));
         assert_eq!(whole.files[0].status(), "degraded");
         drop(crew);
         let ledger = Ledger::open(Some(&output), "settings".into())?;
-        assert!(
-            ledger
-                .earlier(&source)
-                .is_some_and(|old| old.degraded == Some(Cause::Stopped))
-        );
+        let reduced = |ledger: &Ledger| {
+            let old = ledger.earlier(&source);
+            old.is_some_and(|old| old.degradation == Some(Degradation::ReducedRetry))
+        };
+        assert!(reduced(&ledger));
         assert!(
             ledger.settled(&source).is_none(),
             "the next run reads it again"
         );
+        drop(ledger);
+        // Folders written before the causes had their present names stay in use.
+        let records = output.join(NAME);
+        let text = std::fs::read_to_string(&records)?;
+        let old = text.replace(
+            r#""degradation":"reduced_retry""#,
+            r#""degraded":"stopped""#,
+        );
+        assert_ne!(old, text);
+        std::fs::write(&records, old)?;
+        assert!(reduced(&Ledger::open(Some(&output), "settings".into())?));
         Ok(())
     }
 }

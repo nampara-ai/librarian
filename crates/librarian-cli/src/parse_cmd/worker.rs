@@ -1,4 +1,4 @@
-use super::{Careful, Cause, Parsed, Report, memory, plan, ranges};
+use super::{Careful, Degradation, Parsed, Report, memory, plan, ranges};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs, used};
@@ -120,6 +120,14 @@ pub fn staged(stem: &Path, at: usize) -> PathBuf {
     name.into()
 }
 
+impl Known {
+    fn intact(&self) -> bool {
+        self.files.iter().all(|(path, digest)| {
+            export::file_digest(&PathBuf::from(path.clone())).is_ok_and(|found| found == *digest)
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
@@ -148,7 +156,6 @@ pub enum Reply {
     Page(usize, usize),
     Busy,
     Drawing,
-    Note(String),
     Unable(String),
     Failed(String),
     Broken(String),
@@ -267,12 +274,6 @@ impl Bench {
             {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
-            if reader.is_none() && !self.settings.automatic {
-                reply(&Reply::Note(
-                    "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
-                        .into(),
-                ));
-            }
             self.reader = Some(reader);
         }
         if self.modelled.is_none() {
@@ -305,22 +306,13 @@ impl Bench {
             self.prepare(job.reduced)?;
         }
         let done = parse::settled(&source, |digest| {
-            if let Some(known) = &job.known
-                && known.source == digest
-            {
+            let earlier = job.known.as_ref().filter(|k| k.source == digest);
+            if let Some(known) = earlier {
                 let reader = self.reader_for(&source);
                 // System dictionaries and binaries can change independently.
-                let reusable = !job.reduced
-                    && known.reader.as_deref() == reader
-                    && matches!(reader, None | Some("paddle"));
-                if (reusable || job.reduced)
-                    && known.files.iter().all(|(path, digest)| {
-                        export::file_digest(&PathBuf::from(path.clone()))
-                            .is_ok_and(|found| found == *digest)
-                    })
-                {
-                    // A limited retry cannot attest to the requested engines.
-                    // Protect a matching full pair even with --replace.
+                let reusable =
+                    known.reader.as_deref() == reader && matches!(reader, None | Some("paddle"));
+                if (reusable || job.reduced) && known.intact() {
                     if job.reduced {
                         anyhow::bail!(
                             "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
@@ -329,7 +321,16 @@ impl Bench {
                     return Ok(None);
                 }
             }
-            self.one(&source, digest, &job).map(Some)
+            let result = self.one(&source, digest, &job)?;
+            // The engine can disappear between runs. A partial result may not
+            // displace a matching complete pair, even with --replace.
+            if result.degradation.is_some() && earlier.is_some_and(Known::intact) {
+                anyhow::bail!(
+                    "{} The earlier complete output was preserved.",
+                    result.note.as_deref().unwrap_or("Incomplete reading.")
+                );
+            }
+            Ok(Some(result))
         });
         reply(&match done {
             Ok(Some(record)) => Reply::Done(Box::new(record)),
@@ -391,11 +392,18 @@ impl Bench {
             attach: beside.is_some().then_some(&mut attach),
             ..engines
         };
-        let parsed = parse::parse_file_with_routing(
+        let requested = self.settings.ocr.as_ref().map(|_| {
+            if self.settings.selective {
+                parse::OcrSelection::Selective
+            } else {
+                parse::OcrSelection::All
+            }
+        });
+        let parsed = parse::parse_file_with_coverage(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
             engines,
-            self.settings.selective,
+            requested,
             |at, of| {
                 if told.elapsed().as_millis() >= 200 {
                     told = Instant::now();
@@ -405,28 +413,30 @@ impl Bench {
             },
         )?;
         let engines = used::engines(&self.root.join("engines"), explicit.as_deref());
-        let engine = matches!(self.reader, Some(Some(_))) && !job.reduced;
-        let unread = if self.settings.ocr.is_some() && parse::drawn(source) && !engine {
-            parse::wanting(&parsed.input, self.settings.selective)
-        } else {
-            Vec::new()
+        let engine = matches!(self.reader, Some(Some(_)));
+        let unread_pages = parsed.unread_pages;
+        // A page that cannot be opened is not read with an engine either.
+        let closed = |number: &u32| {
+            let mut pages = parsed.input.pages.iter();
+            pages.any(|page| page.number == *number && page.unopened)
         };
-        // The coordinator knows why a reduced reading was ordered.
-        let missing = !job.reduced && !unread.is_empty();
-        let note = missing.then(|| {
+        let degradation = if job.reduced {
+            Some(Degradation::ReducedRetry)
+        } else if !engine && !unread_pages.iter().all(closed) {
+            Some(Degradation::OcrUnavailable)
+        } else if !unread_pages.is_empty() {
+            Some(Degradation::OcrIncomplete)
+        } else if !job.look && requested.is_some() && parse::drawn(source) {
+            Some(Degradation::ReducedInspection)
+        } else {
+            None
+        };
+        let bare = engine && !job.reduced && self.settings.automatic && self.modelled.is_none();
+        let bare = (bare && !parsed.ocr_pages.is_empty()).then(|| {
             format!(
-                "page(s) {} need OCR and were not read, because no local OCR engine is installed. Run `librarian engines install`",
-                ranges(&unread)
+                "page(s) {} were read by local OCR and laid out without the page structure models, because these are not installed. Run `librarian engines install --structure`",
+                ranges(&parsed.ocr_pages)
             )
-        });
-        let bare = engine && self.settings.automatic && self.modelled.is_none();
-        let note = note.or_else(|| {
-            (bare && !parsed.ocr_pages.is_empty()).then(|| {
-                format!(
-                    "page(s) {} were read by local OCR and laid out without the page structure models, because these are not installed. Run `librarian engines install --structure`",
-                    ranges(&parsed.ocr_pages)
-                )
-            })
         });
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
@@ -462,13 +472,13 @@ impl Bench {
             },
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
-            note,
-            degraded: missing.then_some(Cause::NoEngine),
-            unread_pages: unread,
+            degradation,
+            unread_pages,
             images: saved,
             attachments: attached,
             ..Parsed::default()
         };
+        record.note = record.limitation(None).or(bare);
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {
             let words = self.settings.words;
