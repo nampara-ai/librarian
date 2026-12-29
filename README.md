@@ -402,7 +402,7 @@ librarian doctor --load-engines
 librarian --help
 ```
 
-On macOS, the parser estimates memory for automatic concurrency once at startup from free and inactive pages, capped at 70% of physical memory. If the page counters are unavailable it budgets at most 2 GiB. This estimate cannot reserve memory against other applications.
+On macOS, the parser samples free, speculative and inactive pages once at startup. [Apple’s vm_stat](https://github.com/apple-oss-distributions/system_cmds/blob/main/vm_stat/vm_stat.c#L132) reports the speculative cache separately. The estimate is capped at 70% of physical memory. If the required counters are unavailable, the coordinator budgets for one reader. This estimate cannot reserve memory against other applications.
 
 For scanned tables, combine `--ocr=selective` with `--structure=all` to use local layout and table models. The slower `--structure=careful` additionally asks LightOnOCR 3 to propose cell positions on eligible table strips. It requires the structure and careful assets and a local llama-server on macOS or Linux. The extra reading is advisory. Candidate pages keep their initial table layouts and get whole-page review reasons for agreement, disagreement or lack of confirmation. In every mode, verify consequential figures and their row and column labels against the original page. A deterministic page can still contain a misplaced amount. When both careful modes share the vision server, the default is one worker. Use fresh output folders after changing engines.
 
