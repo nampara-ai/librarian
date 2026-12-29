@@ -378,7 +378,7 @@ With the words option, `pages` holds for each page:
 
 ### 3.4 Table records
 
-`librarian records FILE.layout.json [--expect-layout HASH] [--source PATH]` reads one completed parse report and writes `librarian-records-v1` JSON to standard output. `librarian records --schema` prints the schema. The optional check compares the lowercase BLAKE3 digest of the exact input bytes with the supplied value. Obtain the value from a trusted parse receipt. A different parse of the same file may have a different layout digest.
+`librarian records FILE.layout.json [--expect-layout HASH] [--source PATH]` reads one completed parse report and writes `librarian-records-v1` JSON to standard output. `librarian records --schema` prints the schema. The optional check compares the lowercase BLAKE3 digest of the exact input bytes with the supplied value. Obtain the value from a trusted parse receipt. With an output directory, `parse --json` includes `source_blake3`, `markdown_blake3` and `layout_blake3` on each completed file line for the artifacts produced. A reused pair reports the saved digests and `already_parsed` is true. Save this receipt separately before sharing any files. The layout cannot contain its own digest. A different parse of the same file may have a different layout digest.
 
 By default the report echoes the declared `source_blake3` and marks `source_verified` false. With `--source PATH`, the CLI streams the supplied file and requires its digest to match the declaration before emitting a report. A true flag means the bytes match. It cannot establish who generated a layout or how accurately it represents the page. Combine both checks when you have the receipt and the original.
 

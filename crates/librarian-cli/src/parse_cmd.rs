@@ -226,6 +226,17 @@ impl Parsed {
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
+            // Emit only after publication. The summary inside the layout
+            // cannot contain a digest of the file being serialized.
+            for (key, digest) in [
+                ("source_blake3", &self.source_blake3),
+                ("markdown_blake3", &self.markdown_blake3),
+                ("layout_blake3", &self.layout_blake3),
+            ] {
+                if let Some(value) = digest {
+                    line.insert(key.into(), value.clone().into());
+                }
+            }
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
                 let path = path.as_ref().map(|path| path.display().to_string());
                 line.insert(key.into(), path.into());
