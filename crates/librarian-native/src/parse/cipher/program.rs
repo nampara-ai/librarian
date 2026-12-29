@@ -334,12 +334,11 @@ impl Program {
     }
 }
 
-/// The outlines of glyphs.
+/// The outline of the glyph at each place, or none where it cannot be drawn.
 pub fn sketches(data: &[u8], places: &[u16]) -> Vec<Option<Sketch>> {
-    let Some(font) = Outlines::of(data) else {
-        return Vec::new();
-    };
+    let font = Outlines::of(data);
     let draw = |place: &u16| {
+        let font = font.as_ref()?;
         let mut sketch = Sketch::new(font.em());
         sketch.advance = font.draw(*place, &mut sketch)? / font.em();
         Some(sketch)
@@ -427,7 +426,7 @@ pub fn akin(claim: char, text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{akin, mend, spelled};
+    use super::{akin, mend, sketches, spelled};
 
     #[test]
     fn glyph_names_follow_the_adobe_rules() {
@@ -448,6 +447,11 @@ mod tests {
         assert!(akin('f', "ﬁ") && akin('–', "-") && akin('A', "a") && akin('Т', "T"));
         assert!(akin(')', "(") && !akin(')', "]"));
         assert!(!akin('(', "2") && !akin('I', "T") && !akin('¤', "€"));
+    }
+
+    #[test]
+    fn a_font_that_cannot_be_drawn_still_answers_for_each_glyph() {
+        assert_eq!(sketches(b"not a font", &[1, 2]).len(), 2);
     }
 
     #[test]
