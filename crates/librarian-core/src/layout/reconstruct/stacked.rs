@@ -207,7 +207,9 @@ fn track_values(
     let mut values = vec![None; track.keys.len()];
     let mut prev = None;
     let mut labels = ids.iter();
-    for part in parts {
+    let mut sum = 0.0;
+    let mut rounding = 0.0;
+    for (part_index, part) in parts.iter().enumerate() {
         let mut matches = track
             .keys
             .iter()
@@ -225,11 +227,33 @@ fn track_values(
         let w = &page.words[id as usize];
         let value = percent(w)?;
         let expected = value * area.w / 100.;
-        if w.origin != Origin::Native
+        let tolerance = 0.5 + 0.011 * area.w;
+        // A single reading must have exactly one physical owner. Include
+        // the neutral remainder and competing cumulative endpoints.
+        let mut owner = None;
+        for (idx, candidate) in parts.iter().enumerate() {
+            let r = candidate.bbox;
+            if w.bbox.x < r.x - 0.35 * w.bbox.h || w.bbox.x > r.right() + 0.7 * w.bbox.h {
+                continue;
+            }
+            if r.x > area.x + 0.26 && (expected - (r.right() - area.x)).abs() <= tolerance {
+                return None;
+            }
+            if (expected - r.w).abs() <= tolerance && owner.replace(idx).is_some() {
+                return None;
+            }
+        }
+        let printed = w.text.strip_suffix('%')?;
+        let decimals = printed.split_once('.').map_or(0, |(_, frac)| frac.len());
+        sum += value;
+        // Only the printed resolution can accumulate. Apply geometric
+        // slack once to the entire prefix, never once per segment.
+        rounding += 0.5 * 0.1_f32.powi(decimals.min(9) as i32);
+        let painted = part.bbox.right() - area.x;
+        if owner != Some(part_index)
             || value <= 0.
-            || (expected - part.bbox.w).abs() > 0.5 + 0.011 * area.w
-            || w.bbox.x < part.bbox.x - 0.35 * w.bbox.h
-            || w.bbox.x > part.bbox.right() + 0.7 * w.bbox.h
+            || sum > 100. + rounding
+            || (sum * area.w / 100. - painted).abs() > 0.5 + rounding * area.w / 100.
         {
             return None;
         }
@@ -271,7 +295,14 @@ fn row(page: &PageInput, tracks: &[Track], band: &[ColorBox], ids: &[u32]) -> Op
         return None;
     }
     line_order(page, &mut label);
-    numbers.sort_by(|&a, &b| w(a).bbox.x.total_cmp(&w(b).bbox.x));
+    numbers.sort_by(|&a, &b| w(a).bbox.cx().total_cmp(&w(b).bbox.cx()));
+    if numbers.windows(2).any(|pair| {
+        let a = w(pair[0]).bbox;
+        let b = w(pair[1]).bbox;
+        a.x >= b.x || a.right() > b.x + 0.20 * a.h.min(b.h)
+    }) {
+        return None;
+    }
     let mut values = Vec::new();
     let groups = groups(band);
     if groups.len() != tracks.len() {
@@ -369,6 +400,9 @@ pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<
     }
     let word = |i: u32| &page.words[i as usize];
     let ids = &pic.words;
+    if ids.iter().any(|&i| word(i).origin != Origin::Native) {
+        return None;
+    }
     let (mut tracks, legend) = legend(keys, &word, ids)?;
     let mut before: Vec<u32> = ids
         .iter()
@@ -400,6 +434,28 @@ pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<
         .iter()
         .map(|band| row(page, &tracks, band, ids))
         .collect::<Option<_>>()?;
+    // A label from a separate left-hand chart must not complete an
+    // otherwise unlabeled row. Look for one shared label column.
+    let labels = rows
+        .iter()
+        .map(|row| {
+            row.label
+                .iter()
+                .map(|&id| word(id).bbox)
+                .reduce(|a, b| a.union(&b))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let first = labels.first()?;
+    let left = tracks.first()?.bbox;
+    let slack = 0.18 * left.h + 0.25;
+    if (!labels.iter().all(|r| (r.x - first.x).abs() <= slack)
+        && !labels
+            .iter()
+            .all(|r| (r.right() - first.right()).abs() <= slack))
+        || labels.iter().all(|r| left.x - r.right() > 2.0 * left.h)
+    {
+        return None;
+    }
     let k = tracks.first()?.keys.len();
     let mut table = element(pic.page, Role::Table, pic.bbox);
     table.source_figure = Some(pic.id.clone());
