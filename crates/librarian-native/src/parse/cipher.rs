@@ -703,7 +703,8 @@ impl Cipher {
             // One glyph can stand for several characters, each of them a part of its
             // text. A blank alone replaces the text of a drawing.
             let joint = match claim {
-                ' ' => beside.next().is_none(),
+                // TeX has its largest opening bracket at this code.
+                ' ' => beside.next().is_none() && !super::symbols::large(&character.font_name()),
                 _ => beside.any(|other| Some(other) == *bounds),
             };
             let found = (!joint).then(|| self.note(character, claim)).flatten();
