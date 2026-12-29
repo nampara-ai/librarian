@@ -10,6 +10,7 @@ pub(super) mod grouped;
 pub(super) mod ledger;
 pub mod open;
 pub(super) mod paint;
+mod painted_rows;
 mod paired_labels;
 pub(super) mod paired_rows;
 mod panels;
@@ -378,6 +379,10 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
 /// all records in a single tall band. Keep the drawn columns, and split that
 /// band only when numeric entries and a second column share repeated baselines.
 fn expand_data_bands(ctx: &Ctx, table: &mut TableNode) {
+    if let Some(records) = painted_rows::read(ctx, table) {
+        *table = records;
+        return;
+    }
     let mut rows = vec![Vec::new(); table.rows as usize];
     let mut spanning = vec![false; rows.len()];
     for cell in std::mem::take(&mut table.cells) {
