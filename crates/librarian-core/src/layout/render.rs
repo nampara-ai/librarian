@@ -549,12 +549,12 @@ pub(crate) fn table(
         .unwrap_or(0);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
-    let written = |cell: &Cell, html: bool| {
+    let written = |cell: &Cell, text: &str, html: bool| {
         // Header status describes a cell's role. Only the recorded spans
         // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
         let spans = if options.styles { &cell.spans[..] } else { &[] };
-        projected(&cell.text, spans, 0, setting, options)
+        projected(text, spans, 0, setting, options)
     };
     let project_headers = options.reading_edition
         && header_rows > 0
@@ -567,7 +567,7 @@ pub(crate) fn table(
             }
         });
     if !project_headers && (spanning || header_rows > 1) {
-        return html_table(element, place, |cell| written(cell, true));
+        return html_table(element, place, |cell| written(cell, &cell.text, true));
     }
     let collapsed = if project_headers {
         header_rows as usize - 1
@@ -580,12 +580,19 @@ pub(crate) fn table(
     let mut grid = vec![vec![String::new(); cols]; rows - collapsed + blank_header];
     for (source, cell) in element.cells.iter().enumerate() {
         if project_headers && cell.header {
-            let label = cell
-                .text
+            // Spans address the original UTF-8 bytes. Replace line feeds
+            // one for one and collapse whitespace only after styling.
+            let flat;
+            let text = if cell.text.contains('\n') {
+                flat = cell.text.replace('\n', " ");
+                &flat
+            } else {
+                &cell.text
+            };
+            let label = written(cell, text, false)
                 .split_whitespace()
                 .collect::<Vec<_>>()
-                .join(" ")
-                .replace('|', "\\|");
+                .join(" ");
             for (column, slot) in grid[0]
                 .iter_mut()
                 .enumerate()
@@ -611,7 +618,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&written(cell, false));
+            slot.push_str(&written(cell, &cell.text, false));
         }
     }
     let mut out = String::new();
