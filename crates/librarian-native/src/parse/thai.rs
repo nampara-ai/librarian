@@ -80,23 +80,24 @@ pub fn spoken(glyphs: impl Iterator<Item = Glyph>) -> HashMap<usize, String> {
             .last()
     };
     let after = |at: usize| near(at).skip_while(|own| *own <= at).find(|at| letter(*at));
-    // The box is a little wider for a letter that the mark follows already.
-    let carries = |at: usize, mark: usize, slack: f32| {
+    // The box is wider for a letter that the mark follows already, above all to the
+    // right, where a slanting type sets the marks.
+    let carries = |at: usize, mark: usize, (left, right): (f32, f32)| {
         let (Some(own), Some(set)) = (ink(at), ink(mark)) else {
             return false;
         };
         consonant(glyphs[at].text)
             && (glyphs[at].level - glyphs[mark].level).abs() < 0.5 * own.h
-            && (own.x - slack * own.h..=own.right() + slack * own.h).contains(&set.cx())
+            && (own.x - left * own.h..=own.right() + right * own.h).contains(&set.cx())
     };
     let mut texts: Vec<String> = glyphs.iter().map(|glyph| glyph.text.into()).collect();
     let mut carried: HashMap<usize, Vec<usize>> = HashMap::new();
     for at in (0..glyphs.len()).filter(|at| mark(glyphs[*at].text)) {
-        let own = before(at).filter(|own| carries(*own, at, 0.15));
+        let own = before(at).filter(|own| carries(*own, at, (0.15, 0.3)));
         let own = own.or_else(|| {
             let end = ink(at)?.right();
             let far = |own: usize| ink(own).map_or(f32::MAX, |r| (r.right() - end).abs());
-            let others = near(at).filter(|own| carries(*own, at, 0.05));
+            let others = near(at).filter(|own| carries(*own, at, (0.05, 0.05)));
             others.min_by(|a, b| far(*a).total_cmp(&far(*b)))
         });
         if let Some(own) = own {
@@ -205,6 +206,9 @@ fn a_mark_follows_the_letter_that_it_stands_over() {
     assert_eq!(read(&[('ค', 0.0), ('ำ', -1.0)]), "คำ");
     let lao = [('ກ', 0.0), ('ນ', 1.0), ('ິ', 0.0)];
     assert_eq!(read(&lao), "ກິນ");
-    let sound = [('ท', 0.0), ('ี', 0.0), ('่', 0.0), ('น', 1.0)];
-    assert_eq!(read(&sound), "ที่น");
+    // The mark of a slanting type stands beside its letter.
+    for lean in [0.0, 0.6] {
+        let sound = [('ท', 0.0), ('ี', 0.0), ('่', lean), ('น', 1.0)];
+        assert_eq!(read(&sound), "ที่น");
+    }
 }
