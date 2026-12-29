@@ -1177,6 +1177,7 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    large: bool,
     angle: f32,
     ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
@@ -1565,7 +1566,7 @@ fn walk<'a>(
                 drawn
                     .sketch
                     .add(&object, path, filled, stroked, chain, display);
-                if rect.h <= 1.5 && rect.w >= 4.0 {
+                if rect.h <= 1.8 && rect.w >= 2.8 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
                 }
@@ -2550,6 +2551,11 @@ fn mine_with(
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
+            // A sign that grows with its formula belongs to no word.
+            let large = c == '√' || symbols::large(&character.font_name());
+            if large || current.as_ref().is_some_and(|p| p.large) {
+                flush(&mut current, &mut words, line);
+            }
             if c == '⁄'
                 && let Some(p) = current.as_mut().filter(|p| !p.rotated)
                 && let Some((end, digits)) =
@@ -2585,7 +2591,19 @@ fn mine_with(
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
-            if !studio && current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+            // The parts of a fraction and the limits of a sum follow each other in
+            // the file and stand one over the other on the page.
+            let stacked = |p: &Pending| {
+                bbox.overlap_x(&p.bbox) > 0.0
+                    && bbox.overlap_y(&p.bbox) == 0.0
+                    && p.bbox.h >= 0.35 * p.size.max(1.0)
+                    && bbox.h >= 0.35 * size.max(1.0)
+            };
+            if !studio
+                && current
+                    .as_ref()
+                    .is_some_and(|p| !p.rotated && (elsewhere(p) || stacked(p)))
+            {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
@@ -2745,6 +2763,7 @@ fn mine_with(
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
+                        large,
                         angle: if rotated { angle } else { 0.0 },
                         ink,
                         runs: vec![(0, size, foot)],

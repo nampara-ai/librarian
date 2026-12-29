@@ -323,6 +323,22 @@ pub(crate) fn letter_bullets(words: &mut [Word], fonts: &[Font]) {
     }
 }
 
+/// Whether a font has the signs of TeX that grow with a formula.
+pub(crate) fn large(font: &str) -> bool {
+    const FONTS: [&str; 7] = [
+        "cmex",
+        "mtex",
+        "lmmathextension",
+        "euex",
+        "txex",
+        "pxex",
+        "texcmmathsextension",
+    ];
+    let name = font.rsplit('+').next().unwrap_or(font);
+    let name = name.trim_start_matches('X').to_ascii_lowercase();
+    FONTS.iter().any(|own| name.starts_with(own))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
