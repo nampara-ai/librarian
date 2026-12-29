@@ -1272,6 +1272,8 @@ struct Pending {
     angle: f32,
     ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
+    /// From where to where each run reaches.
+    reach: Vec<(f32, f32)>,
 }
 
 impl Pending {
@@ -1350,6 +1352,13 @@ impl Pending {
                 end: end(index),
                 lowered,
                 inner: inner.map(|lowered| !lowered),
+                behind: inner.is_none()
+                    && found.last().is_some_and(|last: &ScriptRun| {
+                        last.end == run.0
+                            && last.inner.is_none()
+                            && last.lowered != lowered
+                            && self.reach[index].0 >= self.reach[index - 1].1 - 0.06 * size
+                    }),
             }));
         }
         found
@@ -2877,6 +2886,9 @@ fn mine_with(
                             || (foot - level).abs() > 0.05 * height
                     }) {
                         p.runs.push((p.text.len() as u32, size, foot));
+                        p.reach.push((bbox.x, bbox.right()));
+                    } else if let Some(reach) = p.reach.last_mut() {
+                        reach.1 = reach.1.max(bbox.right());
                     }
                     if !studio && glyph.is_alphanumeric() && first {
                         p.font = font_of(&character, &mut fonts);
@@ -2933,6 +2945,7 @@ fn mine_with(
                         angle: if rotated { angle } else { 0.0 },
                         ink,
                         runs: vec![(0, size, foot)],
+                        reach: vec![(bbox.x, bbox.right())],
                     });
                 }
             }

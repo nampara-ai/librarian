@@ -808,6 +808,7 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
         end: 4,
         lowered: false,
         inner: None,
+        behind: false,
     });
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }

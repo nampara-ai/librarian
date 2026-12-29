@@ -188,6 +188,10 @@ pub struct ScriptRun {
     /// that one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner: Option<bool>,
+    /// Whether the run stands behind the one before it, which points the other way, and
+    /// not over or under it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub behind: bool,
 }
 
 #[derive(

@@ -2160,7 +2160,7 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
     let end = text.len();
     let mut valid = true;
     let mut cursor = 0usize;
-    let mut parts: Vec<(&str, Option<(bool, Option<bool>)>)> = Vec::new();
+    let mut parts: Vec<(&str, Option<ScriptRun>)> = Vec::new();
     for run in &word.scripts {
         let (s, e) = (run.start as usize, run.end as usize);
         if s < cursor || e > end || s >= e || !text.is_char_boundary(s) || !text.is_char_boundary(e)
@@ -2171,7 +2171,7 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
         if s > cursor {
             parts.push((&text[cursor..s], None));
         }
-        parts.push((&text[s..e], Some((run.lowered, run.inner))));
+        parts.push((&text[s..e], Some(*run)));
         cursor = e;
     }
     if !valid || parts.is_empty() {
@@ -2196,7 +2196,8 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
         };
         match script {
             None => seq.push(atom),
-            Some((lowered, inner)) => {
+            Some(run) => {
+                let lowered = run.lowered;
                 if let Some(prev) = seq.pop() {
                     let node = match prev {
                         Expr::Script {
@@ -2211,7 +2212,7 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
                                 sup,
                                 sub,
                             };
-                            join_script(own, atom, !lowered, inner)
+                            join_script(own, atom, !lowered, run.inner, run.behind)
                         }
                         other => Expr::Script {
                             bbox: word.bbox,
@@ -2780,6 +2781,10 @@ fn marks_first(id: u32, word: &Word) -> Vec<Item> {
             part.bbox.y = word.bbox.bottom() - part.bbox.h;
         }
         left = part.bbox.right();
+        // Over or under the one before it.
+        if !items.is_empty() && run.inner.is_none() && !run.behind {
+            part.bbox.x -= 0.1 * size;
+        }
         let mut item = make_item(id, &part);
         let shift = |lowered: bool| if lowered { 0.18 } else { -0.38 };
         let deeper = run.inner.map_or(0.0, |raised| 0.7 * shift(!raised));
@@ -3225,7 +3230,8 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
                 let level = if raised { -0.38 } else { 0.18 };
                 let nested = (taken && !tall_prev && cur.size < 0.57 * prev.size)
                     .then_some(cur.baseline < prev.baseline + level * prev.size);
-                prev.expr = join_script(prev_expr, script_expr, raised, nested);
+                let behind = free && gap >= -0.06 * body;
+                prev.expr = join_script(prev_expr, script_expr, raised, nested, behind);
                 prev.bbox = new_bbox;
                 idx = next;
                 continue;
@@ -3286,14 +3292,15 @@ fn even(row: &[Item]) -> bool {
 
 /// An expression with a raised or lowered part at its last letter. Where that letter
 /// has one on this side, the part continues it or, with `nested`, is raised or lowered
-/// at its end.
-fn join_script(expr: Expr, part: Expr, raised: bool, nested: Option<bool>) -> Expr {
-    let whole = expr.bbox().union(&part.bbox());
+/// at its end. An index that stands behind one on the other side stays there.
+fn join_script(expr: Expr, part: Expr, raised: bool, nested: Option<bool>, behind: bool) -> Expr {
+    let own = expr.bbox();
+    let whole = own.union(&part.bbox());
     match expr {
         Expr::Seq { mut items, .. } if !items.is_empty() && !stroke(&items) => {
             let last = items
                 .pop()
-                .map(|last| join_script(last, part, raised, nested));
+                .map(|last| join_script(last, part, raised, nested, behind));
             items.extend(last);
             Expr::Seq { items, bbox: whole }
         }
@@ -3303,10 +3310,35 @@ fn join_script(expr: Expr, part: Expr, raised: bool, nested: Option<bool>) -> Ex
             mut sub,
             ..
         } => {
+            let other = if raised { &sub } else { &sup };
+            let free = if raised { &sup } else { &sub }.is_none();
+            let sign = |c: char| is_big_op(c.encode_utf8(&mut [0; 4])).is_some();
+            let letter = !matches!(base.as_ref(), Expr::Atom { text, .. } if text.ends_with(sign));
+            let indices = other.as_ref().is_some_and(|other| {
+                let all = |digits: bool| [index(other, digits), index(&part, digits)];
+                all(!raised) == [true; 2] && all(false) != [false; 2]
+            });
+            if behind && free && letter && indices {
+                let bbox = own;
+                let base = Box::new(Expr::Script {
+                    base,
+                    sup,
+                    sub,
+                    bbox,
+                });
+                let part = Some(Box::new(part));
+                let (sup, sub) = if raised { (part, None) } else { (None, part) };
+                return Expr::Script {
+                    base,
+                    sup,
+                    sub,
+                    bbox: whole,
+                };
+            }
             let side = if raised { &mut sup } else { &mut sub };
             let joined = match (side.take(), nested) {
                 (None, _) => part,
-                (Some(own), Some(up)) => join_script(*own, part, up, None),
+                (Some(own), Some(up)) => join_script(*own, part, up, None, false),
                 (Some(own), None) => {
                     let bbox = own.bbox().union(&part.bbox());
                     let mut items = match *own {
@@ -3335,6 +3367,19 @@ fn join_script(expr: Expr, part: Expr, raised: bool, nested: Option<bool>) -> Ex
                 bbox: whole,
             }
         }
+    }
+}
+
+/// Whether a raised or lowered part consists of the indices of a tensor. A power, a
+/// charge or a prime does not tell its place, and digits only do so with `digits`.
+fn index(part: &Expr, digits: bool) -> bool {
+    match part {
+        Expr::Atom { text, .. } => text.chars().all(|c| {
+            c.is_alphabetic() || matches!(c, ',' | ';' | ' ') || digits && c.is_ascii_digit()
+        }),
+        Expr::Seq { items, .. } => items.iter().all(|item| index(item, digits)),
+        Expr::Script { base, .. } => index(base, digits),
+        _ => false,
     }
 }
 
@@ -3808,11 +3853,10 @@ pub fn expr_to_latex(expr: &Expr) -> String {
             None => format!("\\sqrt{{{}}}", expr_to_latex(body)),
         },
         Expr::Script { base, sup, sub, .. } => {
-            let mut out = if matches!(base.as_ref(), Expr::Script { .. }) {
-                format!("{{{}}}", expr_to_latex(base))
-            } else {
-                expr_to_latex(base)
-            };
+            let mut out = expr_to_latex(base);
+            if matches!(base.as_ref(), Expr::Script { .. }) {
+                out.push_str("{}");
+            }
             let raised = sup.as_deref().map(expr_to_latex).unwrap_or_default();
             let power = raised.trim_start_matches('\'');
             out.push_str(&raised[..raised.len() - power.len()]);
@@ -4175,6 +4219,31 @@ mod tests {
                 .iter()
                 .any(|r| r.intersection_area(&unread) > 0.9 * unread.area())
         );
+    }
+
+    #[test]
+    fn indices_keep_their_order() {
+        let run = |start, end, lowered, behind| ScriptRun {
+            start,
+            end,
+            lowered,
+            inner: None,
+            behind,
+        };
+        let latex = |text: &str, scripts: Vec<ScriptRun>| {
+            let mut word = word(text, 100.0, 100.0, 30.0, 10.0, 108.0);
+            word.scripts = scripts;
+            expr_to_latex(&word_to_expr(0, &word))
+        };
+        let tensor = |behind| {
+            let runs = vec![run(1, 3, false, false), run(3, 5, true, behind)];
+            latex("Rμν", runs)
+        };
+        assert_eq!(tensor(true), "R^{\\mu}{}_{\\nu}");
+        assert_eq!(tensor(false), "R_{\\nu}^{\\mu}");
+        // A typewritten charge stands behind the number of atoms and is no index.
+        let charge = latex("SO42", vec![run(2, 3, true, false), run(3, 4, false, true)]);
+        assert_eq!(charge, "SO_{4}^{2}");
     }
 
     #[test]

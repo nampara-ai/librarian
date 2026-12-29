@@ -42,7 +42,11 @@ fn join(word: &mut Word, next: Word) {
         end,
         lowered,
         inner,
+        behind: false,
     };
+    let clear = next.bbox.x >= word.bbox.right() - 0.06 * word.size;
+    let last = word.scripts.last().filter(|run| run.end == offset);
+    let turned = last.filter(|_| clear).map(|run| !run.lowered);
     if let Some(lowered) = before {
         // The first part is a mark of the second.
         word.scripts = vec![run(0, offset, lowered, None)];
@@ -64,10 +68,17 @@ fn join(word: &mut Word, next: Word) {
         }
         add(&mut word.scripts, run(from, end, lowered, None));
         word.scripts.retain(|run| run.start < run.end);
+        if turned == Some(lowered)
+            && let Some(run) = word.scripts.iter_mut().find(|run| run.start == offset)
+        {
+            run.behind = true;
+        }
     } else {
         for part in next.scripts {
             let (start, end) = (offset + part.start, offset + part.end);
-            add(&mut word.scripts, run(start, end, part.lowered, part.inner));
+            let behind = part.behind;
+            let part = run(start, end, part.lowered, part.inner);
+            add(&mut word.scripts, ScriptRun { behind, ..part });
         }
     }
     word.text.push_str(&next.text);
@@ -171,6 +182,7 @@ fn lost_marks_return_to_their_letter() {
         end: 5,
         lowered: true,
         inner: None,
+        behind: false,
     }];
     let mut words = vec![
         first,
