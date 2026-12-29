@@ -3,7 +3,7 @@
 use super::{ReadRaster, ink, level, raster, rows};
 use anyhow::Result;
 use image::DynamicImage;
-use librarian_core::layout::{Exclusion, Origin, PageInput, Rect};
+use librarian_core::layout::{Exclusion, Origin, PageInput, Rect, Word};
 
 fn letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphanumeric()).count()
@@ -150,19 +150,40 @@ fn split_number(
     rest.is_empty().then_some(first..end)
 }
 
+// A retained spelling has no new confidence score. Its position, like
+// the position of a corroborated word, follows the fresh line of ink.
+fn follow_line(original: &mut Word, seen: &Word) {
+    original.origin = Origin::OcrLayer;
+    original.bbox = seen.bbox;
+    original.font = seen.font;
+    original.size = seen.size;
+    original.line = seen.line;
+    original.baseline = 0.;
+    original.rotated = seen.rotated;
+    original.quarter_turns = seen.quarter_turns;
+}
+
+fn near(a: &str, b: &str) -> bool {
+    let x: Vec<_> = a.chars().collect();
+    let y: Vec<_> = b.chars().collect();
+    let n = x.len().min(y.len());
+    x.len().abs_diff(y.len()) <= 1 && super::proof::distance(&x, &y) <= if n >= 8 { 2 } else { 1 }
+}
+
 // A word corroborated at a separate position on this page is evidence
 // against replacing the same spelling with one weak reading. Keep the
 // two source slots and the disagreement. This is not a new agreement.
 fn repeated_words(
-    old: &[librarian_core::layout::Word],
-    new: &mut [librarian_core::layout::Word],
+    old: &mut [Word],
+    new: &mut [Word],
     paired: &[Option<usize>],
     pairs: &[usize],
     same: &[Option<usize>],
 ) {
     fn stem(text: &str) -> Option<&str> {
         let word = text.trim_end_matches(['.', ',', ';', ':', '?', '!']);
-        (word.chars().take(3).count() == 3 && word.chars().all(char::is_alphabetic)).then_some(word)
+        ((3..=48).contains(&word.chars().take(49).count()) && word.chars().all(char::is_alphabetic))
+            .then_some(word)
     }
     let mut known = std::collections::BTreeMap::new();
     for (j, &slot) in same.iter().enumerate() {
@@ -171,21 +192,24 @@ fn repeated_words(
             && new[j].excluded.is_none()
             && let Some(word) = stem(&old[i].text)
         {
-            known.entry(word).or_insert(old[i].bbox);
+            known.entry(word.to_owned()).or_insert(old[i].bbox);
         }
     }
     if known.is_empty() {
         return;
     }
+    let folded: std::collections::BTreeSet<_> = known.keys().map(|s| s.to_lowercase()).collect();
     for (i, &other) in paired.iter().enumerate() {
         let Some(j) = other else { continue };
         let a = &old[i];
-        let b = &mut new[j];
+        let b = &new[j];
         if !a.hidden
             || pairs[j] != 1
             || same[j].is_some()
             || b.excluded.is_some()
-            || b.confidence >= 0.9
+            || a.rotated
+            || b.rotated
+            || b.confidence >= 0.75
             || anomaly(&a.text)
             || a.bbox.intersection_area(&b.bbox) < 0.5 * a.bbox.area().max(b.bbox.area())
         {
@@ -195,10 +219,23 @@ fn repeated_words(
             && let Some(elsewhere) = known.get(word)
             && elsewhere.intersection_area(&a.bbox) == 0.
             && let Some(candidate) = stem(&b.text)
-            && !known.contains_key(candidate)
+            && !folded.contains(&candidate.to_lowercase())
+            && near(word, candidate)
             && a.text[word.len()..] == b.text[candidate.len()..]
         {
-            b.excluded = Some(Exclusion::OcrConflict(i as u32));
+            // A second piece of ink over this slot may be part of a
+            // split word. Do not keep the complete word next to a fragment.
+            if new.iter().enumerate().any(|(k, w)| {
+                k != j
+                    && w.origin == Origin::Ocr
+                    && w.excluded.is_none()
+                    && a.bbox.intersection_area(&w.bbox) > 0.
+            }) {
+                continue;
+            }
+            follow_line(&mut old[i], b);
+            old[i].corroborated = false;
+            new[j].excluded = Some(Exclusion::OcrConflict(i as u32));
         }
     }
 }
@@ -324,16 +361,9 @@ fn align(page: &mut PageInput, first: usize) -> bool {
         if slots[j] == i {
             let original = &mut old[i];
             let seen = &new[j];
-            original.origin = Origin::OcrLayer;
+            follow_line(original, seen);
             original.corroborated = true;
             original.confidence = seen.confidence;
-            original.bbox = seen.bbox;
-            original.font = seen.font;
-            original.size = seen.size;
-            original.line = seen.line;
-            original.baseline = 0.;
-            original.rotated = seen.rotated;
-            original.quarter_turns = seen.quarter_turns;
         } else {
             old[i].excluded = Some(Exclusion::OcrConflict(slots[j] as u32));
         }

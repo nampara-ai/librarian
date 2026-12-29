@@ -1150,7 +1150,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Highlighted code.** A bold keyword inside fixed-width text need not start a new block. In a detected code area, the reader can retain indentation across font changes when the characters share a measured advance and each deeper level follows a visible opening delimiter.
 
-**Conflicting spellings.** On a noisy hidden text layer, a local reading and the embedded text can agree at one position and disagree at another. For a one-to-one overlap the reader can retain a repeated alphabetic spelling when the competing reading is weak and lacks the same support. It keeps the alternative as a conflict. This check does not apply to numbers or change the stored words.
+**Conflicting spellings.** On a noisy hidden text layer, a local reading and the embedded text can agree at one position and disagree at another. A weak, nearly matching alternative can leave the repeated spelling in place when the two boxes match one to one and no other local fragment crosses that word. The original spelling follows the detected line without gaining an agreement flag. Its alternative remains a conflict and cannot move the line. Numbers and punctuation stay outside this decision.
 
 **Text around a central illustration.** When separate paragraphs wrap around a group of pictures, the reader can finish the text on each side before placing the pictures and their short captions. If a picture sits against an outside margin, or a block cannot be assigned to one side or to the pictures, the normal reading order stays in use.
 

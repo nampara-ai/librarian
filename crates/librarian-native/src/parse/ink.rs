@@ -180,7 +180,9 @@ fn spread(looks: &[Look], score: impl Fn(&Look) -> f32, seed: f32, grow: f32) ->
 }
 
 pub fn fresh(word: &Word, first: u32) -> bool {
-    word.line >= first && matches!(word.origin, Origin::Ocr | Origin::OcrLayer)
+    word.excluded.is_none()
+        && word.line >= first
+        && matches!(word.origin, Origin::Ocr | Origin::OcrLayer)
 }
 
 fn read(word: &Word) -> bool {
