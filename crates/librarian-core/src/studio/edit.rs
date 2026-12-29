@@ -585,12 +585,28 @@ impl SourceMap {
     /// The caller verifies the revision token under the project write lock.
     /// Discard the private candidate in full on the first invalid operation.
     pub fn changed(&self, changes: &[Change]) -> Result<Vec<Block>> {
+        self.replay_with(std::iter::empty(), changes)
+    }
+
+    /// Apply one proposed revision after the active journal. Always start
+    /// from the source. Projecting captions or continuations halfway through
+    /// can leave the saved view different from reopening that same revision.
+    pub fn replay_with<'a>(
+        &self,
+        committed: impl IntoIterator<Item = &'a Change>,
+        changes: &'a [Change],
+    ) -> Result<Vec<Block>> {
         if changes.is_empty() || changes.len() > 16_384 {
             return Err(EditError(
                 "Choose between 1 and 16,384 changes per revision".into(),
             ));
         }
-        self.apply_changes(changes, true)
+        self.apply_changes(
+            committed
+                .into_iter()
+                .map(|c| (c, false))
+                .chain(changes.iter().map(|c| (c, true))),
+        )
     }
 
     /// Replay already committed revisions on the original map in one pass.
@@ -598,13 +614,12 @@ impl SourceMap {
         &self,
         changes: impl IntoIterator<Item = &'a Change>,
     ) -> Result<Vec<Block>> {
-        self.apply_changes(changes, false)
+        self.apply_changes(changes.into_iter().map(|c| (c, false)))
     }
 
     fn apply_changes<'a>(
         &self,
-        changes: impl IntoIterator<Item = &'a Change>,
-        new_edits: bool,
+        changes: impl IntoIterator<Item = (&'a Change, bool)>,
     ) -> Result<Vec<Block>> {
         let mut blocks = self.blocks.clone();
         // Bind before the first mutation. A projected map may already carry a
@@ -624,7 +639,7 @@ impl SourceMap {
             }
         }
         let mut pos = positions(&blocks);
-        for c in changes {
+        for (c, new_edits) in changes {
             let id = c.id();
             let fail = |msg: &str| EditError(format!("Block {id} · {msg}"));
             if c.asset().is_some_and(|s| !digest(s)) {
