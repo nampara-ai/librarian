@@ -21,6 +21,7 @@ mod paint;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
+mod redlines;
 mod refinement;
 mod residue;
 mod rows;
@@ -2783,7 +2784,7 @@ fn mine_pdf(
                     }
                 }
             }
-            spacing::mend(&mut words, &cells, |first| {
+            spacing::mend(&mut words, &cells, &mut ranges, |first| {
                 if !masked.is_empty()
                     && (separated.contains(&first)
                         || first
@@ -2916,6 +2917,9 @@ fn mine_pdf(
             recognize_sparse_layer(&page, &mut input)?;
             input.screen_invisible();
         } else {
+            if input.clip_reading.is_none() {
+                redlines::separate(&mut input, &ranges, &chars, to_rect);
+            }
             layout::mark_words(&mut input, &drawn.tints, &marked);
         }
         tabular::apply(&mut input.words, &mut input.bad_chars);

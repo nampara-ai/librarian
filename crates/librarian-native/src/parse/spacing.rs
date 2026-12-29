@@ -236,7 +236,12 @@ fn absorb(word: &mut Word, next: Word) {
     }));
 }
 
-pub fn mend(words: &mut Vec<Word>, cells: &[Cell], typed: impl Fn(usize) -> bool) {
+pub fn mend(
+    words: &mut Vec<Word>,
+    cells: &[Cell],
+    ranges: &mut Vec<Range<usize>>,
+    typed: impl Fn(usize) -> bool,
+) {
     if words.len() != cells.len() || words.iter().filter(|w| alone(&w.text)).count() < 4 {
         return;
     }
@@ -307,6 +312,21 @@ pub fn mend(words: &mut Vec<Word>, cells: &[Cell], typed: impl Fn(usize) -> bool
     if !joins.contains(&true) {
         return;
     }
+    // Preserve source character addresses alongside any joining. A merged
+    // range can still contain generated whitespace. The redline reader
+    // requires an exact character match before using it.
+    if ranges.len() == words.len() {
+        let mut kept = 0usize;
+        for i in 0..ranges.len() {
+            if i > 0 && joins[i - 1] {
+                ranges[kept - 1].end = ranges[i].end;
+            } else {
+                ranges[kept] = ranges[i].clone();
+                kept += 1;
+            }
+        }
+        ranges.truncate(kept);
+    }
     let mut mended: Vec<Word> = Vec::with_capacity(words.len());
     for (at, word) in std::mem::take(words).into_iter().enumerate() {
         match mended.last_mut().filter(|_| at > 0 && joins[at - 1]) {
@@ -338,7 +358,7 @@ mod tests {
                 first: index,
             });
         }
-        mend(&mut words, &cells, |_| false);
+        mend(&mut words, &cells, &mut Vec::new(), |_| false);
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         texts.join(" ")
     }
