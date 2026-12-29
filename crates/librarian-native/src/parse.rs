@@ -2791,7 +2791,10 @@ fn mine_with(
                 if c.is_alphabetic() && p.text.ends_with(char::is_alphabetic) {
                     gaps.push((line, gap));
                 }
-                if gap > 0.1 {
+                // No word begins with a comma or a closing bracket. Behind a slanted or a
+                // raised letter such a mark stands further off.
+                let closing = matches!(c, ',' | '.' | ')' | ']' | '}') && !p.text.ends_with('.');
+                if gap > if closing { 0.25 } else { 0.1 } {
                     flush(&mut current, &mut words, line);
                 }
             }
