@@ -2016,7 +2016,7 @@ fn walk<'a>(
                 }
                 drawn
                     .sketch
-                    .add(&object, path, filled, stroked, chain, display, window);
+                    .add(&object, path, (filled, stroked), chain, display, window);
                 if rect.h <= 1.8 && rect.w >= 2.8 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
