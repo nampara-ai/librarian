@@ -121,6 +121,40 @@ fn a_sentence_that_runs_on_keeps_its_paragraph() {
 }
 
 #[test]
+fn a_line_with_room_for_the_next_word_ends_its_paragraph() {
+    let blocks = |rows: &[&[&str]]| {
+        let mut words = vec![];
+        for (at, row) in rows.iter().enumerate() {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        let found = blocks::flow_blocks(&ctx, &ids);
+        found.iter().map(|b| b.stacked).collect::<Vec<_>>()
+    };
+    let full: &[&str] = &["The", "committee", "of", "the", "county", "met", "on"];
+    let next: &[&str] = &["Nobody", "knew", "whether", "the", "road", "was", "open"];
+    assert_eq!(
+        blocks(&[full, &["the", "third", "day."], next]),
+        [false, false]
+    );
+    assert_eq!(blocks(&[&["Third", "day"], next, full]), [false, true]);
+    // Without room, or with a small letter, the line is a wrapped one.
+    assert_eq!(blocks(&[full, next, full]), [false]);
+    assert_eq!(
+        blocks(&[full, &["the", "third", "day"], &["of", "the", "month"]]),
+        [false]
+    );
+}
+
+#[test]
 fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     let mut words = Vec::new();
     line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);

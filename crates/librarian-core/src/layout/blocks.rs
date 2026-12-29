@@ -19,6 +19,8 @@ pub(crate) struct Draft {
     /// Distance from the previous block, in ordinary line steps.
     pub gap_above: f32,
     pub stacked: bool,
+    /// The line above ended although the first word had room there.
+    pub apart: bool,
     pub hyphens_removed: u32,
     pub hyphens_kept: u32,
 }
@@ -55,6 +57,7 @@ impl Draft {
         self.lines += number.lines;
         self.gap_above = number.gap_above;
         self.stacked = number.stacked;
+        self.apart = number.apart;
         self.hyphens_removed += number.hyphens_removed;
         self.hyphens_kept += number.hyphens_kept;
     }
@@ -63,6 +66,7 @@ impl Draft {
 struct Block {
     lines: Vec<Line>,
     stacked: bool,
+    apart: bool,
     indents: Vec<u8>,
     mono_prose: bool,
 }
@@ -388,6 +392,44 @@ fn runs_on(ctx: &Ctx, upper: &Line, lower: &Line, right: f32) -> bool {
         && stem.chars().all(char::is_alphabetic)
         && !sentence_end(&last.text)
         && upper.bbox.right() + 0.25 * upper.size + first.bbox.w > right
+}
+
+/// A wrapped line ends because the next word did not fit. Where that word had ample
+/// room, beside the longest line of the paragraph or the line that it opens, the
+/// author ended the line. For a centred line, the longest line of the column with the
+/// same axis shows the room. A word with a small letter tells nothing here, for verses
+/// and forms break their lines inside a sentence.
+fn ended_early(ctx: &Ctx, block: &Block, line: &Line, body: f32, column: &[Rect]) -> bool {
+    const ROOM: f32 = 3.0;
+    let (previous, first) = (block.last(), block.first());
+    let Some(word) = line.words.first().map(|id| ctx.word(*id)) else {
+        return false;
+    };
+    let size = previous.size.max(line.size).max(1.0);
+    let opens = word.text.starts_with(|c: char| {
+        c.is_alphanumeric() && !c.is_lowercase() || "([{«„“‘\"'¿¡–—-•".contains(c)
+    });
+    let aside = (previous.bbox.x - line.bbox.x).abs();
+    let centred = (previous.bbox.cx() - line.bbox.cx()).abs() <= 0.5 * size && aside > size;
+    let display = previous.size.min(line.size) >= 1.15 * body;
+    let beside_cap = first.drop_cap && previous.bbox.cy() <= first.bbox.bottom();
+    let ends = block.lines.iter().map(|l| l.bbox.right());
+    let edge = ends.fold(line.bbox.right(), f32::max);
+    let taken = (0.3 + ROOM) * size + word.bbox.w;
+    let room = if centred {
+        let axis = previous.bbox.cx();
+        let level = column
+            .iter()
+            .filter(|l| (l.cx() - axis).abs() <= 0.4 * size);
+        level.map(|l| l.w).fold(0.0, f32::max) - previous.bbox.w
+    } else {
+        edge - previous.bbox.right()
+    };
+    opens
+        && (centred || aside <= 4.0 * size)
+        && previous.chars >= 4
+        && !(previous.mono || line.mono || display || beside_cap)
+        && taken <= room
 }
 
 fn deliberate_breaks(ctx: &Ctx, lines: &[Line], steps: &Steps, body: f32, right: f32) -> Vec<bool> {
@@ -812,6 +854,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
     let mut broken = deliberate_breaks(ctx, &lines, &steps, body, right).into_iter();
 
     let mut blocks: Vec<Block> = Vec::new();
+    let column: Vec<Rect> = lines.iter().map(|line| line.bbox).collect();
     let mut lines = lines.into_iter();
     let mut ordinary = 0;
     let mut mono_prose = false;
@@ -838,6 +881,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 blocks.push(Block {
                     lines: lines.by_ref().take(indents.len()).collect(),
                     stacked: false,
+                    apart: false,
                     indents,
                     mono_prose: false,
                 });
@@ -852,10 +896,14 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let guided = blocks
             .last()
             .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
+        let above = blocks.last().filter(|_| guided.is_none());
+        let early = above.is_some_and(|block| ended_early(ctx, block, &line, body, &column));
+        let entry = early && above.is_some_and(|block| !sentence_end(&block.last().text(ctx)));
         let starts_new = match blocks.last() {
             None => true,
             Some(_) if hard || line.drop_cap => true,
             Some(_) if guided.is_some() => guided == Some(true),
+            Some(_) if early => true,
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
@@ -965,7 +1013,8 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         if starts_new {
             blocks.push(Block {
                 lines: vec![line],
-                stacked: hard,
+                stacked: hard || entry,
+                apart: early,
                 indents: Vec::new(),
                 mono_prose,
             });
@@ -1130,6 +1179,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             lines: refs.len(),
             gap_above,
             stacked: block.stacked,
+            apart: block.apart,
             hyphens_removed,
             hyphens_kept,
         });

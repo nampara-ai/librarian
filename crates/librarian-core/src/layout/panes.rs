@@ -490,8 +490,9 @@ impl Pane {
         for draft in drafts {
             let typed = draft.role;
             let cut = !itemized && !parts.is_empty();
+            let apart = role.is_none() && draft.apart;
             match parts.last_mut() {
-                Some(part) if cut && !Self::set_apart(ctx, &part.draft, &draft) => {
+                Some(part) if cut && !apart && !Self::set_apart(ctx, &part.draft, &draft) => {
                     if part.typed == Role::Heading {
                         part.typed = typed;
                     }
