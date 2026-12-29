@@ -12,8 +12,8 @@ const UNSEEN: f32 = 11.5;
 /// So many pairs are needed for a verdict, and more than `PLENTY` tell nothing new.
 const ENOUGH: usize = 40;
 const PLENTY: usize = 4000;
-/// Below this the words are not those of a language.
-const FOREIGN: f32 = -0.3;
+/// Below this the words are not those of a language. Lists of names come near to it.
+const FOREIGN: f32 = -0.4;
 const START: u16 = b'^' as u16;
 const END: u16 = b'$' as u16;
 
@@ -120,27 +120,58 @@ fn dense(c: char) -> bool {
     matches!(u32::from(c), 0x3040..=0x30ff | 0x3400..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0x20000..=0x3ffff)
 }
 
+/// Latin and Cyrillic letters of the same look. Many texts use one for the other, above
+/// all where a keyboard lacks a letter of Chuvash, Ossetian or Ukrainian.
+const TWINS: [&str; 2] = ["ăĕçÿæəëïaeopcxyijs", "ӑӗҫӳӕәёїаеорсхуіјѕ"];
+
+/// A word of Latin and Cyrillic letters that can be written in one of the two is.
+fn respelled(run: &[char]) -> Vec<char> {
+    let own = |c: char, side: usize| match side {
+        0 => c < '\u{2b0}',
+        _ => ('\u{400}'..='\u{52f}').contains(&c),
+    };
+    let without = |side: usize| -> Option<Vec<char>> {
+        let twin = |c: &char| {
+            if !own(*c, side) {
+                return Some(*c);
+            }
+            let at = TWINS[side].chars().position(|t| t == *c)?;
+            TWINS[1 - side].chars().nth(at)
+        };
+        run.iter().map(twin).collect()
+    };
+    let mixed = [0, 1].iter().all(|side| run.iter().any(|c| own(*c, *side)));
+    let one = mixed.then(|| without(0).or_else(|| without(1))).flatten();
+    one.unwrap_or_else(|| run.to_vec())
+}
+
 #[derive(Default)]
 pub struct Fluency {
     seen: HashSet<String>,
+    runs: HashSet<Vec<char>>,
     pairs: usize,
     margin: f32,
 }
 
 impl Fluency {
+    /// Counts the runs of letters of a word that were not seen before.
     pub fn add(&mut self, text: &str) {
-        if self.pairs >= PLENTY || super::decoding::address(text) || self.seen.contains(text) {
+        if self.pairs >= PLENTY
+            || super::decoding::address(text)
+            || !self.seen.insert(text.to_owned())
+        {
             return;
         }
-        self.seen.insert(text.to_owned());
-        let text: Vec<char> = text
-            .nfkc()
-            .filter(|c| !pointing(*c))
-            .flat_map(char::to_lowercase)
-            .collect();
+        let text: String = text.nfkc().filter(|c| !pointing(*c)).collect();
+        // The sigma at the end of a Greek word has a small form of its own.
+        let text: Vec<char> = text.to_lowercase().chars().collect();
         for run in text.split(|c| !letter(*c)) {
-            if run.len() >= 3 && !run.iter().any(|c| dense(*c)) {
-                self.weigh(run);
+            let counts = run.len() >= 3 && !run.iter().any(|c| dense(*c));
+            if counts {
+                let run = respelled(run);
+                if self.runs.insert(run.clone()) {
+                    self.weigh(&run);
+                }
             }
         }
     }
