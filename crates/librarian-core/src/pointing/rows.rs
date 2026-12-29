@@ -811,6 +811,18 @@ fn name_column(lens: &Lens<'_>, grid: &Grid, columns: &mut [Option<(u32, f32)>],
     }
 }
 
+/// Whether a block adds up the records of the table before it: it is narrower and
+/// opens with a sum.
+pub fn sums(before: &Grid, grid: &Grid) -> bool {
+    let printed = grid.table.records.iter().flat_map(|r| &r.cells);
+    let mut opening = printed.map(|c| super::text::tokens(&c.text));
+    grid.table.cols < before.table.cols
+        && opening.find(|t| !t.is_empty()).is_some_and(|t| {
+            let mut first = t.iter().take(2);
+            first.any(|t| t == "total" || t == "subtotal")
+        })
+}
+
 /// Read a table that has no header of its own through the map of an earlier
 /// one, when its columns stand in the same places and hold the same kind of
 /// print. `root` is the table that carries the header.
@@ -823,6 +835,9 @@ pub fn follow(
     at: usize,
     habits: &Habits,
 ) -> Option<Mapping> {
+    if sums(before, grid) {
+        return None;
+    }
     let mut columns = vec![None; first.columns.len()];
     let (mut fits, mut count, mut misfits) = (0., 0, 0);
     // A column that was blank so far must not take the place of a filled one.
@@ -904,7 +919,10 @@ pub fn follow(
                 .collect::<std::collections::BTreeSet<u32>>()
         };
         let (a, b) = (words(root), words(grid));
-        if a.intersection(&b).count() * 2 < a.union(&b).count() {
+        let common = a.intersection(&b).count();
+        // A running head above the same header adds words of its own.
+        let inside = a.len() >= 3 && common * 5 >= a.len() * 4;
+        if common * 2 < a.union(&b).count() && !inside {
             return None;
         }
     }

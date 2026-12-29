@@ -557,6 +557,83 @@ fn a_sum_with_its_label_below_the_quantities_is_no_record() {
 }
 
 #[test]
+fn records_go_on_under_a_running_head_and_end_before_the_sums() {
+    const EDGES: [(f32, f32); 4] = [(40., 200.), (220., 280.), (300., 400.), (420., 540.)];
+    // The first cell of a short row reaches over the columns that are left. A model
+    // draws the box of a label up to the edge of the table.
+    let table = |rows: &[&[&str]], heads: usize, cols: usize| -> Element {
+        let mut cells = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            for (n, text) in row.iter().enumerate() {
+                let (from, to) = (
+                    if n == 0 { 0 } else { 4 - row.len() + n },
+                    4 - row.len() + n,
+                );
+                let (left, right) = (EDGES[from].0, EDGES[to].1);
+                let span = if n == 0 { cols - row.len() + 1 } else { 1 };
+                cells.push(
+                    json!({"row": r, "col": if n == 0 { 0 } else { cols - row.len() + n },
+                    "colspan": span, "header": r < heads, "text": text,
+                    "bbox": {"x": left, "y": 100 + 20 * r, "w": right - left, "h": 12}}),
+                );
+            }
+        }
+        serde_json::from_value(json!({"id": "e1", "page": 1, "role": "table", "text": "",
+            "order": 0, "font_size": 10.0, "origin": "native", "confidence": 1.0,
+            "bbox": {"x": 40, "y": 100, "w": 500, "h": 20 * rows.len()},
+            "rows": rows.len(), "cols": cols, "cells": cells}))
+        .unwrap()
+    };
+    let head: &[&str] = &["Description", "Qty", "Price", "Amount"];
+    let tables = [
+        table(
+            &[
+                head,
+                &["Blue pump", "2", "40.00", "80.00"],
+                &["Red valve", "2", "15.50", "31.00"],
+                &["Oil filter", "3", "7.00", "21.00"],
+            ],
+            1,
+            4,
+        ),
+        table(
+            &[
+                &["Northgate Pumps and Valves Ltd, delivery sheet two of two"],
+                head,
+                &["Hose clamp", "2", "1.25", "2.50"],
+                &["Steel pipe", "2", "9.00", "18.00"],
+                &["Copper bend", "4", "3.10", "12.40"],
+                &["Brass nut", "9", "0.40", "3.60"],
+            ],
+            2,
+            4,
+        ),
+        table(
+            &[
+                &["Subtotal", "168.50"],
+                &["VAT 20%", "33.70"],
+                &["TOTAL", "202.20"],
+            ],
+            1,
+            2,
+        ),
+    ];
+    let shape = read_shape(r#"{"lines": [{"description": "", "amount": 0.5}]}"#).unwrap();
+    let Kind::List(item) = &shape.children()[0].kind else {
+        panic!("a list")
+    };
+    let mut vocabulary = sheet::Vocabulary::default();
+    let grids = tables.map(|e| rows::grid(records::of(&e).unwrap(), e.bbox, &[], &mut vocabulary));
+    let fields: Vec<(&Field, Vec<&str>)> = item.children().iter().map(|f| (f, vec![])).collect();
+    let lens = Lens::new(&fields, &vocabulary);
+    let habits = habits::Habits::default();
+    let map = rows::map(&lens, &grids[0], 0, &habits, &vocabulary, false).unwrap();
+    let next = |i: usize| rows::follow(&lens, &map, &grids[0], &grids[0], &grids[i], i, &habits);
+    assert_eq!(next(1).map(|m| m.from), Some(2));
+    assert!(next(2).is_none(), "sums are no records");
+}
+
+#[test]
 fn a_check_digit_holds_for_issued_numbers_and_for_no_other_figure_in_a_place() {
     let known = [
         ("iban", "GB82 WEST 1234 5698 7654 32"),

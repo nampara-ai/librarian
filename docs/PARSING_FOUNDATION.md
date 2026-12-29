@@ -388,7 +388,7 @@ The optional `band` object stores same-baseline observations. Each link has `lab
    `02/08/2026` is read day first or month first. A date in the document with a day above 12 decides. Without one, the tax words, the currency, the page size, and an address or a sales tax of the United States decide together.
 5. A logistic function of 26 measured features scores each candidate. The weights were fitted on synthetic pages.
 6. The candidates are assigned from the highest to the lowest score. A word serves one field only. When the schema has a subtotal, a tax and a total, and exactly one choice of printed amounts adds up, that choice is preferred. No amount is computed. A total that is not printed stays empty.
-7. A list of records is mapped to a table once: the headers of its columns are compared with the names of the fields, and the content of the columns with their types. Columns are also built from aligned lines where the parser found no table. A table that goes on over the next page is followed. When the schema has a field for what heads the columns, such as `year`, `period` or `rate_basis`, and one for the value, a table with a column for each year gives one record per cell. Blocks of captions that repeat are read as records too.
+7. A list of records is mapped to a table once: the headers of its columns are compared with the names of the fields, and the content of the columns with their types. Columns are also built from aligned lines where the parser found no table. A table that goes on over the next page is followed, also where the running head of the page was read as a header row above it. A table with fewer columns than the one before it holds the sums when one of the first two words of its first text is a word for a total or a subtotal, such as `Subtotal` or `Total amount`. It is not followed, and gives records only when its own headers fit the fields better than those of the table before it. When the schema has a field for what heads the columns, such as `year`, `period` or `rate_basis`, and one for the value, a table with a column for each year gives one record per cell. Blocks of captions that repeat are read as records too.
 8. A second logistic function gives each chosen value its confidence. It was fitted on synthetic pages, native and scanned, separately for single values and table cells. Two deductions for single values were set by hand on the development half of section 7.17: one for a value on a page in `needs_ocr`, whose text layer can lose letters without a trace, and one for a value that follows its caption without a gap.
 9. The value is then converted to the type of the schema. A currency is given as its code when the schema asks for a code or the document prints one, and as the printed sign otherwise. A sign that several countries use, such as `$`, `K` or `kr`, is resolved by the country that the document names. A value that does not read as that type is not given. The printed words are kept beside it.
 10. Some fields are read once more without a caption, because receipts and many invoices print these values without one that a schema would know. The reading applies to a field of the record itself, and not to one in a list, when its name is one of the usual names for the value. It fills a field without a value. It replaces a value found by a caption when the confidence of that value is below 0.7 and the reading has a higher one, and in every case when the reading has at least 0.85.
@@ -1123,54 +1123,87 @@ Tables from structure tags cannot be measured with these collections, because th
 
 Part of the rest is no error of the reader: some authors mark a form, a page heading or several tables as one table. By the way they are drawn, 77 percent of the tables with a full grid are right, and 17 percent of those without any line.
 
-### 7.17 Filling a schema, 2026-12-28
+### 7.17 Filling a schema, 2026-12-29
 
-[ExtractBench](https://huggingface.co/datasets/llamaindex/ExtractBench) (Apache-2.0) has documents, each with a JSON Schema and the values that belong in it. Its short documents were used, which have at most 10 pages. Documents are of one type here when their schemas agree by at least half. The types were divided into two halves by a hash of their field names, so that no type of the held-out half was seen in development: 18 types for development, with at most 5 documents of each and 71 in all, and 19 types with 119 documents held out. The logistic functions were fitted on synthetic pages only. A value counts as exact when it equals the true one after the comparison that the benchmark prescribes for its type.
+[ExtractBench](https://huggingface.co/datasets/llamaindex/ExtractBench) (Apache-2.0) has documents, each with a JSON Schema and the values that belong in it. Its short documents were used, which have at most 10 pages. Documents are of one type here when their schemas agree by at least half. The types were divided into two halves by a hash of their field names, so that no type of the held-out half was seen in development: 18 types for development, with at most 5 documents of each and 71 in all, and 19 types with 119 documents held out. The logistic functions were fitted on synthetic pages only, except for three deductions named below. A value counts as exact when it equals the true one after the comparison that the benchmark prescribes for its type.
 
 The table gives means over the types, so that a type with long tables does not outweigh the others. `Exact`, `wrong` and `empty` divide the fields that have a true value. `Right` is the share of exact values among all values given. `Filled in` is the share of values given where nothing belongs. F1 is the value score of the benchmark.
 
-| Development half | Exact | Wrong | Empty | Right | Filled in | F1 |
+| Documents | Exact | Wrong | Empty | Right | Filled in | F1 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Default | 47.8 % | 10.2 % | 42.0 % | 72.1 % | 9.5 % | 0.600 |
-| `--fast` | 27.6 % | 8.5 % | 63.8 % | 58.9 % | 10.4 % | 0.444 |
+| Development, default | 49.7 % | 9.2 % | 41.0 % | 74.2 % | 8.9 % | 0.621 |
+| Development, `--fast` | 29.3 % | 4.7 % | 66.0 % | 64.9 % | 12.2 % | 0.482 |
+| Held out, `--fast` | 29.6 % | 5.4 % | 65.0 % | 70.9 % | 13.3 % | 0.458 |
 
-A result with every field empty has an F1 of 0.195 on the development half, because fields without a true value count. Over all fields of the development half, without regard to types, 77.1 percent are exact, 4.2 percent are wrong and 91.7 percent of the values given are right. Most of these fields are cells of long tables.
+The default rows of this section rest on page readings of an earlier build with an earlier page layout model. Their tables were built again with the present code. One of the 71 documents was read without OCR, because its reader was stopped. 13 of the documents, of 4 types, were read again by the present program: 53.0 percent of their fields were exact and 8.0 percent wrong, against 53.4 and 8.0 percent with the earlier readings. The held-out half was measured with `--fast` only.
 
-Every value given was a run of words of its document. Of the true values that were not given, about three quarters stand in lists whose table was not found or not mapped.
+A result with every field empty has an F1 of 0.195 on the development half and of 0.189 on the other, because fields without a true value count. Over all fields of the development half, without regard to types, 78.4 percent are exact, 3.8 percent are wrong and 92.5 percent of the values given are right. Most of these fields are cells of long tables.
+
+Every value given was a run of words of its document. Of the true values that were not given, 68 percent belong to lists by default and 76 percent with `--fast`.
 
 **Confidence.** The share of right values by the confidence they were given, over all values of the development half.
 
 | Confidence | Single values, default | Single values, `--fast` | Table cells, default | Table cells, `--fast` |
 | --- | --- | --- | --- | --- |
-| 0.9 to 1 | 81 % of 428 | 71 % of 328 | 98 % of 1,351 | 99 % of 765 |
-| 0.8 to 0.9 | 73 % of 322 | 44 % of 73 | 99 % of 8,555 | 99 % of 6,316 |
-| 0.7 to 0.8 | 53 % of 210 | 21 % of 33 | 79 % of 281 | 98 % of 813 |
-| 0.5 to 0.7 | 35 % of 176 | 8 % of 12 | 81 % of 473 | 80 % of 267 |
+| 0.9 to 1 | 88 % of 350 | 87 % of 15 | 97 % of 1,476 | 98 % of 1,183 |
+| 0.8 to 0.9 | 73 % of 314 | 93 % of 97 | 99 % of 8,680 | 94 % of 4,743 |
+| 0.7 to 0.8 | 61 % of 210 | 81 % of 94 | 68 % of 169 | 100 % of 1,943 |
+| 0.5 to 0.7 | 47 % of 319 | 67 % of 113 | 84 % of 485 | 89 % of 345 |
 
-The confidence of a single value is too high. On the synthetic pages it was fitted on, 95 percent of the values with at least 0.9 were right. `--certain 0.8` withholds the values that are right less often than not.
+A value of a page whose text layer could not be read reliably has a lower confidence, and so has a value that follows its caption without a gap. These two deductions and the weight of a whole record were set by hand on the development half, because the synthetic pages do not show what they correct. The confidence of a single value is still higher than the share that is right.
 
 **Review marks.** The values that carry a reason in `review`, over the development half without regard to types.
 
 | Values | Without a mark | Right | With a mark | Right |
 | --- | --- | --- | --- | --- |
-| Single values, default | 828 | 75.6 % | 421 | 48.0 % |
-| Single values, `--fast` | 437 | 64.3 % | 75 | 36.0 % |
+| Single values, default | 664 | 80.6 % | 529 | 52.7 % |
+| Single values, `--fast` | 26 | 88.5 % | 293 | 79.2 % |
+| Table cells, default | 10,325 | 98.5 % | 793 | 74.1 % |
+| Table cells, `--fast` | 7,631 | 96.4 % | 835 | 83.2 % |
 
-Table cells without a mark were right in 98.7 percent of the cases by default and in 99.3 percent with `--fast`. Cells with a mark were right in 76.2 and 82.3 percent. A quarter of the single values without a mark are wrong, so a missing mark is no proof.
+A missing mark is no proof that a value is right.
 
-**Time.** Filling the schema takes 35 ms of processor time per page after OCR and 19 ms with `--fast`, including the reading of the layout file. The parse is additional.
+**Time.** Filling the schema takes 52 ms of processor time per page after OCR and 29 ms with `--fast`, including the reading of the layout file. The parse is additional.
 
 **Learning.** The 8 development types with 5 documents each were filled after learning from other documents of the same type.
 
 | Corrected documents | Exact | Wrong | F1 |
 | --- | --- | --- | --- |
-| 0 | 42.3 % | 11.8 % | 0.513 |
-| 1 | 46.7 % | 10.5 % | 0.556 |
-| 4 | 48.3 % | 11.3 % | 0.569 |
+| 0 | 45.9 % | 11.1 % | 0.547 |
+| 1 | 50.4 % | 10.1 % | 0.590 |
+| 2 | 51.2 % | 10.3 % | 0.597 |
 
 After learning, the corrected documents are read again, and a field keeps its learned captions only where they gave more right values there. The place of a value on a printed form fills only fields that would stay empty. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
 
-**Without a schema** 39.5 percent of the true values stand in the result on the development half, and 30.8 percent with `--fast`.
+**Invoices.** The [Invoice Extraction Benchmark](https://huggingface.co/datasets/drew-ipp/invoice-extraction-benchmark) (CC BY 4.0) has invoices that a maker of an invoice reader generated. 57 of its invoices and credit notes were used for development: their errors were read and the rules were changed. The figures say what the rules can do and not what they do on other papers. The papers were read from their files with the default settings, which use the page structure models. 50 of 57 papers were wholly right, with 487 of 487 line items. 0 of the 21 fields that the papers do not have were given a value.
+
+| Field | Right | Wrong | Empty |
+| --- | --- | --- | --- |
+| `vendor_name` | 57 | 0 | 0 |
+| `invoice_number` | 55 | 0 | 1 |
+| `invoice_date` | 57 | 0 | 0 |
+| `due_date` | 37 | 0 | 0 |
+| `currency` | 54 | 3 | 0 |
+| `subtotal` | 52 | 4 | 1 |
+| `tax` | 53 | 1 | 3 |
+| `total` | 56 | 1 | 0 |
+
+**Photographed receipts.** [InvoicesReceiptsPT](https://huggingface.co/datasets/Francisco-Cruz/InvoicesReceiptsPT) (Apache-2.0) has photos of Portuguese invoices and receipts of many sellers with their values. The first 200 photos by a hash of their names were chosen and divided by a hash of the seller, so that no seller is in both halves. The annotations were not corrected, although some do not agree with the paper. The rules for papers without captions were written while reading the errors of the development half. Of the other half only the totals were read. A name counts when it is the annotated one but for the reading of single letters. The address of the sender has no rule of its own.
+
+| Field | Development: right | Wrong | Empty | Held out: right | Wrong | Empty |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vendor_name` | 48 of 70 | 17 | 5 | 50 of 87 | 36 | 1 |
+| `vendor_address` | 0 of 71 | 0 | 71 | 0 of 86 | 0 | 86 |
+| `vendor_tax_id` | 46 of 72 | 8 | 18 | 55 of 87 | 7 | 25 |
+| `customer_tax_id` | 27 of 50 | 0 | 23 | 33 of 78 | 4 | 41 |
+| `invoice_number` | 38 of 71 | 17 | 16 | 34 of 88 | 36 | 18 |
+| `invoice_date` | 68 of 75 | 1 | 6 | 80 of 88 | 8 | 0 |
+| `tax` | 40 of 57 | 5 | 12 | 53 of 79 | 4 | 22 |
+| `total` | 70 of 75 | 3 | 2 | 75 of 89 | 14 | 0 |
+
+All fields but the address were right on 16 of 75 papers of the development half and on 5 of 90 held out. The number of the paper was right on 54 percent of the development papers and on 39 percent of the others, so the rule for numbers is partly fitted to the papers it was written on. 165 of the 200 photos were read with OCR, 47 of them by the present program and the others by an earlier build with an earlier page layout model. On the 23 photos of the development half that were read both ways every count was the same.
+
+**Without a schema** 40.2 percent of the true values stand in the result on the development half, and 33.0 percent with `--fast`.
 
 `tools/bench/pointing/` holds the scripts, and its README names the steps.
 

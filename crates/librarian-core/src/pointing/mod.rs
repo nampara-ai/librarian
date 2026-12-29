@@ -1457,7 +1457,13 @@ impl Reader<'_> {
             .fold(0., f32::max);
         let mut out: Vec<rows::Mapping> = Vec::new();
         for (i, map) in own {
-            let map = map.filter(|m| m.score >= best * 0.6);
+            // The sums below the records can look like records of their own.
+            let summed = |m: &rows::Mapping| {
+                out.last().is_some_and(|l| {
+                    m.score <= l.score && rows::sums(&self.grids[l.grid], &self.grids[i])
+                })
+            };
+            let map = map.filter(|m| m.score >= best * 0.6 && !summed(m));
             // A table without a header of its own goes on from the one before.
             let root = out
                 .iter()
