@@ -194,11 +194,12 @@ fn boundary_figures<'a>(
                     .zip(&edge.cells)
                     .any(|(c, e)| c.bbox.x.max(e.bbox.x) >= c.bbox.right().min(e.bbox.right()))
                 || row.figures.len() != figures.len()
-                || row
-                    .figures
-                    .iter()
-                    .zip(&figures)
-                    .any(|(f, g)| f.col != g.col || f.header != g.header || f.parts != [f.col])
+                || row.figures.iter().zip(&figures).any(|(f, g)| {
+                    f.symbol == Some('%')
+                        || f.col != g.col
+                        || f.header != g.header
+                        || f.parts != [f.col]
+                })
             {
                 return None;
             }

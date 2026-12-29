@@ -57,7 +57,12 @@ fn year_note(s: &str) -> Option<(&str, &str)> {
         .map(|(year, note)| (year.trim_end(), note))
 }
 
-fn period(s: &str) -> bool {
+fn has_year(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_digit())
+        .any(|part| part.len() == 4 && matches!(part.parse::<u16>(), Ok(1800..=2199)))
+}
+
+pub(super) fn period(s: &str) -> bool {
     let s = s.trim();
     // Annotated years may carry a short footnote such as (a) or (2).
     // Keep the full printed string in the path.
@@ -65,8 +70,7 @@ fn period(s: &str) -> bool {
     s.len() <= 64
         && !s.starts_with(['-', '−', '+'])
         && (s.len() == 4 || s.contains([' ', '/', '-']) || s.starts_with("FY"))
-        && s.split(|c: char| !c.is_ascii_digit())
-            .any(|part| part.len() == 4 && matches!(part.parse::<u16>(), Ok(1800..=2199)))
+        && has_year(s)
         && !s.contains(['$', '£', '€', '¥', '%', '(', ')'])
 }
 
@@ -622,6 +626,192 @@ fn ends(label: &Cell) -> bool {
         && !open('[', ']')
 }
 
+// A repeated date in the stub can name an entire panel, including
+// subgroups with their own subtotal. Require the same kind of date,
+// successive years and independent repeated measures in each panel.
+// Never infer a date from an amount or cross a gap in the table.
+fn panel_date(row: &Row) -> Option<(&str, i32)> {
+    if !matches!(row.role, Kind::Section | Kind::Unresolved) {
+        return None;
+    }
+    let mut items = written(row);
+    let c = items.next()?;
+    if items.next().is_some()
+        || c.col != 0
+        || c.rowspan != 1
+        || c.spans.iter().any(|s| s.strikeout || s.superscript)
+        || !c
+            .spans
+            .iter()
+            .any(|s| (s.bold || s.italic) && s.start == 0 && s.end as usize == c.text.len())
+    {
+        return None;
+    }
+    let text = c.text.trim();
+    let (prefix, year) = text.rsplit_once(' ').unwrap_or(("", text));
+    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let y = year
+        .parse::<i32>()
+        .ok()
+        .filter(|y| (1800..=2199).contains(y))?;
+    if !prefix.is_empty() {
+        let (month, day) = prefix.strip_suffix(',')?.split_once(' ')?;
+        let days = match month {
+            "January" | "March" | "May" | "July" | "August" | "October" | "December" => 31,
+            "April" | "June" | "September" | "November" => 30,
+            // February 29 cannot recur in consecutive years.
+            "February" => 28,
+            _ => return None,
+        };
+        if day.len() > 2
+            || !day.bytes().all(|b| b.is_ascii_digit())
+            || !matches!(day.parse::<usize>(),Ok(d) if d>0 && d<=days)
+        {
+            return None;
+        }
+    }
+    Some((prefix, y))
+}
+
+// A later panel sometimes prints only the first item again. Accept it
+// only when every date repeats a standalone caption and every data row
+// is an exact prefix of the first list. No note, subtotal or trailing
+// series can be absorbed by this exception.
+fn captioned_panels(rows: &[Row], starts: &[usize]) -> bool {
+    let [first, next, ..] = starts else {
+        return false;
+    };
+    let Some((heading, reference)) = rows[first + 1..*next].split_first() else {
+        return false;
+    };
+    if heading.role != Kind::Section || written(heading).count() != 1 || reference.len() < 2 {
+        return false;
+    }
+    let Some(name) = written(heading).next().map(|c| c.text.trim()) else {
+        return false;
+    };
+    if !name.ends_with(':') || name.len() < 3 {
+        return false;
+    }
+    starts.windows(2).all(|w| {
+        let Some((h, part)) = rows[w[0] + 1..w[1]].split_first() else {
+            return false;
+        };
+        h.role == Kind::Section
+            && written(h).count() == 1
+            && written(h)
+                .next()
+                .is_some_and(|c| c.col == 0 && c.text.trim() == name)
+            && !part.is_empty()
+            && part.len() <= reference.len()
+            && part.iter().zip(reference).all(|(r, other)| {
+                r.role == Kind::Data
+                    && r.label_col == Some(0)
+                    && r.cells
+                        .first()
+                        .is_some_and(|c| other.cells.first().is_some_and(|x| x.text == c.text))
+                    && written(r).skip(1).any(|c| number(&c.text))
+            })
+    })
+}
+
+fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
+    if depth == 0
+        || depth >= rows.len()
+        || rows[..depth]
+            .iter()
+            .flat_map(written)
+            .any(|c| has_year(&c.text))
+    {
+        return None;
+    }
+    let (kind, mut year) = panel_date(&rows[depth])?;
+    let mut step = None;
+    let mut starts = vec![depth];
+    for (i, r) in rows.iter().enumerate().skip(depth + 1) {
+        if let Some((other, y)) = panel_date(r) {
+            let diff = y - year;
+            if kind != other || diff.abs() != 1 || *step.get_or_insert(diff) != diff {
+                return None;
+            }
+            year = y;
+            starts.push(i);
+        } else {
+            let unstable = match r.role {
+                // A qualified or restated year also ends the previous panel,
+                // even when it is ineligible to begin a new one.
+                Kind::Section => written(r).any(|c| has_year(&c.text)),
+                Kind::Data | Kind::Total => r.label_col != Some(0),
+                _ => true,
+            };
+            if unstable {
+                return None;
+            }
+        }
+    }
+    if starts.len() < 2 {
+        return None;
+    }
+    starts.push(rows.len());
+    if captioned_panels(rows, &starts) {
+        return Some(starts);
+    }
+
+    // A terminal row in common prevents the last year absorbing a
+    // trailing series. Subtotals still close their own inner section.
+    let mut common: Option<BTreeSet<&str>> = None;
+    let mut last = None;
+    for p in starts.windows(2) {
+        let part = &rows[p[0] + 1..p[1]];
+        let end = part.last()?;
+        if !matches!(end.role, Kind::Data | Kind::Total) {
+            return None;
+        }
+        let key = (end.role, end.cells.first()?.text.trim());
+        if *last.get_or_insert(key) != key {
+            return None;
+        }
+        let labels = part
+            .iter()
+            .filter(|r| r.role == Kind::Data && written(r).skip(1).any(|c| number(&c.text)))
+            .filter_map(|r| r.cells.first().map(|c| c.text.trim()))
+            .collect::<BTreeSet<_>>();
+        let shared = match common {
+            None => labels,
+            Some(previous) => labels
+                .into_iter()
+                .filter(|s| previous.contains(s))
+                .collect(),
+        };
+        if shared.len() < 2 {
+            return None;
+        }
+        common = Some(shared);
+    }
+    Some(starts)
+}
+
+fn panel_sections(rows: &mut [Row], depth: usize) -> bool {
+    let Some(starts) = date_panels(rows, depth) else {
+        return false;
+    };
+    let mut changed = false;
+    for p in starts.windows(2) {
+        let stamp = rows[p[0]].row;
+        for r in &mut rows[p[0] + 1..p[1]] {
+            if matches!(r.role, Kind::Data | Kind::Total) && !r.section_rows.contains(&stamp) {
+                r.section_rows.insert(0, stamp);
+                changed = true;
+            }
+        }
+        changed |= rows[p[0]].role != Kind::Section;
+        rows[p[0]].role = Kind::Section;
+    }
+    changed
+}
+
 pub(super) fn interpret(
     rows: &mut [Row],
     width: u32,
@@ -672,7 +862,8 @@ pub(super) fn interpret(
             Kind::Header => {}
         }
     }
-    if measurement_sections(rows, depth, &periods) {
+    let measured = measurement_sections(rows, depth, &periods);
+    if panel_sections(rows, depth) || measured {
         review.insert("inferred_period_section".into());
     }
     if rows.iter().any(|r| r.role == Kind::Unresolved) {
