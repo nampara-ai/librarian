@@ -565,6 +565,10 @@ fn measurement_sections(rows: &mut [Row], depth: usize, periods: &[bool]) -> boo
     changed
 }
 
+fn fiscal_prefix(prefix: &str) -> bool {
+    matches!(prefix, "FY" | "Fiscal Year")
+}
+
 // A repeated date in the stub can name an entire panel, including
 // subgroups with their own subtotal. Require the same kind of date,
 // successive years and independent repeated measures in each panel.
@@ -579,10 +583,6 @@ fn panel_date(row: &Row) -> Option<(&str, i32)> {
         || c.col != 0
         || c.rowspan != 1
         || c.spans.iter().any(|s| s.strikeout || s.superscript)
-        || !c
-            .spans
-            .iter()
-            .any(|s| (s.bold || s.italic) && s.start == 0 && s.end as usize == c.text.len())
     {
         return None;
     }
@@ -595,6 +595,19 @@ fn panel_date(row: &Row) -> Option<(&str, i32)> {
         .parse::<i32>()
         .ok()
         .filter(|y| (1800..=2199).contains(y))?;
+    // OCR often loses emphasis. A literal fiscal-year label names the
+    // period independently of its style. date_panels still requires the
+    // same prefix on successive years and repeated numeric measures.
+    if fiscal_prefix(prefix) {
+        return Some((prefix, y));
+    }
+    if !c
+        .spans
+        .iter()
+        .any(|s| (s.bold || s.italic) && s.start == 0 && s.end as usize == c.text.len())
+    {
+        return None;
+    }
     if !prefix.is_empty() {
         let (month, day) = prefix.strip_suffix(',')?.split_once(' ')?;
         let days = match month {
@@ -694,7 +707,7 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
         return None;
     }
     starts.push(rows.len());
-    if captioned_panels(rows, &starts) {
+    if !fiscal_prefix(kind) && captioned_panels(rows, &starts) {
         return Some(starts);
     }
 
