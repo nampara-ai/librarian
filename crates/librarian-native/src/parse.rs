@@ -1218,6 +1218,14 @@ fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     digit({ before }.find(printed)) || digit({ after }.find(printed))
 }
 
+/// Whether Thai letters are near. Pictures of other fonts have the same private codes.
+fn beside_thai(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
+    const REACH: usize = 3;
+    let read = |at: usize| chars.get(at).ok()?.unicode_char();
+    let mut near = (at.saturating_sub(REACH)..=at + REACH).filter_map(read);
+    near.any(|c| ('\u{e01}'..='\u{e5b}').contains(&c))
+}
+
 /// The name of a typeface without that of the subset and the style.
 fn family(name: &str) -> &str {
     let name = match name.split_once('+') {
@@ -2596,6 +2604,11 @@ fn mine_with(
             // files from there still name the old sign and draw the new one.
             if c == '¤' && beside_number(&chars, character.index()) {
                 c = '€';
+            }
+            if let Some(known) = symbols::thai(c)
+                && beside_thai(&chars, character.index())
+            {
+                c = known;
             }
             if let Some(picture) = cipher.picture(character.index(), c) {
                 c = picture;

@@ -283,12 +283,16 @@ fn adobe(c: char) -> Option<char> {
     }
 }
 
-/// Thai fonts of Windows keep their raised and shifted marks, and two letters without
-/// their foot, at private codes.
+/// Thai fonts keep their raised and shifted marks, and two letters without their foot,
+/// at private codes. Those of Windows and of the Macintosh have different ones.
 pub(crate) fn thai(c: char) -> Option<char> {
     const SHIFTED: &str = "\u{e10}\u{e34}\u{e35}\u{e36}\u{e37}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e0d}\u{e31}\u{e4d}\u{e47}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e38}\u{e39}\u{e3a}";
-    let place = u32::from(c).checked_sub(0xf700)?;
-    SHIFTED.chars().nth(place as usize)
+    const APPLE: &str = "\u{e31}\u{e34}\u{e35}\u{e36}\u{e37}\u{e47}\u{e48}\u{e48}\u{e48}\u{e49}\u{e49}\u{e49}\u{e4a}\u{e4a}\u{e4a}\u{e4b}\u{e4b}\u{e4b}\u{e4c}\u{e4c}\u{e4c}\u{e4d}\u{e0d}\u{e38}\u{e39}\u{e3a}\u{e10}";
+    let read = |marks: &str, first: u32| {
+        let place = u32::from(c).checked_sub(first)?;
+        marks.chars().nth(place as usize)
+    };
+    read(APPLE, 0xf884).or_else(|| read(SHIFTED, 0xf700))
 }
 
 pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
@@ -370,6 +374,8 @@ mod tests {
         assert_eq!(super::thai('\u{f70a}'), Some('\u{e48}'));
         assert_eq!(super::thai('\u{f71a}'), Some('\u{e3a}'));
         assert_eq!(super::thai('\u{f71b}'), None);
+        assert_eq!(super::thai('\u{f88b}'), Some('\u{e48}'));
+        assert_eq!(super::thai('\u{f89e}'), Some('\u{e10}'));
     }
 
     use super::{Font, SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, Word, decoded, letter_bullets};
