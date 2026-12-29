@@ -183,10 +183,21 @@ fn a_term_goes_on_after_a_sign_at_the_line_end() {
     }
 }
 
-/// A word that ends with a hyphen directly after a letter.
+/// A word that ends with a hyphen directly after a letter. Some print shops set the
+/// hyphen with the glyph of the minus. Behind a single letter that is a formula.
 pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
     let mut chars = text.chars().rev();
-    chars.next().is_some_and(hyphen_char) && chars.next().is_some_and(char::is_alphabetic)
+    let sign = chars.next();
+    let mut lower = chars.clone().take(2).filter(|c| c.is_lowercase());
+    sign.is_some_and(hyphen_char) && chars.next().is_some_and(char::is_alphabetic)
+        || sign == Some('\u{2212}') && lower.nth(1).is_some()
+}
+
+#[test]
+fn a_minus_behind_a_word_is_its_hyphen() {
+    for (text, hyphen) in [("ενδιαφέρο−", true), ("x−", false), ("10−", false)] {
+        assert_eq!(ends_with_break_hyphen(text), hyphen, "{text}");
+    }
 }
 
 impl DocStats {
