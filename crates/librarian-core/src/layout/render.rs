@@ -203,29 +203,50 @@ fn marked(span: &Span, mut piece: String, setting: Setting, html: bool, script: 
     piece
 }
 
-/// How many spans are one marked phrase with raised or lowered parts inside. A phrase
-/// ends with its line where the line break is kept.
-fn same_marks(text: &str, spans: &[Span]) -> usize {
-    let script = |span: &Span| span.superscript || span.subscript;
-    let marks = |span: &Span| {
-        let plain = span.link.is_none() && span.change.is_none() && !span.code;
-        let line = (span.underline, span.strikeout, span.highlight);
-        plain.then_some((span.bold, span.italic, line))
-    };
-    let whole = marks(&spans[0]).filter(|marks| *marks != Default::default());
-    if whole.is_none() || script(&spans[0]) {
-        return 1;
+type Marks = [bool; 5];
+
+fn marks(span: &Span) -> Marks {
+    let line = (span.underline, span.strikeout, span.highlight);
+    [span.bold, span.italic, line.0, line.1, line.2]
+}
+
+/// The span with those of its marks that are chosen.
+fn with_marks(span: &Span, chosen: impl Fn(usize) -> bool) -> Span {
+    let own = marks(span);
+    let on = |mark: usize| own[mark] && chosen(mark);
+    Span {
+        bold: on(0),
+        italic: on(1),
+        underline: on(2),
+        strikeout: on(3),
+        highlight: on(4),
+        ..span.clone()
     }
-    let run = spans.windows(2).take_while(|pair| {
-        let gap = text.get(pair[0].end as usize..pair[1].start as usize);
-        let blank = gap.is_some_and(|gap| gap.trim().is_empty() && !gap.contains('\n'));
-        marks(&pair[1]) == whole && blank
-    });
-    let run = 1 + run.count();
-    1 + spans[..run]
-        .iter()
-        .rposition(|span| !script(span))
-        .unwrap_or(0)
+}
+
+/// How many spans are one phrase, and the marks that all of them have. Parts with
+/// further marks and raised or lowered parts stand inside. A phrase ends with its line
+/// where the line break is kept.
+fn same_marks(text: &str, spans: &[Span]) -> (usize, Marks) {
+    let script = |span: &Span| span.superscript || span.subscript;
+    let plain = |span: &Span| span.link.is_none() && span.change.is_none() && !span.code;
+    let own = marks(&spans[0]);
+    if !plain(&spans[0]) || script(&spans[0]) {
+        return (1, own);
+    }
+    let run = |mark: usize| {
+        let run = spans.windows(2).take_while(|pair| {
+            let gap = text.get(pair[0].end as usize..pair[1].start as usize);
+            let blank = gap.is_some_and(|gap| gap.trim().is_empty() && !gap.contains('\n'));
+            blank && plain(&pair[1]) && marks(&pair[1])[mark]
+        });
+        1 + run.count()
+    };
+    let longest = (0..own.len()).filter(|mark| own[*mark]).map(run).max();
+    let phrase = &spans[..longest.unwrap_or(1)];
+    let end = phrase.iter().rposition(|span| !script(span)).unwrap_or(0);
+    let shared = |mark: usize| phrase[..=end].iter().all(|span| marks(span)[mark]);
+    (end + 1, std::array::from_fn(shared))
 }
 
 fn same_link(text: &str, spans: &[Span]) -> usize {
@@ -315,7 +336,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
             }
             continue;
         }
-        let marks = same_marks(text, &spans[at..]);
+        let (marks, shared) = same_marks(text, &spans[at..]);
         let joined = same_link(text, &spans[at..]).max(marks);
         let last = &spans[at + joined - 1];
         at += joined;
@@ -359,17 +380,12 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         }
                         let inner: Vec<Span> = spans[at - marks..at]
                             .iter()
-                            .map(|span| Span {
-                                start: span.start,
-                                end: span.end,
-                                superscript: span.superscript,
-                                subscript: span.subscript,
-                                ..Span::default()
-                            })
+                            .map(|span| with_marks(span, |mark| !shared[mark]))
                             .collect();
                         let from = start + lead;
                         let inner = dressed(&text[..from + core.len()], &inner, from, setting);
-                        marked(span, inner, setting, html, false)
+                        let outer = with_marks(span, |mark| shared[mark]);
+                        marked(&outer, inner, setting, html, false)
                     };
                     let piece = whole(false);
                     let clash = piece.starts_with(['*', '~', '`'])
@@ -1217,6 +1233,12 @@ mod tests {
             Setting::Prose,
         );
         assert!(lines.starts_with("*one*") && lines.ends_with("*two*"));
+        let mut parts = [span(0, 3, false), span(4, 7, false), span(8, 13, false)];
+        parts[1].bold = true;
+        assert_eq!(
+            dressed("one two three", &parts, 0, Setting::Prose),
+            "*one **two** three*"
+        );
     }
 
     #[test]
