@@ -990,6 +990,27 @@ fn a_hyphen_that_no_program_sets_stays_at_the_line_end() {
     }
 }
 
+/// Whether two parts of a word make up an address of the web or of electronic mail.
+fn address(left: &str, right: &str) -> bool {
+    let link = |text: &str| text.contains("://") || text.contains("www.");
+    let mail = |text: &str| {
+        let inside = text.trim_matches(|c: char| !c.is_alphanumeric());
+        inside
+            .split_once('@')
+            .is_some_and(|(_, host)| host.contains('.'))
+    };
+    link(left) || mail(&format!("{left}{right}"))
+}
+
+#[test]
+fn the_hyphen_of_an_address_is_kept() {
+    assert!(address("sanna-", "mari.renfors@samk.fi"));
+    assert!(address("office@plast-", "box.com,"));
+    assert!(address("(https://csi-", "cop.eu/mooc)"));
+    assert!(!address("regulamenta-", "riamente"));
+    assert!(!address("work@", "home"));
+}
+
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
 /// a compound, `false` removes it as a typesetter's word break.
 pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
@@ -998,6 +1019,9 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
     }
     let next = right.chars().next().unwrap_or(' ');
     if !next.is_alphabetic() || next.is_uppercase() || bidi::kind(next) == Kind::Arabic {
+        return true;
+    }
+    if address(left, right) {
         return true;
     }
     let head = core_token(left.trim_end_matches(hyphen_char));
