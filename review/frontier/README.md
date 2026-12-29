@@ -423,6 +423,51 @@ Two rules find a text that is printed twice. `covers::repeated` compares whole w
 
 A redaction annotation that was never applied still stops the parse. The branch had read such files and reported the count; the refusal stands, because the text under the mark is meant to be secret.
 
+## Two checks for covered text, 2026-12-29
+
+The main branch checks the order of paint (`parse/paint.rs`): it takes a text object, or the shapes painted over it later, from the page and compares the drawings. Ours (`parse/covers.rs`) compares the colours that the page shows with the box and the word. `parse` and the fast pipeline now use both. A word that either check finds is left out of the Markdown, stays in the record as covered, and its page goes to review. Studio, and jobs of the editorial and the archival pipeline, stop as before.
+
+Words found on 7,003 native files of the benchmarks and the web and on 598 further files from the web, without OCR. ParseBench 1 and 2 share pages, so some words count twice.
+
+| Found by | Open half | Held half |
+| --- | --- | --- |
+| both | 543 | 282 |
+| only the colours | 2,926 | 120 |
+| only the order of paint | 308 | 136 |
+| of these, left in the text | 80 | 3 |
+
+Why the order of paint misses what the colours find:
+
+| Kind | Open half | Held half |
+| --- | --- | --- |
+| The check is not completed on the page | 2,694 | 77 |
+| The text is inside a form object | 153 | 4 |
+| The shape covers only a part of the text object, for example half a line | 32 | 4 |
+| The cover is an annotation, a picture or inside a form object | 43 | 31 |
+| Enclosed, but not confirmed | 4 | 4 |
+
+* Neither check replaces the other. In samples of the open pages nearly all words that only the order of paint finds could not be seen: old labels under new bars, old text under a new panel.
+* One kind was wrong. Some programs draw letters once more as filled shapes over the live text. The text is then hidden exactly, and the reader still sees the words. Such a word stays, and the page goes to review: the outline of the hidden letters must lie on edges that the page shows, and no word may be read there. Examples are page 17 of the Digital News Report 2022 and the page number of page 85 of the Solvay report.
+* The check stops at 96 windows, 24 million pixels or 8 million pairs of a page. It is not completed on 59 open and 78 held pages. On these the colours decide alone. 2,600 of the 2,694 words are on pages 50, 52, 53 and 57 of `pymupdf/0095-test_3594.pdf`, a file to use when the limits are looked at again.
+* The time does not change measurably: 68 files took 34.7 seconds of processor time without the second check and 36.0 with it, with 1 to 6 seconds between equal runs.
+
+The main branch also refused a whole file when one page cannot be opened. `parse` still reads the other pages and reports the damaged one.
+
+## The joined programs, 2026-12-29
+
+| Commit | What it brings |
+| --- | --- |
+| aa16fbc | The rules for covered text and for text printed twice, joined |
+| 7c3f2c9 | The readers and models that worked on a file, in the JSON summary |
+| 2b26e09 | Trees for bold and italic type on scans, fitted to pages made for the purpose |
+| f6d550f | main at c6e25c0: tables beside each other, the order of paint, titles from bookmarks, the memory of the reader |
+| 9984e73 | main at e57c151: `studio check` compares an offline copy with an approved inventory |
+
+* aa16fbc on opendataloader-bench with OCR and models, for reading order, tables and headings: 0.927, 0.971 and 0.906 on the open half, 0.904, 0.729 and 0.813 on the held half. Of 121 web files 116 were parsed, 4 need a password and one passed the limit of 180 seconds. There was no crash and no failure of the word accounting. The slow file is `pypdf/0052-issue-604.pdf`. Alone it takes 169 to 180 seconds of processor time, and 159 to 170 with dd5625a, so nothing became slower.
+* 7c3f2c9 changes none of the 7,003 native files. 2b26e09 changes 123, and in all of them only pages whose text comes from an old OCR layer.
+* Fault left by 2b26e09: on such scans a line whose bold type is judged differently starts a new paragraph. In the 41 changed files of ParseBench 1 there are 863 paragraphs instead of 814. Four of eight pages looked at have a break inside a sentence.
+* A line took its type size from all of its words. The size of a word that OCR read from a picture is the height of its ink, so that a logo beside a label made the label a heading. Now the words of the file alone set the size and the base line where a line has both.
+
 ## Pictures of a single line, 2026-12-28
 
 Many brochures and data sheets print their titles as slim pictures. Pictures lower than 60 points were not read. Now those 5 to 60 points high and at least twice as wide are read by local OCR.
