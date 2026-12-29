@@ -381,8 +381,25 @@ pub struct CoveredText {
     pub slots: Vec<u32>,
 }
 
+/// One opaque rectangular subpath in displayed page coordinates. Only kept on
+/// pages with repeated colors and potential legend keys. A drawing, on its
+/// own, never supplies a number.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ColorBox {
+    pub bbox: Rect,
+    pub rgb: [u8; 3],
+}
+impl ColorBox {
+    pub fn swatch(&self) -> bool {
+        (2.5..=18.).contains(&self.bbox.h)
+            && (self.bbox.w - self.bbox.h).abs() <= 0.18 * self.bbox.h
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_boxes: Vec<ColorBox>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_text: Vec<CoveredText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -722,6 +739,10 @@ pub enum Evidence {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Element {
+    /// ID of the picture owning these color-keyed labels. Each word still
+    /// belongs to exactly one element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_figure: Option<String>,
     /// Retained crop of this picture when the library publishes a reading edition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_asset: Option<String>,

@@ -370,6 +370,7 @@ impl Builder {
         self.written += letters(&content.text).saturating_sub(content.made);
         let order = self.elements.len() as u32;
         self.elements.push(Element {
+            source_figure: None,
             image_asset: None,
             display: false,
             id: format!("e{order}"),
@@ -501,6 +502,7 @@ impl Builder {
         let order = self.elements.len() as u32;
         if self.add(Role::Picture, Rich::made(description)).is_none() {
             self.elements.push(Element {
+                source_figure: None,
                 image_asset: None,
                 display: false,
                 id: format!("e{order}"),

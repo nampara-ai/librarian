@@ -110,6 +110,7 @@ fn mostly_figures(rows: u32, cells: impl Iterator<Item = (u32, u32, String)>) ->
 impl Element {
     pub fn tabulates_figures(&self) -> bool {
         self.role == Role::Table
+            && self.source_figure.is_none()
             && mostly_figures(
                 self.rows,
                 self.cells.iter().map(|c| (c.row, c.col, c.text.clone())),

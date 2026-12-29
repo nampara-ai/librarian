@@ -2,6 +2,7 @@
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
 mod clip;
+mod color_boxes;
 mod decoding;
 mod face;
 mod facsimile;
@@ -1441,17 +1442,16 @@ struct Drawn {
     fills: Vec<Rect>,
     drawings: Vec<Rect>,
     outlined: Vec<Rect>,
+    colors: color_boxes::Paint,
     tints: Vec<Rect>,
     paths: usize,
 }
 
-fn tint(object: &PdfPageObject<'_>) -> bool {
-    object.fill_color().is_ok_and(|c| {
-        let [r, g, b] = [c.red(), c.green(), c.blue()].map(f32::from);
-        let (low, high) = (r.min(g).min(b), r.max(g).max(b));
-        let light = 0.299 * r + 0.587 * g + 0.114 * b;
-        c.alpha() > 0 && high >= 200.0 && high - low >= 0.25 * high && light >= 150.0
-    })
+fn tint(c: &PdfColor) -> bool {
+    let [r, g, b] = [c.red(), c.green(), c.blue()].map(f32::from);
+    let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+    let light = 0.299 * r + 0.587 * g + 0.114 * b;
+    c.alpha() > 0 && high >= 200.0 && high - low >= 0.25 * high && light >= 150.0
 }
 
 const PATH_BUDGET: usize = 6000;
@@ -1574,11 +1574,18 @@ fn walk<'a>(
                         *curved = true;
                     }
                 };
+                let mut contours = color_boxes::Path::default();
+                let maybe_rectangles = filled && !stroked && segments.len().is_multiple_of(5);
                 for segment in segments.iter() {
                     let raw = (segment.x().value, segment.y().value);
                     let user = apply(chain, raw.0, raw.1);
                     let point = display.point(user.0, user.1);
-                    match segment.segment_type() {
+                    let kind = segment.segment_type();
+                    let close = segment.is_close();
+                    if maybe_rectangles {
+                        contours.push(point, kind == PdfPathSegmentType::MoveTo, close);
+                    }
+                    match kind {
                         PdfPathSegmentType::MoveTo => {
                             start = Some(point);
                             cursor = Some(point);
@@ -1595,9 +1602,7 @@ fn walk<'a>(
                         }
                         _ => {}
                     }
-                    if segment.is_close()
-                        && let (Some(from), Some(to)) = (cursor, start)
-                    {
+                    if close && let (Some(from), Some(to)) = (cursor, start) {
                         edge(from, to, &mut curved);
                         cursor = start;
                     }
@@ -1610,8 +1615,13 @@ fn walk<'a>(
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);
-                    if tint(&object) {
-                        drawn.tints.push(rect);
+                    if let Ok(c) = object.fill_color() {
+                        if tint(&c) {
+                            drawn.tints.push(rect);
+                        }
+                        if maybe_rectangles {
+                            drawn.colors.accept(contours, rect, &c);
+                        }
                     }
                 }
             }
@@ -2697,6 +2707,7 @@ fn mine_pdf(
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
+            color_boxes: drawn.colors.finish(),
             outlined: drawn.outlined,
             residue: None,
             frames: added.fills,
