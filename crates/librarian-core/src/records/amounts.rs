@@ -16,6 +16,9 @@ pub struct Check {
     /// Location where exchanging two source values would balance both
     /// columns, only when unique within this block. Never an edit.
     pub possible_swap: Option<Swap>,
+    /// A shared exception prevents inferring the unit of the displayed values.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub printed_only: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -236,7 +239,7 @@ fn year_columns(columns: &[Column]) -> bool {
 
 // A mixed-units note can identify the fields above it without assigning
 // a scale to any particular row. Restrict this to complete captions with
-// an explicit exception. It cannot justify arithmetic or inherited units.
+// an explicit exception. It cannot justify a swap or inherited units.
 fn qualified_unit(text: &str) -> bool {
     if text.len() > 128 {
         return false;
@@ -690,18 +693,86 @@ fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -
         .all(|part| terms.any(|term| agrees(part, term)))
 }
 
-fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
+// A shared exception makes the scale uncertain. We can still compare
+// printed decimals in a complete, explicitly named section under the
+// same year headings. This never authorizes a value exchange.
+fn displayed_section(parent: Option<&Row>, rows: &[Row], columns: &[Column]) -> bool {
+    let Some(section) = parent.filter(|r| r.role == Kind::Section) else {
+        return false;
+    };
+    let name = stub(section).trim_end_matches(':').trim();
+    let Some(total) = rows.last() else {
+        return false;
+    };
+    let title = stub(total).to_ascii_lowercase();
+    if name.is_empty() || !family(&title).is_some_and(|label| name.eq_ignore_ascii_case(label)) {
+        return false;
+    }
+    let Some((_, years)) = columns.split_first() else {
+        return false;
+    };
+    let Some(first) = years.first().filter(|_| year_columns(years)) else {
+        return false;
+    };
+    let Some(caption) = first.path.last().filter(|s| qualified_unit(s)) else {
+        return false;
+    };
+    if !years.iter().all(|c| {
+        c.path.last() == Some(caption)
+            && c.inferred_cells.is_empty()
+            && c.header_cells.last() == first.header_cells.last()
+            && c.header_cells.len() >= 2
+            && c.header_cells.len() == first.header_cells.len()
+            && c.header_cells[..c.header_cells.len() - 2]
+                == first.header_cells[..c.header_cells.len() - 2]
+    }) {
+        return false;
+    }
+    let exception = |name: &str| {
+        name.split(|c: char| !c.is_alphabetic()).any(|s| {
+            [
+                "share",
+                "shares",
+                "per",
+                "units",
+                "unit",
+                "ratio",
+                "ratios",
+                "percent",
+                "percentage",
+                "rate",
+                "rates",
+                "less",
+                "adjusted",
+                "adjustments",
+            ]
+            .iter()
+            .any(|w| w.eq_ignore_ascii_case(s))
+        })
+    };
+    !exception(name)
+        && rows.iter().all(|row| {
+            row.section_rows == [section.row]
+                && !exception(stub(row))
+                && row.figures.len() == years.len()
+                && row.figures.iter().zip(years).all(|(v, c)| {
+                    v.col == c.col
+                        && v.parts == [c.col]
+                        && c.header_cells.iter().rev().nth(1) == Some(&v.header)
+                })
+        })
+}
+
+fn check_block(rows: &[Row], columns: &[Column], parent: Option<&Row>) -> Option<Check> {
     let (total, terms) = rows.split_last()?;
     if terms.len() < 2 || rows.iter().any(|r| !r.complete_figures) {
         return None;
     }
     let result = &total.figures;
-    // A shared units label is a reason to withhold arithmetic advice.
-    if result.is_empty()
-        || result
-            .iter()
-            .any(|v| columns[v.col as usize].header_cells.last() != Some(&v.header))
-    {
+    let printed_only = result
+        .iter()
+        .any(|v| columns[v.col as usize].header_cells.last() != Some(&v.header));
+    if result.is_empty() || (printed_only && !displayed_section(parent, rows, columns)) {
         return None;
     }
     let mut diff: Vec<_> = result.iter().map(|v| -v.cents).collect();
@@ -737,7 +808,8 @@ fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
     }
     let failures: Vec<_> = (0..diff.len()).filter(|&i| diff[i] != 0).collect();
     let mut possible_swap = None;
-    if let [a, b] = failures[..]
+    if !printed_only
+        && let [a, b] = failures[..]
         && diff[a] == -diff[b]
         && symbols[a] == symbols[b]
         && comparable(
@@ -763,6 +835,7 @@ fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
         headers: result.iter().map(|v| v.header).collect(),
         residuals: diff.iter().map(ToString::to_string).collect(),
         possible_swap,
+        printed_only,
     })
 }
 
@@ -803,12 +876,18 @@ pub(super) fn check(
             }) {
                 // Never replace an existing reading or clear its veto.
                 let mut caution = false;
-                let (mut figures, _) = values(&row.cells, row.label_col, &extra, &mut caution);
+                let (mut figures, complete) =
+                    values(&row.cells, row.label_col, &extra, &mut caution);
                 figures.retain(|f| {
                     f.parts.iter().all(|&col| {
                         owners[col as usize].is_none() && extra[col as usize] == Some(f.header)
                     })
                 });
+                row.complete_figures = complete
+                    && !caution
+                    && figures.len() + 1 == columns.len()
+                    && row.label_col == Some(0)
+                    && stub(row).chars().any(char::is_alphabetic);
                 row.figures = figures;
                 if caution {
                     review.insert("ambiguous_amount".into());
@@ -822,7 +901,11 @@ pub(super) fn check(
             Kind::Data => continue,
             Kind::Total => {
                 if checkable_scope(rows, first, i, columns)
-                    && let Some(check) = check_block(&rows[first..=i], columns)
+                    && let Some(check) = check_block(
+                        &rows[first..=i],
+                        columns,
+                        first.checked_sub(1).map(|idx| &rows[idx]),
+                    )
                 {
                     if check.residuals.iter().any(|s| s != "0") {
                         review.insert("total_disagrees".into());
