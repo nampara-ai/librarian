@@ -962,7 +962,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         // Return to the original page after workers release their handles.
         // Never read a transformed or superseded slot by its old coordinates.
         if !gaps.is_empty() {
-            let mut probe = reader.as_deref_mut().and_then(ReadRaster::local_probe);
+            let mut probe = reader.and_then(ReadRaster::local_probe);
             for (index, i, bounds, face, original) in gaps {
                 let page = &mut input.pages[index];
                 if tilts.contains_key(&index) || glyphs::nominate(page, &broken) != Some(i) {
