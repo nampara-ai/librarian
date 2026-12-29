@@ -65,6 +65,9 @@ pub struct Parsed {
     pub document: Document,
     /// Pages read by local OCR, one-based.
     pub ocr_pages: Vec<u32>,
+    /// One-based pages with known work skipped during requested OCR.
+    /// They may still have native text or other successful readings.
+    pub unread_pages: Vec<u32>,
     pub structure_pages: Vec<u32>,
     pub timing: Timing,
 }
@@ -455,6 +458,7 @@ fn office(path: &Path) -> Result<Parsed> {
         },
         document,
         ocr_pages: Vec::new(),
+        unread_pages: Vec::new(),
         structure_pages: Vec::new(),
         timing: Timing {
             extract_ms: started.elapsed().as_secs_f64() * 1e3,
@@ -480,6 +484,29 @@ pub fn parse_file_with_routing(
     selective: bool,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
+    let ocr = if selective {
+        Some(OcrSelection::Selective)
+    } else {
+        engines.reader.is_some().then_some(OcrSelection::All)
+    };
+    parse_file_with_coverage(pdfium, path, engines, ocr, progress)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OcrSelection {
+    All,
+    Selective,
+}
+
+/// Keep the operator's requested pass separate from the available engines.
+/// This also handles a reduced retry, in which no engines are supplied.
+pub fn parse_file_with_coverage(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_>,
+    ocr: Option<OcrSelection>,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
     if drawn(path) {
         let pdf = supported(path);
         let (file, lost) = if pdf {
@@ -496,11 +523,7 @@ pub fn parse_file_with_routing(
             engines,
             None,
             progress,
-            if selective {
-                RasterPass::Selective
-            } else {
-                RasterPass::Legacy
-            },
+            ocr.map_or(RasterPass::Legacy, RasterPass::Requested),
         )?;
         if !pdf {
             parsed.input.format = crate::extract::format(path);
@@ -508,11 +531,16 @@ pub fn parse_file_with_routing(
         }
         if !lost.is_empty() {
             for (page, reason) in lost {
+                if ocr.is_some() {
+                    parsed.unread_pages.push(page as u32 + 1);
+                }
                 if let Some(route) = parsed.document.routing.get_mut(page) {
                     route.tier = layout::Tier::Review;
                     route.reasons.insert(0, reason);
                 }
             }
+            parsed.unread_pages.sort_unstable();
+            parsed.unread_pages.dedup();
             sync_tiers(&mut parsed.document);
         }
         Ok(parsed)
@@ -571,9 +599,51 @@ pub(crate) fn parse_retaining(
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum RasterPass {
     Legacy,
-    Selective,
+    Requested(OcrSelection),
     Studio { only_missing: bool },
     Pixels,
+}
+
+// Legacy and selective parsing must report the same regions they would
+// send to an installed reader. Studio uses the same placement geometry but
+// can also retain regions without reading them.
+fn regions_for(
+    page: &PageInput,
+    pass: RasterPass,
+    selective: bool,
+    reading: bool,
+) -> Vec<(Rect, bool)> {
+    let legacy = pass == RasterPass::Legacy;
+    let only_missing = pass == RasterPass::Studio { only_missing: true };
+    raster::placements(page, !legacy, legacy && reading)
+        .into_iter()
+        .map(|rect| {
+            let selected = if selective {
+                raster::select(page, rect)
+            } else {
+                !only_missing || page.needs_reading(rect)
+            };
+            (rect, reading && selected)
+        })
+        .collect()
+}
+
+/// One-based page numbers with known work for a requested but unavailable
+/// OCR reader. A page can also have native text. Do not infer broken fonts
+/// that would require a live reader to diagnose.
+fn pending_ocr(input: &DocumentInput, selective: bool) -> Vec<u32> {
+    let broken = decoding::broken_fonts(input);
+    input
+        .pages
+        .iter()
+        .filter(|page| {
+            let regions = regions_for(page, RasterPass::Legacy, selective, true);
+            regions.iter().any(|(_, selected)| *selected)
+                || !decoding::unreadable(page, &broken).is_empty()
+                || (selective && transcript::suspect(page, &regions))
+        })
+        .map(|page| page.number)
+        .collect()
 }
 
 fn pixel_page(pdf: &PdfDocument<'_>, index: usize) -> Result<PageInput> {
@@ -651,8 +721,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let opened = started.elapsed();
     let pages = pdf.pages().len() as usize;
     progress(0, pages)?;
-    let selective = pass == RasterPass::Selective;
-    let pass = if selective { RasterPass::Legacy } else { pass };
+    let requested = matches!(pass, RasterPass::Requested(_));
+    let selective = pass == RasterPass::Requested(OcrSelection::Selective);
+    let pass = if requested { RasterPass::Legacy } else { pass };
     let mut input = if pass == RasterPass::Pixels {
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
@@ -672,6 +743,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
         }
         mined
     };
+    // Check the original geometry before ink and structure passes change it.
+    let mut unread_pages = if requested && reader.is_none() {
+        pending_ocr(&input, selective)
+    } else {
+        Vec::new()
+    };
+    if requested {
+        unread_pages.extend(input.pages.iter().filter(|p| p.unopened).map(|p| p.number));
+    }
     let mut tilts: HashMap<usize, f32> = HashMap::new();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
@@ -698,19 +778,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             } else {
                 Vec::new()
             };
-            let boxes = raster::placements(page, !legacy, legacy && reading);
-            let regions: Vec<(Rect, bool)> = boxes
-                .into_iter()
-                .map(|rect| {
-                    let missing = pass == RasterPass::Studio { only_missing: true };
-                    let selected = if selective {
-                        raster::select(page, rect)
-                    } else {
-                        !missing || page.needs_reading(rect)
-                    };
-                    (rect, reading && selected)
-                })
-                .collect();
+            let regions = regions_for(page, pass, selective, reading);
             let retry = selective
                 && reading
                 && !cropping
@@ -757,6 +825,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
             } else {
                 None
             };
+            if requested && read && image.is_none() {
+                unread_pages.push(page.number);
+            }
             let font = if read {
                 *font.get_or_insert_with(|| {
                     if legacy {
@@ -804,6 +875,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
+    unread_pages.sort_unstable();
+    unread_pages.dedup();
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
@@ -827,6 +900,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         input,
         document,
         ocr_pages: read,
+        unread_pages,
         structure_pages,
         timing: Timing {
             open_ms: opened.as_secs_f64() * 1e3,

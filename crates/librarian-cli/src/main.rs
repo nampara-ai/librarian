@@ -343,6 +343,9 @@ enum Command {
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
     /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
     /// is sent to a provider.
+    /// If a requested local reader is unavailable for a page or a reduced retry
+    /// omits models, the output is kept, status is degraded and the exit code
+    /// is 1. Inspect unread_pages in the JSON summary for skipped OCR.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,

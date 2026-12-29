@@ -1,4 +1,4 @@
-use super::{Careful, Parsed, Report};
+use super::{Careful, Degradation, Parsed, Report};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
@@ -102,6 +102,14 @@ pub struct Known {
     pub files: Vec<(Spot, String)>,
 }
 
+impl Known {
+    fn intact(&self) -> bool {
+        self.files.iter().all(|(path, digest)| {
+            export::file_digest(&PathBuf::from(path.clone())).is_ok_and(|found| found == *digest)
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
@@ -126,7 +134,6 @@ pub enum Reply {
     Page(usize, usize),
     Busy,
     Drawing,
-    Note(String),
     Unable(String),
     Failed(String),
     Broken(String),
@@ -240,12 +247,6 @@ impl Bench {
             {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
-            if reader.is_none() {
-                reply(&Reply::Note(
-                    "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
-                        .into(),
-                ));
-            }
             self.reader = Some(reader);
         }
         if let Some(scope) = self.settings.structure
@@ -281,22 +282,13 @@ impl Bench {
             self.prepare(job.reduced)?;
         }
         let done = parse::settled(&source, |digest| {
-            if let Some(known) = &job.known
-                && known.source == digest
-            {
+            let earlier = job.known.as_ref().filter(|k| k.source == digest);
+            if let Some(known) = earlier {
                 let reader = self.reader_for(&source);
                 // System dictionaries and binaries can change independently.
-                let reusable = !job.reduced
-                    && known.reader.as_deref() == reader
-                    && matches!(reader, None | Some("paddle"));
-                if (reusable || job.reduced)
-                    && known.files.iter().all(|(path, digest)| {
-                        export::file_digest(&PathBuf::from(path.clone()))
-                            .is_ok_and(|found| found == *digest)
-                    })
-                {
-                    // A limited retry cannot attest to the requested engines.
-                    // Protect a matching full pair even with --replace.
+                let reusable =
+                    known.reader.as_deref() == reader && matches!(reader, None | Some("paddle"));
+                if (reusable || job.reduced) && known.intact() {
                     if job.reduced {
                         anyhow::bail!(
                             "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
@@ -305,7 +297,16 @@ impl Bench {
                     return Ok(None);
                 }
             }
-            self.one(&source, digest, &job).map(Some)
+            let result = self.one(&source, digest, &job)?;
+            // The engine can disappear between runs. A partial result may not
+            // displace a matching complete pair, even with --replace.
+            if result.degradation.is_some() && earlier.is_some_and(Known::intact) {
+                anyhow::bail!(
+                    "{} The earlier complete output was preserved.",
+                    result.note.as_deref().unwrap_or("Incomplete reading.")
+                );
+            }
+            Ok(Some(result))
         });
         reply(&match done {
             Ok(Some(record)) => Reply::Done(Box::new(record)),
@@ -317,18 +318,11 @@ impl Bench {
 
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
         let started = Instant::now();
-        let mut note = None;
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
         let engines = if job.reduced {
             parse::Engines::default()
         } else {
-            if self.settings.ocr.is_some()
-                && parse::drawn(source)
-                && !matches!(self.reader, Some(Some(_)))
-            {
-                note = Some("no local OCR engine was installed".to_owned());
-            }
             parse::Engines {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
                 modelled: self.modelled.as_mut(),
@@ -337,11 +331,18 @@ impl Bench {
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         let mut told = Instant::now();
-        let parsed = parse::parse_file_with_routing(
+        let requested = self.settings.ocr.as_ref().map(|_| {
+            if self.settings.selective {
+                parse::OcrSelection::Selective
+            } else {
+                parse::OcrSelection::All
+            }
+        });
+        let parsed = parse::parse_file_with_coverage(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
             engines,
-            self.settings.selective,
+            requested,
             |at, of| {
                 if told.elapsed().as_millis() >= 200 {
                     told = Instant::now();
@@ -350,6 +351,18 @@ impl Bench {
                 Ok(())
             },
         )?;
+        let unread_pages = parsed.unread_pages;
+        let degradation = if job.reduced {
+            Some(Degradation::ReducedRetry)
+        } else if !unread_pages.is_empty() && !matches!(self.reader, Some(Some(_))) {
+            Some(Degradation::OcrUnavailable)
+        } else if !unread_pages.is_empty() {
+            Some(Degradation::OcrIncomplete)
+        } else if !job.look && requested.is_some() && parse::drawn(source) {
+            Some(Degradation::ReducedInspection)
+        } else {
+            None
+        };
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
@@ -374,9 +387,11 @@ impl Bench {
             },
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
-            note,
+            degradation,
+            unread_pages,
             ..Parsed::default()
         };
+        record.note = record.limitation();
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {
             let words = self.settings.words;
