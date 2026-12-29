@@ -169,7 +169,14 @@ impl Structure {
         let threads = threads.clamp(1, 8);
         let open = |folder: &str| -> Result<Session> {
             let path = crate::assets::locate(engines, folder, "model.onnx")?;
+            // Tables and page detection share the worker with OCR. Keep the
+            // weights resident without retaining a peak arena for every model.
             Ok(Session::builder(&environment)?
+                .with_execution_providers([ort::ep::CPU::default()
+                    .with_arena_allocator(false)
+                    .build()
+                    .error_on_failure()])
+                .map_err(|e| anyhow::anyhow!(e.to_string()))?
                 .with_intra_threads(threads)
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?
                 .with_config_entry("session.x64quantprecision", "1")

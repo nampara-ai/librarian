@@ -164,7 +164,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # A cold office archive can take longer than the remaining checks combined.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -174,6 +175,32 @@ jobs:
           python-version: '3.12'
       - name: Install office renderer build dependencies
         run: sudo apt-get update && sudo apt-get install -y libreoffice-writer libreoffice-impress
+      # Reuse only the original installer. office_bundle.py checks the
+      # bytes against SPECS before extraction. Never restore its marker,
+      # the extracted renderer, or a previous executable.
+      - name: Identify the pinned office installer
+        id: installer
+        shell: bash
+        env:
+          OFFICE_TARGET: x86_64-unknown-linux-gnu
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from tools.office_bundle import SPECS
+
+          target = os.environ["OFFICE_TARGET"]
+          archive, digest = SPECS[target]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+              print(f"path=.build-assets/{Path(archive).name}", file=outputs)
+              print(f"key=office-v1-{target}-{digest}", file=outputs)
+          PY
+      - name: Restore the pinned installer if available
+        id: office
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ steps.installer.outputs.path }}
+          key: ${{ steps.installer.outputs.key }}
       - name: Verify private Linux office dependency closure
         run: python tools/office_bundle.py x86_64-unknown-linux-gnu --check
       - name: Archive verified private Linux renderer
@@ -193,6 +220,12 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
+      - name: Save a verified installer from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.office.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ steps.installer.outputs.path }}
+          key: ${{ steps.installer.outputs.key }}
 
   native:
     name: Native (${{ matrix.target }})

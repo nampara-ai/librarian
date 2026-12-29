@@ -82,10 +82,67 @@ struct Block {
     mono_prose: bool,
 }
 
+/// Take the first group with fixed line spacing and size. Font changes
+/// are allowed only when probing a detected code area.
+fn mono_run(lines: &[Line], pitch: f32, mixed: bool) -> &[Line] {
+    lines
+        .chunk_by(|a, b| {
+            let step = b.baseline - a.baseline;
+            a.mono
+                && b.mono
+                && (mixed || (a.bold == b.bold && a.italic == b.italic))
+                && (a.size - b.size).abs() <= 0.02 * a.size
+                && step >= 0.4 * a.size
+                && step <= 1.2 * pitch * a.size.max(b.size)
+        })
+        .next()
+        .unwrap_or_default()
+}
+
+/// A syntax highlighter can change the font of individual keywords. Only
+/// cross these boundaries in a marked code area, with one consistent
+/// character pitch and a visible opener at each indentation increase.
+fn highlighted_indents(ctx: &Ctx, lines: &[Line], pitch: f32) -> Option<Vec<u8>> {
+    let [first, second, _, ..] = lines else {
+        return None;
+    };
+    if !first.mono
+        || !second.mono
+        || second.bbox.x <= first.bbox.x + 0.4 * first.size
+        || !ctx
+            .word(*first.words.last()?)
+            .text
+            .ends_with([':', '{', '[', '('])
+    {
+        return None;
+    }
+    let region = ctx
+        .page
+        .regions
+        .as_ref()?
+        .iter()
+        .find(|r| r.kind == super::RegionKind::Code && r.bbox.contains_center(&first.bbox))?;
+    // Bound probes on malformed runs of successively deeper openers.
+    let rows = mono_run(&lines[..lines.len().min(129)], pitch, true);
+    if !(3..=128).contains(&rows.len()) {
+        return None;
+    }
+    let face = ctx.word(*first.words.first()?).font;
+    if !rows.iter().all(|l| region.bbox.contains_center(&l.bbox))
+        || !rows
+            .iter()
+            .flat_map(|l| &l.words)
+            .any(|&i| ctx.word(i).font != face)
+    {
+        return None;
+    }
+    code_indents(ctx, rows, true)
+}
+
 /// Intersect the possible advances rather than treating tight ink as a cell.
 /// Each pair spans the first token and one space, with some uncertainty at
 /// both origins. Longer spans constrain the pitch more than short ones.
-fn code_indents(ctx: &Ctx, lines: &[Line]) -> Option<Vec<u8>> {
+fn code_indents(ctx: &Ctx, lines: &[Line], highlighted: bool) -> Option<Vec<u8>> {
     if lines.len() < 3 || !lines[0].mono {
         return None;
     }
@@ -112,7 +169,7 @@ fn code_indents(ctx: &Ctx, lines: &[Line]) -> Option<Vec<u8>> {
         supported += usize::from(line.words.len() > 1);
         for (i, &id) in line.words.iter().enumerate() {
             let word = ctx.word(id);
-            if word.font != first.font
+            if (word.font != first.font && (!highlighted || !ctx.font(id)?.mono))
                 || word.rotated
                 || word.ocr_typography()
                 || !word.size.is_finite()
@@ -132,8 +189,18 @@ fn code_indents(ctx: &Ctx, lines: &[Line]) -> Option<Vec<u8>> {
             high = high.min(width / (n - 0.95));
             if let Some(&next) = line.words.get(i + 1) {
                 let span = f64::from(ctx.word(next).bbox.x) - f64::from(word.bbox.x);
-                low = low.max(span / (n + 1.3));
-                high = high.min(span / (n + 0.7));
+                // Operators may have wider side bearings than names. Only
+                // allow this for short punctuation inside highlighted code.
+                let (lower, upper) = if highlighted
+                    && word.text.len() <= 2
+                    && word.text.bytes().all(|b| b.is_ascii_punctuation())
+                {
+                    (0.5, 1.5)
+                } else {
+                    (0.7, 1.3)
+                };
+                low = low.max(span / (n + upper));
+                high = high.min(span / (n + lower));
             }
         }
     }
@@ -739,35 +806,33 @@ pub(super) fn flow_with_bookmarks(
     let mut ordinary = 0;
     let mut mono_prose = false;
     while !lines.as_slice().is_empty() {
-        // Examine each run once. A rejected run goes through the original
-        // paragraph rules in full, not a succession of shorter grid guesses.
-        if ordinary == 0 {
-            let run = lines
-                .as_slice()
-                .chunk_by(|a, b| {
-                    let step = b.baseline - a.baseline;
-                    a.mono
-                        && b.mono
-                        && a.bold == b.bold
-                        && a.italic == b.italic
-                        && (a.size - b.size).abs() <= 0.02 * a.size
-                        && step >= 0.4 * a.size
-                        && step <= 1.2 * pitch * a.size.max(b.size)
-                })
-                .next()
-                .unwrap();
-            if !index && let Some(indents) = code_indents(ctx, run) {
-                broken.by_ref().take(indents.len()).for_each(drop);
-                blocks.push(Block {
-                    lines: lines.by_ref().take(indents.len()).collect(),
-                    stacked: false,
-                    indents,
-                    mono_prose: false,
-                });
-                continue;
+        // A highlighted opener can follow a same-style notebook prompt.
+        // Probe only at openers, even while handling an ordinary run.
+        let rest = lines.as_slice();
+        let mut grid = if index {
+            None
+        } else {
+            highlighted_indents(ctx, rest, pitch)
+        };
+        // Examine each ordinary run once, including rejected grid guesses.
+        if ordinary == 0 && grid.is_none() {
+            let run = mono_run(rest, pitch, false);
+            if !index {
+                grid = code_indents(ctx, run, false);
+                mono_prose = grid.is_none() && mono_list(ctx, run, left);
             }
-            mono_prose = !index && mono_list(ctx, run, left);
             ordinary = run.len();
+        }
+        if let Some(indents) = grid {
+            broken.by_ref().take(indents.len()).for_each(drop);
+            blocks.push(Block {
+                lines: lines.by_ref().take(indents.len()).collect(),
+                stacked: false,
+                indents,
+                mono_prose: false,
+            });
+            ordinary = 0;
+            continue;
         }
         ordinary -= 1;
         let line = lines.next().unwrap();
@@ -793,9 +858,9 @@ pub(super) fn flow_with_bookmarks(
                         && !super::regions::reference_tail(ctx, &line))
                     || line.baseline - previous.baseline > 1.7 * previous.size
             }
-            Some(_) if hard || line.drop_cap => true,
+            Some(block) if hard || line.drop_cap || !block.indents.is_empty() => true,
             Some(_) if guided.is_some() => guided == Some(true),
-            Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
+            Some(block) if block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
                 let previous = block.last();

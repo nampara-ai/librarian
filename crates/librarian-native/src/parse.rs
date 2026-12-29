@@ -1487,9 +1487,13 @@ fn walk<'a>(
                 let Some(rect) = bounds(chain) else {
                     continue;
                 };
-                drawn.paths += 1;
-                let stroked = path.is_stroked().unwrap_or(false);
+                let stroke = path.is_stroked().ok();
                 let filled = !matches!(path.fill_mode(), Ok(PdfPathFillMode::None) | Err(_));
+                if filled && paint::invisible_fill(&object, stroke) {
+                    continue;
+                }
+                drawn.paths += 1;
+                let stroked = stroke.unwrap_or(false);
                 if drawn.saw_text && filled && rect.w > 0. && rect.h > 0. {
                     drawn.overpaint.push(rect);
                 }
