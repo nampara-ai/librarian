@@ -974,7 +974,8 @@ pub fn markdown_with_locations(
             Role::ListItem => {
                 // Keep labels and checkboxes in the styled run. A
                 // replacement Markdown bullet consumes only a printed bullet.
-                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
+                let from = if text
+                    .starts_with(|c: char| c.is_alphanumeric() || "(（☐☑☒".contains(c))
                 {
                     0
                 } else {

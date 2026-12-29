@@ -576,6 +576,45 @@ fn telephone(rest: &str) -> bool {
     (3..=5).contains(&digits) && !years && after.take_while(u8::is_ascii_digit).count() == 4
 }
 
+/// A decimal digit of any script. Each script has its ten digits in a row.
+fn decimal(c: char) -> bool {
+    const ZEROS: [u32; 19] = [
+        0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6,
+        0xE50, 0xED0, 0xF20, 0x1040, 0x17E0, 0xFF10,
+    ];
+    let code = u32::from(c);
+    c.is_ascii_digit() || ZEROS.iter().any(|zero| (*zero..zero + 10).contains(&code))
+}
+
+/// The end of a list marker in another script: a number such as `๑.` or `（２）`, a letter
+/// before a closing bracket such as `β)`, or an encircled number. A letter with a full
+/// stop is as often an abbreviation, as in `г. Москва`.
+fn foreign_marker(text: &str) -> Option<usize> {
+    let open = text.strip_prefix(['(', '（']).unwrap_or(text);
+    let first = open.chars().next()?;
+    if matches!(first, '\u{2460}'..='\u{2473}' | '\u{2776}'..='\u{2793}') {
+        return (open.len() == text.len()).then_some(first.len_utf8());
+    }
+    let rest = open.trim_start_matches(decimal);
+    let number = &open[..open.len() - rest.len()];
+    let (rest, ends) = match number.chars().count() {
+        0 if first.is_ascii() || !first.is_alphabetic() => return None,
+        // Of the characters that fill a square, only some serve to count.
+        0 if wide(first)
+            && !matches!(first, 'ア'..='ン')
+            && !"一二三四五六七八九十".contains(first) =>
+        {
+            return None;
+        }
+        0 => (&open[first.len_utf8()..], ")）"),
+        1..=3 if number.is_ascii() => (rest, "）．"),
+        1..=3 => (rest, ".)）．۔"),
+        _ => return None,
+    };
+    let end = rest.chars().next().filter(|c| ends.contains(*c))?;
+    Some(text.len() - rest.len() + end.len_utf8())
+}
+
 /// Length in bytes of a leading list marker and its following whitespace.
 pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
@@ -587,6 +626,8 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒⎯▸▹♦◉➙➜➣・".contains(first)
     {
         first.len_utf8()
+    } else if let Some(end) = foreign_marker(text) {
+        end
     } else {
         let bytes = text.as_bytes();
         let mut i = 0;

@@ -1983,4 +1983,17 @@ fn an_area_code_does_not_begin_a_list_item() {
     assert_eq!(text::list_marker("(1) 2018-2019 budget"), Some(4));
     assert_eq!(text::list_marker("(617) The Commission"), Some(6));
     assert_eq!(text::list_marker("⎯ as a system"), Some(4));
+    for (item, marker) in [
+        ("๑๒. นางอรุณ", "๑๒. "),
+        ("（２） 特許", "（２） "),
+        ("۳۔ متاثر", "۳۔ "),
+        ("β) Το σχέδιο", "β) "),
+        ("③ 고등부", "③ "),
+    ] {
+        assert_eq!(text::list_marker(item), Some(marker.len()), "{item}");
+    }
+    for prose in ["г. Москва", "（注） 特許", "๒๕๖๔ สถาบัน", "๒.๕ เมตร"]
+    {
+        assert_eq!(text::list_marker(prose), None, "{prose}");
+    }
 }
