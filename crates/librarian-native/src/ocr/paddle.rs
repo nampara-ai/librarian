@@ -1310,7 +1310,7 @@ impl Paddle {
             .collect();
         // They may run on threads of their own, which know no page.
         for script in &chosen {
-            crate::used::mark(script.folder);
+            crate::used::mark(script.1.folder);
         }
         let mut samples = Vec::with_capacity(chosen.len());
         for group in chosen.chunks_mut(self.workers) {
