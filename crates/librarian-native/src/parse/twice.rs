@@ -46,7 +46,10 @@ fn apart(one: &Word, two: &Word) -> Option<f32> {
         let leftward = |c: char| librarian_core::layout::bidi::kind(c).right_to_left();
         !word.rotated && !word.text.contains(leftward)
     };
+    // Signs on different sides leave both edges open.
+    let covers = own.overlap_x(&other) >= 0.5 * own.w.min(other.w);
     let alike = core(one) == core(two)
+        && covers
         && (one.text == two.text || rightward(one))
         && (one.size - two.size).abs() <= NEAR * size;
     (alike && far < NEAR).then_some(far)
@@ -136,6 +139,8 @@ mod tests {
             word("again", 40.0, 40.0),
             word("that", 40.0, 60.0),
             word("that", 63.0, 60.0),
+            word("(term", 40.0, 70.0),
+            word("term,", 90.0, 70.0),
             word("0", 40.0, 80.0),
             word("0", 40.0, 81.5),
             word("again", 40.0, 40.0),
@@ -160,7 +165,7 @@ mod tests {
             .map(|(at, word)| (at, input.fonts[word.font as usize].bold))
             .collect();
         let plain = |at| (at, false);
-        let rest = [6, 7, 8, 9, 10, 11, 13, 14].map(plain);
+        let rest = [6, 7, 8, 9, 10, 11, 12, 13, 15, 16].map(plain);
         assert_eq!(left[..2], [(1, false), (4, true)]);
         assert_eq!(left[2..], rest);
     }
