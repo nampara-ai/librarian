@@ -592,27 +592,33 @@ fn per_share(label: &str) -> bool {
     words.any(|word| word == "per") && words.any(|word| matches!(word, "share" | "unit"))
 }
 
-/// Whether the label of a row or of its section names the exception of its unit.
-fn excepted(row: &Row, rows: &[Row]) -> bool {
-    let named = |r: &Row| per_share(stub(r)) || non_additive(stub(r));
+/// Whether the label of a row or of its section has a property.
+fn named(row: &Row, rows: &[Row], has: impl Fn(&str) -> bool) -> bool {
     let section = |stamp: &u32| rows.iter().find(|r| r.row == *stamp);
-    named(row) || row.section_rows.iter().filter_map(section).any(named)
+    let mut above = row.section_rows.iter().filter_map(section);
+    has(stub(row)) || above.any(|r| has(stub(r)))
 }
 
-fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
+/// Whether the label of a row or of its section names the exception of its unit.
+fn excepted(row: &Row, rows: &[Row]) -> bool {
+    named(row, rows, |label| per_share(label) || non_additive(label))
+}
+
+/// Whether the rows down to a total can add up to it at all.
+fn addable(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
     let block = &rows[first..=end];
     if block.len() < 3 || !block.iter().all(|r| r.complete_figures) {
         return false;
     }
     let final_row = &rows[end];
     // Amounts and amounts per share do not add up.
-    let apart = |r: &Row| per_share(stub(r));
+    let apart = |r: &Row| named(r, rows, per_share);
     if block.iter().any(apart) && !block.iter().all(apart) {
         return false;
     }
     // A printed rate, including units in the shared title, or a change
     // of units in a row makes the full-width check unsafe.
-    if final_row
+    !(final_row
         .figures
         .iter()
         .any(|v| columns[v.col as usize].path.iter().any(|s| non_additive(s)))
@@ -622,10 +628,13 @@ fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -
                     .skip(1)
                     .filter_map(|part| part.split_once(')'))
                     .any(|(part, _)| unit(part))
-        })
-    {
-        return false;
-    }
+        }))
+}
+
+/// Whether the labels show that the rows after the last heading or total are all
+/// that the total sums up.
+fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
+    let final_row = &rows[end];
     let Some(parent) = first.checked_sub(1).map(|i| &rows[i]) else {
         return true;
     };
@@ -669,6 +678,18 @@ fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -
     group
         .split_whitespace()
         .all(|part| terms.any(|term| agrees(part, term)))
+}
+
+/// Whether the numbers alone show that a total belongs to its rows: they add up in
+/// two or more columns, and in each of them two rows or more are not zero.
+fn proved(check: &Check, rows: &[Row]) -> bool {
+    let Some((total, terms)) = rows.split_last() else {
+        return false;
+    };
+    let summed = |i: usize| terms.iter().filter(|r| r.figures[i].cents != 0).count() >= 2;
+    total.figures.len() >= 2
+        && check.residuals.iter().all(|s| s == "0")
+        && (0..total.figures.len()).all(summed)
 }
 
 fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
@@ -784,8 +805,12 @@ pub(super) fn check(
         match row.role {
             Kind::Data => continue,
             Kind::Total => {
-                if checkable_scope(rows, first, i, columns)
-                    && let Some(check) = check_block(&rows[first..=i], columns)
+                let block = &rows[first..=i];
+                // Without a name that ties the total to its rows, only a sum
+                // that is right says that it is one.
+                if addable(rows, first, i, columns)
+                    && let Some(check) = check_block(block, columns)
+                    && (checkable_scope(rows, first, i, columns) || proved(&check, block))
                 {
                     if check.residuals.iter().any(|s| s != "0") {
                         review.insert("total_disagrees".into());

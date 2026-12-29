@@ -304,3 +304,24 @@ fn a_total_below_an_exception_of_units_is_checked_on_the_printed_numbers() {
     }
     assert!(table.checks.is_empty() && table.review.contains("mixed_units"));
 }
+
+#[test]
+fn a_sum_ties_a_total_to_rows_that_its_name_does_not() {
+    let mut rows = [
+        ["Assets", "2024", "2025"],
+        ["Listed", "2,706", "3,401"],
+        ["Cleared", "1,746", "67,815"],
+        ["Total rates", "4,452", "71,216"],
+        ["Cleared", "1,787", "1,271"],
+        ["Bilateral", "9,650", "11,554"],
+        ["Total credit", "11,437", "12,825"],
+    ];
+    let t = read(&fixture(&rows));
+    assert_eq!(t.checks.len(), 2);
+    assert!(!t.review.contains("total_unchecked"));
+    // A sum that is wrong may have other rows: it is no finding.
+    rows[6][2] = "12,852";
+    let t = read(&fixture(&rows));
+    assert_eq!(t.checks.len(), 1);
+    assert!(t.review.contains("total_unchecked") && !t.review.contains("total_disagrees"));
+}
