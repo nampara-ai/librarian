@@ -309,15 +309,7 @@ impl Bench {
                     return Ok(Reply::Kept);
                 }
             }
-            let result = self.one(&source, digest, &job)?;
-            // The engine can disappear between runs. A partial result may not
-            // displace a matching complete pair, even with --replace.
-            if let Some(reason) = result.degradation
-                && earlier.is_some_and(Known::intact)
-            {
-                return Ok(Reply::Failed(ReadError::preserved(result, reason)));
-            }
-            Ok(Reply::Done(Box::new(result)))
+            self.one(&source, digest, &job, earlier)
         });
         reply(&match done {
             Ok(response) => response,
@@ -326,7 +318,13 @@ impl Bench {
         Ok(())
     }
 
-    fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
+    fn one(
+        &mut self,
+        source: &Path,
+        digest: &str,
+        job: &Job,
+        earlier: Option<&Known>,
+    ) -> Result<Reply> {
         let started = Instant::now();
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
@@ -373,7 +371,6 @@ impl Bench {
         } else {
             None
         };
-        let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         // A configured fallback can remain idle for the whole file.
         // Only attach a digest to an invoked engine. The runtime is
@@ -417,7 +414,6 @@ impl Bench {
                 self.reader_for(source).map(str::to_owned)
             },
             source_blake3: Some(digest.to_owned()),
-            markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             degradation,
             unread_pages,
             blank_text_previews: parsed
@@ -430,6 +426,15 @@ impl Bench {
             ..Parsed::default()
         };
         record.note = record.limitation(job.retry_limit);
+        // Decide before generating or staging any replacement. On failure the
+        // coordinator never claims these files, even with --replace.
+        if let Some(reason) = degradation
+            && earlier.is_some_and(Known::intact)
+        {
+            return Ok(Reply::Failed(ReadError::preserved(record, reason)));
+        }
+        let markdown = layout::markdown(&parsed.document, self.settings.options);
+        record.markdown_blake3 = Some(blake3::hash(markdown.as_bytes()).to_hex().to_string());
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {
             let words = self.settings.words;
@@ -452,7 +457,7 @@ impl Bench {
         }
         write(&PathBuf::from(job.markdown.clone()), markdown.as_bytes())?;
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
-        Ok(record)
+        Ok(Reply::Done(Box::new(record)))
     }
 }
 
