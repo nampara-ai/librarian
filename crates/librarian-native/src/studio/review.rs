@@ -137,8 +137,20 @@ pub enum GuidanceKind {
     Unknown,
 }
 
+/// Additional gate for selecting saved recommendations as a group. It
+/// never changes the historical proposal, the user's marks or manual edits.
+#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchEvidence {
+    Supported,
+    Insufficient,
+    Contested,
+}
+
 #[derive(Clone, Copy, Serialize)]
 pub struct Guidance {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<BatchEvidence>,
     pub kind: GuidanceKind,
     /// At cleanup time. Older editions may have only aggregate counts.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,6 +267,10 @@ struct Audit {
     source_blake3: String,
     page: Option<u32>,
     decisions: Vec<Assessment>,
+    profile: Option<Value>,
+    protocol: Option<Value>,
+    vote_order: Option<Value>,
+    delta_direction: Option<Value>,
     backend: Option<Value>,
     submitted_calls: Option<Value>,
     reused_pairs: Option<Value>,
@@ -598,6 +614,16 @@ impl Project {
                 != Some("unused")
                 && !(audit.submitted_calls.as_ref().and_then(Value::as_u64) == Some(0)
                     && audit.reused_pairs.as_ref().and_then(Value::as_u64) == Some(0));
+            // A saved proposal and a current operator shortcut answer
+            // different questions. Re-use the live decision gates without
+            // modifying the proposal used for historical verification.
+            let profile = super::proof::Profile::recorded(
+                audit.profile.as_ref(),
+                audit.protocol.as_ref().and_then(Value::as_str),
+                audit.vote_order.as_ref(),
+                audit.delta_direction.as_ref().and_then(Value::as_str),
+            );
+            let mut usage = None;
             let mut recorded = audit.decisions.into_iter();
             for (i, q) in plan.questions.iter().enumerate() {
                 if audit.page.is_some_and(|p| p != q.page) {
@@ -621,7 +647,25 @@ impl Project {
                 decisions[i] = Some(entry.decision);
                 history[i] = entry.human_mark;
                 let kind = entry.origin(q.review, comparisons_possible);
+                let batch = (entry.decision == Disposition::Recommend).then(|| {
+                    if !matches!(kind, GuidanceKind::Votes | GuidanceKind::Likelihood)
+                        || entry.held.is_some()
+                        || !profile.is_some_and(|p| {
+                            p.recommends(entry.votes.as_ref(), entry.likelihood.as_ref())
+                        })
+                    {
+                        BatchEvidence::Insufficient
+                    } else if usage
+                        .get_or_insert_with(|| clean::Usage::new(&self.map))
+                        .contested(q, true)
+                    {
+                        BatchEvidence::Contested
+                    } else {
+                        BatchEvidence::Supported
+                    }
+                });
                 origins[i] = Some(Guidance {
+                    batch,
                     kind,
                     cached: entry.cached.as_ref().and_then(Value::as_bool),
                     held: entry.held(kind),

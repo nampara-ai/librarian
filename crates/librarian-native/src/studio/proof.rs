@@ -52,7 +52,7 @@ pub enum Backend {
     },
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Profile {
     /// One-token votes with provider log probabilities.
@@ -580,6 +580,66 @@ fn rank_decision(score: Score) -> Decision {
         Decision::Keep
     } else {
         Decision::Review
+    }
+}
+
+impl Profile {
+    /// Decode comparison semantics separately from the saved decision. A
+    /// legacy edition remains readable even if it cannot supply batch votes.
+    pub(super) fn recorded(
+        profile: Option<&serde_json::Value>,
+        protocol: Option<&str>,
+        order: Option<&serde_json::Value>,
+        direction: Option<&str>,
+    ) -> Option<Self> {
+        let value = profile?;
+        value.as_str()?;
+        let profile = Self::deserialize(value).ok()?;
+        match profile {
+            Self::Likelihood
+                if protocol == Some(RANK_PROTOCOL)
+                    && direction == Some("alternative_minus_current")
+                    && order.is_none() =>
+            {
+                Some(profile)
+            }
+            Self::Likelihood => None,
+            _ if direction.is_none()
+                && protocol
+                    == Some(if profile == Self::Scored {
+                        SCORED_PROTOCOL
+                    } else {
+                        PROTOCOL
+                    })
+                && order?
+                    == &serde_json::json!([
+                        "current_then_alternative",
+                        "alternative_then_current"
+                    ]) =>
+            {
+                Some(profile)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn recommends(
+        self,
+        votes: Option<&serde_json::Value>,
+        likelihood: Option<&serde_json::Value>,
+    ) -> bool {
+        match (self, votes, likelihood) {
+            (Self::Likelihood, None, Some(score)) if score.is_object() => Score::deserialize(score)
+                .is_ok_and(|s| s.valid() && matches!(rank_decision(s), Decision::Recommend)),
+            (Self::Likelihood, _, _) => false,
+            (_, Some(pair), None) if pair[0].is_object() && pair[1].is_object() => {
+                <[Vote; 2]>::deserialize(pair).is_ok_and(|v| {
+                    v.iter().all(|vote| vote.reusable(self))
+                        && matches!(adjudicate(v, self), Decision::Recommend)
+                })
+            }
+            _ => false,
+        }
     }
 }
 

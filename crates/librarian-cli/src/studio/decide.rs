@@ -69,7 +69,7 @@ fn assessment(value: Option<Disposition>) -> &'static str {
 }
 
 fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
-    use librarian_native::studio::GuidanceKind;
+    use librarian_native::studio::{BatchEvidence, GuidanceKind};
 
     let origin = sheet.origins[i];
     let mut label = assessment(sheet.decisions[i]).to_owned();
@@ -98,6 +98,13 @@ fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
         Some(librarian_native::studio::Disposition::Keep) => {
             label.push_str(" · favored current, check scan")
         }
+        _ => {}
+    }
+    match origin.and_then(|g| g.batch) {
+        Some(BatchEvidence::Insufficient) => {
+            label.push_str(" · select individually, insufficient evidence")
+        }
+        Some(BatchEvidence::Contested) => label.push_str(" · select individually, check scan"),
         _ => {}
     }
     match origin.and_then(|g| g.mark_then) {
@@ -695,6 +702,8 @@ fn select(
                 (!q.review
                     && history[i].is_none()
                     && sheet.decisions[i] == Some(Disposition::Recommend)
+                    && sheet.origins[i].and_then(|g| g.batch)
+                        == Some(librarian_native::studio::BatchEvidence::Supported)
                     && sheet.marks[i].is_none()
                     && !selected.indices.contains(&i))
                 .then_some(i)
@@ -1114,7 +1123,7 @@ fn select(
                 if pair_anchor.is_none() && Some(filter) != held_view && !additions.is_empty() =>
             {
                 let prompt = format!(
-                    "Add all eligible recommendations ({}) across all filters?\nProtected and marked questions are excluded. Existing selections stay selected.\nTotal after selection: {}. Nothing is applied yet.",
+                    "Add all eligible recommendations ({}) across all filters?\nOnly unmarked, unprotected choices supported by current checks qualify. Existing selections stay selected.\nTotal after selection: {}. Nothing is applied yet.",
                     additions.len(),
                     selected.indices.len() + additions.len(),
                 );

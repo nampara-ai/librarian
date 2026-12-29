@@ -739,6 +739,10 @@
           tags.append(node('span', 'rv-note', `Model favored the ${favored}.`));
         } else if (hint) {
           tags.append(node('span', 'rv-link', `At cleanup: ${hint}`));
+          if (origin?.batch === 'insufficient' || origin?.batch === 'contested') {
+            const reason = origin.batch === 'contested' ? 'Check source wording' : 'Insufficient evidence';
+            tags.append(node('span', 'rv-warn', `${reason} · review individually`));
+          }
         }
         const scope = scopeFor(q, origin);
         if (scope && disagreement(scope, i)) tags.append(node('span', 'rv-warn', 'OCR readers disagree'));
