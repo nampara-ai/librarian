@@ -656,7 +656,9 @@ impl Project {
                     {
                         BatchEvidence::Insufficient
                     } else if usage
-                        .get_or_insert_with(|| clean::Usage::new(&self.map))
+                        .get_or_insert_with(|| {
+                            clean::Usage::with_questions(&self.map, &plan.questions)
+                        })
                         .contested(q, true)
                     {
                         BatchEvidence::Contested

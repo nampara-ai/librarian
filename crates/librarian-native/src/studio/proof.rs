@@ -756,6 +756,11 @@ impl Project {
         );
         self.check_assets(&self.map.blocks)?;
         let mut plan = clean::plan(&self.map);
+        let usage = plan
+            .questions
+            .iter()
+            .any(|q| !q.review && options.page.is_none_or(|n| q.page == n))
+            .then(|| clean::Usage::with_questions(&self.map, &plan.questions));
         plan.questions
             .retain(|q| options.page.is_none_or(|n| q.page == n));
         plan.settled
@@ -830,7 +835,6 @@ impl Project {
             images: 0,
             elapsed_ms: 0,
         };
-        let usage = needs_backend.then(|| clean::Usage::new(&self.map));
         // Mutable aliases are only reusable within one project revision.
         let (model, scope) = match &options.backend {
             Backend::Standalone { .. } => ("librarian", None),
