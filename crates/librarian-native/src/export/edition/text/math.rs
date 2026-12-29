@@ -117,6 +117,9 @@ fn token(input: &mut &str, depth: usize) -> Option<String> {
                         argument(input, depth)?
                     ));
                 }
+                "tag" => {
+                    return Some(format!("equation {}", argument(input, depth)?));
+                }
                 "alpha" | "beta" | "gamma" | "delta" | "theta" | "lambda" | "mu" | "pi"
                 | "sigma" | "omega" => command,
                 _ => return None,

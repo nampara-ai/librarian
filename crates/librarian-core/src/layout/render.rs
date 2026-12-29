@@ -944,6 +944,10 @@ pub fn markdown_with_locations(
                 }
             }
             Role::Code => format!("```\n{text}\n```"),
+            Role::Formula => match &element.formula {
+                Some(formula) => super::math::format_markdown(formula, !options.styles),
+                None => body(0),
+            },
             Role::Table => table(element, options, |row, column, cell_index| {
                 if tables.is_some() {
                     let first = sequence[index];

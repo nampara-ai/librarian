@@ -1140,6 +1140,12 @@ fn project_linked(
                     format!("{} {}", "#".repeat(level as usize), render(&[(e, b)]))
                 }
                 Role::Code => code(&e.text),
+                Role::Formula => match &e.formula {
+                    Some(formula) if !b.edited => {
+                        crate::layout::math::format_markdown(formula, false)
+                    }
+                    _ => format!("$${}$$", e.text.trim()),
+                },
                 Role::Table => table(b, p, reading, &mut table_link, cell_asset),
                 Role::ListItem => {
                     // Older projections may have retained a printed selection

@@ -113,7 +113,12 @@ fn joins(input: &DocumentInput, blocks: &[Block], pass: Pass) -> Vec<Join> {
         let e = &b.element;
         if matches!(
             e.role,
-            Role::Picture | Role::Caption | Role::Table | Role::ListItem | Role::Code
+            Role::Picture
+                | Role::Caption
+                | Role::Table
+                | Role::Formula
+                | Role::ListItem
+                | Role::Code
         ) {
             obstacles.entry(e.page).or_default().push(e.bbox);
         }

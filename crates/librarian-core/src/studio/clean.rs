@@ -290,6 +290,7 @@ fn exclusion(b: &super::Block) -> Option<&'static str> {
     match b.element.role {
         Role::Picture => Some("picture evidence"),
         Role::Table => Some("table"),
+        Role::Formula => Some("formula"),
         Role::Code => Some("code"),
         _ if b.removed => Some("removed block"),
         _ if b.edited => Some(EDITED),
