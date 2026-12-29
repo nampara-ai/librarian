@@ -323,8 +323,8 @@ pub fn heard(values: &[f32], classes: usize) -> Vec<Vec<Choice>> {
 }
 
 /// The choices that are left to the habits. A number stays as it was seen, with its
-/// signs. A digit gives way only to a letter inside a word, and no other sign gives
-/// way to a digit.
+/// signs, also inside a longer word. A single digit gives way only to a letter inside a
+/// word, and no other sign gives way to a digit.
 pub fn open(steps: &[Vec<Choice>], letters: &[String]) -> Vec<Vec<Choice>> {
     let sign = |class: usize| match class {
         0 => None,
@@ -341,6 +341,16 @@ pub fn open(steps: &[Vec<Choice>], letters: &[String]) -> Vec<Vec<Choice>> {
         let digits = word().filter(|at| numeric(peak(*at))).count();
         let spelled = word().filter(|at| sign(peak(*at)).is_some_and(char::is_alphabetic));
         if digits > 0 && spelled.count() <= 2 * digits {
+            number[from..until].fill(true);
+        }
+        from = until + 1;
+    }
+    let lettered = |at: &usize| sign(peak(*at)).is_some_and(char::is_alphabetic);
+    let mut from = 0;
+    while from < steps.len() {
+        let until = (from..steps.len()).find(lettered).unwrap_or(steps.len());
+        let written = (from..until).filter(|at| *at == from || peak(*at) != peak(*at - 1));
+        if written.filter(|at| numeric(peak(*at))).count() > 1 {
             number[from..until].fill(true);
         }
         from = until + 1;
@@ -409,5 +419,8 @@ mod tests {
             (6, ',', 0.51, 0.49),
         ];
         assert_eq!(line("on 415.70", &doubts), "on 415.70");
+        let doubts = doubts.map(|(at, other, own, share)| (at + 15, other, own, share));
+        let glued = "on Beitragsnummer:415.70";
+        assert_eq!(line(glued, &doubts), glued);
     }
 }

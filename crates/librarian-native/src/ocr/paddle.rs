@@ -141,7 +141,8 @@ pub struct Reading {
     pub runs: Vec<Run>,
     pub stride: f32,
     pub score: f32,
-    /// What was seen in every step.
+    /// What was seen in every step. Nothing is left of it after the vision model has
+    /// taken part.
     pub steps: Vec<Vec<Choice>>,
     /// Whether the larger model has read all of it.
     pub careful: bool,
@@ -462,6 +463,7 @@ impl Line {
         }
         merged.pop_if(|(_, letter)| letter == " ");
         self.reading.stride = stride;
+        self.reading.steps = Vec::new();
         self.reading.score = trust(support.evidence).max(LEAST_SCORE);
         (self.reading.runs, self.letters) = merged.into_iter().unzip();
         for word in self.letters.split_mut(|letter| letter == " ") {
@@ -1559,7 +1561,6 @@ fn senseless(strips: &[Strip], readings: &[Read]) -> bool {
 
 fn finish(mut reading: Reading, strip: &Strip, letters: &[String]) -> (Reading, Vec<String>) {
     spacing::restore(&mut reading, &Mask::of(&strip.image).blanks(), letters);
-    reading.steps = Vec::new();
     let mut text: Vec<String> = reading
         .runs
         .iter()
