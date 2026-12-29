@@ -765,6 +765,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let requested = matches!(pass, RasterPass::Requested(_));
     let selective = pass == RasterPass::Requested(OcrSelection::Selective);
     let pass = if requested { RasterPass::Legacy } else { pass };
+    let mut repeated = Vec::new();
     let mut input = if pass == RasterPass::Pixels {
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
@@ -772,7 +773,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         // Mining precedes OCR and may itself need several renderings.
         // Keep the progress counter at zero until a page is complete.
         let mut last = Instant::now();
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, &mut || {
+        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, &mut repeated, &mut || {
             if last.elapsed().as_millis() >= 100 {
                 progress(0, pages)?;
                 last = Instant::now();
@@ -991,6 +992,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     };
     unread_pages.sort_unstable();
     unread_pages.dedup();
+    overprint::apply(&mut input.pages, repeated);
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
@@ -2215,7 +2217,10 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false, &mut || Ok(()))
+    let mut repeated = Vec::new();
+    let mut input = mine_pdf(pdf, false, &mut repeated, &mut || Ok(()))?;
+    overprint::apply(&mut input.pages, repeated);
+    Ok(input)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2314,6 +2319,7 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
 fn mine_pdf(
     pdf: &PdfDocument<'_>,
     studio: bool,
+    repeated: &mut Vec<overprint::Proof>,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
@@ -2916,7 +2922,7 @@ fn mine_pdf(
                 word.superscript_start = None;
             }
         }
-        overprint::separate(&mut input, &chars, &ranges);
+        overprint::observe(&input, &chars, &ranges, repeated);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

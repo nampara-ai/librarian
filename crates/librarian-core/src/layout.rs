@@ -87,7 +87,7 @@ pub enum Exclusion {
     Filled,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Word {
     /// Exceptions to the PDF text mapping. Verify these values against the print.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -354,7 +354,7 @@ pub struct Overlays {
 
 /// A painted digit recovered from a named, shape-equivalent tabular variant.
 /// The index refers to the source PDFium character, independent of word grouping.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GlyphReading {
     /// UTF-8 start of this digit in its owning word.
     pub byte: u32,

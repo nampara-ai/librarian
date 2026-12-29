@@ -81,6 +81,10 @@ fn usable(page: &PageInput, w: &Word) -> bool {
         && !w.hidden
         && w.excluded.is_none()
         && !w.leftward
+        && w.quarter_turns == 0
+        && !w.reread
+        && !w.corroborated
+        && w.ink_font.is_none()
         && !w.rotated
         && !w.hyphen
         && w.marks.is_empty()
@@ -224,10 +228,16 @@ impl Print<'_, '_> {
 /// A busy row of the same word is not evidence. Index only short anchors,
 /// bound the number of paint checks on hostile files, and decline ambiguous
 /// assignments instead of following chains of exclusions.
-pub(super) fn separate(page: &mut PageInput, chars: &PdfPageTextChars<'_>, slots: &[Range<usize>]) {
+pub(super) fn observe(
+    page: &PageInput,
+    chars: &PdfPageTextChars<'_>,
+    slots: &[Range<usize>],
+    found: &mut Vec<Proof>,
+) {
     if slots.len() != page.words.len()
         || slots.len() < 4
-        || slots.len() > u32::MAX as usize
+        || slots.len() > 32_768
+        || found.len() >= MAX_PAIRS
         || page.clip_reading.is_some()
         || !page.covered_text.is_empty()
         || page.links.len() > 512
@@ -288,15 +298,88 @@ pub(super) fn separate(page: &mut PageInput, chars: &PdfPageTextChars<'_>, slots
         }
     }
     for pair in pairs {
-        let last = pair.extra.end - 1;
-        if (pair.keep..pair.keep + 2)
-            .chain(pair.extra.clone())
-            .all(|id| assigned[&id] == 1)
+        if found.len() >= MAX_PAIRS {
+            break;
+        }
+        if pair.slots().all(|i| assigned[&i] == 1) {
+            let original = pair.slots().map(|i| page.words[i].clone()).collect();
+            found.push(Proof {
+                number: page.number,
+                pair,
+                original,
+            });
+        }
+    }
+}
+
+impl Pair {
+    fn slots(&self) -> impl Iterator<Item = usize> {
+        (self.keep..self.keep + 2).chain(self.extra.clone())
+    }
+}
+
+// Only the few matched words survive the PDFium borrow. Do not let an
+// adversarial series of repeated rows duplicate an entire document.
+const MAX_PAIRS: usize = 4096;
+pub(super) struct Proof {
+    number: u32,
+    pair: Pair,
+    original: Vec<Word>,
+}
+
+// OCR routing, visibility and operator recovery must see the unmodified
+// source. Recheck the exact slots after those passes. A competing reading
+// or a third drawing on either word invalidates the entire pair.
+pub(super) fn apply(pages: &mut [PageInput], proofs: Vec<Proof>) {
+    for Proof {
+        number,
+        pair,
+        original,
+    } in proofs
+    {
+        let Some(page) = number
+            .checked_sub(1)
+            .and_then(|n| pages.get_mut(n as usize))
+        else {
+            continue;
+        };
+        if page.number != number
+            || page.clip_reading.is_some()
+            || !page.covered_text.is_empty()
+            || page.words.len() > 32_768
+            || page.links.len() > 512
+            || page.overlays.as_ref().is_some_and(|s| {
+                !s.complete
+                    || s.items
+                        .iter()
+                        .any(|x| x.kind == librarian_core::layout::OverlayKind::Redaction)
+            })
+            || !pair
+                .slots()
+                .zip(&original)
+                .all(|(i, before)| page.words.get(i) == Some(before) && usable(page, before))
         {
-            for j in pair.extra {
-                let kept = pair.keep + usize::from(j == last);
-                page.words[j].excluded = Some(Exclusion::Coincident(kept as u32));
+            continue;
+        }
+        let line = &page.words[pair.keep..pair.keep + 2];
+        if page.words.iter().enumerate().any(|(i, w)| {
+            if pair.extra.contains(&i) || (pair.keep..pair.keep + 2).contains(&i) {
+                return false;
             }
+            if let Some(Exclusion::OcrConflict(target)) = w.excluded
+                && pair.slots().any(|id| id == target as usize)
+            {
+                return true;
+            }
+            line.iter()
+                .any(|ink| ink.bbox.contains_center(&w.bbox) || w.bbox.contains_center(&ink.bbox))
+        }) {
+            continue;
+        }
+        let last = pair.extra.end - 1;
+        for j in pair.extra {
+            let kept = pair.keep + usize::from(j == last);
+            page.words[j].excluded = Some(Exclusion::Coincident(kept as u32));
         }
     }
 }
