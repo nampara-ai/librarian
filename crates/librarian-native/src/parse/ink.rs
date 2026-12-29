@@ -272,10 +272,18 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
         .map(|run| Rect::new(run.x / sx, run.cy() / sy, run.w / sx, 0.0))
         .collect();
     let drawn = std::mem::replace(&mut page.rules, lines);
-    let struck: Vec<bool> = page.words.iter().map(|w| w.marks.strikeout).collect();
-    layout::mark_words(page, &[], &[]);
-    for (word, before) in page.words.iter_mut().zip(struck) {
-        word.marks.strikeout &= before || !word.text.chars().any(barred);
+    let pastels = marker_fills(page, image, sx, sy);
+    let original: Vec<_> = page
+        .words
+        .iter()
+        .map(|w| (w.marks.strikeout, w.marks.highlight))
+        .collect();
+    layout::mark_words(page, &pastels, &[]);
+    for (word, (struck, highlighted)) in page.words.iter_mut().zip(original) {
+        word.marks.strikeout &= struck || !word.text.chars().any(barred);
+        if !read(word) {
+            word.marks.highlight = highlighted;
+        }
     }
     let sampled = std::mem::replace(&mut page.rules, drawn);
     // A scan can supply the same evidence through a fresh reading or an
@@ -429,6 +437,67 @@ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
             word.ink_font = Some(found.font);
         }
     }
+}
+
+// A pastel marker over a scan may be an independent PDF fill. Test the
+// printed rectangle, not an expanded OCR box containing white margins.
+// A narrow coloured fill with dark glyphs still needs word coverage at
+// both ends (layout::mark_words). This path never renders another page.
+fn marker_fills(page: &PageInput, image: &DynamicImage, sx: f32, sy: f32) -> Vec<Rect> {
+    use image::GenericImageView;
+
+    if image.width() == 0
+        || image.height() == 0
+        || page.fills.is_empty()
+        || page.fills.len() > 6_000
+        || !page.words.iter().any(read)
+        || page.fills.len().saturating_mul(page.words.len()) > 4_000_000
+    {
+        return Vec::new();
+    }
+
+    let coloured = |band: &Rect| {
+        if !band.finite()
+            || band.x < 0.0
+            || band.y < 0.0
+            || band.right() > page.width
+            || band.bottom() > page.height
+            || band.h * sy < 6.0
+            || band.w * sx < 8.0
+        {
+            return false;
+        }
+        let mut ink = 0;
+        let mut paper = 0;
+        let mut edges = 0;
+        for col in 0..24 {
+            let x = (band.x + (col as f32 + 0.5) * band.w / 24.0) * sx;
+            let mut coloured_column = 0;
+            for row in 0..8 {
+                let y = (band.y + (row as f32 + 0.5) * band.h / 8.0) * sy;
+                let [r, g, b, _] = image
+                    .get_pixel(
+                        (x as u32).min(image.width() - 1),
+                        (y as u32).min(image.height() - 1),
+                    )
+                    .0;
+                let high = r.max(g).max(b);
+                let low = r.min(g).min(b);
+                if high >= 185 && low >= 118 && high - low >= 16 {
+                    paper += 1;
+                    coloured_column += 1;
+                }
+                if high < 135 {
+                    ink += 1;
+                }
+            }
+            if coloured_column >= 3 && !(4..20).contains(&col) {
+                edges += 1;
+            }
+        }
+        paper >= 96 && ink >= 3 && edges >= 6
+    };
+    page.fills.iter().filter(|r| coloured(r)).copied().collect()
 }
 
 // Sample across the full word. A marker leaves a bright, chromatic band
