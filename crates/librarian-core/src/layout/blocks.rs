@@ -1129,7 +1129,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             }
         } else if opens_contents {
             Role::Heading
-        } else if mono && chars >= 2 {
+        } else if mono && chars >= 2 && !text.chars().all(|c| c.is_numeric() || c.is_whitespace()) {
             Role::Code
         } else if compact
             && scan_heading

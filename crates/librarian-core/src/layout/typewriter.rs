@@ -65,21 +65,47 @@ pub(crate) fn pages(pages: &[&PageInput], fonts: &[Font]) -> Vec<bool> {
     counts.iter().map(|count| whole || count.prose()).collect()
 }
 
+/// The fonts, with a fixed-width one called so only where it may set code. One
+/// with accents in half of its words, or with accents and nowhere a sign of
+/// code, sets a language.
 pub(crate) fn code_fonts(pages: &[&PageInput], fonts: &[Font]) -> Vec<Font> {
-    let mut uses = vec![(0usize, 0usize); fonts.len()];
+    let mut uses = vec![(0usize, 0usize, 0usize); fonts.len()];
     for word in pages.iter().flat_map(|page| &page.words) {
-        if let Some((all, accented)) = uses.get_mut(word.font as usize) {
+        if let Some((all, accented, signs)) = uses.get_mut(word.font as usize) {
             let foreign = |c: char| c.is_alphabetic() && !c.is_ascii();
             *all += 1;
             *accented += usize::from(word.text.contains(foreign));
+            *signs += usize::from(coded(&word.text));
         }
     }
     fonts
         .iter()
         .zip(uses)
-        .map(|(font, (all, accented))| Font {
-            mono: font.mono && accented * 2 < all,
+        .map(|(font, (all, accented, signs))| Font {
+            mono: font.mono && accented * 2 < all && (accented == 0 || signs > 0),
             ..font.clone()
         })
         .collect()
+}
+
+#[test]
+fn a_fixed_width_title_with_accents_is_no_code() {
+    let mono = |text: &str| {
+        let words = text.split(' ').map(|word| super::Word {
+            text: word.into(),
+            ..Default::default()
+        });
+        let page = PageInput {
+            words: words.collect(),
+            ..Default::default()
+        };
+        let font = Font {
+            mono: true,
+            ..Default::default()
+        };
+        code_fonts(&[&page], &[font])[0].mono
+    };
+    assert!(!mono("Depuis 2015 nous aidons la transition énergétique"));
+    assert!(mono("let name = \"énergie\"; // printed on the first line"));
+    assert!(mono("copy running-config startup-config"));
 }
