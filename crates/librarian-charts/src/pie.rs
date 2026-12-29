@@ -1197,14 +1197,19 @@ fn sequence(view: &View<'_>, wedges: &[Wedge]) -> Option<Vec<(usize, usize)>> {
         let mut own: Vec<usize> = (0..view.entries.len())
             .filter(|&e| view.entries[e].block == block)
             .collect();
-        own.sort_by(|&a, &b| {
-            let (a, b) = (&view.entries[a].mark, &view.entries[b].mark);
-            if (a.cy() - b.cy()).abs() < 0.5 * a.h().max(b.h()).max(4.0) {
-                a.x0.total_cmp(&b.x0)
-            } else {
-                a.cy().total_cmp(&b.cy())
-            }
-        });
+        // Row by row. A tolerance inside the comparison would be no order, and
+        // the sort of the standard library stops on one.
+        let mark = |entry: usize| &view.entries[entry].mark;
+        own.sort_by(|&a, &b| mark(a).cy().total_cmp(&mark(b).cy()));
+        let mut from = 0;
+        while from < own.len() {
+            let first = mark(own[from]);
+            let lowest = first.cy() + 0.5 * first.h().max(4.0);
+            let level = own[from..].partition_point(|&e| mark(e).cy() < lowest);
+            let end = from + level.max(1);
+            own[from..end].sort_by(|&a, &b| mark(a).x0.total_cmp(&mark(b).x0));
+            from = end;
+        }
         if own.len() != wedges.len() || own.len() < 3 {
             return None;
         }
