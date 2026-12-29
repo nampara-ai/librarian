@@ -6,7 +6,7 @@
 //! separate record and preserving one-to-one native word ownership.
 
 use super::geom::union_all;
-use super::text::{Ctx, word_baseline, word_size};
+use super::text::{Ctx, set_baseline, word_size};
 use super::{Rect, ScriptRun, Word};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
@@ -917,7 +917,7 @@ fn find_math_rules(
         // when checking horizontal containment and prose-underline rejection.
         let foot = |w: &Word| match towers(w, body) {
             true => w.bbox.cy() + 0.25 * body,
-            false => word_baseline(w),
+            false => set_baseline(w),
         };
         let num_base = above.iter().map(|w| foot(w)).fold(f32::MIN, f32::max);
         let den_base = below.iter().map(|w| foot(w)).fold(f32::MAX, f32::min);
@@ -1004,7 +1004,7 @@ fn find_math_rules(
         let prose_outside_below = avail_words
             .iter()
             .filter(|(_, w)| {
-                (word_baseline(w) - den_base).abs() <= 0.3 * body
+                (set_baseline(w) - den_base).abs() <= 0.3 * body
                     && (w.bbox.right() < rule.x - slack || w.bbox.x > rule.right() + slack)
                     && (w.bbox.cx() - rule.cx()).abs() <= 0.38 * page.width
                     && is_prose_word(&w.text)
@@ -1572,7 +1572,7 @@ fn high(bbox: &Rect, baseline: f32, body: f32) -> bool {
 fn towers(word: &Word, body: f32) -> bool {
     let clean = clean_symbol(&word.text);
     let mark = clean.chars().all(|c| !c.is_alphanumeric());
-    mark && high(&word.bbox, word_baseline(word), body) || is_big_op(&clean).is_some()
+    mark && high(&word.bbox, set_baseline(word), body) || is_big_op(&clean).is_some()
 }
 
 /// The rows of a display in which several formulas, or the lines of one, stand so close
@@ -1608,8 +1608,8 @@ fn split_rows(
     // The bar that a word stands over or under.
     let bar = |w: &Word| {
         // The height of the letters counts, also for a flat sign.
-        let top = w.bbox.y.min(word_baseline(w) - 0.65 * word_size(w));
-        let foot = w.bbox.bottom().max(word_baseline(w));
+        let top = w.bbox.y.min(set_baseline(w) - 0.65 * word_size(w));
+        let foot = w.bbox.bottom().max(set_baseline(w));
         let away = |bar: &&&MathRule| (top - bar.rect.cy()).max(bar.rect.cy() - foot);
         // The line of text before a fraction can end over its bar.
         let reach = if word_size(w) > 0.88 * body {
@@ -1638,7 +1638,7 @@ fn split_rows(
     let mut levels: Vec<f32> = bars.iter().map(|bar| bar.rect.cy() + 0.25 * body).collect();
     let full = |w: &Word| word_size(w) > 0.88 * body && !towers(w, body);
     let free = |id: &&u32| full(word(**id)) && bar(word(**id)).is_none();
-    levels.extend(words.iter().filter(free).map(|id| word_baseline(word(*id))));
+    levels.extend(words.iter().filter(free).map(|id| set_baseline(word(*id))));
     levels.sort_by(f32::total_cmp);
     let mut rows: Vec<(f32, f32)> = Vec::new();
     for level in levels {
@@ -1686,7 +1686,7 @@ fn split_rows(
         let w = word(*id);
         let level = match bar(w) {
             Some(bar) => bar.rect.cy(),
-            None if full(w) => word_baseline(w) - 0.25 * body,
+            None if full(w) => set_baseline(w) - 0.25 * body,
             None => limit(w).unwrap_or(w.bbox.cy()),
         };
         parts[nearest(level)].0.push(*id);
@@ -1745,8 +1745,7 @@ fn limits(page: &super::PageInput, words: &mut Vec<u32>, free: impl Fn(&u32) -> 
             let beside = |other: &u32| {
                 let other = word(*other);
                 let gap = (own.bbox.x - other.bbox.right()).max(other.bbox.x - own.bbox.right());
-                (word_baseline(own) - word_baseline(other)).abs() <= 0.25 * body
-                    && gap <= 0.45 * body
+                (set_baseline(own) - set_baseline(other)).abs() <= 0.25 * body && gap <= 0.45 * body
             };
             signs.iter().any(limit) || found.iter().any(beside)
         });
@@ -1798,7 +1797,7 @@ fn complete(
     let drawn = |r: &Rect| r.intersection_area(&reach) > 0.5 * r.area().max(1.0);
     // The letters of a line stand one behind the other.
     let tangled = |a: &Word, b: &Word| {
-        let level = (word_baseline(a) - word_baseline(b)).abs() <= 0.1 * body;
+        let level = (set_baseline(a) - set_baseline(b)).abs() <= 0.1 * body;
         level && a.bbox.overlap_x(&b.bbox) > 0.4 * body
     };
     let tangled = words.iter().enumerate().any(|(at, a)| {
@@ -1952,7 +1951,7 @@ fn extract_marginal_label(
                 let a = &page.words[p[0] as usize];
                 let b = &page.words[p[1] as usize];
                 (b.bbox.x - a.bbox.right()).abs() <= 0.5 * body
-                    && (word_baseline(a) - word_baseline(b)).abs() <= 0.25 * body
+                    && (set_baseline(a) - set_baseline(b)).abs() <= 0.25 * body
             });
             let head = &sorted_words[..sorted_words.len() - parts];
             let rest_right = head
@@ -2124,7 +2123,7 @@ fn make_item(word_id: u32, word: &Word) -> Item {
     Item {
         expr,
         bbox: word.bbox,
-        baseline: word_baseline(word),
+        baseline: set_baseline(word),
         size: word_size(word),
         delimiter,
         big_op,
@@ -2632,7 +2631,7 @@ fn marks_first(id: u32, word: &Word) -> Vec<Item> {
         let mut item = make_item(id, &part);
         let shift = |lowered: bool| if lowered { 0.18 } else { -0.38 };
         let deeper = run.inner.map_or(0.0, |raised| 0.7 * shift(!raised));
-        item.baseline = word_baseline(word) + (shift(run.lowered) + deeper) * size;
+        item.baseline = set_baseline(word) + (shift(run.lowered) + deeper) * size;
         item.size = if run.inner.is_some() { 0.5 } else { 0.7 } * size;
         items.push(item);
     }
@@ -2705,7 +2704,7 @@ fn brackets(id: u32, word: &Word, body: f32) -> Option<Vec<Item>> {
     let clean = clean_symbol(&word.text);
     let count = clean.chars().count();
     let sign = |c: char| "()[]{}⟨⟩⌊⌋⌈⌉".contains(c);
-    let tall = high(&word.bbox, word_baseline(word), body);
+    let tall = high(&word.bbox, set_baseline(word), body);
     if count < 2 || !tall || !clean.chars().all(sign) {
         return None;
     }

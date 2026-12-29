@@ -369,7 +369,7 @@ Positions are corrected for a page whose visible area is an offset or rotated wi
 
 **Right-to-left text.** A PDF file places the letters of Arabic, Persian, Urdu and Hebrew where they are drawn, and often in an order other than the reading order. On a page that holds such letters, the lines concerned are rebuilt from the positions of the letters:
 
-- Letters whose baselines agree form a line. Letters of a sloping script such as Nastaliq join the line they hang from.
+- Letters whose baselines agree form a line. Letters of a sloping script such as Nastaliq join the line they hang from. The large signs and brackets of TeX are set above the line and hang down from there. They belong to the line at the height of their middle.
 - Pieces that belong to one drawn letter, such as a dot stored apart from its base, are joined. A letter drawn twice in the same place is read once. A ligature is written as its letters, in the order that the joining rules of the script allow. Vowel marks follow the letter that bears them.
 - Words end at a space of the file or at a gap that is wide for the line. A space drawn on top of a letter does not end a word.
 - The signs <, >, ≤, ≥, ≪ and ≫ are drawn the other way round in a line read from the right. Where the font tells which sign is drawn, the parser gives the character for the direction in which the sign is read.

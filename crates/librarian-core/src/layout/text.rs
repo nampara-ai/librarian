@@ -50,7 +50,30 @@ pub(crate) fn word_size(word: &Word) -> f32 {
     }
 }
 
+/// The line on which a word stands. The signs of TeX that grow with a formula hang from
+/// their own baseline and have their middle at the height of a minus sign.
 pub(crate) fn word_baseline(word: &Word) -> f32 {
+    let (own, size) = (set_baseline(word), word_size(word));
+    let sign = |c: char| "∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆√()[]{}|‖/\\⌊⌋⌈⌉⟨⟩".contains(c);
+    let hangs = !word.rotated
+        && own < word.bbox.cy()
+        && word.bbox.h >= 0.9 * size
+        && !word.text.is_empty()
+        && word.text.chars().all(|c| sign(c) || brace_part(c));
+    if hangs {
+        word.bbox.cy() + 0.25 * size
+    } else {
+        own
+    }
+}
+
+/// The parts of which TeX builds a high bracket.
+fn brace_part(c: char) -> bool {
+    matches!(c, '⎛'..='⎳' | '⏐')
+}
+
+/// The baseline on which a word is set in the file.
+pub(crate) fn set_baseline(word: &Word) -> f32 {
     if word.baseline > 0.0 && word.baseline.is_finite() {
         word.baseline
     } else {
