@@ -1375,6 +1375,7 @@ fn read_stacked_fraction(
     slash: &PdfPageTextChar<'_>,
     slash_box: Rect,
     to_rect: &impl Fn(PdfRect) -> Rect,
+    stop: usize,
 ) -> Option<(usize, u32)> {
     let index = slash.index();
     let height = slash_box.h;
@@ -1417,7 +1418,12 @@ fn read_stacked_fraction(
         upper = Some(r);
     }
     let upper = upper?;
+    // Never use an omitted slot as a denominator, even when the
+    // glyph immediately before it looks like a fraction slash.
     let mut pos = index + 1;
+    if pos >= stop {
+        return None;
+    }
     let next = chars.get(pos).ok()?;
     if next.unicode_char() == Some(' ') && next.is_generated().unwrap_or(false) {
         pos += 1;
@@ -1426,7 +1432,9 @@ fn read_stacked_fraction(
     let mut lower: Option<Rect> = None;
     let mut bounds = slash_box;
     let mut right = 0.0;
-    while let Ok(ch) = chars.get(pos) {
+    while pos < stop
+        && let Ok(ch) = chars.get(pos)
+    {
         let Some(value) = ch.unicode_char().and_then(|c| digit(c, false)) else {
             break;
         };
@@ -1450,6 +1458,9 @@ fn read_stacked_fraction(
         pos += 1;
     }
     lower?;
+    if pos == stop {
+        return None;
+    }
     pending.text.truncate(pending.text.len() - raw_len);
     if pending.text.ends_with(|c: char| c.is_ascii_digit()) {
         pending.text.push(' ');
@@ -2418,23 +2429,31 @@ fn mine_pdf(
         let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
         let mut shifted = None;
+        let masked = clip_reading
+            .as_ref()
+            .map_or(&[][..], |m| m.characters.as_slice());
+        let mut cuts = masked.iter().map(|&i| i as usize).peekable();
+        let mut visited = 0;
         for character in chars.iter() {
-            if clip_reading.as_ref().is_some_and(|record| {
-                record
-                    .characters
-                    .binary_search(&(character.index() as u32))
-                    .is_ok()
-            }) {
+            let at = character.index();
+            if !masked.is_empty() && at != visited {
+                return Err(paint::Inconclusive.into());
+            }
+            visited += 1;
+            if cuts.next_if_eq(&at).is_some() {
                 flush(&mut current, &mut words, line);
                 continue;
             }
+            let stop = cuts.peek().copied().unwrap_or(usize::MAX);
             if character.index() < consumed_until {
                 continue;
             }
             let raw = character.unicode_value();
             let mut c = if let Some(c) = char::from_u32(raw) {
                 c
-            } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
+            } else if at + 1 < stop
+                && let Some(c) = supplementary::same_glyph(&chars, &character, raw)
+            {
                 consumed_until = character.index() + 2;
                 c
             } else {
@@ -2517,7 +2536,7 @@ fn mine_pdf(
             if c == '⁄'
                 && let Some(p) = current.as_mut().filter(|p| !p.rotated)
                 && let Some((end, digits)) =
-                    read_stacked_fraction(p, &chars, &character, bbox, &to_rect)
+                    read_stacked_fraction(p, &chars, &character, bbox, &to_rect, stop)
             {
                 consumed_until = end;
                 p.end_index = end;
@@ -2705,6 +2724,9 @@ fn mine_pdf(
                 }
             }
         }
+        if !masked.is_empty() && (visited != chars.len() || cuts.next().is_some()) {
+            return Err(paint::Inconclusive.into());
+        }
         flush(&mut current, &mut words, line);
 
         let blank_text_preview = check_pale_text(&page, width, height, &mut words, &pale);
@@ -2713,7 +2735,27 @@ fn mine_pdf(
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
             }
+            // Treat a cut between adjacent words as a hard boundary,
+            // including any whitespace synthesized beside it.
+            let mut separated = std::collections::HashSet::new();
+            if !masked.is_empty() {
+                for pair in cells.windows(2) {
+                    let (a, b) = (pair[0].first as u32, pair[1].first as u32);
+                    let pos = masked.partition_point(|&i| i < a.min(b));
+                    if masked.get(pos).is_some_and(|&i| i <= a.max(b)) {
+                        separated.insert(pair[1].first);
+                    }
+                }
+            }
             spacing::mend(&mut words, &cells, |first| {
+                if !masked.is_empty()
+                    && (separated.contains(&first)
+                        || first
+                            .checked_sub(1)
+                            .is_some_and(|i| masked.binary_search(&(i as u32)).is_ok()))
+                {
+                    return true;
+                }
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
                     c.unicode_char().is_some_and(char::is_whitespace)
