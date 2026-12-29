@@ -34,6 +34,7 @@ mod spacing;
 mod standby;
 mod supplementary;
 pub(crate) mod symbols;
+mod thai;
 mod transcript;
 mod type1;
 pub(crate) use decoding::Alphabets;
@@ -2500,7 +2501,7 @@ fn mine_with(
             ),
             false => HashMap::new(),
         };
-        let spoken = match some(indic::leads) {
+        let mut spoken = match some(indic::leads) {
             true => indic::spoken(chars.iter().map(|c| indic::Glyph {
                 index: c.index(),
                 text: match cipher.at(c.index()) {
@@ -2511,6 +2512,23 @@ fn mine_with(
             })),
             false => HashMap::new(),
         };
+        if some(|c| thai::mark(symbols::thai(c).unwrap_or(c))) {
+            spoken.extend(thai::spoken(chars.iter().map(|c| {
+                let own = c.unicode_char().unwrap_or('\0');
+                let better = cipher.at(c.index());
+                let read = better.and_then(|better| better.text.chars().next());
+                let level = c.origin().map(|(x, y)| {
+                    let point = PdfRect::new_from_values(y.value, x.value, y.value, x.value);
+                    to_rect(point).y
+                });
+                thai::Glyph {
+                    index: c.index(),
+                    text: read.unwrap_or(symbols::thai(own).unwrap_or(own)),
+                    bounds: c.tight_bounds().ok().map(&to_rect),
+                    level: level.unwrap_or_default(),
+                }
+            })));
+        }
         let mut after_accent = false;
         let mut struck = false;
         let mut consumed_until = 0;
