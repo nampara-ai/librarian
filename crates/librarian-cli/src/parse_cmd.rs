@@ -1,4 +1,5 @@
 mod crew;
+pub(crate) mod history;
 mod ledger;
 mod memory;
 mod plan;

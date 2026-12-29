@@ -3,14 +3,13 @@ use super::{
     imports::{self, Plan},
     reader, token,
 };
+use crate::parse_cmd::history::load as history;
 use crate::parse_cmd::{self, Outcome, Parsed};
 use anyhow::{Context, Result, bail, ensure};
 use librarian_core::layout::{PageSummary, Rect, RenderOptions, Route};
-use librarian_native::profile;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    io::BufReader,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -102,22 +101,6 @@ struct Element {
     bbox: Rect,
 }
 
-fn history(root: &Path) -> Result<Vec<Outcome>> {
-    let path = root.join("parse-history.json");
-    if !path.try_exists()? {
-        return Ok(Vec::new());
-    }
-    let file = reader::regular_file(&path)?;
-    ensure!(
-        file.metadata()?.len() <= 128 * 1024 * 1024,
-        "The parse history is too large to open safely"
-    );
-    let mut outcomes: Vec<Outcome> = serde_json::from_reader(BufReader::new(file))
-        .context("Cannot read parse-history.json. Existing history was preserved.")?;
-    outcomes.truncate(20);
-    Ok(outcomes)
-}
-
 fn key(workspace: &str, outcome: &Outcome) -> Result<String> {
     let identity = serde_json::to_vec(&(
         workspace,
@@ -139,6 +122,7 @@ fn key(workspace: &str, outcome: &Outcome) -> Result<String> {
             })
             .collect::<Vec<_>>(),
         &outcome.failures,
+        &outcome.preserved_attempts,
     ))?;
     Ok(blake3::hash(&identity).to_hex().to_string())
 }
@@ -235,10 +219,7 @@ fn execute(
         |_| with_progress(progress, |p| p.done += 1),
     )?;
     let result = key(workspace, &outcome)?;
-    let mut previous = history(root)?;
-    previous.insert(0, outcome);
-    previous.truncate(20);
-    profile::write_json(&root.join("parse-history.json"), &previous)
+    parse_cmd::history::remember(root, &outcome)
         .context("Files were processed but the parse history could not be saved")?;
     Ok(result)
 }

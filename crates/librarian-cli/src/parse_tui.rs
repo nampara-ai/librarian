@@ -1,12 +1,10 @@
+use crate::parse_cmd::history;
 use crate::{parse_cmd, ui};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use librarian_core::layout::RenderOptions;
 use librarian_native::profile;
 use serde::{Deserialize, Serialize};
-use std::{
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::{io::Read, path::Path};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,22 +20,12 @@ struct Draft {
     field: usize,
 }
 
-const HISTORY: usize = 20;
-
-fn history_path(root: &Path) -> PathBuf {
-    root.join("parse-history.json")
-}
-
-pub fn history(root: &Path) -> Vec<parse_cmd::Outcome> {
-    std::fs::read(history_path(root))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
 /// One line describing the latest parse, for Home.
 pub fn latest(root: &Path) -> Option<String> {
-    let last = history(root).into_iter().next()?;
+    let last = match history::load(root) {
+        Ok(past) => past.into_iter().next()?,
+        Err(_) => return Some("Parse history needs attention. Open Parse for details.".into()),
+    };
     Some(format!(
         "Last parse: {} file(s){}, {} pages in {:.1} s · {}",
         last.files.len(),
@@ -143,6 +131,31 @@ enum Next {
     Back,
 }
 
+// Hash the actual bytes we will display and stream the rest of the same
+// handle into the digest. Reopening the path after a check can show other bytes.
+fn preview(path: &Path, expected: Option<&str>) -> Result<String> {
+    const LIMIT: u64 = 128 * 1024;
+    let expected = expected
+        .context("No Markdown digest was recorded. Parse the original again to enable preview.")?;
+    let mut file = history::regular_file(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(LIMIT + 1).read_to_end(&mut bytes)?;
+    let mut hash = blake3::Hasher::new();
+    hash.update(&bytes);
+    hash.update_reader(&mut file)?;
+    anyhow::ensure!(
+        hash.finalize().to_hex().as_str() == expected,
+        "The Markdown file has changed. Open it in a local editor or export a new copy."
+    );
+    let more = bytes.len() > LIMIT as usize;
+    bytes.truncate(LIMIT as usize);
+    let mut body = String::from_utf8_lossy(&bytes).into_owned();
+    if more {
+        body.push_str("\n\n[Preview limited to 128 KiB. Open the file for the rest.]");
+    }
+    Ok(body)
+}
+
 /// Show an outcome; Enter on a file previews its Markdown.
 fn results(
     terminal: &mut ratatui::DefaultTerminal,
@@ -186,14 +199,13 @@ fn results(
         let Some(path) = &outcome.files[choice].markdown else {
             continue;
         };
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(128 * 1024)
-            .read_to_end(&mut bytes)?;
-        let mut body = String::from_utf8_lossy(&bytes).into_owned();
-        if bytes.len() == 128 * 1024 {
-            body.push_str("\n\n[Preview limited to 128 KiB. Open the file for the rest.]");
-        }
+        let body = match preview(path, outcome.files[choice].markdown_blake3.as_deref()) {
+            Ok(body) => body,
+            Err(error) => {
+                ui::notice(terminal, "Preview unavailable", &format!("{error:#}"))?;
+                continue;
+            }
+        };
         ui::notice(terminal, &path.display().to_string(), &body)?;
     }
 }
@@ -209,7 +221,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
     loop {
         profile::write_json(&draft_path, &draft)?;
         let check = |on: bool| if on { "[x]" } else { "[ ]" };
-        let past = history(root);
+        let past = history::load(root);
         let fields = vec![
             format!(
                 "1  Source        {}",
@@ -246,7 +258,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.structure)
             ),
             "3  Parse now".into(),
-            format!("   Earlier results ({})", past.len()),
+            match &past {
+                Ok(past) => format!("   Earlier results ({})", past.len()),
+                Err(_) => "   Earlier results (unavailable)".into(),
+            },
         ];
         let Some(index) = ui::path_form(
             terminal,
@@ -388,10 +403,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                         )?;
                         // Recorded here, by the worker, so that files already
                         // written stay listed even if this screen is left.
-                        let mut past = history(&record);
-                        past.insert(0, outcome.clone());
-                        past.truncate(HISTORY);
-                        profile::write_json(&history_path(&record), &past)?;
+                        history::remember(&record, &outcome).context(
+                            "Files were processed but the parse history could not be saved",
+                        )?;
                         Ok(outcome)
                     },
                 );
@@ -418,6 +432,13 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 }
             }
             9 => {
+                let past = match past {
+                    Ok(past) => past,
+                    Err(error) => {
+                        ui::notice(terminal, "Parse history unavailable", &format!("{error:#}"))?;
+                        continue;
+                    }
+                };
                 if past.is_empty() {
                     ui::notice(
                         terminal,
