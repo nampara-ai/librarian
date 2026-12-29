@@ -1,48 +1,212 @@
 //! Fonts whose letters were stored in the code page of another script or region.
 use super::fluency::{self, Fluency};
 use encoding_rs::{
-    Encoding, KOI8_R, WINDOWS_874, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252, WINDOWS_1253,
-    WINDOWS_1254, WINDOWS_1257, X_MAC_CYRILLIC,
+    Encoding, KOI8_R, MACINTOSH, WINDOWS_874, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252,
+    WINDOWS_1253, WINDOWS_1254, WINDOWS_1257, X_MAC_CYRILLIC,
 };
 use librarian_core::layout::{DocumentInput, Origin, Restoration, Restored, Word};
-use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-const CLEAR: f32 = 0.5;
-const PAGES: [&Encoding; 8] = [
-    WINDOWS_1251,
-    WINDOWS_1253,
-    WINDOWS_1250,
-    WINDOWS_1257,
-    WINDOWS_1254,
-    WINDOWS_874,
-    KOI8_R,
-    X_MAC_CYRILLIC,
+/// A reading is taken from this margin on. That of a wrong page is far below zero.
+const CLEAR: f32 = 0.2;
+
+/// Where the characters of the file come from: a table that names each code as Windows
+/// or as the Macintosh does it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    Windows,
+    Macintosh,
+}
+
+#[derive(Clone, Copy)]
+enum Page {
+    Common(&'static Encoding),
+    /// The characters from a code on. A blank stands for a code without one.
+    Listed(u8, &'static str),
+    /// A Vietnamese vowel and the code of its marks behind it.
+    Marked,
+}
+
+const GREEK: Page = Page::Listed(
+    0x80,
+    "Ä¹²É³ÖÜ΅àâä΄¨çéèêë£™îï•½‰ôö¦€ùûü†ΓΔΘΛΞΠß®©ΣΪ§≠°·Α±≤≥¥ΒΕΖΗΙΚΜΦΫΨΩάΝ¬ΟΡ≈Τ«»…\u{a0}ΥΧΆΈœ–―“”‘’÷ΉΊΌΎέήίόΏύαβψδεφγηιξκλμνοπώρστθωςχυζϊϋΐΰ\u{ad}",
+);
+const GEORGIAN: Page = Page::Listed(0xc0, "აბგდევზჱთიკლმნჲოპჟრსტჳუფქღყშჩცძწჭხჴჯჰჵ");
+/// The order without the letters that are no longer written.
+const ACADEMY: Page = Page::Listed(0xc0, "აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰჱჲჳჴჵჶ");
+const ARMENIAN: Page = Page::Listed(
+    0xa2,
+    "և։)(»«—.՝,-֊…՜՛՞ԱաԲբԳգԴդԵեԶզԷէԸըԹթԺժԻիԼլԽխԾծԿկՀհՁձՂղՃճՄմՅյՆնՇշՈոՉչՊպՋջՌռՍսՎվՏտՐրՑցՒւՓփՔքՕօՖֆ՚",
+);
+/// The Vietnamese standard TCVN 5712.
+const NATIONAL: Page = Page::Listed(
+    0xa1,
+    "ĂÂÊÔƠƯĐăâêôơưđẰ\u{300}\u{309}\u{303}\u{301}\u{323}àảãáạẲằẳẵắẴẮẦẨẪẤỀặầẩẫấậèỂẻẽéẹềểễếệìỉỄẾỒĩíịòỔỏõóọồổỗốộờởỡớợùỖủũúụừửữứựỳỷỹýỵ",
+);
+const READINGS: [(Source, Page); 17] = [
+    (Source::Windows, Page::Common(WINDOWS_1251)),
+    (Source::Windows, Page::Common(WINDOWS_1253)),
+    (Source::Windows, Page::Common(WINDOWS_1250)),
+    (Source::Windows, Page::Common(WINDOWS_1257)),
+    (Source::Windows, Page::Common(WINDOWS_1254)),
+    (Source::Windows, Page::Common(WINDOWS_874)),
+    (Source::Windows, Page::Common(KOI8_R)),
+    (Source::Windows, Page::Common(X_MAC_CYRILLIC)),
+    (Source::Windows, GEORGIAN),
+    (Source::Windows, ACADEMY),
+    (Source::Windows, ARMENIAN),
+    (Source::Windows, NATIONAL),
+    (Source::Windows, Page::Marked),
+    (Source::Macintosh, GREEK),
+    (Source::Macintosh, Page::Common(WINDOWS_1253)),
+    (Source::Macintosh, Page::Common(X_MAC_CYRILLIC)),
+    (Source::Macintosh, Page::Common(WINDOWS_1251)),
 ];
 
-fn byte(c: char) -> Option<u8> {
-    if let code @ 0..=0xff = u32::from(c) {
-        return u8::try_from(code).ok();
-    }
+/// The codes behind a word, two for a character that can stand for either of them.
+fn codes(text: &str, source: Source) -> Option<Vec<(u8, Option<u8>)>> {
     let mut held = [0; 4];
-    let (bytes, _, lost) = WINDOWS_1252.encode(c.encode_utf8(&mut held));
-    match *bytes {
-        [byte] if !lost => Some(byte),
-        _ => None,
+    let mut one = |c: char, page: &'static Encoding| {
+        let (bytes, _, lost) = page.encode(c.encode_utf8(&mut held));
+        (!lost && bytes.len() == 1).then(|| bytes[0])
+    };
+    let own = |c: char| u8::try_from(u32::from(c)).ok();
+    if source == Source::Windows {
+        let read = |c| Some((own(c).or_else(|| one(c, WINDOWS_1252))?, None));
+        return text.chars().map(read).collect();
+    }
+    // Two ligatures have a code on the Macintosh, and PDFium writes their letters.
+    let whole = matches!(text, "fi" | "fl") || !text.is_ascii();
+    let mut chars = text.chars().peekable();
+    let mut found = Vec::new();
+    while let Some(c) = chars.next() {
+        let joined = (c == 'f' && whole).then(|| chars.peek().copied()).flatten();
+        found.push(match (c, joined) {
+            (_, Some('i')) => {
+                chars.next();
+                (0xde, None)
+            }
+            (_, Some('l')) => {
+                chars.next();
+                (0xdf, None)
+            }
+            ('¤', _) => (0xdb, None),
+            _ if c.is_ascii() => (own(c)?, None),
+            // PDF leaves out the signs of mathematics. Their codes stay as they are.
+            _ => match (one(c, MACINTOSH), own(c)) {
+                (Some(code), other) => (code, other),
+                (None, other) => (other?, None),
+            },
+        });
+    }
+    Some(found)
+}
+
+/// The mark of a Vietnamese vowel for the letters that it can follow.
+fn marked(letter: char, code: char) -> Option<char> {
+    let marks = match code.to_lowercase().next()? {
+        'ù' => "\u{301}",
+        'ø' => "\u{300}",
+        'û' => "\u{309}",
+        'õ' => "\u{303}",
+        'ï' => "\u{323}",
+        'â' => "\u{302}",
+        'á' => "\u{302}\u{301}",
+        'à' => "\u{302}\u{300}",
+        'å' => "\u{302}\u{309}",
+        'ã' => "\u{302}\u{303}",
+        'ä' => "\u{302}\u{323}",
+        'ê' => "\u{306}",
+        'é' => "\u{306}\u{301}",
+        'è' => "\u{306}\u{300}",
+        'ú' => "\u{306}\u{309}",
+        'ü' => "\u{306}\u{303}",
+        'ë' => "\u{306}\u{323}",
+        _ => return None,
+    };
+    let mut whole = std::iter::once(letter).chain(marks.chars()).nfc();
+    whole.next().filter(|_| whole.next().is_none())
+}
+
+/// Vietnamese as the fonts of VNI have it: `Tònh` for `Tịnh`, `Thaân` for `Thân`.
+fn vietnamese(codes: &[(u8, Option<u8>)]) -> Option<String> {
+    const ALONE: &str = "íìæóòôöîñÍÌÆÓÒÔÖÎÑ";
+    const LETTERS: &str = "íìỉĩịơưỵđÍÌỈĨỊƠƯỴĐ";
+    let mut text = String::new();
+    for (code, _) in codes {
+        let c = Page::Common(WINDOWS_1252).letter(*code)?;
+        if let Some(whole) = text.chars().next_back().and_then(|last| marked(last, c)) {
+            text.pop();
+            text.push(whole);
+        } else {
+            let at = ALONE.chars().position(|own| own == c);
+            text.push(at.and_then(|at| LETTERS.chars().nth(at)).unwrap_or(c));
+        }
+    }
+    Some(text)
+}
+
+impl Page {
+    fn marked(self) -> bool {
+        matches!(self, Self::Marked)
+    }
+
+    fn letter(self, code: u8) -> Option<char> {
+        let page = match self {
+            Self::Listed(first, list) if code >= first => {
+                let c = list.chars().nth(usize::from(code - first));
+                return c.filter(|c| *c != ' ');
+            }
+            Self::Common(page) => page,
+            _ => WINDOWS_1252,
+        };
+        let held = [code];
+        let text = page.decode_without_bom_handling_and_without_replacement(&held)?;
+        text.chars().next().filter(|c| !c.is_control())
+    }
+
+    fn read(self, codes: &[(u8, Option<u8>)]) -> Option<String> {
+        if self.marked() {
+            return vietnamese(codes);
+        }
+        let read = |(code, other): &(u8, Option<u8>)| {
+            let known = self.letter(*code);
+            known.or_else(|| self.letter((*other)?))
+        };
+        codes.iter().map(read).collect()
     }
 }
 
-fn read(text: &str, page: &'static Encoding) -> Option<String> {
-    let bytes: Vec<u8> = text.chars().map(byte).collect::<Option<_>>()?;
-    let read = page.decode_without_bom_handling_and_without_replacement(&bytes)?;
-    (read.chars().count() == bytes.len() && !read.contains(char::is_control))
-        .then(|| read.into_owned())
+/// A word in another reading. A character that is lost in the file stays lost.
+fn read(text: &str, (source, page): (Source, Page)) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in text.split(char::REPLACEMENT_CHARACTER) {
+        parts.push(page.read(&codes(part, source)?)?);
+    }
+    Some(parts.join("\u{fffd}"))
+}
+
+/// Vietnamese typefaces tell by their names how the letters are stored. Those whose
+/// names end in H have capitals for the small letters.
+fn named(font: &str) -> Option<(Source, Page, bool)> {
+    let name = font.split_once('+').map_or(font, |(_, name)| name);
+    let family = name.split(['-', ',', ' ']).next().unwrap_or(name);
+    if name.starts_with("VNI-") {
+        return Some((Source::Windows, Page::Marked, false));
+    }
+    let national = name.trim_start_matches('.').starts_with("Vn");
+    (national && name.starts_with(['.', 'V']))
+        .then(|| (Source::Windows, NATIONAL, family.ends_with('H')))
 }
 
 /// Whether a sign stands where only letters can.
 fn split(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let odd = |c: char| {
-        !c.is_alphanumeric() && !c.is_ascii() && !is_combining_mark(c) && !"’‘“”«»–—…·".contains(c)
+        !c.is_alphanumeric()
+            && !c.is_ascii()
+            && !is_combining_mark(c)
+            && !"’‘“”«»–—…·\u{fffd}".contains(c)
     };
     let lettered = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
     (0..chars.len()).any(|at| {
@@ -51,48 +215,99 @@ fn split(text: &str) -> bool {
     })
 }
 
-/// Read the fonts that spell no language with the code page under which they do.
-pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
-    for (font, margin) in margins.iter_mut().enumerate() {
-        if !fluency::foreign(*margin) {
-            continue;
+/// The margin of the words in another reading, and how many of them have one.
+fn tried<'a>(words: impl Iterator<Item = &'a Word>, reading: (Source, Page)) -> Option<(f32, f32)> {
+    let mut fluency = Fluency::default();
+    let (mut all, mut bad) = (0, 0);
+    for word in words {
+        all += 1;
+        match read(&word.text, reading) {
+            Some(text) if !split(&text) => fluency.add(&text),
+            _ => bad += 1,
         }
-        let ours = |word: &Word| {
+    }
+    let margin = fluency.margin()?;
+    (bad * 20 <= all).then_some((margin, 1.0 - bad as f32 / all as f32))
+}
+
+/// Put another text into a word, and its raised parts at their new places.
+fn renew(word: &mut Word, read: impl Fn(&str) -> Option<String>) -> u32 {
+    let Some(text) = read(&word.text) else {
+        return 0;
+    };
+    let old = std::mem::take(&mut word.text);
+    let place = |at: u32| {
+        let part = old.get(..at as usize).and_then(&read);
+        let mut at = part.map_or(text.len(), |part| part.len().min(text.len()));
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at as u32
+    };
+    word.superscript_start = word.superscript_start.map(place);
+    for run in &mut word.scripts {
+        (run.start, run.end) = (place(run.start), place(run.end));
+    }
+    let kept = old
+        .chars()
+        .zip(text.chars())
+        .filter(|(old, new)| old == new);
+    let count = text.chars().count() - kept.count();
+    word.text = text;
+    count as u32
+}
+
+/// Read the fonts that spell no language with the code page under which they do, and
+/// those of Vietnamese typefaces with their own.
+pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
+    let names: Vec<_> = input.fonts.iter().map(|font| named(&font.name)).collect();
+    let native = |word: &&Word| word.origin == Origin::Native && word.excluded.is_none();
+    for (font, margin) in margins.iter_mut().enumerate() {
+        let words = || {
+            input
+                .pages
+                .iter()
+                .flat_map(|page| &page.words)
+                .filter(native)
+        };
+        let name = names.get(font).copied().flatten();
+        let best = if let Some((source, page, _)) = name {
+            // A heading alone has too few letters to judge by.
+            let kin = |word: &&Word| {
+                let name = names.get(word.font as usize).copied().flatten();
+                name.is_some_and(|(_, other, _)| other.marked() == page.marked())
+            };
+            let mut stored = Fluency::default();
+            words().filter(kin).for_each(|word| stored.add(&word.text));
+            let stored = stored.margin().unwrap_or(f32::MAX);
+            let found = tried(words().filter(kin), (source, page));
+            let found = found.filter(|(margin, _)| *margin > stored.max(-0.1));
+            found.map(|(margin, known)| (margin, (source, page), known))
+        } else if fluency::foreign(*margin) {
+            let ours = |word: &&Word| word.font as usize == font;
+            let readings = READINGS.into_iter().filter_map(|reading| {
+                let (margin, known) = tried(words().filter(ours), reading)?;
+                (margin >= CLEAR).then_some((margin, reading, known))
+            });
+            readings.max_by(|a, b| a.0.total_cmp(&b.0))
+        } else {
+            None
+        };
+        let Some((found, reading, certainty)) = best else {
+            continue;
+        };
+        let capital = name.is_some_and(|(_, _, capital)| capital);
+        let whole = |text: &str| {
+            let text = read(text, reading)?;
+            Some(if capital { text.to_uppercase() } else { text })
+        };
+        let ours = |word: &&mut Word| {
             word.font as usize == font && word.origin == Origin::Native && word.excluded.is_none()
         };
-        let words = || input.pages.iter().flat_map(|page| &page.words);
-        let best = PAGES
-            .into_iter()
-            .filter_map(|page| {
-                let mut fluency = Fluency::default();
-                let (mut all, mut bad) = (0, 0);
-                for word in words().filter(|word| ours(word)) {
-                    all += 1;
-                    match read(&word.text, page) {
-                        Some(text) if !split(&text) => fluency.add(&text),
-                        _ => bad += 1,
-                    }
-                }
-                let margin = fluency.margin()?;
-                let known = 1.0 - bad as f32 / all as f32;
-                (bad * 20 <= all && margin >= CLEAR).then_some((margin, page, known))
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((found, page, certainty)) = best else {
-            continue;
-        };
-        let mut characters = 0;
-        for word in input.pages.iter_mut().flat_map(|page| &mut page.words) {
-            if ours(word)
-                && let Some(text) = read(&word.text, page)
-            {
-                let pairs = word.text.chars().zip(text.chars());
-                characters += pairs.filter(|(old, new)| old != new).count() as u32;
-                word.text = text;
-            }
-        }
+        let words = input.pages.iter_mut().flat_map(|page| &mut page.words);
+        let characters: u32 = words.filter(ours).map(|word| renew(word, whole)).sum();
         *margin = Some(found);
-        if let Some(font) = input.fonts.get_mut(font) {
+        if let Some(font) = input.fonts.get_mut(font).filter(|_| characters > 0) {
             font.restored = Some(Restored {
                 by: Restoration::CodePage,
                 certainty,
