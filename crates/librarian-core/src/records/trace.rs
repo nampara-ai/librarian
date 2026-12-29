@@ -22,6 +22,8 @@ pub struct CellTrace {
     pub header_source: String,
     pub links: Vec<Anchor>,
     pub amount: Option<Figure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printed_price: Option<super::PrintedPrice>,
     pub review: BTreeSet<String>,
 }
 
@@ -187,6 +189,10 @@ pub fn trace_cell(
         header_source: t.header_source,
         links,
         amount,
+        printed_price: t
+            .printed_prices
+            .into_iter()
+            .find(|p| !block.edited && p.row == row && p.col == col),
         review: t.review,
     })
 }

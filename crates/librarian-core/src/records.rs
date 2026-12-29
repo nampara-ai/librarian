@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use amounts::{Check, Figure, Swap};
+pub use amounts::{Check, Figure, PrintedPrice, Swap};
 pub use bands::{Band, Link};
 pub use continuation::UnitSource;
 pub use roles::Kind;
@@ -102,6 +102,9 @@ pub struct Table {
     pub unit_source: Option<UnitSource>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
+    /// Same-row observations with no inferred heading or arithmetic role.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub printed_prices: Vec<PrintedPrice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub band: Option<Band>,
     /// Reasons to inspect. An empty list gives no assurance of accuracy.
@@ -503,7 +506,13 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
     let checks = amounts::check(&mut records, &columns, &mut review);
+    let printed_prices = if header_rows == 0 && e.cols == 2 && e.origin == layout::Origin::Native {
+        amounts::printed_prices(&records)
+    } else {
+        Vec::new()
+    };
     Ok(Table {
+        printed_prices,
         element: e.id,
         page: e.page,
         origin: e.origin,
