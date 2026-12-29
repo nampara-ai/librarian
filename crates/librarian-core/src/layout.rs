@@ -359,6 +359,73 @@ pub struct GlyphReading {
     pub font_blake3: String,
 }
 
+/// A local reading of one missing ligature. The word keeps its native
+/// slot, face and geometry, with optical origin and the reader's score.
+/// Both rectangles use displayed page points.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LigatureReading {
+    pub slot: u32,
+    pub original: String,
+    pub byte: u32,
+    pub observed: String,
+    pub reader: String,
+    pub window: Rect,
+    pub optical: Rect,
+    pub confidence: f32,
+}
+
+impl LigatureReading {
+    /// Only the unknown character may expand. Surviving letters, including
+    /// case, must agree exactly. Never infer a spelling from a dictionary.
+    pub fn replacement(original: &str, observed: &str) -> Option<usize> {
+        let (prefix, suffix) = original.split_once(char::REPLACEMENT_CHARACTER)?;
+        if !(4..=48).contains(&(prefix.len() + suffix.len()))
+            || !prefix
+                .bytes()
+                .chain(suffix.bytes())
+                .all(|b| b.is_ascii_alphabetic())
+        {
+            return None;
+        }
+        let inserted = observed.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        matches!(inserted, "ff" | "fi" | "fl" | "ffi" | "ffl").then_some(prefix.len())
+    }
+
+    /// A matching word alone cannot authenticate a detached observation.
+    pub fn matches(&self, slot: u32, w: &Word) -> bool {
+        let a = w.bbox;
+        let b = self.optical;
+        let area = a.intersection_area(&b);
+        self.slot == slot
+            && self.observed == w.text
+            && self.confidence == w.confidence
+            && (0.99..=1.).contains(&self.confidence)
+            && !self.reader.trim().is_empty()
+            && Self::replacement(&self.original, &w.text) == Some(self.byte as usize)
+            && w.origin == Origin::Ocr
+            && w.excluded.is_none()
+            && !w.hidden
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && !w.hyphen
+            && w.scripts.is_empty()
+            && w.superscript_start.is_none()
+            && w.tabular_digits.is_empty()
+            && w.marks.is_empty()
+            && a.finite()
+            && b.finite()
+            && self.window.finite()
+            && a.area() > 0.
+            && b.area() > 0.
+            && a.contains_center(&b)
+            && b.contains_center(&a)
+            && self.window.contains_center(&a)
+            && area >= 0.90 * a.area()
+            && area * 3. >= 2. * b.area()
+    }
+}
+
 /// Optical evidence retained with a recovered alphabetical heading, even
 /// if a later reread uses a different engine. Slot indices are page-local.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -398,6 +465,8 @@ impl ColorBox {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ligature: Option<LigatureReading>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_boxes: Vec<ColorBox>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

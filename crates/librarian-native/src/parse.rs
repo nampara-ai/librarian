@@ -9,6 +9,7 @@ mod facsimile;
 mod figures;
 mod forms;
 mod frames;
+mod glyphs;
 mod illustrations;
 mod ink;
 mod leftward;
@@ -181,6 +182,9 @@ impl Hand<'_> {
 }
 
 pub(crate) trait ReadRaster {
+    fn local_probe(&mut self) -> Option<&mut crate::ocr::Paddle> {
+        None
+    }
     fn multilingual(&self) -> bool {
         false
     }
@@ -202,6 +206,12 @@ pub(crate) trait ReadRaster {
 }
 
 impl ReadRaster for Reader {
+    fn local_probe(&mut self) -> Option<&mut crate::ocr::Paddle> {
+        match self {
+            Reader::Paddle(engine) => Some(engine),
+            Reader::Tesseract(_) => None,
+        }
+    }
     fn multilingual(&self) -> bool {
         matches!(self, Reader::Paddle(engine) if engine.multilingual)
     }
@@ -666,6 +676,7 @@ fn pending_ocr(input: &DocumentInput, selective: bool) -> Vec<u32> {
             let regions = regions_for(page, RasterPass::Legacy, selective, true);
             regions.iter().any(|(_, selected)| *selected)
                 || !decoding::unreadable(page, &broken).is_empty()
+                || glyphs::nominate(page, &broken).is_some()
                 || (selective && transcript::suspect(page, &regions))
         })
         .map(|page| page.number)
@@ -791,6 +802,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
         let check_scripts = legacy && reader.as_deref().is_some_and(ReadRaster::multilingual);
+        let mut gaps = Vec::new();
+        let probe = requested
+            && !cropping
+            && reader
+                .as_deref_mut()
+                .and_then(ReadRaster::local_probe)
+                .is_some();
         let DocumentInput {
             pages: sheets,
             fonts,
@@ -817,6 +835,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
             } else {
                 None
             };
+            if probe
+                && !retry
+                && faces.is_none()
+                && unreadable.is_empty()
+                && let Some(i) = glyphs::nominate(page, &broken)
+            {
+                let w = &page.words[i];
+                gaps.push((index, i, w.bbox, w.font, w.text.clone()));
+            }
             // Workers disable optional drawing on retry. A bad appearance
             // stream must not prevent recovery of the original transcript.
             if legacy
@@ -931,7 +958,31 @@ pub(crate) fn parse_open<R: ReadRaster>(
             done
         };
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
-        done.iter().filter_map(|r| r.read).collect()
+        let mut seen: Vec<_> = done.iter().filter_map(|r| r.read).collect();
+        // Return to the original page after workers release their handles.
+        // Never read a transformed or superseded slot by its old coordinates.
+        if !gaps.is_empty()
+            && let Some(engine) = reader.as_deref_mut().and_then(ReadRaster::local_probe)
+        {
+            for (index, i, bounds, face, original) in gaps {
+                let page = &mut input.pages[index];
+                if tilts.contains_key(&index) || glyphs::nominate(page, &broken) != Some(i) {
+                    continue;
+                }
+                let w = &page.words[i];
+                if w.text != original || w.bbox != bounds || w.font != face {
+                    continue;
+                }
+                let source = pdf.pages().get(index as i32)?;
+                match usage.on_page(page.number, || glyphs::check(&source, page, i, engine))? {
+                    glyphs::Outcome::NoPixels => unread_pages.push(page.number),
+                    glyphs::Outcome::Observed => seen.push(page.number),
+                }
+            }
+            seen.sort_unstable();
+            seen.dedup();
+        }
+        seen
     };
     unread_pages.sort_unstable();
     unread_pages.dedup();
@@ -2733,6 +2784,7 @@ fn mine_pdf(
             words,
             images: drawn.images,
             index_letters: vec![],
+            ligature: None,
             covered_text,
             raster_regions: vec![],
             recovery_rejected_strips: None,
