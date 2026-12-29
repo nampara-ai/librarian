@@ -16,6 +16,8 @@ struct Count {
     small: u32,
     /// Exact lowercase bodies, excluding capitalized and mixed-case names.
     exact: u32,
+    /// A weak occurrence can protect a term but cannot outvote one.
+    confident: u32,
 }
 
 /// Words printed in the immutable source, for judging a pair of readings.
@@ -180,6 +182,7 @@ impl Usage {
             count.seen = count.seen.saturating_add(1);
             if token(&w.text).is_some() {
                 count.exact += 1;
+                count.confident += u32::from(w.confidence >= 0.8);
             }
             count.small = count.small.saturating_add(u32::from(!capital(&w.text)));
         }
@@ -233,7 +236,10 @@ impl Usage {
 
     fn plausible(&self, word: &str, rival: &str, terms: bool) -> bool {
         let n = self.count(word);
-        familiar(word) || (terms && n >= 2 && self.count(rival) < n.saturating_mul(3))
+        familiar(word)
+            || (terms
+                && n >= 2
+                && self.counts.get(rival).map_or(0, |c| c.confident) < n.saturating_mul(3))
     }
 
     /// A model preference can stand only if it selects the sole plausible word
@@ -267,13 +273,21 @@ impl Usage {
         if x == y || y != prefers_alternative {
             return true;
         }
-        // The context window can cut the outermost words.
-        let mut right: Vec<_> = q.right.split_whitespace().collect();
-        right.pop();
-        let near = q
-            .left
-            .split_whitespace()
-            .skip(1)
+        // Preserve all complete words in short passages. Only a full
+        // window ending inside a token can have a partial outer word.
+        let mut left = q.left.split_whitespace();
+        let mut right = q.right.split_whitespace();
+        if q.left.chars().count() >= super::CONTEXT_CHARS
+            && !q.left.starts_with(char::is_whitespace)
+        {
+            left.next();
+        }
+        if q.right.chars().count() >= super::CONTEXT_CHARS
+            && !q.right.ends_with(char::is_whitespace)
+        {
+            right.next_back();
+        }
+        let near = left
             .chain(right)
             .filter(|w| !capital(w))
             .map(|w| (letters(w), 1));
