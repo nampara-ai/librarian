@@ -27,6 +27,7 @@ struct Progress {
     message: String,
     result: Option<String>,
     error: Option<String>,
+    history_warning: Option<String>,
 }
 
 pub(super) struct Task {
@@ -136,7 +137,46 @@ fn summary(w: &Workspace, outcome: &Outcome) -> Result<Value> {
     )
 }
 
+// Only the newest unsaved history entry lives here. The workspace
+// owns it, so changing profiles cannot grant access to its files.
+pub(super) struct Unsaved {
+    key: String,
+    outcome: Outcome,
+    message: String,
+}
+
+fn unsaved(w: &Workspace) -> Option<Arc<Unsaved>> {
+    w.unsaved.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+fn retry_history(w: &Workspace, requested: &str) -> Result<Value> {
+    let entry = unsaved(w)
+        .filter(|entry| entry.key == requested)
+        .context("This temporary result is no longer available. Refresh Layout history.")?;
+    ensure!(
+        readable(w, &entry.outcome, requested) && key(&w.key, &entry.outcome)? == requested,
+        "This result belongs to a different workspace."
+    );
+    parse_cmd::history::remember(&w.library.root, &entry.outcome)
+        .context("Could not save history. The temporary result is still available.")?;
+    let mut slot = w.unsaved.lock().unwrap_or_else(|p| p.into_inner());
+    if slot
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, &entry))
+    {
+        *slot = None;
+    }
+    Ok(Value::Null)
+}
+
 fn lookup(w: &Workspace, requested: &str) -> Result<Outcome> {
+    if let Some(entry) = unsaved(w).filter(|entry| entry.key == requested) {
+        ensure!(
+            readable(w, &entry.outcome, requested),
+            "This result belongs to a different workspace."
+        );
+        return Ok(entry.outcome.clone());
+    }
     for outcome in history(&w.library.root)? {
         if key(&w.key, &outcome)? == requested {
             ensure!(
@@ -167,12 +207,11 @@ fn with_progress(progress: &Mutex<Progress>, f: impl FnOnce(&mut Progress)) {
 
 fn execute(
     plan: Plan,
-    root: &Path,
     engine_root: &Path,
     workspace: &str,
     progress: &Mutex<Progress>,
     stop: &AtomicBool,
-) -> Result<String> {
+) -> Result<(String, Outcome)> {
     let mut options = if plan.options.plain {
         RenderOptions::plain()
     } else {
@@ -219,9 +258,7 @@ fn execute(
         |_| with_progress(progress, |p| p.done += 1),
     )?;
     let result = key(workspace, &outcome)?;
-    parse_cmd::history::remember(root, &outcome)
-        .context("Files were processed but the parse history could not be saved")?;
-    Ok(result)
+    Ok((result, outcome))
 }
 
 impl Task {
@@ -240,6 +277,7 @@ impl Task {
             message: "Opening the PDF engine".into(),
             result: None,
             error: None,
+            history_warning: None,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let state = progress.clone();
@@ -248,16 +286,37 @@ impl Task {
         let root = w.library.root.clone();
         let engine_root = w.library.engine_root().to_owned();
         let completed = w.parses.clone();
+        let temporary = w.unsaved.clone();
         let thread = std::thread::Builder::new()
             .name("librarian-parse".into())
             .spawn(move || {
-                let result = execute(plan, &root, &engine_root, &workspace, &state, &flag);
-                with_progress(&state, |p| match result {
-                    Ok(key) => {
+                let result =
+                    execute(plan, &engine_root, &workspace, &state, &flag).map(|(key, outcome)| {
                         completed
                             .lock()
                             .unwrap_or_else(|p| p.into_inner())
                             .insert(key.clone());
+                        let warning =
+                            parse_cmd::history::remember(&root, &outcome)
+                                .err()
+                                .map(|problem| {
+                                    let message = clipped(
+                                        &format!("History was not saved. {problem:#}"),
+                                        4096,
+                                    );
+                                    *temporary.lock().unwrap_or_else(|p| p.into_inner()) =
+                                        Some(Arc::new(Unsaved {
+                                            key: key.clone(),
+                                            outcome,
+                                            message: message.clone(),
+                                        }));
+                                    message
+                                });
+                        (key, warning)
+                    });
+                with_progress(&state, |p| match result {
+                    Ok((key, warning)) => {
+                        p.history_warning = warning;
                         p.status = "finished";
                         p.result = Some(key);
                         p.message = if p.done < p.total {
@@ -368,10 +427,22 @@ pub(super) fn request(
         }
         "parse_history" => {
             empty(&params)?;
-            let items = history(&w.library.root)?
+            let temporary = unsaved(w);
+            let past = match history(&w.library.root) {
+                Ok(items) => items,
+                Err(_) if temporary.is_some() => Vec::new(),
+                Err(error) => return Err(error),
+            };
+            let mut items = past
                 .iter()
                 .map(|o| summary(w, o))
                 .collect::<Result<Vec<_>>>()?;
+            if let Some(entry) = temporary {
+                let mut row = summary(w, &entry.outcome)?;
+                row["temporary"] = json!(true);
+                items.retain(|i| i["key"].as_str() != Some(entry.key.as_str()));
+                items.insert(0, row);
+            }
             let active = task
                 .as_mut()
                 .filter(|t| t.active())
@@ -379,10 +450,21 @@ pub(super) fn request(
                 .transpose()?;
             Ok(json!({"items":items,"active":active}))
         }
+        "parse_save_history" => {
+            let args: Entry = decode(params)?;
+            ensure!(
+                !task.as_ref().is_some_and(Task::active),
+                "Wait for the current PDF batch to finish."
+            );
+            retry_history(w, &args.key)
+        }
         "parse_result" => {
             let args: Entry = decode(params)?;
             let mut outcome = lookup(w, &args.key)?;
-            let info = summary(w, &outcome)?;
+            let mut info = summary(w, &outcome)?;
+            if let Some(entry) = unsaved(w).filter(|entry| entry.key == args.key) {
+                info["history_warning"] = json!(entry.message);
+            }
             for record in &mut outcome.files {
                 if output_paths(record, outcome.destination.as_deref()).is_err() {
                     record.markdown = None;
