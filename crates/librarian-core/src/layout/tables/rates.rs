@@ -92,6 +92,7 @@ fn caption_column(ctx: &Ctx, left: &TableNode) -> Option<Vec<TableCell>> {
     let mut end = None::<f32>;
     let mut margin = None::<f32>;
     let mut spans = 0;
+    let mut shortest = f32::INFINITY;
     let mut cuts = Vec::new();
     for (i, c) in first().enumerate() {
         if i < 2 {
@@ -108,10 +109,11 @@ fn caption_column(ctx: &Ctx, left: &TableNode) -> Option<Vec<TableCell>> {
                 .any(|&w| ctx.word(w).text.chars().any(char::is_alphabetic))
         };
         if year(ctx, c).is_none() {
-            if !label(&c.words) || bounds.right() < title.x - 2. * size {
+            if !label(&c.words) {
                 return None;
             }
             spans += 1;
+            shortest = shortest.min(bounds.right());
             cuts.push(None);
         } else {
             let mut start = c.words.len() - 1;
@@ -153,6 +155,11 @@ fn caption_column(ctx: &Ctx, left: &TableNode) -> Option<Vec<TableCell>> {
         return None;
     }
     let x = (edge + last) * 0.5;
+    // The heading is centered over the dates. A subtotal may stop
+    // before that heading but must actually cross the proposed divider.
+    if shortest <= x {
+        return None;
+    }
     let mut cells = Vec::new();
     for mut c in left.cells.iter().cloned() {
         if c.col != 0 {
