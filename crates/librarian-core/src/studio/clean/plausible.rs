@@ -2,23 +2,27 @@
 //! usual a reading sounds, which is not evidence of what the page prints.
 //! Nothing here enters a Question, so bookmarks and saved audits still match.
 use super::{Question, SourceKind};
-use crate::layout::Origin;
+use crate::layout::{Exclusion, Origin};
 use crate::studio::{
     SourceMap,
-    spelling::{bare, familiar, glue_word},
+    spelling::{bare, familiar, glue_word, merged_glyph},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 struct Count {
     seen: u32,
     /// Occurrences without an initial capital, which are unlikely to be names.
     small: u32,
+    /// Exact lowercase bodies, excluding capitalized and mixed-case names.
+    exact: u32,
 }
 
 /// Words printed in the immutable source, for judging a pair of readings.
 pub struct Usage {
     counts: HashMap<String, Count>,
+    /// Distinct positions with eligible, directly anchored OCR disagreements.
+    merges: HashMap<String, Merge>,
     english: bool,
     limited: bool,
 }
@@ -105,8 +109,53 @@ fn near_identifier(q: &Question) -> bool {
         || q.right.starts_with(char::is_alphanumeric)
 }
 
+struct Merge {
+    rival: String,
+    slots: HashSet<(u32, u32)>,
+}
+
+fn merge_witness<'a>(map: &SourceMap, q: &'a Question) -> Option<(&'a str, &'a str, u32)> {
+    let ([slot], [other]) = (q.words.as_slice(), q.other_words.as_slice()) else {
+        return None;
+    };
+    if q.review || q.source != SourceKind::AlternativeOcr {
+        return None;
+    }
+    let (l, a, r) = token(&q.current)?;
+    let (ll, b, rr) = token(&q.alternative)?;
+    if (l, r) != (ll, rr) || !merged_glyph(a, b) || !familiar(b) {
+        return None;
+    }
+    let page = map.input.pages.get(q.page.checked_sub(1)? as usize)?;
+    let word = page.words.get(*slot as usize)?;
+    let rival = page.words.get(*other as usize)?;
+    if word.text != q.current
+        || word.excluded.is_some()
+        || word.corroborated
+        || !(word.origin == Origin::OcrLayer || (word.hidden && word.origin == Origin::Native))
+        || word.rotated
+        || word.hyphen
+        || word.text.len() > 80
+        || rival.origin != Origin::Ocr
+        || rival.text != q.alternative
+        || rival.rotated
+        || rival.hyphen
+        || rival.excluded != Some(Exclusion::OcrConflict(*slot))
+    {
+        return None;
+    }
+    Some((a, b, *slot))
+}
+
 impl Usage {
     pub fn new(map: &SourceMap) -> Self {
+        Self::with_questions(map, &[])
+    }
+
+    /// Use the complete plan even for a one-page cleanup. Questions provide
+    /// evidence of a second reading, never extra occurrences in the document.
+    pub fn with_questions(map: &SourceMap, questions: &[Question]) -> Self {
+        let mut merges = HashMap::new();
         let mut counts = HashMap::<String, Count>::new();
         for (i, w) in map.input.pages.iter().flat_map(|p| &p.words).enumerate() {
             // Stop here on an exceptionally large source. Partial counts could favor
@@ -114,6 +163,7 @@ impl Usage {
             if i == 500_000 {
                 return Self {
                     counts: HashMap::new(),
+                    merges,
                     english: false,
                     limited: true,
                 };
@@ -128,18 +178,57 @@ impl Usage {
             }
             let count = counts.entry(letters(&w.text)).or_default();
             count.seen = count.seen.saturating_add(1);
+            if token(&w.text).is_some() {
+                count.exact += 1;
+            }
             count.small = count.small.saturating_add(u32::from(!capital(&w.text)));
         }
         let english = reads_english(counts.iter().map(|(s, n)| (s, n.small))).unwrap_or(false);
+        for q in questions {
+            let Some((a, b, slot)) = merge_witness(map, q) else {
+                continue;
+            };
+            if counts.get(a).is_none_or(|n| n.exact < 2) {
+                continue;
+            }
+            let evidence = merges.entry(a.to_owned()).or_insert_with(|| Merge {
+                rival: b.to_owned(),
+                slots: HashSet::new(),
+            });
+            if evidence.rival == b {
+                evidence.slots.insert((q.page, slot));
+            }
+        }
         Self {
             counts,
+            merges,
             english,
             limited: false,
         }
     }
 
     fn count(&self, s: &str) -> u32 {
-        self.counts.get(s).map_or(0, |n| n.seen)
+        self.counts.get(s).map_or(0, |n| n.exact)
+    }
+
+    fn repeated_term(&self, q: &Question, a: &str, b: &str) -> bool {
+        let Some(n) = self.counts.get(a) else {
+            return false;
+        };
+        if n.seen < 2 || familiar(a) {
+            return false;
+        }
+        // A more common spelling is not proof against a recurring term.
+        // The narrow exception only removes this veto. Normal frequency,
+        // familiarity, context and model checks still have to pass.
+        let [slot] = q.words.as_slice() else {
+            return true;
+        };
+        q.source != SourceKind::AlternativeOcr
+            || n.exact != n.seen
+            || !self.merges.get(a).is_some_and(|Merge { rival, slots }| {
+                rival == b && slots.len() == n.exact as usize && slots.contains(&(q.page, *slot))
+            })
     }
 
     fn plausible(&self, word: &str, rival: &str, terms: bool) -> bool {
@@ -162,7 +251,12 @@ impl Usage {
         }
         // Neither a second reading nor a dictionary or another occurrence
         // proves the extra letter was printed at this position.
-        if one_extra_letter(a, b) {
+        if one_extra_letter(a, b)
+            || self.repeated_term(q, a, b)
+            || (!prefers_alternative
+                && !familiar(b)
+                && self.counts.get(b).is_some_and(|n| n.seen >= 2))
+        {
             return true;
         }
         // Document and English suggestions already account for repeated

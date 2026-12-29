@@ -265,6 +265,23 @@ const GLYPHS: &[(&str, &str)] = &[
     ("h", "b"),
 ];
 
+/// Check a proposed pair, without generating alternative words. A repeated
+/// spelling needs an internal merged glyph that the scanner can confuse.
+pub(super) fn merged_glyph(a: &str, b: &str) -> bool {
+    b.len() >= 7
+        && b.len() == a.len() + 1
+        && GLYPHS.iter().any(|&(from, to)| {
+            from.len() == 1
+                && to.len() == 2
+                && a.match_indices(from).any(|(i, _)| {
+                    let tail = &a[i + 1..];
+                    i != 0
+                        && !tail.is_empty()
+                        && b.strip_prefix(&a[..i]).and_then(|s| s.strip_prefix(to)) == Some(tail)
+                })
+        })
+}
+
 // Validate the result of a single OCR repair, never generate from a stem.
 // Use narrower rules than recognition, especially for plural endings.
 fn common_form(s: &str) -> bool {

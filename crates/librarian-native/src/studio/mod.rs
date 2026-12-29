@@ -107,7 +107,9 @@ mod captions;
 mod plates;
 mod review;
 mod surface;
-pub use review::{BookmarkPlan, Disposition, Guidance, GuidanceKind, Mark, ReviewSheet};
+pub use review::{
+    BatchEvidence, BookmarkPlan, Disposition, Guidance, GuidanceKind, Mark, ReviewSheet,
+};
 mod cache;
 mod marker_cache;
 mod observations;

@@ -341,13 +341,16 @@ fn vote_margin(content: &str, logs: &Value) -> Option<Option<f64>> {
         "B" => "A",
         _ => return Some(None),
     };
-    let prefix = content.strip_suffix(content.trim())?;
-    Some(
-        scores
-            .get(format!("{prefix}{rival}").as_str())
-            .filter(|&&n| n >= -100.0)
-            .map(|other| chosen - other),
-    )
+    // The answer parser trims whitespace. Every reported token which would
+    // cast the opposite vote competes with the emitted token, regardless
+    // of its prefix. Do not credit unchosen aliases of our own answer.
+    // Subtract first to keep each exponential bounded by one.
+    let rival_mass = scores
+        .iter()
+        .filter(|(token, score)| token.trim() == rival && **score >= -100.0)
+        .map(|(_, score)| (*score - chosen).exp())
+        .sum::<f64>();
+    Some((rival_mass > 0.0 && rival_mass < 1.0).then(|| -rival_mass.ln()))
 }
 
 fn decode(bytes: &[u8], mode: Mode, requested: &str) -> Result<Reply> {

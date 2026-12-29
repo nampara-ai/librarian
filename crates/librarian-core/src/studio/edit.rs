@@ -569,11 +569,20 @@ fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
             if !claimed.is_empty()
                 && blocks
                     .iter()
-                    .filter(|b| b.visible() && b.element.page == block.element.page)
-                    .flat_map(slots)
+                    .enumerate()
+                    // Transcript also prints running headers and footers. A
+                    // role change may reclaim itself, never a sibling's text.
+                    .filter(|(i, b)| {
+                        *i != idx
+                            && b.element.page == block.element.page
+                            && (b.visible() || (!b.removed && b.layer == Layer::Running))
+                    })
+                    .flat_map(|(_, b)| slots(b))
                     .any(|slot| claimed.contains(&slot))
             {
-                return Err(fail("Some source words are already visible on this page"));
+                return Err(fail(
+                    "Another block on this page already prints some of these words",
+                ));
             }
         }
         _ => {}
