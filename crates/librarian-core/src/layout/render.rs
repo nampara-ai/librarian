@@ -470,7 +470,10 @@ pub(crate) fn table(
     } else {
         0
     };
-    let mut grid = vec![vec![String::new(); cols]; rows - collapsed];
+    // Pipe tables require a heading. Give it no source slot when the
+    // document begins with a record. Keep every real row in the body.
+    let blank_header = usize::from(header_rows == 0);
+    let mut grid = vec![vec![String::new(); cols]; rows - collapsed + blank_header];
     for (source, cell) in element.cells.iter().enumerate() {
         if project_headers && cell.header {
             let label = cell
@@ -495,11 +498,12 @@ pub(crate) fn table(
             }
             continue;
         }
+        let display_row = cell.row as usize - collapsed + blank_header;
         if let Some(slot) = grid
-            .get_mut(cell.row as usize - collapsed)
+            .get_mut(display_row)
             .and_then(|r| r.get_mut(cell.col as usize))
         {
-            place(cell.row - collapsed as u32, cell.col, source);
+            place(display_row as u32, cell.col, source);
             if !slot.is_empty() {
                 slot.push(' ');
             }

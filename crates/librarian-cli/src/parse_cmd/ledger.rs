@@ -1,5 +1,5 @@
 use super::{
-    Parsed,
+    Parsed, PreservedRead, ReadError,
     plan::{self, Item},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -236,6 +236,8 @@ struct Line {
     error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result: Option<Parsed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attempt: Option<Box<PreservedRead>>,
 }
 
 pub struct Ledger {
@@ -401,7 +403,7 @@ impl Ledger {
 
     pub fn write<'a>(
         &mut self,
-        lines: impl IntoIterator<Item = (&'a Item, Result<&'a Parsed, &'a str>)>,
+        lines: impl IntoIterator<Item = (&'a Item, Result<&'a Parsed, &'a ReadError>)>,
     ) -> Result<()> {
         let Some(destination) = &self.destination else {
             return Ok(());
@@ -414,7 +416,8 @@ impl Ledger {
                 program: env!("CARGO_PKG_VERSION").into(),
                 settings: self.settings.clone(),
                 name: item.name.to_string_lossy().into_owned(),
-                error: result.err().map(str::to_owned),
+                error: result.err().map(|e| e.message.clone()),
+                attempt: result.err().and_then(|e| e.attempt.clone()),
                 result: result.ok().cloned(),
             };
             let start = bytes.len();

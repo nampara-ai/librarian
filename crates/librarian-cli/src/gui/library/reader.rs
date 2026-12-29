@@ -94,27 +94,7 @@ fn edition_job(library: &Library, id: i64) -> Result<Job> {
     Ok(job)
 }
 
-pub(super) fn regular_file(path: &Path) -> Result<File> {
-    let metadata = path
-        .symlink_metadata()
-        .context("Cannot find this output on disk")?;
-    ensure!(
-        metadata.is_file(),
-        "Expected a regular file without a symbolic link"
-    );
-    let file = File::open(path).context("Cannot read the recorded file")?;
-    let opened = file.metadata()?;
-    ensure!(opened.is_file(), "Expected an ordinary file");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            metadata.dev() == opened.dev() && metadata.ino() == opened.ino() && opened.nlink() == 1,
-            "The recorded file was linked or replaced"
-        );
-    }
-    Ok(file)
-}
+pub(super) use crate::parse_cmd::history::regular_file;
 
 pub(super) fn verified_file(path: &Path, digest: &str) -> Result<File> {
     let mut file = regular_file(path)?;
