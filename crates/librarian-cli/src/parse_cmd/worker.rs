@@ -422,6 +422,13 @@ impl Bench {
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             degradation,
             unread_pages,
+            blank_text_previews: parsed
+                .input
+                .pages
+                .iter()
+                .filter(|p| p.blank_text_preview)
+                .map(|p| p.number)
+                .collect(),
             ..Parsed::default()
         };
         record.note = record.limitation(job.retry_limit);

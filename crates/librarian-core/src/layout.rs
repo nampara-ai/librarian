@@ -431,6 +431,10 @@ pub struct PageInput {
     pub frames: Vec<Rect>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unopened: bool,
+    /// The contrast pass saw a blank rendering despite ordinary text in
+    /// the file. False also covers pages that needed no contrast pass.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blank_text_preview: bool,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
@@ -439,6 +443,12 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    pub fn source_notices(&self) -> impl Iterator<Item = String> {
+        self.widget_notice().into_iter().chain(self.blank_text_preview.then(|| {
+            "The text layer contains words, but the preview was blank. Compare this page in a second viewer before relying on it.".to_owned()
+        }))
+    }
+
     pub fn widget_notice(&self) -> Option<String> {
         let count = self.omitted_printable_widgets.filter(|&n| n > 0)?;
         let noun = if count == 1 { "widget" } else { "widgets" };
