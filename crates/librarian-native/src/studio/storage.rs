@@ -388,6 +388,13 @@ impl History {
         Ok(serde_json::to_vec(self)?)
     }
 
+    fn changes(&self, active: Vec<usize>) -> impl Iterator<Item = &Change> {
+        active.into_iter().flat_map(|id| match &self.events[id] {
+            Event::Apply { changes } => changes.iter(),
+            _ => unreachable!(),
+        })
+    }
+
     fn active(&self) -> Result<(Vec<usize>, Vec<usize>)> {
         self.walk(|_, _| Ok(()))
     }
@@ -1322,11 +1329,7 @@ impl Project {
     }
 
     fn replayed_blocks(&self, history: &History, active: Vec<usize>) -> Result<Vec<Block>> {
-        let changes = active.into_iter().flat_map(|id| match &history.events[id] {
-            Event::Apply { changes } => changes.iter(),
-            _ => unreachable!(),
-        });
-        Ok(self.map.replayed(changes)?)
+        Ok(self.map.replayed(history.changes(active))?)
     }
 
     /// A damaged replacement must not prevent inspecting or undoing the edit.
@@ -1424,11 +1427,9 @@ impl Project {
             .context("This edit could not be encoded for the journal")?;
         let applying = matches!(&event, Event::Apply { .. });
         if let Event::Apply { changes } = &event {
-            project.replay(&history)?;
-            let candidate = project.map.changed(changes)?;
+            let active = history.active()?.0;
+            let candidate = project.map.replay_with(history.changes(active), changes)?;
             project.check_assets(&candidate)?;
-            // Continuations bind once, on the original map. Applying the new
-            // changes last therefore equals one replay of the whole journal.
             project.install_blocks(candidate);
         }
         // Replay both states from the original map. A digest on another block
@@ -1455,7 +1456,7 @@ impl Project {
         );
         let next = version(&project.version.source_blake3, &history, &bytes)?;
         if applying {
-            // The candidate is already installed; replay above saw the old journal.
+            // The installed projection includes the new revision.
             project.history_targets = HistoryTargets {
                 undo: history.target(active.last(), &project.map),
                 redo: history.target(redo.last(), &project.map),

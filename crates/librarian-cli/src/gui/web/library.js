@@ -472,7 +472,7 @@ async function refreshList(fresh=false) {
       data=await api("parse_history");
       if (k!==ui.listKey)return;
       ui.parse=data.active;
-      items=data.items.map(entry=>row("parse:"+entry.key,div("copy",h("b",null,filename(entry.destination)||"PDF layout"),span("sub",count(entry.pages,"page")+" · "+count(entry.files,"file"))),()=>showParse(entry.key)));
+      items=data.items.map(entry=>row("parse:"+entry.key,div("copy",h("b",null,filename(entry.destination)||"PDF layout"),span("sub",(entry.temporary?"Temporary · ":"")+count(entry.pages,"page")+" · "+count(entry.files,"file"))),()=>showParse(entry.key)));
       caption="Layout history";
     } else {
       const queue=view==="queue";

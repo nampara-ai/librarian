@@ -401,6 +401,7 @@ async function watchParse() {
     await refreshList(false);
     if(ui.view!=="parse")return;
     if(t.error)toast(t.error,true);
+    else if(t.history_warning)toast("Parsing finished. Open the temporary result to retry saving history.",true);
     else toast(t.result && ui.selected?"Parsing finished. The new result is first in Layout history.":t.message);
     if(t.result && !ui.selected && !dialog.open && window.getSelection()?.isCollapsed) {
       pick("parse:"+t.result);
@@ -421,6 +422,22 @@ async function showParse(key) {
     const s=data.summary;
     measure.append(span("kicker",count(s.files,"file")+"   /   "+count(s.pages,"page")),h("h1",null,"Reading order"),
       small((s.degraded?s.degraded+" degraded · ":"")+s.failures+" failed · "+s.skipped+" skipped · "+Number(s.seconds).toFixed(2)+" s"));
+    if (s.history_warning) {
+      const notice=div("problem",h("b",null,"Temporary result"),small(s.history_warning),
+        small("Keep the output folder. This entry stays here until you close the workspace or another history save fails."));
+      const retry=btn("Retry saving history",async()=>{
+        if(token!==ui.openKey || retry.disabled)return;
+        retry.disabled=true;
+        try {
+          await api("parse_save_history",{key},()=>token===ui.openKey);
+          if(token!==ui.openKey)return;
+          notice.replaceChildren(small("Saved to Layout history."));
+          await refreshList(false);
+        } finally {retry.disabled=false;}
+      },"soft");
+      notice.append(retry);
+      measure.append(notice);
+    }
     for(const [path,why] of data.failures)measure.append(div("problem",pathText(path),why));
     if(!data.files.length)return;
     const select=options(data.files.map((v,index)=>[String(index),filename(v.source)+(v.degradation?' · needs another pass':'')]),"0");

@@ -1,5 +1,5 @@
 //! The same optimistic, all-or-nothing edit contract for CLI and GUI clients.
-use super::{Block, Layer, SourceMap, piece, renumber};
+use super::{Block, Footprint, Layer, SourceMap, piece, renumber};
 use crate::layout::{Rect, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -585,12 +585,28 @@ impl SourceMap {
     /// The caller verifies the revision token under the project write lock.
     /// Discard the private candidate in full on the first invalid operation.
     pub fn changed(&self, changes: &[Change]) -> Result<Vec<Block>> {
+        self.replay_with(std::iter::empty(), changes)
+    }
+
+    /// Apply one proposed revision after the active journal. Always start
+    /// from the source. Projecting captions or continuations halfway through
+    /// can leave the saved view different from reopening that same revision.
+    pub fn replay_with<'a>(
+        &self,
+        committed: impl IntoIterator<Item = &'a Change>,
+        changes: &'a [Change],
+    ) -> Result<Vec<Block>> {
         if changes.is_empty() || changes.len() > 16_384 {
             return Err(EditError(
                 "Choose between 1 and 16,384 changes per revision".into(),
             ));
         }
-        self.apply_changes(changes, true)
+        self.apply_changes(
+            committed
+                .into_iter()
+                .map(|c| (c, false))
+                .chain(changes.iter().map(|c| (c, true))),
+        )
     }
 
     /// Replay already committed revisions on the original map in one pass.
@@ -598,13 +614,12 @@ impl SourceMap {
         &self,
         changes: impl IntoIterator<Item = &'a Change>,
     ) -> Result<Vec<Block>> {
-        self.apply_changes(changes, false)
+        self.apply_changes(changes.into_iter().map(|c| (c, false)))
     }
 
     fn apply_changes<'a>(
         &self,
-        changes: impl IntoIterator<Item = &'a Change>,
-        new_edits: bool,
+        changes: impl IntoIterator<Item = (&'a Change, bool)>,
     ) -> Result<Vec<Block>> {
         let mut blocks = self.blocks.clone();
         // Bind before the first mutation. A projected map may already carry a
@@ -624,7 +639,7 @@ impl SourceMap {
             }
         }
         let mut pos = positions(&blocks);
-        for c in changes {
+        for (c, new_edits) in changes {
             let id = c.id();
             let fail = |msg: &str| EditError(format!("Block {id} · {msg}"));
             if c.asset().is_some_and(|s| !digest(s)) {
@@ -647,6 +662,7 @@ impl SourceMap {
                 };
                 e.image_asset = c.asset().map(str::to_owned);
                 let mut block = Block::new(e, Layer::Content);
+                block.footprint = Footprint::Inserted;
                 block.edited = block.element.role == Role::Picture;
                 if block.element.image_asset.is_some() {
                     block.crop = None;
@@ -701,6 +717,19 @@ impl SourceMap {
                     r.text = suffix.to_owned();
                     l.words.truncate(cut);
                     r.words.drain(..cut);
+                    // The two destinations have already been projected through any Place edits.
+                    // A subsequent role change must still see the source words of each half.
+                    let bounds = |ids: &[u32]| {
+                        ids.iter()
+                            .map(|&i| page.words[i as usize].bbox)
+                            .reduce(|a, b| a.union(&b))
+                    };
+                    if let Some(rect) = bounds(&l.words) {
+                        left.footprint = Footprint::Fixed(rect);
+                    }
+                    if let Some(rect) = bounds(&r.words) {
+                        right.footprint = Footprint::Fixed(rect);
+                    }
                     l.bbox = a;
                     r.bbox = b;
                     // The old outgoing edge belongs to the suffix, not the new break.
@@ -754,6 +783,12 @@ impl SourceMap {
                     }
                     let (head, tail) = blocks.split_at_mut(j);
                     let (left, right) = (&mut head[idx], &mut tail[0]);
+                    left.footprint = left
+                        .source_bbox()
+                        .into_iter()
+                        .chain(right.source_bbox())
+                        .reduce(|a, b| a.union(&b))
+                        .map_or(Footprint::Inserted, Footprint::Fixed);
                     let (l, r) = (&mut left.element, &mut right.element);
                     if l.origin != r.origin || l.evidence != r.evidence || l.bold != r.bold {
                         return Err(fail("Incompatible paragraph provenance or emphasis"));
@@ -840,8 +875,8 @@ impl SourceMap {
                 }
                 Change::Place { bbox, .. } => {
                     box_in(self, e.page, *bbox)?;
-                    if e.role == Role::Table {
-                        block.table_source_bbox.get_or_insert(e.bbox);
+                    if matches!(block.footprint, Footprint::InPlace) {
+                        block.footprint = Footprint::Fixed(e.bbox);
                     }
                     e.bbox = *bbox;
                 }

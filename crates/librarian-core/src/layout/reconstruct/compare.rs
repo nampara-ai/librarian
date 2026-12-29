@@ -49,6 +49,8 @@ impl Candidates {
             || p.unopened
             || p.blank_text_preview
             || p.omitted_printable_widgets.unwrap_or_default() > 0
+            || p.omitted_clipped_runs.is_some()
+            || p.clip_reading.is_some()
             || p.overlays
                 .as_ref()
                 .is_some_and(|o| !o.complete || !o.items.is_empty())

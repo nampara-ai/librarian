@@ -53,6 +53,7 @@ struct Workspace {
     approved: HashMap<i64, librarian_native::pipeline::selected::Reference>,
     destinations: HashMap<i64, PathBuf>,
     parses: Arc<Mutex<HashSet<String>>>,
+    unsaved: Arc<Mutex<Option<Arc<parsing::Unsaved>>>>,
     layout: parsing::Layouts,
 }
 
@@ -297,6 +298,7 @@ impl Workspace {
             approved: HashMap::new(),
             destinations: HashMap::new(),
             parses: Arc::default(),
+            unsaved: Arc::default(),
             layout: parsing::Layouts::default(),
             location,
             library,
@@ -548,7 +550,7 @@ impl Desk {
             "jobs" | "catalog" | "job" | "review_source" | "pause" | "cancel" | "changes"
             | "budget" | "raise" => jobs::request(w, action, params),
             "parse" | "parse_status" | "parse_stop" | "parse_history" | "parse_result"
-            | "parse_text" | "parse_page" => {
+            | "parse_save_history" | "parse_text" | "parse_page" => {
                 parsing::request(w, &mut self.plan, &mut self.parsing, action, params)
             }
             "search" | "reader" | "reader_link" | "print" | "passage" | "image" | "original"
