@@ -2063,21 +2063,32 @@ impl MarginRow {
         count: usize,
         neighbour: impl Fn(usize) -> Option<&'a Self>,
     ) -> bool {
-        // A separate page export has no neighbouring evidence. Accept a
-        // decimal folio or a small running head with an outer page number.
-        // The same field-label protection applies even on a single sheet.
+        // One sheet cannot show that a label repeats or its number advances.
+        // A year, postal code or parenthesized count is not a page counter.
         if count == 1 {
             return self.number.as_ref().is_some_and(|n| {
-                !n.roman
-                    && ((n.bare
-                        && (self.full.chars().all(|c| c.is_ascii_digit())
-                            || self.full.to_ascii_lowercase().starts_with("page ")))
-                        || (!n.bare
-                            && self.y < 0.1
-                            && self.height <= 0.02
-                            && !n.label.contains(char::is_numeric)
-                            && n.label.split_whitespace().count() <= 14
-                            && n.label.chars().filter(|c| c.is_alphabetic()).count() >= 4))
+                if n.roman {
+                    return false;
+                }
+                if n.bare {
+                    return self.full.chars().all(|c| c.is_ascii_digit())
+                        || self.full.to_ascii_lowercase().starts_with("page ");
+                }
+                if self.y >= 0.1 || self.height > 0.02 || n.label.contains(char::is_numeric) {
+                    return false;
+                }
+                let mut end = self.full.split_whitespace().rev();
+                let Some(last) = end.next() else { return false };
+                let Some(marker) = end.next() else {
+                    return false;
+                };
+                last.bytes().all(|c| c.is_ascii_digit())
+                    && matches!(
+                        marker.to_ascii_lowercase().as_str(),
+                        "page" | "pg" | "pg." | "|"
+                    )
+                    && n.label.split_whitespace().count() <= 14
+                    && n.label.chars().filter(|c| c.is_alphabetic()).count() >= 4
             });
         }
         let mut aligned_folios = 0;
