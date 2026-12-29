@@ -2431,6 +2431,7 @@ fn mine_with(
                 continue;
             }
             let raw = character.unicode_value();
+            let mut second = None;
             let mut c = if let Some(c) = char::from_u32(raw) {
                 c
             } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
@@ -2438,6 +2439,10 @@ fn mine_with(
                 if supplementary::again(&chars, &character) {
                     continue;
                 }
+                c
+            } else if let Some((c, bounds)) = supplementary::two_boxes(&chars, &character, raw) {
+                consumed_until = character.index() + 2;
+                second = Some(to_rect(bounds));
                 c
             } else {
                 '\0'
@@ -2587,6 +2592,7 @@ fn mine_with(
             }
             let height = bbox.h;
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
+            let bbox = second.map_or(bbox, |second| bbox.union(&second));
             let hidden = unpainted(&character);
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
