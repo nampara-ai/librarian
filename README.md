@@ -505,7 +505,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Section weight.** Heading rank accounts for bold, italic or underlined type across the title after a plain section marker. The marker and the original emphasis ranges stay in the block. A short unnumbered heading in capitals that ends with a colon keeps its capital-letter rank when the next two headings on that page use the same numbering style.
 
-**Facing table borders.** The parser checks whether two grids share a divider or simply repeat the same row heights. Matching drawn ends above and below a gap keep inferred dividers inside their own grid, including when the side borders stop just short of a heading. A printed line across the gap takes precedence. Upgrading refreshes saved folder results.
+**Facing table borders.** The parser checks whether two grids share a divider or simply repeat the same row heights. Drawn ends that face each other across a gap at the height of a divider keep it inside its own grid. A printed line across the gap takes precedence. Upgrading refreshes saved folder results.
 
 **Tiled table borders.** Some grids mix thin lines with heavier dividers built from narrow filled rectangles. The reader follows the heavier dividers when small painted junctions meet their ends along both axes. It checks for thinner corners where rows meet a section title. The original line and fill objects remain separate in the page map. Earlier folder results are refreshed.
 

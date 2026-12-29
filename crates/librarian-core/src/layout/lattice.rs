@@ -205,55 +205,28 @@ fn implied(breaks: &[(f32, f32)], own: &[Stroke], across: &[Stroke]) -> Vec<(f32
         let mut gaps: Vec<f32> = supporters.windows(2).map(|w| w[1].at - w[0].at).collect();
         let limit = (2.5 * median(&mut gaps)).max(40.0);
         let joined = |a: &Stroke, b: &Stroke| {
-            let start = a.from.max(b.from);
-            let stop = a.to.min(b.to);
+            let crossed = across.iter().any(|c| {
+                c.from <= a.at + SNAP
+                    && c.to >= b.at - SNAP
+                    && c.at >= a.from.max(b.from) - SNAP
+                    && c.at <= a.to.min(b.to) + SNAP
+            });
             let together = (a.from - b.from).abs() <= 2.0 * SNAP
                 && (a.to - b.to).abs() <= 2.0 * SNAP
                 && b.at - a.at <= limit;
-            // A printed crossing takes precedence. Otherwise two equally
-            // spaced schedules can appear to be a single grid with a blank
-            // column. Match independent ends on the same physical track.
-            // Allow the same small break at the header as between the
-            // side strokes. This extra tolerance cannot create a crossing.
-            let mut prior_pair = false;
-            let mut gap = false;
-            let (mut ends, mut begins) = (false, false);
-            let first = across.partition_point(|c| c.at < start - 2.0 * SNAP);
-            for bars in across[first..].chunk_by(|s, t| s.at == t.at) {
-                let at = bars[0].at;
-                if at > stop + 2.0 * SNAP {
-                    break;
-                }
-                if at >= start - SNAP
-                    && at <= stop + SNAP
-                    && bars
-                        .iter()
-                        .any(|c| c.from <= a.at + SNAP && c.to >= b.at - SNAP)
-                {
-                    return true;
-                }
-                if !together || gap {
-                    continue;
-                }
-                let left = bars
-                    .iter()
-                    .any(|v| (v.to - a.at).abs() <= SNAP && v.from < a.at - SNAP);
-                let right = bars
-                    .iter()
-                    .any(|v| (v.from - b.at).abs() <= SNAP && v.to > b.at + SNAP);
-                if (at - position).abs() <= SNAP {
-                    ends |= left;
-                    begins |= right;
-                    gap = ends && begins;
-                } else if left && right && b.at - a.at > 2.0 * SNAP {
-                    if at < position {
-                        prior_pair = true
-                    } else {
-                        gap = prior_pair
-                    }
-                }
+            if crossed || !together {
+                return crossed;
             }
-            together && !gap
+            let at_edge = |v: &&Stroke| (v.at - position).abs() <= SNAP;
+            let ends = across
+                .iter()
+                .filter(at_edge)
+                .any(|v| (v.to - a.at).abs() <= SNAP && v.from < a.at - SNAP);
+            let begins = across
+                .iter()
+                .filter(at_edge)
+                .any(|v| (v.from - b.at).abs() <= SNAP && v.to > b.at + SNAP);
+            !(ends && begins)
         };
         let mut run_start = 0;
         for index in 1..=supporters.len() {
