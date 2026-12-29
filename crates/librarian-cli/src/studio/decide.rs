@@ -463,6 +463,17 @@ struct Selection {
 }
 
 impl Selection {
+    fn choice(&self, sheet: &ReviewSheet, i: usize) -> (&'static str, &'static str) {
+        match sheet.marks[i] {
+            Some(Mark::Keep) => ("Verified current", "Clear mark before selecting."),
+            Some(Mark::Later) => ("Deferred", "Clear mark before selecting."),
+            None if self.indices.contains(&i) => {
+                ("[x] Use alternative", "Deselect before marking.")
+            }
+            None => ("[ ] Pending", "Space selects the alternative."),
+        }
+    }
+
     fn flip(&mut self, i: usize) {
         if !self.indices.insert(i) {
             self.indices.remove(&i);
@@ -489,6 +500,99 @@ impl Selection {
         self.history.retain(|action| !action.is_empty());
         Ok(())
     }
+}
+
+// Compare the original strings. Only the menu labels are shortened or cleaned.
+fn change(sheet: &ReviewSheet, i: usize) -> (&str, &str) {
+    let q = &sheet.questions[i];
+    (&q.current, &q.alternative)
+}
+
+fn choose_repeat(
+    terminal: &mut DefaultTerminal,
+    sheet: &ReviewSheet,
+    view: &View,
+    selected: &Selection,
+    focus: Option<usize>,
+) -> Result<Option<usize>> {
+    let mut by_change = BTreeMap::<_, Vec<usize>>::new();
+    for &i in &view.indices {
+        by_change.entry(change(sheet, i)).or_default().push(i);
+    }
+    let mut groups: Vec<_> = by_change.into_values().filter(|g| g.len() > 1).collect();
+    groups.sort_unstable_by_key(|g| g[0]);
+    let title = format!("Proof sheet · {} · Repeated changes", view.filter.name());
+    if groups.is_empty() {
+        ui::notice(terminal, &title, "No change occurs twice in this filter.")?;
+        return Ok(None);
+    }
+
+    let clean = |mut label: String| {
+        label.retain(|c| {
+            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        });
+        label
+    };
+    let labels: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            let (current, alternative) = change(sheet, group[0]);
+            let pending = group
+                .iter()
+                .filter(|&&i| Filter::Pending.matches(sheet, i, selected.indices.contains(&i)))
+                .count();
+            clean(format!(
+                "{}×  “{current}” → “{alternative}”  · {pending} pending",
+                group.len()
+            ))
+        })
+        .collect();
+    let summary = format!(
+        "{} repeated changes · {} occurrences. Choose a change to see its locations.",
+        groups.len(),
+        groups.iter().map(Vec::len).sum::<usize>()
+    );
+    let mut group = groups
+        .iter()
+        .position(|g| focus.is_some_and(|i| g.contains(&i)))
+        .unwrap_or(0);
+    while let Some(n) = ui::choose(terminal, &title, &summary, &labels, group)? {
+        group = n;
+        let indices = &groups[n];
+        let rows: Vec<_> = indices
+            .iter()
+            .map(|&i| {
+                let q = &sheet.questions[i];
+                let flank = 18;
+                let start = q
+                    .left
+                    .char_indices()
+                    .rev()
+                    .nth(flank - 1)
+                    .map_or(0, |(p, _)| p);
+                clean(format!(
+                    "#{}  p.{}  {}  · {}⟦{}⟧{:.flank$}",
+                    i + 1,
+                    q.page,
+                    selected.choice(sheet, i).0,
+                    &q.left[start..],
+                    q.current,
+                    q.right,
+                ))
+            })
+            .collect();
+        let initial = focus
+            .and_then(|i| indices.binary_search(&i).ok())
+            .unwrap_or(0);
+        let prompt = format!(
+            "{}\nEnter opens one question for review. Use p there to save the original page.",
+            labels[n]
+        );
+        if let Some(row) = ui::choose(terminal, &title, &prompt, &rows, initial)? {
+            return Ok(Some(indices[row]));
+        }
+    }
+    Ok(None)
 }
 
 fn discard(terminal: &mut DefaultTerminal, count: usize) -> Result<bool> {
@@ -601,16 +705,17 @@ fn select(
                 .collect::<Vec<_>>()
                 .join("   ");
             if let Some(anchor) = pair_anchor {
-                let source = &sheet.questions[anchor];
+                let source = change(sheet, anchor);
                 let focus = paired.indices.get(paired.cursor).copied().unwrap_or(anchor);
                 paired.filter = views[filter].filter;
                 paired.indices.clear();
-                paired
-                    .indices
-                    .extend(views[filter].indices.iter().copied().filter(|&i| {
-                        let q = &sheet.questions[i];
-                        q.current == source.current && q.alternative == source.alternative
-                    }));
+                paired.indices.extend(
+                    views[filter]
+                        .indices
+                        .iter()
+                        .copied()
+                        .filter(|&i| change(sheet, i) == source),
+                );
                 paired.focus(focus);
             }
             dirty = false;
@@ -673,6 +778,7 @@ fn select(
                 }
             }
             keys.push(("f", "Filter"));
+            keys.push(("r", "Repeats"));
             if pair_anchor.is_none()
                 && let Some(held) = held_view
             {
@@ -800,14 +906,7 @@ fn select(
                 }
                 (Line::styled(label, theme::warning()), "")
             } else {
-                let (choice, hint) = match sheet.marks[i] {
-                    Some(Mark::Keep) => ("Verified current", "Clear mark before selecting."),
-                    Some(Mark::Later) => ("Deferred", "Clear mark before selecting."),
-                    None if selected.indices.contains(&i) => {
-                        ("[x] Use alternative", "Deselect before marking.")
-                    }
-                    None => ("[ ] Pending", "Space selects the alternative."),
-                };
+                let (choice, hint) = selected.choice(sheet, i);
                 let pair_hint = match pair_anchor {
                     Some(anchor) => format!("Pair #{} · m clear pair", anchor + 1),
                     None => "m same change".to_owned(),
@@ -925,15 +1024,27 @@ fn select(
             }
             KeyCode::Char('u') if can_switch => unresolved = !unresolved,
             _ if unresolved || total == 0 => continue,
-            KeyCode::Char('m') if key.modifiers.is_empty() => {
-                if let Some(anchor) = pair_anchor.take() {
+            KeyCode::Char(ch @ ('m' | 'r')) if key.modifiers.is_empty() => {
+                if ch == 'm'
+                    && let Some(anchor) = pair_anchor.take()
+                {
                     views[filter].focus(index.unwrap_or(anchor));
-                } else if let Some(i) = index {
+                } else {
+                    let target = if ch == 'r' {
+                        choose_repeat(
+                            terminal,
+                            sheet,
+                            &views[filter],
+                            selected,
+                            index.or(pair_anchor),
+                        )?
+                    } else {
+                        index
+                    };
+                    let Some(i) = target else { continue };
                     pair_anchor = Some(i);
                     paired.indices.clear();
                     dirty = true;
-                } else {
-                    continue;
                 }
             }
             KeyCode::Char('f') => {

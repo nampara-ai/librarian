@@ -68,6 +68,9 @@ fn rewrite(word: &mut Word) {
         text.push(operator(c).unwrap_or(c));
     }
     moved.push(text.len() as u32);
+    for d in &mut word.tabular_digits {
+        d.byte = moved[d.byte as usize];
+    }
     for run in &mut word.scripts {
         run.start = moved[run.start as usize];
         run.end = moved[run.end as usize];

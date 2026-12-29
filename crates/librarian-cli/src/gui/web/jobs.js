@@ -420,8 +420,9 @@ async function showParse(key) {
     main.replaceChildren(sectionBar("PDF layout",btn("New parse",()=>importDialog("parse"),"soft","add")),page);
     const s=data.summary;
     measure.append(span("kicker",count(s.files,"file")+"   /   "+count(s.pages,"page")),h("h1",null,"Reading order"),
-      small(s.failures+" failed · "+s.skipped+" skipped · "+Number(s.seconds).toFixed(2)+" s"));
+      small(s.failures+" failed · "+(s.degraded?s.degraded+" degraded · ":"")+s.skipped+" skipped · "+Number(s.seconds).toFixed(2)+" s"));
     for(const [path,why] of data.failures)measure.append(div("problem",pathText(path),why));
+    for(const file of data.files)if(file.note)measure.append(div("problem",pathText(file.source),file.note));
     if(!data.files.length)return;
     const select=options(data.files.map((v,index)=>[String(index),filename(v.source)]),"0");
     select.setAttribute("aria-label","Parsed file");

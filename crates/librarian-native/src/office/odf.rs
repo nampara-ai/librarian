@@ -1011,16 +1011,20 @@ impl<'a> Reader<'a> {
         if self.furniture.is_some() {
             return Ok(());
         }
-        if node.value("decorative") == Some("true") || small(node) {
+        if node.value("decorative") == Some("true") {
             return Ok(());
         }
         if node.part("image").is_some() || node.part("object-ole").is_some() {
+            let label = described(node);
+            if small(node) && label.trim().is_empty() {
+                return Ok(());
+            }
             let part = node
                 .part("image")
                 .and_then(|n| n.value("href"))
                 .filter(|target| !target.contains(':'))
                 .map(|target| joined("", target));
-            self.out.picture(&described(node), part);
+            self.out.picture(&label, part);
         }
         Ok(())
     }

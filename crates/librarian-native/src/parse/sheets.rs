@@ -117,25 +117,33 @@ fn whole<R: ReadRaster + ?Sized>(
     reader: &mut R,
     font: u32,
 ) -> Result<bool> {
+    // The reader can update existing invisible text, suppress conflicts and
+    // add rules before we know whether it recovered enough new words.
+    // Publish those changes together with the replacement, or none of them.
+    let mut trial = page.clone();
     let sheet = Rect::new(0., 0., page.width, page.height);
     let (before, rules) = (page.words.len(), page.rules.len());
-    let (first, missed) = (page.next_line(), page.missed);
-    decoding::exclude(page, unreadable);
-    raster::read_region(page, sheet, Some(image), Some(reader), font, false, |_| {
-        Ok(None)
-    })?;
-    page.raster_regions.pop();
+    let first = page.next_line();
+    decoding::exclude(&mut trial, unreadable);
+    raster::read_region(
+        &mut trial,
+        sheet,
+        Some(image),
+        Some(reader),
+        font,
+        false,
+        |_| Ok(None),
+    )?;
+    trial.raster_regions.truncate(page.raster_regions.len());
     if rules > 0 {
-        page.rules.truncate(rules);
+        trial.rules.truncate(rules);
     }
-    if (page.words.len() - before) * 3 >= unreadable.len() {
-        ink::settle(&mut page.words, first);
-        ink::style(page, image, font);
-        rows::level(page, first, rules);
+    if (trial.words.len() - before) * 3 >= unreadable.len() {
+        ink::settle(&mut trial.words, first);
+        ink::style(&mut trial, image, font);
+        rows::level(&mut trial, first, rules);
+        *page = trial;
         return Ok(true);
     }
-    page.words.truncate(before);
-    page.missed = missed;
-    decoding::restore(page, unreadable);
     Ok(false)
 }

@@ -103,6 +103,8 @@ So every table figure of the development half in this log and in the reference o
 
 A judge that picks the better of the readings at hand is worth building for tables. The ceiling with one small open model is level with the best published engine.
 
+Built and measured on 28 December for our own two readings: see "A judge between the readings of a table". It does not ship.
+
 ## The merged engine, native text only, 2026-12-27
 
 Development half, before (69833fa) and after the merge (3f0d4b6).
@@ -171,9 +173,223 @@ Automatic reading, 230 pages of the development half, score 0.754. Lost on title
 
 Finding titles is nearly solved. Their levels are not.
 
+## Tables on web documents, rules only, 2026-12-28
+
+A change to a table rule is now accepted on three quick checks, none of which is a benchmark page: 872 tagged web files whose authors declared their tables, 364 pages that were right before ("kept"), and 228 annual report tables of companies left out of all training. The held-out half of the benchmark is read as a total at milestones.
+
+| Check | Start | End |
+| --- | --- | --- |
+| Web tables fully right | 50.5 % | 63.6 % |
+| The tenth of the web files that no one looked at | 49.4 % | 62.4 % |
+| ParseBench 1 tables, held out | 0.669 | 0.708 |
+| ParseBench 1 tables, development | 0.825 | 0.821 |
+
+The gain came with a small loss on the development half, which is the expected sign of rules that no longer fit it.
+
+By the way a table is drawn, at the end: full grid 77 % right (three quarters of all tables), column lines only 25, row lines only 34, some lines 17, no lines 17, half of the last found not at all. Most of the wrong ones with a full grid are habits of tagging, not of reading. Rules have reached their limit here; the learned reader takes over from this point.
+
+**What failed.** Joining tables again after a split. Reading stripes as rows in general. Columns implied by the header alone. Clearing the implied columns when stacked lines are found (20 tables worse). Each of them helped some page and cost more elsewhere.
+
+**A check that measured a convention.** The annual report check first gave 23.7 % for the rules and 57.0 % for the reader. The labels let a section title at the left edge span the table; the rules put it in the first column. When both count as right, the figures are 61.0 % and 70.6 %. The reader had learned the convention of its labels. Before a large gain is believed, look at what the baseline is punished for.
+
+**One word costs one page.** A page whose words were not all placed exactly once used to refuse the whole file. The page is now laid out again from its words alone, marked for review, and named in the summary.
+
+## The kind of a document, 2026-12-28
+
+FinePDFs (ODC-By 1.0) holds the text and the address of hundreds of millions of PDFs. The file name is a label that the author wrote without meaning to: `minutes-2014-03.pdf`, `preisliste.pdf`. A tower for the words of a document and a tower for the letters of a name are trained to meet, as CLIP does with pictures and captions. After that any name can be asked for, also one that nobody trained.
+
+Test: 974 documents of sites that were left out, 40 kinds in 13 languages, the truth taken from the file name, so that a perfect reader would not reach 100 %.
+
+| Model | Size | Time for a document | Right at the first try | Among the first three |
+| --- | --- | --- | --- | --- |
+| Ours, 169,000 documents, name only | 3 MB | under 1 ms | 0.360 | 0.543 |
+| multilingual-e5-small, best of four ways to ask | 118 MB | 262 ms | 0.305 | 0.474 |
+| potion-base-8M, best of four ways to ask | 30 MB | 6 ms | 0.137 | 0.270 |
+| A linear model trained on these 40 kinds | 1.3 MB | under 1 ms | 0.616 | 0.799 |
+
+* The score of a name must be compared with its usual score on other documents. Without this, a few names take everything (0.261 instead of 0.360).
+* Thirty examples of each kind bring the ready-made model to 0.354, no more than the bare name brings ours.
+* The time of the ready-made models was taken on a busy machine and is an upper bound.
+
+**Where does one document of a bundle end?** Bundles made from pages of web files: 1,500 of unseen sites. A few features of two neighbouring pages in a small tree model find 62 % of the borders, 72 % of its borders are right, and 14 % of the bundles come out entirely right. A plain rule (page number 1, or new head and foot lines) reaches 0.45 against 0.67 (F1). Not good enough for a product yet.
+
 ## A claim that cannot be checked
 
 `docs/PARSING_FOUNDATION.md` says that companies of the benchmark collections were left out of the training of a model. The list used for it is not in the repository, so the claim cannot be confirmed. Treat it as unproven until the list is stored.
+
+## Which reading to trust without the answers, 2026-12-28
+
+Two programs read the records of one page and disagree. No answer key exists. Can the readings alone show which one is better, more often than always taking the reader that is better on average?
+
+**Hypothesis**, written before any sign was computed. A right reading gives every amount an address of its own: section, row label and heading path. Lost sections and headings make addresses collide, and lost amounts lower the count. So the reading with more amounts whose address occurs once is the better one. Ties go to the reading with more amounts that are the sum of those above them, then to the one with more amounts read, then to the reader that is better on average.
+
+**Method.** Annotated pages of annual reports (FinTabNet.c). Development: 339 pages of 180 companies. Test: 322 pages of 182 other companies, 11,193 amounts. The better reading has more amounts with the right value, label, heading and section. The readers are those of main and of `codex/ledger-records-20261227` (3ab3688), and main's reader with the additions of 8f96e8f.
+
+| Pair, test pages | Pages that differ | Always the better reader | The sign | Pages gained, lost | Chance |
+| --- | --- | --- | --- | --- | --- |
+| Main's reader on our layout, ledger line on its own | 72 | 50 | 69 | 20, 1 | 0.00002 |
+| Both readers on our layout | 66 | 47 | 64 | 18, 1 | 0.00008 |
+| Ledger line on its own layout, main's reader with the additions on ours | 52 | 43 | 46 | 5, 2 | 0.45 |
+
+In the first pair the sign raises the amounts that are fully right from 6,257 to 6,419, by 1.5 points (95 % interval over companies 0.6 to 2.4). The best possible choice of pages gives 6,443. In the third pair the gain is 0.8 points (0.0 to 1.9) and could be chance. The test pages were scored twice: the first scorer compared leader dots as words of the label. The signs did not change in between.
+
+**What it cannot see.** One known error was put into a reading of each development page.
+
+| Error | Pages | Addresses prefer the undamaged, the damaged reading | Sums prefer the undamaged, the damaged reading |
+| --- | --- | --- | --- |
+| One digit wrong | 250 | 0 %, 0 % | 46 %, 0 % |
+| Sign lost or added | 254 | 0 %, 0 % | 39 %, 1 % |
+| Two amounts of a row swapped | 242 | 0 %, 0 % | 50 %, 0 % |
+| Amount in the next column | 124 | 5 %, 10 % | 50 %, 0 % |
+| Amounts of a row missing | 254 | 92 %, 3 % | 50 %, 0 % |
+| Two headings swapped | 242 | 0 %, 1 % | 0 %, 0 % |
+| A row of years taken for amounts | 254 | 0 %, 100 % | 0 %, 0 % |
+
+* The sign rewards completeness. Counting the amounts read does as well (70, 65 and 46 pages). It works here because these readers fail by leaving things out.
+* It says which reading is better and not that the better one is right.
+* Leaving out amounts printed as a year removes the last fault of the table and costs two pages of the first pair and one of the second.
+* Fewer review codes is no sign: over the four pairs tried it was right on 59 to 85 % of the pages where it spoke and lost more pages than it gained. This was measured with the first scorer.
+
+**What it costs.** A second reader for each page, for one point, which mostly goes once the better reader has improved.
+
+**What follows.**
+
+* No second reader. The program keeps one reading of the records.
+* Sums are a warning on amounts and never change one. The `checks` of the report already do this for blocks that end in a total.
+* The counts of addresses and of amounts read compare two builds on reports that nobody annotated: `tools/bench/record_choice.py compare`. The `damage` and `score` commands repeat the two tables on other files. False tables full of numbers raise both counts, so this does not replace a benchmark with prose pages. Tables whose amounts the records leave out count as nothing.
+
+The branch `codex/ledger-records-20261227` has a finer approach to the same question (6894428, `review/records/arbitration`). It decides region by region with evidence from the page. We have not checked it.
+
+## The heading tree of two colleagues, 2026-12-28
+
+Linnaeus and Bob Ross built a heading tree with parents, extents and cross-references, a fuller reading of PDF bookmarks, described status icons from HTML, TIFF pages with unequal resolution and tiled LZW images (d687209, d965002, 1a03b67, 85b3fcc, 595eb11). Their commits are merged under their names. We checked them on files of our own.
+
+**Files with bookmarks.** 62 tagged web files hold 768 headings that their authors marked. Both programs find 75.0 % of them. On the files with bookmarks the right parent rises from 77.1 % of the headings found to 85.5 %. Six files gain and none loses. This part is taken as it is.
+
+**Files without bookmarks.** Their pass also weighs type, counters and indentation where the author set no bookmarks. We removed the bookmarks of 54 other web files and used them as the answers.
+
+| Levels from | Right parent | Mean of the files | Right path from the top |
+| --- | --- | --- | --- |
+| The style of the heading, as before | 69.2 % | 73.2 % | 62.9 % |
+| The ordered-tree pass | 69.9 % | 70.8 % | 65.7 % |
+
+The pass is better on 8 files and worse on 11. Its evidence from decimal numbers was right 27 times and wrong never, but all 27 headings stand in one data sheet. Its evidence from type was right 13 times and wrong 40 times. We left it out where fewer than three headings match a bookmark. There the levels come from the style, and the tree, the extents and the references follow these levels.
+
+**Icons in HTML.** On 577 office and HTML files, 40 changed. Descriptions of icons are now read. Some of them are noise, such as "line" or "next page". Two faults were repaired: a description was joined to the next word ("flagNew Zealand"), and a picture between two list items ended the list.
+
+## Names as people type them, 2026-12-28
+
+The sorter was good at the names we gave it and nearly blind to the names people type. With "invoices" for "invoice" it was right in 39 % of the cases instead of 87 % (six kinds to choose from). It had learned from file names, and there the word for a kind stands in the singular.
+
+A colleague without sight of our lists wrote six names for each of 41 kinds. We looked at the first three and only at totals of the last three. The model was not trained again. A name is now brought to the usual kinds: many become one, a list of 815 other names is searched, and the table of word meanings that the schema work uses (16 numbers for each word) covers the rest.
+
+| Names, 978 web documents, right of six kinds | Before | After |
+| --- | --- | --- |
+| The usual ones | 87 % | 89 % |
+| In the plural | 39 % | 88 % |
+| Other words, looked at | 32 % | 86 % |
+| Other words, not looked at | 38 % | 81 % |
+
+* A table with 64 numbers for each word is hardly better than the one with 16 that the program already holds.
+* A meaning that is only somewhat close must not count. With a low limit more names are understood, but unlisted names such as the title of a project are pulled to a wrong kind. The limit is now high, and the list does most of the work.
+* Two names that stand for one usual kind ("Schedule A" and "Schedule C") are now told apart by the printed text alone.
+* On single pages from the middle of a document the sorter is weak: 0.60 macro F1 on six kinds, where a commercial classifier has 0.88. It learned from the beginnings of documents.
+
+The sorter itself is not in the public branch. Its models learned from texts of web files, and whether they may be given away is an open question for the owner.
+
+## Memory of the reader of scans, 2026-12-28
+
+A scan of 50 pages came back with 50 empty pages. The reading process had grown past its limit and was stopped, was started again in the same way, was stopped again, and then the file was read without OCR. Three faults, each harmless alone.
+
+* The inference library keeps the largest block it ever needed for each model. Pages of different sizes let it grow with every page. It now gives the memory back after each run. Other settings of the library and of the memory allocator changed nothing.
+* The second attempt after a stop now runs with one page at a time. The same 50 pages need 0.95 GB then, and their Markdown is identical.
+* The third attempt leaves out OCR, models and pictures. The report now says so and names the pages that were not read. A reader who sees empty pages cannot know why.
+
+## Two rules for records that were not built, 2026-12-28
+
+The records of annual reports were compared with the annotations of FinTabNet.c, on the development companies only.
+
+**Sections after a total.** Of 1,584 amounts with a wrong section, 769 stand below a total at which the program ends the section. The annotation continues the section there: 606 of the amounts follow the total, and 163 are totals themselves. In print, the row after a total often belongs to the whole table. Nothing on the page decides it, so the program keeps its reading. A rule fitted to the annotation would raise the score and tell the reader nothing.
+
+**Bare years as sections.** A row that holds only "2017" can head the rows below it. In the annual reports 262 amounts in 5 tables would gain from such a rule. Among 5,183 tables from web pages one such row exists, and it does head the rows below. Among 317 tables of our kept set four exist, and none of them does. The rule was left out.
+
+## Words read inside a picture, 2026-12-28
+
+A diagram whose words were read by OCR stood as loose lines in the running text, with its picture at the top of the page. On pages without the layout model such an image is now a picture that holds its words, unless it carries a table, dense text or type that the file prints over it (304a493).
+
+| Odd half of opendataloader-bench, 100 pages | Before | After |
+| --- | --- | --- |
+| Headings | 0.8866 | 0.8925 |
+| Reading order | 0.9279 | 0.9291 |
+| Tables | 0.9715 | 0.9715 |
+
+Five pages change and none loses. The benchmark did not show the fault of the first version: it also took printed type into the picture, on 13 of 95 web pages with images. That was seen only by reading pages outside the benchmark. With the check that removed it, 44 of the 95 pages change. Of ten that were read, nine are better and one is mixed.
+
+**Failed: three quarters read.** The check leaves an image alone if any word on it is printed type. Images that hold both kinds fall into two groups by the share of their ink that was read, so a limit of three quarters looked better. It moved no benchmark figure and changed four of the 95 web pages, two for the better and two for the worse: a report lost its title into the picture, and a page number became picture text. It was dropped.
+
+## Threads that wait, 2026-12-28
+
+ONNX Runtime keeps the threads of a model busy while they wait for work. Since bb2309a they sleep. Five scans and five native pages, OCR and all models, one worker, both programs by turns, order reversed in the second round, load 16 to 22 on four cores:
+
+| Per page | Round | Before | After |
+| --- | --- | --- | --- |
+| Processor time | 1 | 7.65 s | 5.28 s |
+| Processor time | 2 | 8.08 s | 5.10 s |
+| Wall time | 1 | 24.5 s | 31.0 s |
+| Wall time | 2 | 34.4 s | 18.5 s |
+
+A third less processor time, and the results are the same byte for byte. Wall time shows no clear difference, and an idle machine was not measured. The 8-bit layout model alone took 2.65 s of processor time per page before and 0.88 s after.
+
+## The page layout model: its cost and its two files, 2026-12-28
+
+Section 7.18 of `docs/PARSING_FOUNDATION.md` has the figures. In short:
+
+* **PP-DocLayoutV4 is slower than Heron**, by about 30 % of the structure stage. The cheap levers are used up. Threads sleep now. The input is fixed at 800 by 800 pixels in both published files. Treating denormal numbers as zero changes nothing, 0.90 s of processor time either way. An output that the parser never reads costs about 2 %. No single operator stands out. A profile by the clock seemed to show slow ones, but on a busy machine that only shows where the process waited.
+* **The 8-bit file loses a little.** On 428 pages of DocLayNet with regions marked by people: 0.0045 less F1 per page, standard error 0.0028. On the development half: 0.0051 less on `layout`, standard error 0.0029, and 0.0029 less on `layout2`, standard error 0.0025. All three point the same way, so a small loss is likely. It is not a shift that a limit could correct: the scores differ by chance around zero, and text turns into headings as often as headings into text. The file was kept by a rule set before the count was complete: go back if the loss reaches twice its standard error.
+* **The number of workers stays.** Ten scans with OCR and all models, five rounds: two workers were 0.7 to 1.5 times as fast as one, four workers 0.9 to 1.8 times. Four gained only while the machine was calmer. Peak memory 1.4, 2.2 and 3.2 GB.
+
+## A judge between the readings of a table, 2026-12-28
+
+**Negative result: it does not ship.** A judge of 60 KB measures 87 things about each reading of a table (how the grid lies on the words, whether columns are of one kind, whether sums come out, how far the readings agree) and picks one. It was fitted on tagged web files, FinTabNet and made pages, on readings of several versions of the table network, and asked about a version it had not seen (q7-a). The first reading, that of the rules, stands unless another is better with a chance of 0.7. It beats the rules. It does not beat the two margins of the table reader, which let the network change a table only where the network finds its own reading much more likely than that of the rules.
+
+| Check | Rules | Network alone | Judge | Margins |
+| --- | --- | --- | --- | --- |
+| Web files looked at, 513 tables right | 64.9 % | 65.2 % | 66.4 % | 66.9 % |
+| Web files not looked at, 371 tables right | 63.2 % | | 65.6 % | 66.4 % |
+| Pages the rules read right before, 364 tables | 91.9 % | 72.4 % | 86.8 % | 87.4 % |
+| Annual reports, 228 tables wholly right | 62.7 % | | 71.9 % | 75.4 % |
+| False tables per 1,000 web pages without one | 78 | 255 | 87 | 64 |
+| False tables per 1,000 DocLayNet pages without one | 132 | 262 | 125 | 125 |
+| ParseBench 1 tables, development, 211 pages | 0.8347 | 0.8538 | 0.8622 | 0.8638 |
+
+* On files of unseen authors the gain over the rules is small and sits in few files: 18 tables gained in 9 files and 1 lost, of 884. The margins gain 21 and lose 1.
+* On the development half the judge gains 0.027 over the rules (95 % interval over pages 0.010 to 0.047). Against the margins it is 0.002 worse (0.011 worse to 0.007 better).
+* On top of the margins there is nothing left to gain. Judge and margins differ in 34 of 1,248 tables; the judge is right in 15 of them and the margins in 19. A perfect choice between the two programs would reach 0.874 on the development half.
+* **"No table here" has a price.** Without such pages in training the judge let nearly every false table of the network through. With them it turns down nearly every table that only the network sees, the real ones too: of the real ones in training files left out of the fit it took 12 %, for 3 % of the false ones on web pages; at half of the real ones it was 16 %.
+* **Its certainty is no flag for a reviewer yet.** Over places with and without a table it was right in 87 % of the cases where it was at least 0.8 sure, and in 94 % at 0.95. On pages with a table alone it was right in 59 % at 0.8. Measured before the threshold of 0.7 was built in.
+* Nothing measurable came from the answers of the network, its opinion on each word, counts of faults, and readings with an error put in.
+
+**Without web files, and with drawn tables left to the rules.** The figures above are for a network that also learned from web files (q7-a). The earlier q4 learned from FinTabNet and made pages only. With it and the same margins the development half reaches 0.862 (0.029 over the rules, 95 % interval 0.010 to 0.050), but the web files looked at fall to 63.0 % and the pages the rules read right before to 81.0 %. Then only tables that the rules read without drawn lines were given to the reader:
+
+| Tables read by q4, whole tables right | Rules | Margins everywhere | Margins, no drawn lines | Perfect choice there |
+| --- | --- | --- | --- | --- |
+| Web files looked at | 64.9 % | 63.0 % | 66.3 % | 66.4 % |
+| Web files not looked at | 63.2 % | 65.1 % | 65.0 % | 65.0 % |
+| Pages the rules read right before | 91.9 % | 81.0 % | 82.4 % | 91.9 % |
+
+On files of unseen authors a perfect choice adds at most 0.1 points to that, so no judge can be worth it there. There is room on two sets. On the pages the rules read right before, nearly all of it is leaving the rules alone. On held-out annual reports a perfect choice has 0.040 of worth over the rules (0.899), and the judge gets 0.021 of it (0.007 to 0.037). On web files it gets 0.003 (0.002 worse to 0.008 better), and on the pages the rules read right before it loses 0.018. The gain stays with the kind of document the readers were trained on. The judge used here had seen web files; one fitted on licensed data alone was not made.
+
+Limits of the comparison. The margins come from a state of `work/tables` that was not committed, of 12:07, whose rules also know contents lists better; on the development half those rules alone reach 0.8324. We have not checked on which pages the margins were set. The third check favours the rules, because its pages were chosen for being right. The pages with model regions (`--structure`) were not measured with this judge.
+
+The code and the scripts are on the branch `work/judge` (`tools/train/judge/README.md`). That branch is not published, because its weights learned from web files whose license question is open. It becomes interesting again when a third reader joins that errs in other places than these two.
+
+## Stability under small disturbances, 2026-12-28
+
+Hypothesis: a wrong reading of a table hangs on one marginal decision and changes when the page is disturbed a little; a right one does not. 859 tagged tables of 430 web files, read by the rules and by a network that never saw web pages, once as they are and six times disturbed (words moved, lines left out, scaled, handed over in another order). `tools/train/judge/stability.py` on the branch `work/judge`, which is not published, repeats it.
+
+* The difference in stability tells the better of the two readings with an area under the curve of 0.664 (0.590 to 0.734 when files are drawn again), against 0.623 for the stability of the rules alone and 0.524 for that of the network alone.
+* Beside a judge that measures the page and had not seen these files it adds nothing: 0.898 without, 0.895 with stability, on 204 open places.
+* A wrong reading is mostly wrong in a stable way. The words are where they are, and the same mistake is made again.
 
 ## In progress
 
@@ -195,7 +411,6 @@ Finding titles is nearly solved. Their levels are not.
 * **Schemas by pointing.** A decision model chooses, for each field of a schema, among the exact values found in the document. Nothing is generated, so nothing is invented. Candidates: Laya (149M encoder, Apache-2.0), TinyJev 0.6B (MIT).
 * **A router on page geometry**, only if the ceiling measurement shows that one engine per page is worth it.
 * **Heads learned from corrections.** One small frozen encoder with a head of about 1 MB for each question, fitted locally in seconds from the values an owner corrects.
-* **Document classification and splitting.** Owner-supplied classes, page by page, so that a bundle of scanned papers is divided into its documents. Static embeddings with layout features first.
 
 ## Survey of small models, 2026-12-27
 
@@ -212,3 +427,76 @@ Sizes and licences are those of the model pages. Accuracy claims of the vendors 
 | Laya multilingual | 322M parameters | Apache-2.0 | One-pass choice among options | With the schema work |
 | TinyJev 0.6B | 1.2 GB | MIT | The same | With the schema work |
 | MiniCPM-OCR-Jev | 2B parameters, 4.4 GB | Apache-2.0 | Judge between readings of a region | After the ceiling measurement |
+
+## Charts: a zero and a missing value, 2026-12-28
+
+The question and the first case come from the parallel work on raster charts: `origin/gutenberg/raster-charts` at e0b3a01, case_03 of `tools/bench/raster_charts/generate_cases.py`. One department produced zero units in the second quarter, the other has no figure for the third. The chart reader returned nothing for both. The diagnosis sent with it was right: a printed zero was accepted only where at least three other bars carried numbers that agreed.
+
+`tools/bench/chart_zero.py` repeats the case with five programs, five forms of bar chart, value labels on and off, and zero, missing or both. It adds pages where the zero is drawn as a stroke, printed, both or neither, and decoys: pages with a 0 that means something else. The expected state of every value is worked out by the script.
+
+The supposition to test was that a zero is drawn as a bar of no height, so that no number is needed to tell it from a missing value.
+
+* It holds for matplotlib and LibreOffice. Both write a flat rectangle, and the reader already took it as 0.
+* It fails for ECharts, Vega and Plotly. They draw the flat bar, but Chrome leaves an empty rectangle out of the PDF that it prints. Without a printed number the file is the same for a zero and for a missing value. The cell stays empty, and the JSON says `zero_or_missing`.
+
+| Pages | Values | Before | After |
+| --- | --- | --- | --- |
+| Zero as stroke or printed 0 | 20 zeros | 8 read | 20 read |
+| Decoys | 10 missing values | 1 read as zero | none read as zero |
+| Decoys | 5 zeros | 3 read | 4 read |
+| ECharts, with labels | 10 zeros | 8 read | 10 read |
+| matplotlib, LibreOffice | 40 zeros, 40 missing | all right | all right |
+
+The invented zero was a category called "0". The zero that is still lost stands above a table of the same data, whose rows are taken into the names of the categories.
+
+The first version of the rule cost two pages of the development half: two zeros read from a false axis counted as evidence for that axis. A lone printed zero is now ignored where the numbers at the bars contradict the axis.
+
+## Charts: how far measured values are off, 2026-12-28
+
+`tools/bench/chart_labels.py` compares the values of a chart with the reference tables of ParseBench 2, development half, where the reference says that the page prints the numbers. It does so twice: as the page is, and with the printed numbers hidden, so that every value has to be measured.
+
+| Share off by more than 2 % and the rounding of the label | As the page is | Numbers hidden |
+| --- | --- | --- |
+| Printed values | 1.0 % of 2,428 | |
+| Measured values | 10.7 % of 460, in 25 charts | 5.1 % of 1,996, in 97 charts |
+| of these, bars | 5 of 144 | 10 of 1,100 |
+| of these, lines | 41 of 300 | 41 of 457 |
+| of these, pies | 2 of 4 | 4 of 33 |
+| of these, stacked bars | 1 of 12 | 46 of 398 |
+
+The goal for the first column was well under 10 %. It is not met. 41 of the 49 values are points of lines on two pages of one report, the Digital News Report 2022, pages 11 and 24.
+
+Open question: on these two pages every measured point lies on a whole number to 0.001, for example 21, 57, 62 and 64, where the reference has 22, 59, 64 and 66. The report gives whole per cent. From this I infer that the reference values were read by eye where the page prints none. There is no original data here to decide it, so the values count as differences.
+
+The same check shows a fault of the reader. In 9 of the 14 charts with measured lines in this report the points lie on whole numbers. In the other 5 all points of a chart miss them by nearly the same amount, between 0.10 and 0.46. No tick marks or grid lines were recognised in any of the 14. In the 9 charts the numbers printed at both ends of the lines fixed the axis. In the 5 charts there are none or only two such numbers, so the axis rests on the middle of its labels, which is not the exact place of the value.
+
+One check does not depend on a reference: page 23 of the 10-K report of Apple shows a chart and the table of the same data. The largest difference of 18 measured values is 0.7 on an axis that ends at 300.
+
+**Values that nobody printed.** Smoothed and dashed lines have points between the years. The reader named them as half-years and quarters and gave them values. Now steps finer than the printed ones are used only where the points lie on them. 11 pages of the development half change: Digital News Report 2022, pages 11 and 24; World Inequality Report 2026, pages 23, 43, 105, 106, 107, 108 and 110; `pdf_f270146f8ca7`, page 25; Trade and Development Report 2023, page 22. Three pages keep steps between the printed ones, and their points or bars were checked to lie on them.
+
+**A rule that was taken out again.** A printed number far from the length of its bar was to empty the value. The rule came from one synthetic chart, whose number was cut in two in the file. It took correct numbers from two pages of the development half. Joining the two parts of the number solves the case.
+
+**Known faults.** On page 63 of the Digital News Report, bars drawn over each other are read as a stack, so that 66.7 and 16.7 stand where the page prints 50. On the same page the lines for devices carry names from the legend of the chart beside it. Both charts were read that way before these changes too.
+
+**Wrong output that looks right.** Three pages of the development half are known to give a table that is wrong, and nothing in it tells the reader so. The mark `~` says only that a value was measured.
+
+* SIA State of the Industry Report 2024, page 23: the file paints one line twice. The table shows it as two series, one with the title of the chart as its name and one without a name, and their values differ by less than 1.
+* Digital News Report 2022, page 27: in four rows of the chart by country the last two parts of the bar are missing. A fifth column without a name holds a measured value instead, such as ~93.00% for the Czech Republic, where the page prints 6 and 4.
+* Activate Technology & Media Outlook 2026, page 25: a small ring gets the names "CONSU" and "(H91", which are parts of words printed near it.
+
+They were found by comparing the 18 pages whose tables score lower than before. Pages that were wrong before and after were not looked for in this way.
+
+**Lost against the reader before.** E-Government Survey 2024, page 86: the column for Africa is missing from the table. Its name and values stand as loose text above it. Monthly Treasury Statement June 2025, page 6: the names of the months are missing from one of the charts. VPEG6 Information Memorandum, page 20: two line charts were read and are not found any more. Their grid is drawn cell by cell, and each cell is taken for a plotting area of its own. The page gives the labels as text. Of 1,139 pages that are not in ParseBench 17 have an axis that is cut up like this, and 13 of these are tables or tax forms. The cells must therefore not simply be joined.
+
+## Charts in pictures: a correction, 2026-12-28
+
+A first report said that a JPEG picture keeps about 14 % of the points of a chart. That was an error of the measurement of the picture, not a limit of JPEG. A picture counted as free of loss when nine out of ten similar neighbouring pixels were exactly equal. White paper meets that in a JPEG file as well, so the noise around every edge was read as drawing. The test now compares faint differences between neighbouring pixels with strong ones.
+
+64 synthetic charts, 1,090 values, 150 dots per inch, with the words of the file in place of OCR:
+
+| Picture | Values found | Values right among those written |
+| --- | --- | --- |
+| Without loss | 85.1 % | 76.3 % |
+| JPEG, quality 75 | 72.7 % | 67.5 % |
+
+One value in three wrong is too many. The reader of pictures is not part of the program.

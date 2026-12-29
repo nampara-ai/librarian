@@ -58,3 +58,218 @@ ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/pre
 ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:48
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:10
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:263
+
+# SHA-256 of the crossover reference labels, LOCK in digit-audit/crossover/score.py at 1a32e28.
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-after.json:generic-api-key:1565
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-before.json:generic-api-key:1584
+# SHA-256 of the optical labels, LOCK in tools/bench/record_digit_partial/partial.py at 8428fae.
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical.json:generic-api-key:4
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical-detail.json:generic-api-key:9
+
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_audit/score.py at 0a641ddf.
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:32
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:68
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:105
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:142
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_blind/score.py at 1106d345.
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:23
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:50
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:78
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:105
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:132
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_confirmation/score.py at fefeb1bf.
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:18
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:40
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:63
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:85
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:107
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_safety/score.py at 73f576a1.
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:28
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:60
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:93
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:126
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_sign_check/score.py at a7605b3a.
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:49
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:102
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:156
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:209
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:262
+
+# Reference label hashes in the comparison reports. Each matches LOCK in the named scorer.
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:254
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:551
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:848
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:4
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:62
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:120
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:4
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:65
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:126
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:254
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:551
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:848
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:254
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:551
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:848
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:213
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:469
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:725
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:254
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:551
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:848
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:213
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:469
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:725
+98594afa4c7b46d59bd10bc05e7430e254b2a9a5:review/records/bridge/results/paired-last-counter.json:generic-api-key:63
+98594afa4c7b46d59bd10bc05e7430e254b2a9a5:review/records/bridge/results/paired-last-safety.json:generic-api-key:52
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/paired_counter.json:generic-api-key:63
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/paired_safety.json:generic-api-key:52
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:254
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:551
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:848
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:213
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:469
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:725
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:254
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:551
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:848
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:4
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:62
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:120
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:4
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:65
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:126
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:254
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:551
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:848
+e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-counter.json:generic-api-key:2
+e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-safety.json:generic-api-key:2
+
+# Example field name in an archived Rust documentation comment, sec3_l7_tolerance.
+84e4e6d01f2993b8a3fa7c35727041d774cb983c:review/frontier/wip/schema.patch:generic-api-key:20695
+
+# Benchmark label-file SHA-256 digests in historical arbitration receipts. Verified against the named scorer at each commit.
+# tools/bench/arb_adverse/score.py, key.json digest LOCK
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:145
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:217
+50f891fbd3f361b90f55cf74745ad3a6b77b4e99:review/records/arbitration/results/initial/adverse.json:generic-api-key:73
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:164
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:236
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/adverse.json:generic-api-key:92
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:153
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:225
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/adverse.json:generic-api-key:81
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:149
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:221
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/adverse.json:generic-api-key:77
+# tools/bench/forensics_audit/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/audit.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/audit.json:generic-api-key:80
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:122
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:169
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/audit.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/audit.json:generic-api-key:77
+# tools/bench/forensics_blind/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:102
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:160
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/blind.json:generic-api-key:218
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:149
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:207
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/blind.json:generic-api-key:91
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:144
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:202
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/blind.json:generic-api-key:86
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:146
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:204
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/blind.json:generic-api-key:88
+# tools/bench/forensics_confirmation/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:100
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:161
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/confirmation.json:generic-api-key:222
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:150
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:211
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/confirmation.json:generic-api-key:89
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:145
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:206
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/confirmation.json:generic-api-key:84
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:147
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:208
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/confirmation.json:generic-api-key:86
+# tools/bench/forensic_counter/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/counter.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/counter.json:generic-api-key:80
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:122
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:169
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/counter.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/counter.json:generic-api-key:77
+# tools/bench/arb_interventions/score.py, key.json digest LOCK
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:201
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:306
+b3a4e362a415647b0f281ea1e158e4c77e066ba6:review/records/arbitration/results/final/interventions.json:generic-api-key:96
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:190
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:295
+cab7d459c939638d389390da9169426ae3179708:review/records/arbitration/results/third/interventions.json:generic-api-key:85
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:185
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:290
+e193c7501a385c425338a010cb801f3ea2dd77f0:review/records/arbitration/results/second/interventions.json:generic-api-key:80
+# tools/bench/arb_lastmarks/score.py, key.json digest LOCK
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:174
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:253
+63e42338d2dc641d6a428df9c888a378b01f5176:review/records/arbitration/results/final/lastmarks.json:generic-api-key:95
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:163
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:242
+7856c28944218b328e9dcb600562483137ae93be:review/records/arbitration/results/third/lastmarks.json:generic-api-key:84
+# tools/bench/forensics_safety/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:138
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:185
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/safety.json:generic-api-key:91
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:127
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:174
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/safety.json:generic-api-key:80
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:122
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:169
+e7b9e8d6514b5df1b32930df123c8eebc5c15ba7:review/records/arbitration/results/initial/safety.json:generic-api-key:75
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:124
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:171
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/safety.json:generic-api-key:77
+# tools/bench/forensics_sign_check/score.py, key.json digest LOCK
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:139
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:186
+5fd452cfd76a639f39b8f8e19155f4ebb5032b22:review/records/arbitration/results/final/signcheck.json:generic-api-key:92
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:128
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:175
+7926376b2c594f451512491fe3aebe76b5ca197d:review/records/arbitration/results/third/signcheck.json:generic-api-key:81
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:123
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:170
+ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/initial/signcheck.json:generic-api-key:76
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:125
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:172
+f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:78
+
+# Historical instance_spans label-file SHA-256 receipts. Verified at 764de8c0.
+# measure.py LOCKS and forensic_counter/score.py LOCK
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/caption.json:generic-api-key:12
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/counter-results.json:generic-api-key:912
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/mutations.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/payroll-first.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/payroll-replay.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/utility.json:generic-api-key:3
+
+# Rust doc comment illustrating the name of a section 3, line 7 form field.
+d820f68ca937e27babf0317c0975823ee78caee6:crates/librarian-core/src/pointing/number.rs:generic-api-key:55
+
+# Alliant supplemental row fingerprint in the historical benchmark lock and its result.
+4c089dd36c2217500f2b89c507938a61815223b8:review/records/recovery11/appendix.json:generic-api-key:12
+8a1c978a88f8804aba3a7e310e1ded8e761930ef:tools/bench/instance_filing11/appendix.json:generic-api-key:3

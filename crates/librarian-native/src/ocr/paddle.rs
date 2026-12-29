@@ -494,9 +494,7 @@ fn blank(at: usize) -> (Run, String) {
 }
 
 fn session(environment: &Environment, path: &Path, threads: usize) -> Result<Session> {
-    Session::builder(environment)?
-        .with_intra_threads(threads)
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+    crate::inference::session(environment, threads)?
         .with_memory_pattern(false)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .commit_from_file(path)
@@ -728,7 +726,8 @@ fn listen<T>(
         [1usize, 3, height, width],
         normalized(image, [0.5; 3], [0.5; 3], width),
     ))?;
-    let output = session.run(ort::inputs![input])?;
+    let options = crate::inference::run_options()?;
+    let output = session.run_with_options(ort::inputs![input], &options)?;
     let (shape, values) = output[0].try_extract_tensor::<f32>()?;
     ensure!(
         shape.len() == 3 && shape[0] == 1,
@@ -814,7 +813,8 @@ impl Paddle {
             growth: limit("unclip_ratio", 1.5),
         };
         let environment = crate::inference::environment(engines)?;
-        let workers = cores.clamp(1, WORKERS);
+        let most = if crate::inference::lean() { 1 } else { WORKERS };
+        let workers = cores.clamp(1, most);
         let careful = Recognizer::open(&environment, engines, "rec", workers)?;
         let quick = crate::assets::missing(engines, &["rec-quick"])
             .is_empty()
@@ -1455,7 +1455,10 @@ impl Paddle {
                 width as usize,
             ),
         ))?;
-        let output = self.detector.run(ort::inputs![input])?;
+        let options = crate::inference::run_options()?;
+        let output = self
+            .detector
+            .run_with_options(ort::inputs![input], &options)?;
         let (shape, scores) = output[0].try_extract_tensor::<f32>()?;
         ensure!(shape.len() >= 2, "Unexpected OCR detection output rank");
         let (rows, columns) = (

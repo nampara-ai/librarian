@@ -43,6 +43,16 @@ pub struct Value {
     pub words: Vec<u32>,
 }
 
+/// What a category without a value means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Empty {
+    /// Nothing is drawn, and in this drawing a zero would look the same.
+    ZeroOrMissing,
+    /// Nothing was found where a zero would have been drawn.
+    Missing,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Category {
     pub label: Label,
@@ -63,6 +73,9 @@ pub struct Series {
     pub ink: Option<Ink>,
     /// One entry for each category.
     pub values: Vec<Option<Value>>,
+    /// The meaning of the entries without a value, if there are any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<Empty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -95,6 +108,10 @@ pub struct Chart {
     pub categories: Vec<Category>,
     pub series: Vec<Series>,
     pub confidence: f32,
+    /// Many marks agree with an axis or a number, so that this is no grid of
+    /// shaded cells.
+    #[serde(skip)]
+    pub proven: bool,
     /// All words the chart was read from, those of the title included.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<u32>,
@@ -147,10 +164,12 @@ impl Chart {
         for axis in &mut self.axes {
             change(&mut axis.words);
         }
-        for value in self.series.iter_mut().flat_map(|s| s.values.iter_mut()) {
-            if let Some(value) = value {
-                change(&mut value.words);
-            }
+        for value in self
+            .series
+            .iter_mut()
+            .flat_map(|s| s.values.iter_mut().flatten())
+        {
+            change(&mut value.words);
         }
     }
 }
@@ -179,7 +198,7 @@ impl Cell {
 
 impl Chart {
     /// The data as a table: one row for each category, one column for each
-    /// series. Header rows come first.
+    /// series. Header rows come first. A measured value has "~" before it.
     pub fn table(&self) -> Vec<Vec<Cell>> {
         let outer = self.categories.iter().any(|c| c.group.is_some());
         let panels = self.series.iter().any(|s| s.group.is_some());
@@ -222,7 +241,10 @@ impl Chart {
                 line.push(Cell::new(Some(&self.categories[row].label), true));
                 line.extend(self.series.iter().map(|s| match &s.values[row] {
                     Some(v) => Cell {
-                        text: v.text.clone(),
+                        text: match v.source {
+                            Source::Printed => v.text.clone(),
+                            Source::Measured => format!("~{}", v.text),
+                        },
                         words: v.words.clone(),
                         header: false,
                         columns: 1,

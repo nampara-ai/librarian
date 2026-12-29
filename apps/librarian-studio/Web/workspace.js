@@ -44,6 +44,19 @@
   });
   const frame=(n,w)=>frames.fetch(project.ticket,n,w);
   const preview=(block,width)=>at({op:'preview',page:page.page.page,block,width});
+  async function traceCell(target,block,{row,col}) {
+    const {revision,source_blake3:source}=target.version;
+    // A selection can change on the same page without changing the revision.
+    const current=()=>page===target && selected===block && cell?.row===row && cell?.col===col &&
+      !blocked && !busy() && !selecting && !inspector.dirty() && details && !comparing();
+    if (!current()) throw abort();
+    if (!revision || revision!==summary.version.revision || !source ||
+        source!==summary.source.blake3 || source!==summary.version.source_blake3) throw new Error();
+    const result=await at({op:'trace_cell',page:target.page.page,block:block.id,row,col},revision);
+    if (!current()) throw abort();
+    if (result.version?.revision!==revision || result.version.source_blake3!==source) throw new Error();
+    return result.trace;
+  }
   const info=()=>({summary,pendingOcrCount:summary?.pending_ocr_pages?.length,checkedCount:plan?review.checkedCount():0,
     hasProject:!!project,attached:!!project?.attached,page:page?.page.page});
   function id() {
@@ -142,7 +155,8 @@
       const block=page.blocks.find(b=>b.id===id);
       if (block) { review.leaveLocation(); mode('source'); paper.select(block,cell,{words:block.words}); }
     },
-    error,confirm,newId:id,preview,
+    error,confirm,newId:id,preview,traceCell,
+    traceLinks:(block,target,related)=>paper.traceLinks(block,target,related),
     changed:(dirty,draft)=>{
       if (!project) return;
       drafts.changed(dirty,draft).catch(error);
@@ -270,7 +284,8 @@
     for(const id of ['open','project','importTo','openMenu','reread','clean','export','models','more','result']) {
       qa('[data-cmd="'+id+'"]').forEach(el=>el.disabled=frozen || (blocked&&['clean','reread','export'].includes(id)));
     }
-    inspector.busy(frozen||blocked);
+    const inspecting=details && !comparing();
+    inspector.busy(frozen||blocked,inspecting);
     review.busy(frozen||blocked);
     paper.busy(frozen||blocked);
     status();
@@ -289,7 +304,6 @@
     $('page').value=String(page?.page.page || lastPage);
     $('total').textContent='/ '+summary.pages.length;
     $('page').disabled=changing;
-    const inspecting=details && !comparing();
     $('inspector').setAttribute('aria-hidden',String(!inspecting));
     $('desk').classList.toggle('no-details',!inspecting);
     active(cmd('inspector'),inspecting);

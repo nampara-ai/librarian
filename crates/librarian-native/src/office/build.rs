@@ -281,7 +281,7 @@ pub struct Builder {
     written: u64,
 }
 
-fn filed(description: &str) -> bool {
+pub(super) fn filed(description: &str) -> bool {
     let text = description.trim();
     let pathed = text.contains(":\\") || text.contains('/') || !text.contains(' ');
     let kind = text.rsplit('.').next().unwrap_or_default().to_lowercase();
@@ -469,6 +469,14 @@ impl Builder {
         self.written += document.stats.chars_out;
     }
 
+    /// The file of each picture without a description.
+    pub fn undescribed_pictures(&self) -> impl Iterator<Item = Option<String>> + '_ {
+        self.elements
+            .iter()
+            .filter(|e| e.role == Role::Picture && e.text.is_empty())
+            .map(|e| e.image_asset.clone())
+    }
+
     pub fn joined(self) -> Rich {
         let mut whole = Rich::default();
         let count: u64 = self
@@ -607,6 +615,8 @@ impl Builder {
             },
             elements: self.elements,
             reading_figures: Vec::new(),
+            hierarchy: None,
+            references: Vec::new(),
             routing,
         }
     }

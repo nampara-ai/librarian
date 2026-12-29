@@ -21,6 +21,10 @@ impl<H: Send> Stock<H> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn clear(&self) {
+        self.shelf().clear();
+    }
+
     pub fn put(&self, hand: H) {
         self.shelf().push(hand);
     }
@@ -59,13 +63,17 @@ impl<H: Send> Stock<H> {
         };
         let count = jobs.len();
         let mut results: Vec<Option<D>> = (0..count).map(|_| None).collect();
+        // The readers of an earlier document already have their memory.
+        let ready = self.shelf().len();
+        let room = crate::inference::Room::measure();
         thread::scope(|scope| -> Result<()> {
             let labour = &labour;
             let (mut hired, mut held) = (0, 0);
             for (at, job) in jobs.enumerate() {
                 let Some(job) = job? else { continue };
                 let useful = crate::inference::hands().min((count - at).div_ceil(2));
-                if hired == 0 || (held >= hired && hired < useful) {
+                let fits = || hired < ready || room.fits(hired - ready);
+                if hired == 0 || (held >= hired && hired < useful && fits()) {
                     let tell = tell.clone();
                     thread::Builder::new()
                         .name("page-reader".into())

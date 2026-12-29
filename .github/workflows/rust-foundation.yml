@@ -205,9 +205,9 @@ jobs:
         # for a push to a working branch.
         include: ${{ fromJSON(needs.changes.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
-    # A cold Intel Mac release plus persistence checks can leave under
-    # five minutes to verify and transfer the offline package.
-    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 65 || 45 }}
+    # Cold runs may have to fetch the office installer after compiling.
+    # Leave time to verify the extracted tools and upload each package.
+    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 85 || matrix.target == 'x86_64-pc-windows-msvc' && 70 || matrix.target == 'aarch64-apple-darwin' && 60 || 45 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -258,6 +258,34 @@ jobs:
       - name: Build and verify the Mac window
         if: runner.os == 'macOS'
         run: python tools/package_desk.py --program "target/${{ matrix.target }}/release/librarian" --output "$RUNNER_TEMP/Librarian.app"
+      # Reuse only the original installer. office_bundle.py checks the
+      # bytes against SPECS before extraction. Never restore its marker,
+      # the extracted renderer, or a previous executable.
+      - name: Identify the pinned office installer
+        if: runner.os != 'Linux'
+        id: installer
+        shell: bash
+        env:
+          OFFICE_TARGET: ${{ matrix.target }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from tools.office_bundle import SPECS
+
+          target = os.environ["OFFICE_TARGET"]
+          archive, digest = SPECS[target]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+              print(f"path=.build-assets/{Path(archive).name}", file=outputs)
+              print(f"key=office-v1-{target}-{digest}", file=outputs)
+          PY
+      - name: Restore the pinned installer if available
+        if: runner.os != 'Linux'
+        id: office
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ steps.installer.outputs.path }}
+          key: ${{ steps.installer.outputs.key }}
       - name: Package executable, engines, models and licenses
         run: python tools/package.py ${{ matrix.target }} --check-engines
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -265,6 +293,12 @@ jobs:
           name: librarian-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+      - name: Save a verified installer from main
+        if: runner.os != 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.office.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ steps.installer.outputs.path }}
+          key: ${{ steps.installer.outputs.key }}
 
   wasm:
     name: WASM build

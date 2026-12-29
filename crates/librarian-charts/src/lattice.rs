@@ -36,7 +36,8 @@ fn gaps(at: &[f32]) -> Vec<f32> {
     at.windows(2).map(|w| w[1] - w[0]).collect()
 }
 
-pub fn find(posts: &[Post]) -> Lattice {
+/// `named` tells whether a legend names the colours.
+pub fn find(posts: &[Post], named: bool) -> Lattice {
     let width = posts.iter().map(|p| p.w).fold(f32::MAX, f32::min).max(0.5);
     let slack = 0.3 * width;
     let centres = unique(posts.iter().map(|p| p.at).collect(), slack);
@@ -117,6 +118,17 @@ pub fn find(posts: &[Post]) -> Lattice {
             (start, widest) = (i, before);
         }
     }
+    // Bars at even distances in turning colours are one row, unless a legend
+    // says what the colours stand for.
+    let narrowest = (0..places.len())
+        .map(|i| match i {
+            0 => places[0] + 1.0 - places[places.len() - 1],
+            _ => places[i] - places[i - 1],
+        })
+        .fold(f32::MAX, f32::min);
+    if !named && widest - narrowest < 0.06 * widest {
+        return every(least);
+    }
     places.rotate_left(start);
     let first = places[0];
     let offsets: Vec<f32> = places.iter().map(|p| (p - first).rem_euclid(1.0)).collect();
@@ -152,6 +164,70 @@ pub fn find(posts: &[Post]) -> Lattice {
             .collect(),
         places: offsets.len(),
     }
+}
+
+/// The rhythm of the printed names, where the bars alone show another one
+/// because some of them are missing. `labels` are the places of the names and
+/// `seen` is what the bars show.
+pub fn printed(posts: &[Post], labels: &[f32], seen: &Lattice) -> Option<Lattice> {
+    if labels.len() < 3 || labels.len() == seen.slots.len() || posts.is_empty() {
+        return None;
+    }
+    let steps = gaps(labels);
+    let step = steps.iter().copied().fold(f32::MAX, f32::min);
+    let even = |s: &f32| (s - step).abs() < 0.12 * step;
+    if step < 2.0 || steps.iter().filter(|s| even(s)).count() * 10 < steps.len() * 9 {
+        return None;
+    }
+    let pitch = (labels[labels.len() - 1] - labels[0]) / (labels.len() - 1) as f32;
+    if (pitch - step).abs() > 0.1 * step {
+        return None;
+    }
+    let width = posts.iter().map(|p| p.w).fold(f32::MAX, f32::min).max(0.5);
+    let mut offs: Vec<(usize, f32)> = Vec::new();
+    for post in posts {
+        let slot = crate::band::nearest(labels, post.at)?;
+        let off = post.at - labels[slot];
+        if off.abs() > 0.55 * pitch {
+            return None;
+        }
+        offs.push((slot, off));
+    }
+    let places = unique(offs.iter().map(|o| o.1).collect(), 0.35 * width);
+    let place: Vec<(usize, usize)> = offs
+        .iter()
+        .map(|(slot, off)| (*slot, crate::band::nearest(&places, *off).unwrap_or(0)))
+        .collect();
+    // Each place has a colour of its own, unless there is only one place.
+    let ink = |k: usize| {
+        place
+            .iter()
+            .zip(posts)
+            .filter(move |(p, _)| p.1 == k)
+            .map(|(_, post)| &post.inks)
+    };
+    let plain = |k: usize| ink(k).all(|i| Some(i) == ink(k).next());
+    let own = (0..places.len())
+        .all(|k| places.len() == 1 || plain(k) && (0..k).all(|j| ink(j).next() != ink(k).next()));
+    let mut twice = place.clone();
+    twice.sort_unstable();
+    twice.dedup();
+    let spread = |k: usize| {
+        let of = place
+            .iter()
+            .zip(&offs)
+            .filter(|(p, _)| p.1 == k)
+            .map(|(_, o)| o.1);
+        of.clone().fold(f32::MIN, f32::max) - of.fold(f32::MAX, f32::min)
+    };
+    let tight =
+        (0..places.len()).all(|k| spread(k) < (0.12 * pitch).max(0.6 * width).min(0.3 * pitch));
+    (own && tight && twice.len() == place.len() && places.len() <= 12).then(|| Lattice {
+        pitch,
+        slots: labels.to_vec(),
+        place,
+        places: places.len(),
+    })
 }
 
 /// Categories set at uneven distances: a gap clearly wider than the others
@@ -241,7 +317,12 @@ mod tests {
             post(70.0, a),
             post(78.0, b),
         ];
-        let found = find(&posts);
+        let found = find(&posts, false);
+        // A chart with one bar left is laid out by its five names.
+        let names = [10.0, 40.0, 70.0, 100.0, 130.0];
+        let few = [post(37.0, a), post(43.0, b)];
+        let laid = printed(&few, &names, &find(&few, false)).expect("the names are even");
+        assert_eq!(laid.place, [(1, 0), (1, 1)]);
         assert_eq!(found.places, 2);
         assert_eq!(found.place, [(0, 0), (0, 1), (1, 0), (2, 0), (2, 1)]);
         assert_eq!(found.slots, [14.0, 44.0, 74.0]);

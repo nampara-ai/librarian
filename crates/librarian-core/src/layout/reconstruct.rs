@@ -1,5 +1,6 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
+mod compare;
 use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
 use super::finder::Sheet;
 use super::geom::union_all;
@@ -21,6 +22,7 @@ const RULED: f32 = 0.1;
 const UNRULED: f32 = 0.3;
 const WIDER: f32 = 1.03;
 const COVERED: f32 = 0.9;
+const HAIR: f32 = 0.0007;
 
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
@@ -70,9 +72,68 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e
 }
 
+/// Parts of one region that turned out to be no headings are one block again.
+/// The line on which the file set the second apart begins a new line.
+fn rejoin(elements: &mut Vec<Element>, flows: &mut Vec<(u32, u32)>, parted: &HashSet<(u32, u32)>) {
+    let mut kept: Vec<Element> = Vec::with_capacity(elements.len());
+    let mut places = Vec::with_capacity(flows.len());
+    for (element, place) in elements.drain(..).zip(flows.drain(..)) {
+        let first = element.words.first().map(|&word| (element.page, word));
+        let cut = first.is_some_and(|first| parted.contains(&first));
+        match kept.last_mut() {
+            Some(above)
+                if cut
+                    && places.last() == Some(&place)
+                    && above.role == element.role
+                    && !matches!(element.role, Role::Title | Role::Heading) =>
+            {
+                above.text.push('\n');
+                let shift = above.text.len() as u32;
+                above.text.push_str(&element.text);
+                above
+                    .spans
+                    .extend(element.spans.into_iter().map(|span| Span {
+                        start: span.start + shift,
+                        end: span.end + shift,
+                        ..span
+                    }));
+                above.bbox = above.bbox.union(&element.bbox);
+                above.words.extend(element.words);
+                above.bold &= element.bold;
+            }
+            _ => {
+                kept.push(element);
+                places.push(place);
+            }
+        }
+    }
+    *elements = kept;
+    *flows = places;
+}
+
+fn picture(ctx: &Ctx, bbox: Rect, words: Vec<u32>, tally: &mut Tally) -> Element {
+    let mut e = element(ctx.page.number, Role::Picture, bbox);
+    let composed = figure_text(ctx, &words);
+    tally.hyphens_kept += composed.hyphens_kept;
+    tally.hyphens_removed += composed.hyphens_removed;
+    e.text = composed.text;
+    e.spans = composed.spans;
+    let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+    e.font_size = super::geom::median(&mut sizes);
+    e.words = words;
+    e
+}
+
+/// Many words that fill their place are a text. The lettering of a drawing is
+/// sparse.
+fn dense(ctx: &Ctx, words: &[u32], place: &Rect) -> bool {
+    let ink: f32 = words.iter().map(|id| ctx.word(*id).bbox.area()).sum();
+    words.len() > 25 && ink > 0.12 * place.area()
+}
+
 /// Keep currency rows in the body. Column names may extend onto one or
 /// two lines above a stable run of numeric rows, even in an unruled table.
-fn settle_body_boundary(table: &mut Element) {
+fn settle_body_boundary(table: &mut Element, grouped: bool) {
     #[derive(Clone, Copy, Default)]
     struct Band {
         filled: usize,
@@ -145,10 +206,11 @@ fn settle_body_boundary(table: &mut Element) {
         // also occurs in status reports. Require a sign of a broken label
         // or a group heading before absorbing any extra lines.
         if bands[head - 1].filled == table.cols as usize
+            && !grouped
             && !table
                 .cells
                 .iter()
-                .any(|c| c.header && (c.colspan > 1 || c.text.trim_end().ends_with('-')))
+                .any(|c| c.header && c.text.trim_end().ends_with('-'))
         {
             return;
         }
@@ -209,7 +271,12 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
     })
 }
 
-fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
+fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
+    // A repaired column span supplies no new evidence about body rows.
+    let grouped = table.cells.iter().any(|c| c.header && c.colspan > 1);
+    super::tables::tiers::restore(ctx, &mut table);
+    super::tables::spans::spread(ctx, &mut table);
+    super::tables::bounds::align(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
     e.cols = table.cols;
@@ -261,7 +328,7 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
         });
     }
     if !table.modelled {
-        settle_body_boundary(&mut e);
+        settle_body_boundary(&mut e, grouped);
     }
     e.text = rows
         .values()
@@ -298,6 +365,10 @@ struct PageResult {
     elements: Vec<Element>,
     /// Flow identity per element; elements of one column share a flow.
     flows: Vec<u32>,
+    /// The blocks of the regions of the layout model, by their first word: what
+    /// the type alone makes of one, and whether the model saw it as one with the
+    /// block above it.
+    typed: Vec<(u32, Role, bool)>,
     route: Route,
 }
 
@@ -434,7 +505,7 @@ fn captions(page: &PageInput, available: &[bool]) -> Vec<(Rect, bool)> {
     captions
 }
 
-fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
+pub(super) fn in_flow(page: &PageInput) -> impl Fn(&Word) -> bool + '_ {
     let layer = page.has_hidden_ocr_layer();
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     move |w| {
@@ -721,7 +792,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
-    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
+    // A few words read in a logo or a chart do not make the page a scan.
+    let read = page
+        .words
+        .iter()
+        .filter(|w| w.origin == Origin::Ocr)
+        .count();
+    let learned = page.regions.is_none() && !ocr_layer && 2 * read <= page.words.len();
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
         .as_ref()
@@ -899,12 +976,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         let rivalled = super::guide::rivalled(page, &grid.bbox);
-        if rivalled && grid.rows_only {
+        if grid.rows_only && (rivalled || super::guide::crosses_tables(page, &grid.bbox))
+            || super::panes::straddles(page, &grid.bbox)
+        {
             continue;
         }
         let pictured = page.regions.iter().flatten().any(|r| {
-            r.kind == RegionKind::Picture
-                && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
+            r.kind.pictorial() && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
         });
         // A grid the author captioned as a figure is a drawing of a table.
         if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
@@ -1057,7 +1135,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .unwrap_or_else(|| {
                     super::tables::open::statements(ctx, sheet, field, &fields, &available)
                 });
-            for table in tables {
+            for mut table in tables {
+                super::tables::open::exclude_margin(ctx, &mut table);
                 if !table.words().all(|id| available[id as usize])
                     || super::tags::prose(page, table.words())
                 {
@@ -1088,6 +1167,32 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
         table_boxes.push(table.bbox);
         atoms.push(Node::Table(table));
+    }
+    // The page layout model saw the page as a reader does: what it calls a
+    // picture is one, and a scan behind the text is not.
+    let panes = if super::panes::ordered(ctx.page) {
+        atoms.retain(|atom| {
+            let Node::Table(table) = atom else {
+                return true;
+            };
+            let refuted = super::panes::refuted(ctx, table);
+            if refuted {
+                for id in table.words() {
+                    available[id as usize] = in_flow(&page.words[id as usize]);
+                    taken[id as usize] = false;
+                }
+                table_boxes.retain(|bbox| *bbox != table.bbox);
+            }
+            !refuted
+        });
+        let charts: Vec<Rect> = drawn.iter().map(|chart| chart.rect).collect();
+        super::panes::cut(ctx, &available, &charts)
+    } else {
+        Vec::new()
+    };
+    let paned = !panes.is_empty();
+    for &id in panes.iter().flat_map(|pane| &pane.words) {
+        available[id as usize] = false;
     }
     // Vector figures, with the words drawn inside them. A single shape that
     // holds running text is a panel or frame around content, not a figure:
@@ -1130,12 +1235,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             None => figures.push(region),
         }
     }
-    for region in page
-        .regions
-        .iter()
-        .flatten()
-        .filter(|r| r.kind == RegionKind::Picture)
-    {
+    for region in page.regions.iter().flatten().filter(|r| r.kind.pictorial()) {
         let bbox = region.bbox;
         if bbox.area() < 0.0015 * page_area
             || bbox.area() >= 0.6 * page_area
@@ -1149,8 +1249,40 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
         figures.push(bbox);
     }
+    if paned {
+        backgrounds.clear();
+        figures = panes
+            .iter()
+            .filter(|pane| pane.kind.pictorial())
+            .map(|pane| pane.drawn)
+            .collect();
+    }
+    // Lettering that was read inside an image stays with it. Dense text there is
+    // text of the page, and so is type that the file prints over an image, and
+    // all text of a page that is a scan.
+    if !paned && page.typed() {
+        backgrounds.retain(|image| {
+            let inside: Vec<u32> = (0..total as u32)
+                .filter(|&id| available[id as usize] && image.contains_center(&ctx.word(id).bbox))
+                .collect();
+            let lettered = image.area() < 0.6 * page_area
+                && !inside.is_empty()
+                && (inside.iter()).all(|id| ctx.word(*id).origin == Origin::Ocr)
+                && !table_boxes.iter().any(|t| t.intersection_area(image) > 0.0)
+                && !dense(ctx, &inside, image);
+            if lettered {
+                captioned_images.push(*image);
+                figures.push(*image);
+            }
+            !lettered
+        });
+    }
     let mut meaningful: Vec<Rect> = Vec::new();
-    for region in figures.iter().copied() {
+    if paned {
+        let large = |figure: &&Rect| figure.area() >= 0.03 * page_area;
+        meaningful.extend(figures.iter().filter(large));
+    }
+    for region in figures.iter().copied().filter(|_| !paned) {
         let mut inside: Vec<u32> = (0..total as u32)
             .filter(|id| {
                 let bbox = &ctx.word(*id).bbox;
@@ -1193,13 +1325,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             beside = leaving;
         }
         let crossing = covered - inside.len();
-        let ink: f32 = inside.iter().map(|id| ctx.word(*id).bbox.area()).sum();
         let illustration = micro_regions
             .iter()
             .any(|m| m.intersection_area(&region) > 0.5 * m.area());
         let authored = captioned_images.iter().any(|r| region.contains_center(r));
         // Dense text over a shape is a framed or tinted text box, not a figure.
-        if inside.len() > 25 && ink > 0.12 * region.area() && !illustration && !authored {
+        if dense(ctx, &inside, &region) && !illustration && !authored {
             continue;
         }
         if crossing >= 20 && crossing > inside.len() && !illustration && !authored {
@@ -1241,7 +1372,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let mut free: Vec<u32> = (0..total as u32)
         .filter(|id| available[*id as usize])
         .collect();
-    let [head, foot] = [false, true].map(|foot| super::margin::row(ctx, &free, &atoms, foot));
+    // The regions of the layout model name the head and the foot themselves.
+    let [head, foot] = [false, true].map(|foot| {
+        if paned {
+            Vec::new()
+        } else {
+            super::margin::row(ctx, &free, &atoms, foot)
+        }
+    });
     free.retain(|id| !head.contains(id) && !foot.contains(id));
     let horizontal: Vec<Rect> = page
         .rules
@@ -1249,23 +1387,29 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
         .copied()
         .collect();
-    let mut nodes = segment(
-        ctx,
-        &free,
-        atoms,
-        &horizontal,
-        learned.then_some(expected.as_slice()),
-    );
+    let mut nodes = if paned {
+        super::panes::arrange(ctx, &panes, &free, atoms, &horizontal)
+    } else {
+        segment(
+            ctx,
+            &free,
+            atoms,
+            &horizontal,
+            learned.then_some(expected.as_slice()),
+        )
+    };
     super::margin::place(ctx, &mut nodes, head, false);
     super::margin::place(ctx, &mut nodes, foot, true);
 
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
+    let mut typed: Vec<(u32, Role, bool)> = Vec::new();
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
     for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
         elements.push(element(number, Role::Picture, *background));
         flows.push(u32::MAX);
     }
+    let mut candidates = None;
     let mut nodes = nodes.into_iter().enumerate().peekable();
     while let Some((flow, mut node)) = nodes.next() {
         if let Node::Table(head) = &mut node
@@ -1291,11 +1435,33 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     }
                     super::tables::columns::regroup(ctx, &mut table);
                 }
-                if table.confidence < 0.6 {
-                    uncertain_tables.push(table.bbox);
+                let second = super::tables::refine::separate_statement(ctx, &mut table);
+                let replacement = if second.is_none() && compare::eligible(ctx, &table) {
+                    candidates
+                        .get_or_insert_with(|| {
+                            compare::Candidates::read(ctx, &grids, &captions, &figures, &numbering)
+                        })
+                        .choose(ctx, &table)
+                } else {
+                    None
+                };
+                let mut emit = |part: TableNode| {
+                    if part.confidence < 0.6 {
+                        uncertain_tables.push(part.bbox);
+                    }
+                    elements.push(from_table(ctx, number, part, tally));
+                    flows.push(flow as u32);
+                };
+                if let Some(parts) = replacement {
+                    for part in parts {
+                        emit(part);
+                    }
+                } else {
+                    emit(table);
+                    if let Some(part) = second {
+                        emit(part);
+                    }
                 }
-                elements.push(from_table(ctx, number, table, tally));
-                flows.push(flow as u32);
             }
             Node::Chart(_, at) => {
                 let chart = &drawn[at];
@@ -1338,17 +1504,27 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 flows.push(flow as u32);
             }
             Node::Figure(rect, words) => {
-                let mut e = element(number, Role::Picture, rect);
-                let composed = figure_text(ctx, &words);
-                tally.hyphens_kept += composed.hyphens_kept;
-                tally.hyphens_removed += composed.hyphens_removed;
-                e.text = composed.text;
-                e.spans = composed.spans;
-                let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
-                e.font_size = super::geom::median(&mut sizes);
-                e.words = words;
-                elements.push(e);
+                elements.push(picture(ctx, rect, words, tally));
                 flows.push(flow as u32);
+            }
+            Node::Pane(at, rect) => {
+                let pane = &panes[at];
+                let mut blocks = Vec::new();
+                if pane.kind.pictorial() {
+                    blocks.push(picture(ctx, rect, pane.words.clone(), tally));
+                } else {
+                    for part in pane.blocks(ctx) {
+                        let first = part.draft.words.first();
+                        typed.extend(first.map(|&word| (word, part.typed, part.cut)));
+                        blocks.push(from_draft(number, part.draft, tally));
+                    }
+                }
+                for mut e in blocks {
+                    e.evidence = Evidence::Model;
+                    e.confidence = pane.score;
+                    elements.push(e);
+                    flows.push(flow as u32);
+                }
             }
         }
     }
@@ -1391,8 +1567,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
         let marginal = draft.bbox.right() <= body.x || draft.bbox.x >= body.right();
         let mut e = from_draft(number, draft, tally);
+        // A tab or a stamp along the side names the page as a running head does.
         if marginal {
-            e.role = Role::Footer;
+            e.role = Role::Header;
         }
         elements.push(e);
         flows.push(u32::MAX);
@@ -1652,6 +1829,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     PageResult {
         elements,
         flows,
+        typed,
         route: Route {
             page: number,
             tier,
@@ -2361,6 +2539,8 @@ pub fn observe(
     let mut flows: Vec<(u32, u32)> = Vec::new();
     let mut routing = Vec::new();
     let mut margins = Vec::new();
+    let mut typeset: HashMap<(u32, u32), Role> = HashMap::new();
+    let mut parted: HashSet<(u32, u32)> = HashSet::new();
     let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
     let typed = super::typewriter::pages(&views, &input.fonts);
     let fonts = super::typewriter::code_fonts(&views, &input.fonts);
@@ -2379,6 +2559,12 @@ pub fn observe(
             stats: &stats,
         };
         let result = page_elements(&ctx, &mut tally);
+        for (word, role, cut) in result.typed {
+            typeset.insert((page.number, word), role);
+            if cut {
+                parted.insert((page.number, word));
+            }
+        }
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
@@ -2458,9 +2644,62 @@ pub fn observe(
             .then_some(i)
         })
         .collect();
-    for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
+    // The judge knows a block by the role its type suggests, not by the one the
+    // layout model gave it.
+    let given: Vec<Role> = elements.iter().map(|e| e.role).collect();
+    let letters = |element: &Element| -> String {
+        let letters = element.text.chars().filter(|c| c.is_alphabetic());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let mut running: HashMap<String, usize> = HashMap::new();
+    for element in elements.iter().filter(|e| e.role == Role::Header) {
+        *running.entry(letters(element)).or_default() += 1;
+    }
+    for element in elements.iter_mut() {
+        if element.role.furniture() {
+            // The type of a page header that may be a title is weighed as well,
+            // unless the line runs on over the pages.
+            let mut pages = reading.iter().filter(|page| page.number == element.page);
+            if element.role == Role::Header
+                && element.evidence == Evidence::Model
+                && running[&letters(element)] == 1
+                && pages.any(|page| super::panes::titled(page, element))
+            {
+                element.role = Role::Paragraph;
+            }
+            continue;
+        }
+        let word = element.words.first().map(|&word| (element.page, word));
+        if let Some(role) = word.and_then(|word| typeset.get(&word)) {
+            element.role = *role;
+        }
+    }
+    let measured = super::traits::measure(&elements, &sheets, &faces, body, |_| true);
+    for (element, role) in elements.iter_mut().zip(given) {
+        element.role = role;
+    }
+    for (index, traits) in measured {
         let element = &mut elements[index];
         record(element, &traits);
+        if element.evidence == Evidence::Model
+            && matches!(
+                element.role,
+                Role::Paragraph | Role::Heading | Role::Caption | Role::Header
+            )
+            && let Some(page) = reading.iter().find(|page| page.number == element.page)
+            && let Some(heads) = super::panes::heads(page, element, super::judge::heading(&traits))
+        {
+            if heads {
+                element.role = Role::Heading;
+            } else if element.role == Role::Heading {
+                element.role = if text::caption_like(&element.text) {
+                    Role::Caption
+                } else {
+                    Role::Paragraph
+                };
+            }
+            continue;
+        }
         if guided.contains(&element.page)
             || (element.origin == Origin::Ocr
                 && (supported.contains(&index) || retain_ocr_role(element, body)))
@@ -2498,32 +2737,50 @@ pub fn observe(
     }
 
     // Headings the author declared in the bookmarks outrank typography.
+    // Track claimed elements so duplicate titles on one page never overwrite each other.
+    let mut claimed = vec![false; elements.len()];
     for item in &input.outline {
         let want = normalized(&item.title);
         if want.len() < 3 {
             continue;
         }
+        let want_stripped = normalized(super::hierarchy::strip_leading_marker(&item.title));
         let best = elements
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.page == item.page && !e.role.furniture())
+            .filter(|&(idx, e)| !claimed[idx] && e.page == item.page && !e.role.furniture())
             .filter(|(_, e)| matches!(e.role, Role::Paragraph | Role::Heading | Role::ListItem))
             .filter(|(_, e)| {
                 let have = normalized(&e.text);
-                have == want
+                if have == want
                     || (have.len() >= 4
                         && have.len() * 10 >= want.len() * 6
                         && (want.ends_with(&have) || want.starts_with(&have)))
                     || (want.len() * 10 >= have.len() * 7 && have.ends_with(&want))
+                {
+                    return true;
+                }
+                let have_stripped = normalized(super::hierarchy::strip_leading_marker(&e.text));
+                want_stripped.len() >= 4
+                    && have_stripped.len() >= 4
+                    && (have_stripped == want_stripped
+                        || (have_stripped.len() * 10 >= want_stripped.len() * 7
+                            && (want_stripped.starts_with(&have_stripped)
+                                || want_stripped.ends_with(&have_stripped))))
             })
             .min_by(|a, b| {
+                let exact_a = normalized(&a.1.text) == want;
+                let exact_b = normalized(&b.1.text) == want;
                 let distance = |e: &Element| item.y.map_or(0.0, |y| (e.bbox.y - y).abs());
-                distance(a.1).total_cmp(&distance(b.1))
+                exact_b
+                    .cmp(&exact_a)
+                    .then_with(|| distance(a.1).total_cmp(&distance(b.1)))
             })
             .map(|(index, _)| index);
         if let Some(index) = best {
+            claimed[index] = true;
             elements[index].role = Role::Heading;
-            elements[index].level = Some(item.level.clamp(1, 6));
+            elements[index].level = Some(item.level.clamp(1, 16));
             elements[index].evidence = Evidence::Declared;
         }
     }
@@ -2568,7 +2825,7 @@ pub fn observe(
     let mut sizes: Vec<f32> = uses.keys().map(|k| *k as f32 / 2.0).collect();
     sizes.sort_by(|a, b| b.total_cmp(a));
     let largest = sizes.first().copied();
-    let title_index = elements.iter().position(|e| {
+    let mut title_index = elements.iter().position(|e| {
         e.role == Role::Heading
             && e.level.is_none()
             && e.page <= 2
@@ -2584,7 +2841,13 @@ pub fn observe(
     if let Some(index) = title_index {
         elements[index].role = Role::Title;
     }
-    super::outline::grade(&mut elements, page_count, title_index.is_some());
+    super::outline::detect_headings(&mut elements, page_count);
+    super::hierarchy::merge_split_headings(&mut elements, &mut flows, &mut title_index);
+    if !super::hierarchy::bookmarked(&elements) {
+        super::outline::rank(&mut elements, page_count, title_index.is_some());
+    }
+    rejoin(&mut elements, &mut flows, &parted);
+    let title_index = elements.iter().position(|e| e.role == Role::Title);
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())
@@ -2711,7 +2974,21 @@ pub fn observe(
 
     for (order, e) in elements.iter_mut().enumerate() {
         e.order = order as u32;
+        // A stroke may end past the edge of the paper; the element does not.
+        if let Some(&page) = page_index.get(&e.page) {
+            let page = &input.pages[page];
+            let sheet = Rect::new(0.0, 0.0, page.width, page.height);
+            // The words end where their ink ends. A box around them leaves the
+            // ink a hair of paper, half a point on a sheet of letter size.
+            let printed = !matches!(e.role, Role::Table | Role::Picture | Role::Hidden);
+            if printed && super::panes::ordered(page) {
+                e.bbox = e.bbox.grow(HAIR * sheet.area().sqrt());
+            }
+            e.bbox = e.bbox.within(&sheet).unwrap_or(e.bbox);
+        }
     }
+    let hierarchy = super::hierarchy::settle(input, &mut elements, title_index);
+    let references = super::references::resolve(input, &elements, &hierarchy);
     let mut roles = BTreeMap::new();
     for e in &elements {
         *roles.entry(e.role.name().to_owned()).or_insert(0u32) += 1;
@@ -2735,6 +3012,8 @@ pub fn observe(
     Document {
         schema: SCHEMA.to_owned(),
         reading_figures: Vec::new(),
+        hierarchy: (!hierarchy.nodes.is_empty()).then_some(hierarchy),
+        references,
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,
@@ -2787,7 +3066,7 @@ fn infer_the_boundary_between_wrapped_labels_and_amounts() {
                 spans: vec![],
             });
         }
-        settle_body_boundary(&mut t);
+        settle_body_boundary(&mut t, false);
         t.cells
             .iter()
             .filter(|c| c.col == 1)

@@ -309,19 +309,35 @@ pub(super) fn apply<'a>(map: &'a SourceMap, edition: Edition, plan: &mut Plan<'a
         // Find the actual successor before applying the export filter. Only
         // a bridge accepted by the renderer can skip a visible footnote.
         let link = plan.joins.get(&i).unwrap_or(e);
-        if e.role == Role::Paragraph
-            && link.continues
+        if link.continues
             && link.tight
             && let Some(j) = (i + 1..map.blocks.len())
                 .find(|j| map.blocks[*j].visible() && !plan.moved.contains(j))
-            && let Some(change) = boundary(
-                map,
-                b,
-                &map.blocks[j],
-                edition == Edition::Transcript || !plan.included[j],
-            )
         {
-            plan.changes.push(change);
+            let next = &map.blocks[j];
+            let mut separate = edition == Edition::Transcript || !plan.included[j];
+            if e.role == Role::ListItem && !separate {
+                // A single continued item across columns must keep its
+                // marker and both source IDs. Never consume an edited,
+                // redirected or independently continuing paragraph.
+                let tail = plan.joins.get(&j).unwrap_or(&next.element);
+                if e.page == tail.page
+                    && tail.role == Role::Paragraph
+                    && !tail.continues
+                    && !tail.text.trim().is_empty()
+                    && eligible(next)
+                    && b.continuation.as_deref().is_none_or(|id| id == tail.id)
+                    && !plan.deferred.contains_key(&i)
+                    && !plan.deferred.contains_key(&j)
+                {
+                    plan.list_tails.insert(i, j);
+                } else {
+                    separate = true;
+                }
+            }
+            if let Some(change) = boundary(map, b, next, separate) {
+                plan.changes.push(change);
+            }
         }
         if first != plan.changes.len() {
             let copy = plan.joins.entry(i).or_insert_with(|| e.clone());

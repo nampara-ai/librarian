@@ -1141,6 +1141,8 @@ fn table(page: &PageInput, mut lists: Vec<Vec<Cell>>) -> Option<ModelRegion> {
         kind: RegionKind::Table,
         bbox,
         score: 1.0,
+        order: None,
+        also: Vec::new(),
         table: Some(TableShape {
             rows: rows as u32,
             cols: cols as u32,

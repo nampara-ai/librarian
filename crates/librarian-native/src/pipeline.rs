@@ -230,6 +230,17 @@ async fn process(
         "INSERT OR IGNORE INTO job_inputs(job,digest,original,format) VALUES(?,?,?,?)",
         params![job, digest, original, format],
     )?;
+    // Guard both fresh and retained work. Checking in the extractor alone
+    // would miss completed extractions and the editorial observation replay.
+    if format == "pdf" {
+        library.progress(job, "checking PDF annotations", 0, 0)?;
+        let input = library.root.join("originals").join(&original);
+        let engine = crate::parse::pdfium(library.engine_root(), None)?;
+        let pdf = engine
+            .load_pdf_from_file(&input, None)
+            .context("Cannot open PDF (encrypted documents require an unencrypted copy)")?;
+        crate::parse::check_source_annotations(&pdf, || checkpoint(library, job, stop))?;
+    }
     let positioned = extract::uses_layout(&config, &format);
     let mut local_reader = if positioned {
         crate::parse::Reader::find(

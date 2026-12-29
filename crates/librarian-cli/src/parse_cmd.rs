@@ -134,6 +134,12 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Why text of this file was not read. The note says it in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degraded: Option<Cause>,
+    /// Pages on which an OCR engine would have read something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_pages: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -142,15 +148,47 @@ pub struct Parsed {
     pub kept: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    /// The reader was stopped with OCR, models or saved pictures.
+    Stopped,
+    /// Pages need OCR and no local engine is installed.
+    NoEngine,
+}
+
+/// Page numbers as ranges: 1-3, 7.
+fn ranges(pages: &[u32]) -> String {
+    let runs = pages.chunk_by(|a, b| a + 1 == *b);
+    let shown = runs.map(|run| match run {
+        [first, .., last] => format!("{first}-{last}"),
+        _ => run[0].to_string(),
+    });
+    shown.collect::<Vec<_>>().join(", ")
+}
+
 impl Parsed {
+    pub fn status(&self) -> &'static str {
+        self.degraded.map_or("parsed", |_| "degraded")
+    }
+
+    /// What the reader of the results has to know, for the error stream.
+    pub fn warning(&self) -> Option<String> {
+        let kind = self.degraded.map_or("Note on", |_| "Degraded");
+        let note = self.note.as_ref()?;
+        Some(format!("{kind} {}: {note}", self.source.display()))
+    }
+
     fn line(&self) -> serde_json::Value {
         let mut line = self.summary();
         if let Some(line) = line.as_object_mut() {
+            line.insert("status".into(), self.status().into());
             line.insert("format".into(), self.format.clone().into());
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
             line.insert("note".into(), self.note.clone().into());
+            line.insert("unread_pages".into(), self.unread_pages.clone().into());
             line.insert("images".into(), self.images.len().into());
             line.insert("attachments".into(), self.attachments.len().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
@@ -226,6 +264,20 @@ impl Outcome {
             }
         }
         found
+    }
+
+    pub fn degraded(&self) -> usize {
+        let degraded = self.files.iter().filter(|file| file.degraded.is_some());
+        degraded.count()
+    }
+
+    /// Did everything take place that was asked for? An automatic run asks for
+    /// OCR only where an engine is installed.
+    fn whole(&self, automatic: bool) -> bool {
+        let asked = |cause: Cause| cause == Cause::Stopped || !automatic;
+        self.failures.is_empty()
+            && self.skipped == 0
+            && !self.files.iter().any(|f| f.degraded.is_some_and(asked))
     }
 
     pub fn pages(&self) -> u64 {
@@ -403,7 +455,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 3;
+const PARSE_REVISION: u32 = 9;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -601,7 +653,7 @@ fn work(
     Ok((outcome, text))
 }
 
-fn interruptible() -> &'static AtomicBool {
+pub fn interruptible() -> &'static AtomicBool {
     static STOP: AtomicBool = AtomicBool::new(false);
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(async {
@@ -646,11 +698,17 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         io::stdout()
             .lock()
             .write_all(markdown.unwrap_or_default().as_bytes())?;
-        if let Some(note) = &parsed.note {
-            eprintln!("Note: {note}");
+        if let Some(warning) = parsed.warning() {
+            eprintln!("{warning}");
         }
-        eprintln!("{}", serde_json::to_string(&parsed.summary())?);
-        return Ok(u8::from(request.stopping()));
+        let mut summary = parsed.summary();
+        summary["status"] = parsed.status().into();
+        summary["note"] = parsed.note.clone().into();
+        summary["unread_pages"] = parsed.unread_pages.clone().into();
+        eprintln!("{summary}");
+        return Ok(u8::from(
+            request.stopping() || !outcome.whole(request.automatic),
+        ));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
@@ -671,17 +729,19 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             _ => aside(line.to_owned()),
         },
         |result| match result {
-            Ok(parsed) if json => println!("{}", parsed.line()),
             Err((source, error)) if json => {
                 println!(
                     "{}",
-                    serde_json::json!({"source": source.display().to_string(), "error": error})
+                    serde_json::json!({"source": source.display().to_string(), "status": "failed", "error": error})
                 );
             }
             Err((source, error)) => aside(format!("Failed {}: {error}", source.display())),
             Ok(parsed) => {
-                if let Some(note) = &parsed.note {
-                    aside(format!("Note on {}: {note}", parsed.source.display()));
+                if json {
+                    println!("{}", parsed.line());
+                }
+                if let Some(warning) = parsed.warning() {
+                    aside(warning);
                 }
             }
         },
@@ -730,7 +790,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         }
     }
     Ok(u8::from(
-        request.stopping() || !outcome.failures.is_empty() || outcome.skipped > 0,
+        request.stopping() || !outcome.whole(request.automatic),
     ))
 }
 
@@ -759,7 +819,13 @@ fn tell(outcome: &Outcome) {
     if attachments > 0 {
         println!("Attachments saved: {attachments}");
     }
-    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
+    let degraded = outcome.degraded();
+    if degraded > 0 {
+        println!(
+            "{degraded} file(s) are degraded, with text that was not read; see the lines with \"Degraded\" above"
+        );
+    }
+    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count() - degraded;
     if noted > 0 {
         println!("{noted} file(s) were parsed with a limitation; see the notes above");
     }

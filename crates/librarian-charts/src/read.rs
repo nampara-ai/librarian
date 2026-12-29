@@ -2,7 +2,7 @@
 use crate::{
     band::Name,
     bars,
-    chart::{Axis, Category, Chart, Kind, Label, Series, Source, Value},
+    chart::{Axis, Category, Chart, Empty, Kind, Label, Series, Source, Value},
     legend, marks, names, num, pie,
     plot::{Context, Plot, decimals},
     proof::{self, Proof},
@@ -14,7 +14,13 @@ use crate::{
 };
 
 pub fn charts(scene: &Scene) -> Vec<Chart> {
-    solve(scene).into_iter().map(|(chart, _)| chart).collect()
+    let mut out: Vec<Chart> = solve(scene).into_iter().map(|(chart, _)| chart).collect();
+    for series in out.iter_mut().flat_map(|c| &mut c.series) {
+        if series.values.iter().all(Option::is_some) {
+            series.empty = None;
+        }
+    }
+    out
 }
 
 /// The charts with the evidence for each, for work on this crate.
@@ -32,8 +38,35 @@ pub fn proofs(scene: &Scene) -> Vec<(Chart, String)> {
 }
 
 fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
+    let own = level(scene);
+    let Some((turned, back)) = scene.upright() else {
+        return own;
+    };
+    // Long names below an upright chart run upwards as well: what is proved
+    // better holds.
+    let mut other = level(&turned);
+    let weight = |charts: &[(Chart, Place)]| {
+        let named = |c: &Chart| {
+            let named = c.categories.iter().filter(|c| !c.label.text.is_empty());
+            named.count().min(6) as f32
+        };
+        let own = charts.iter().map(|c| c.1.proof.sum() + named(&c.0));
+        own.sum::<f32>()
+    };
+    if weight(&own) >= weight(&other) {
+        return own;
+    }
+    for (chart, _) in &mut other {
+        chart.frame = back(&chart.frame);
+    }
+    other
+}
+
+/// The charts of a page whose text is upright.
+fn level(scene: &Scene) -> Vec<(Chart, Place)> {
     let marks = marks::collect(scene);
-    if marks.bars.len() + marks.traces.len() + marks.blobs.len() + marks.spots.len() < 2 {
+    // One line can be a chart.
+    if marks.bars.len() + marks.traces.len() + marks.blobs.len() + marks.spots.len() == 0 {
         return Vec::new();
     }
     let phrases = text::phrases(scene);
@@ -175,6 +208,15 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
             frame
         })
         .collect();
+    // A name in a legend is no title, even if its series was not read.
+    let mut keys: Vec<usize> = Vec::new();
+    for entry in &entries {
+        let used = |e: &legend::Entry| e.phrases.iter().any(|p| taken[*p]);
+        let mut block = entries.iter().filter(|e| e.block == entry.block);
+        if !used(entry) && block.any(used) {
+            keys.extend(&entry.phrases);
+        }
+    }
     for (at, plot) in plots.iter().enumerate() {
         let view = if plot.flip { &turned } else { &upright };
         let others: Vec<Frame> = frames
@@ -196,7 +238,11 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
                 }
             }
         }
-        let titles = title::above(&phrases, &taken, &frames[at], &others);
+        let mut barred = taken.clone();
+        for &p in &keys {
+            barred[p] = true;
+        }
+        let titles = title::above(&phrases, &barred, &frames[at], &others);
         for &p in &titles.phrases {
             taken[p] = true;
         }
@@ -204,7 +250,9 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
         out.extend(write(view, plot, &dress[at]));
     }
     share(&mut out);
-    out.retain(|(_, place)| place.proof.sum() >= proof::ENOUGH);
+    out.retain(|(chart, place)| {
+        place.proof.sum() >= proof::ENOUGH && !sparse(chart, place.proof.drawn)
+    });
     rings(&mut out);
     let frames: Vec<Frame> = out.iter().map(|(c, _)| c.frame).collect();
     for (at, (chart, _)) in out.iter_mut().enumerate() {
@@ -219,7 +267,11 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
             .filter(|(i, _)| *i != at)
             .map(|(_, f)| *f)
             .collect();
-        let titles = title::above(&phrases, &taken, &chart.frame, &others);
+        let mut barred = taken.clone();
+        for &p in &keys {
+            barred[p] = true;
+        }
+        let titles = title::above(&phrases, &barred, &chart.frame, &others);
         for &p in &titles.phrases {
             taken[p] = true;
         }
@@ -232,6 +284,29 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
         }
     }
     out
+}
+
+/// A table with hardly any values was put together from several drawings.
+fn sparse(chart: &Chart, drawn: bool) -> bool {
+    // Bundles of lines that nobody names show a spread, not values.
+    let line = |s: &&Series| matches!(s.kind, Kind::Line | Kind::Scatter);
+    let lines = chart.series.iter().filter(line);
+    let nameless = lines.filter(|s| s.name.is_none()).count();
+    let nameless = if drawn {
+        nameless
+    } else {
+        chart.series.iter().filter(|s| s.name.is_none()).count()
+    };
+    if nameless > 8 && nameless * 2 > chart.series.len() {
+        return true;
+    }
+    let (rows, columns) = (chart.categories.len(), chart.series.len());
+    let filled: usize = chart
+        .series
+        .iter()
+        .map(|s| s.values.iter().flatten().count())
+        .sum();
+    columns >= 6 && filled * 7 < rows * columns
 }
 
 /// Where the categories of a chart stand on the page.
@@ -326,6 +401,7 @@ fn share(charts: &mut Vec<(Chart, Place)>) {
         main.axes.append(&mut extra.axes);
         main.words.append(&mut extra.words);
         main.confidence = main.confidence.min(extra.confidence);
+        main.proven |= extra.proven;
     }
 }
 
@@ -377,6 +453,7 @@ fn rings(charts: &mut Vec<(Chart, Place)>) {
         main.words.sort_unstable();
         main.words.dedup();
         main.confidence = main.confidence.min(extra.confidence);
+        main.proven |= extra.proven;
     }
 }
 
@@ -588,8 +665,13 @@ fn measured(value: f64, grain: f64, scale: Option<&Scale>, like: Option<&num::St
             suffix: "%".to_owned(),
             ..num::Style::default()
         });
-    // Positions are exact to about a tenth of a point.
-    num::write(value, decimals(0.12 * grain), &style)
+    // Positions are exact to about a tenth of a point. An axis without lines is
+    // known only to a part of the height of its labels.
+    let slack = match scale {
+        Some(s) if !s.exact => 0.15 * f64::from(s.size),
+        _ => 0.12,
+    };
+    num::write(value, decimals(slack * grain), &style)
 }
 
 fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> {
@@ -636,6 +718,33 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
                 .map(|n| label(scene, n)),
         })
         .collect();
+    // Whether the drawing shows its zeros: as a flat bar, or as a stroke.
+    let zeros = plot
+        .bars
+        .iter()
+        .any(|&b| view.marks.bars[b].frame.h() < 0.8)
+        || plot
+            .strands
+            .iter()
+            .flat_map(|s| s.points.iter().flatten())
+            .any(|p| p.hit.is_none() && p.value == 0.0);
+    // Bars to the left of the names carry their numbers without a sign, if the
+    // page has no negative number at all.
+    let signs = |scale: &Option<Scale>| scale.as_ref().is_some_and(|s| s.min() < 0.0);
+    let signed = signs(&plot.scale) || signs(&plot.second);
+    let turned = |strand: &crate::plot::Strand| {
+        let mut hits = strand
+            .points
+            .iter()
+            .flatten()
+            .filter_map(|p| p.hit)
+            .peekable();
+        !signed
+            && hits.peek().is_some()
+            && hits.all(|h| {
+                h.value <= 0.0 && view.numbers[h.number].nums.iter().all(|n| n.value >= 0.0)
+            })
+    };
     let series: Vec<Series> = plot
         .strands
         .iter()
@@ -650,11 +759,18 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
             } else {
                 plot.scale.as_ref()
             };
+            let turned = turned(strand);
+            let sign = |value: f64| if turned { value.abs() } else { value };
             Series {
                 name: name.map(|n| label(scene, &n)),
                 group: None,
                 kind: strand.kind,
                 ink: Some(strand.ink),
+                empty: Some(match strand.kind {
+                    Kind::Line | Kind::Scatter => Empty::Missing,
+                    _ if zeros => Empty::Missing,
+                    _ => Empty::ZeroOrMissing,
+                }),
                 values: rows
                     .iter()
                     .map(|&i| {
@@ -662,15 +778,15 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
                             Some(hit) => {
                                 let (text, words) = printed(view, hit.number);
                                 Value {
-                                    text: bare(&text, hit.value),
-                                    number: hit.value,
+                                    text: bare(&text, sign(hit.value)),
+                                    number: sign(hit.value),
                                     source: Source::Printed,
                                     words: words.iter().map(|&w| scene.words[w].id).collect(),
                                 }
                             }
                             None => Value {
-                                text: measured(p.value, p.grain, scale, like.as_ref()),
-                                number: p.value,
+                                text: measured(sign(p.value), p.grain, scale, like.as_ref()),
+                                number: sign(p.value),
                                 source: Source::Measured,
                                 words: Vec::new(),
                             },
@@ -721,12 +837,14 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
     }
     own.sort_unstable();
     own.dedup();
+    let proof = proof::weigh(view, plot, &own);
+    let proven = proof.sure();
     let place = Place {
         flip: plot.flip,
         region: view.turn(&plot.region),
         slots: rows.iter().map(|&i| plot.slots[i]).collect(),
         pitch: plot.pitch,
-        proof: proof::weigh(view, plot, &own),
+        proof,
     };
     let chart = Chart {
         frame,
@@ -736,6 +854,7 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         categories,
         series,
         confidence: plot.confidence,
+        proven,
         words: own.iter().map(|&w| scene.words[w].id).collect(),
         notes: Vec::new(),
     };
@@ -746,6 +865,8 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
 #[cfg(feature = "explain")]
 pub fn explain(scene: &Scene) -> String {
     use std::fmt::Write as _;
+    let turned = scene.upright();
+    let scene = turned.as_ref().map_or(scene, |t| &t.0);
     let marks = marks::collect(scene);
     let phrases = text::phrases(scene);
     let entries = legend::find(&marks, &phrases);
@@ -768,6 +889,7 @@ pub fn explain(scene: &Scene) -> String {
         );
     }
     let views = [false, true].map(|flip| View::new(scene, &marks, &phrases, &entries, flip));
+    out.push_str(&pie::explain(scene));
     let scales = [region::scales(&views[0]), region::scales(&views[1])];
     for (side, view) in views.iter().enumerate() {
         let sets = bars::sets(view);
@@ -816,11 +938,18 @@ pub fn explain(scene: &Scene) -> String {
                 r.other,
                 r.drawn,
                 context.region(&r).map_or_else(str::to_owned, |p| format!(
-                    "score {} strands {} slots {} named {}",
+                    "proof {:.1} {:?} score {} strands {} slots {} named {} missed {} {:?}",
+                    proof::weigh(view, &p, &basics(view, &p)).sum(),
+                    proof::weigh(view, &p, &basics(view, &p)),
                     p.score,
                     p.strands.len(),
                     p.slots.len(),
-                    p.names.iter().flatten().count()
+                    p.names.iter().flatten().count(),
+                    p.missed,
+                    p.strands
+                        .iter()
+                        .map(|s| (s.kind, s.ink, s.points.iter().flatten().count()))
+                        .collect::<Vec<_>>()
                 ))
             );
         }

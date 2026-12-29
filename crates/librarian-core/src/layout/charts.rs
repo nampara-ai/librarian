@@ -1,10 +1,89 @@
 //! Charts that were read from the drawing of a page. A chart takes its words
 //! before tables and paragraphs are looked for, so that the numbers of an axis
 //! are not mistaken for a column.
+//! Tables that are certain without them come first: no chart takes their words.
 use super::blocks::figure_text;
 use super::text::{Ctx, lines_from};
-use super::{Element, Rect, Role};
+use super::{Element, PageInput, Rect, Role};
 use librarian_charts::{Chart, Label};
+
+/// A table that is known before a drawing is read.
+struct Known {
+    bbox: Rect,
+    cells: Vec<Vec<u32>>,
+    /// The author declared it.
+    declared: bool,
+}
+
+/// The tables that the author declared, and the drawn grids with text in most
+/// of their cells.
+fn known(page: &PageInput) -> Vec<Known> {
+    let declared = super::tags::tables(page).into_iter().map(|region| Known {
+        bbox: region.bbox,
+        cells: region
+            .table
+            .iter()
+            .flat_map(|shape| shape.cells.iter().map(|cell| cell.words.clone()))
+            .collect(),
+        declared: true,
+    });
+    let drawn = super::lattice::grids(page, &[])
+        .into_iter()
+        .filter(|grid| !grid.rows_only && grid.rows > 1 && grid.cols > 1)
+        .map(|grid| Known {
+            bbox: grid.bbox,
+            cells: grid
+                .cells
+                .iter()
+                .map(|cell| {
+                    (0..page.words.len() as u32)
+                        .filter(|&id| {
+                            let word = &page.words[id as usize];
+                            page.readable(word, false) && cell.rect.contains_center(&word.bbox)
+                        })
+                        .collect()
+                })
+                .collect(),
+            declared: false,
+        })
+        .filter(|table| {
+            let filled = table.cells.iter().filter(|cell| !cell.is_empty()).count();
+            filled > 3 && 2 * filled > table.cells.len()
+        });
+    declared.chain(drawn).collect()
+}
+
+impl Known {
+    /// Whether the chart is made of parts of this table. A drawn grid may also
+    /// arrange the page and hold the whole chart in one of its cells, or be the
+    /// bars and lines of the chart: marks of many sizes that agree with an axis
+    /// or a number are no cells.
+    fn robbed(&self, chart: &Chart) -> bool {
+        let shared = |cell: &Vec<u32>| cell.iter().filter(|w| chart.words.contains(w)).count();
+        let counts: Vec<usize> = self.cells.iter().map(shared).collect();
+        let most = counts.iter().copied().max().unwrap_or(0);
+        most > 0 && (self.declared || !chart.proven && 2 * most <= chart.words.len())
+    }
+}
+
+/// The words and the areas of the known tables from which a chart of the page
+/// took something. The charts are then read again without them.
+pub fn barred(page: &PageInput) -> Option<(Vec<bool>, Vec<Rect>)> {
+    if page.charts.is_empty() {
+        return None;
+    }
+    let mut words = vec![false; page.words.len()];
+    let mut areas = Vec::new();
+    for table in known(page) {
+        if page.charts.iter().any(|chart| table.robbed(chart)) {
+            for &id in table.cells.iter().flatten() {
+                words[id as usize] = true;
+            }
+            areas.push(table.bbox);
+        }
+    }
+    (!areas.is_empty()).then_some((words, areas))
+}
 
 pub(super) struct Drawn {
     /// Index into the charts of the page.
@@ -66,11 +145,22 @@ pub(super) fn claim(ctx: &Ctx, free: &[bool]) -> Vec<Drawn> {
             words: take(&words),
         });
     }
+    let tables = if out.is_empty() {
+        Vec::new()
+    } else {
+        known(ctx.page)
+    };
     // Remarks printed inside a drawing belong to it, unless their line goes on
-    // outside.
+    // outside or a table holds them.
     for drawn in &mut out {
+        let chart = &ctx.page.charts[drawn.chart];
+        let foreign: Vec<u32> = tables
+            .iter()
+            .filter(|t| t.declared || !t.cells.iter().flatten().any(|w| chart.words.contains(w)))
+            .flat_map(|t| t.cells.iter().flatten().copied())
+            .collect();
         let inside: Vec<u32> = (0..ctx.page.words.len() as u32)
-            .filter(|&id| drawn.rect.contains_center(&ctx.word(id).bbox))
+            .filter(|&id| drawn.rect.contains_center(&ctx.word(id).bbox) && !foreign.contains(&id))
             .collect();
         let own = take(&inside);
         for line in lines_from(ctx, &own) {

@@ -1,11 +1,11 @@
 //! Optional cross-footing diagnostics over printed decimal strings. Nothing
 //! here changes a source token, imputes a zero, or chooses a correction.
-use super::{Column, Kind, Row};
+use super::{Cell, Column, Kind, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Check {
     pub first_row: u32,
     pub total_row: u32,
@@ -18,7 +18,7 @@ pub struct Check {
     pub possible_swap: Option<Swap>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Swap {
     pub row: u32,
     pub columns: [u32; 2],
@@ -35,6 +35,9 @@ pub struct Figure {
     pub col: u32,
     /// Every contributing source cell in this row, including sign fragments.
     pub parts: Vec<u32>,
+    /// The physical heading that identifies this field. A units row may
+    /// be shared by several fields below their individual headings.
+    /// See columns[col] for the complete path, including units.
     pub header: [u32; 2],
 }
 
@@ -44,11 +47,13 @@ fn decimal<S: serde::Serializer>(value: &i128, s: S) -> Result<S::Ok, S::Error> 
     s.collect_str(&format_args!("{sign}{}.{:02}", v / 100, v % 100))
 }
 
-pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
-    parse(raw, false)
+impl Figure {
+    pub(super) fn matches_amount(&self, text: &str) -> bool {
+        amount(text) == Some((self.cents, self.symbol))
+    }
 }
 
-fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
+pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
     let s = raw.trim();
     if s.len() > 40 {
         return None;
@@ -67,10 +72,10 @@ fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
         s
     };
     let neg = s.starts_with(['-', '−']);
-    if neg && parens {
+    if parens && (neg || s.starts_with('+')) {
         return None;
     }
-    let s = s.strip_prefix(['-', '−']).unwrap_or(s).trim_start();
+    let s = s.strip_prefix(['-', '−', '+']).unwrap_or(s).trim_start();
     let inner = currency(s);
     if inner.is_some() && outer.is_some() {
         return None;
@@ -78,13 +83,17 @@ fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
     let symbol = outer.or(inner);
     let s = s[inner.map_or(0, char::len_utf8)..].trim_start();
     let (whole, fraction) = if let Some((a, b)) = s.split_once('.') {
-        if !(b.len() == 2 || (tenths && b.len() == 1)) || !b.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        (
-            a,
-            b.parse::<i128>().ok()? * if b.len() == 1 { 10 } else { 1 },
-        )
+        // Public tables often print a single decimal place, even for
+        // negative changes smaller than one. Keep the printed precision
+        // in Cell.text and convert exactly for comparisons. Never round.
+        let fraction = match b.as_bytes() {
+            [t @ b'0'..=b'9'] => i128::from(*t - b'0') * 10,
+            [t @ b'0'..=b'9', u @ b'0'..=b'9'] => {
+                i128::from(*t - b'0') * 10 + i128::from(*u - b'0')
+            }
+            _ => return None,
+        };
+        (if a.is_empty() { "0" } else { a }, fraction)
     } else {
         (s, 0)
     };
@@ -113,339 +122,229 @@ fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
     ))
 }
 
-// Avoid converting reference numbers and dates to ordinary amounts.
-fn identifier(s: &str) -> bool {
-    let mut previous = "";
-    for w in s
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-    {
-        let any = |choices: &[&str]| choices.iter().any(|t| w.eq_ignore_ascii_case(t));
-        if any(&[
-            "id",
-            "identifier",
-            "code",
-            "sku",
-            "isbn",
-            "zip",
-            "postcode",
-            "ssn",
-            "vin",
-            "routing",
-            "iban",
-            "ein",
-            "tin",
-            "upc",
-            "gtin",
-            "cik",
-            "cusip",
-            "phone",
-            "telephone",
-            "fax",
-            "mobile",
-            "serial",
-            "ref",
-            "reference",
-            "dob",
-        ]) || (any(&["number", "no", "num", "nbr"])
-            && [
-                "account",
-                "acct",
-                "invoice",
-                "case",
-                "matter",
-                "file",
-                "docket",
-                "tracking",
-                "check",
-                "order",
-                "receipt",
-                "claim",
-                "license",
-                "policy",
-                "part",
-                "item",
-                "customer",
-                "patient",
-                "employee",
-                "badge",
-                "permit",
-                "member",
-                "tax",
-                "registration",
-                "document",
-                "contract",
-                "parcel",
-                "batch",
-                "lot",
-                "model",
-            ]
-            .iter()
-            .any(|t| previous.eq_ignore_ascii_case(t)))
-        {
-            return true;
-        }
-        previous = w;
-    }
-    s.trim_end().ends_with('#') || s.eq_ignore_ascii_case("year") || s.eq_ignore_ascii_case("date")
-}
-
-// A number printed as 2024 can be a count or a year. Require a calendar
-// heading and uniform four-digit data to infer a year-valued column.
-fn calendar(s: &str) -> bool {
-    let t = s.trim().trim_end_matches(':');
-    if t.len() > 80 || t.contains(['$', '£', '€', '¥', '%']) || t.chars().any(char::is_numeric)
-    {
+// A shared lower label is not necessarily a unit. Accept a short,
+// complete unit expression before keeping different upper anchors. Never
+// convert, scale, annualize or change the sign of a printed amount.
+pub(super) fn unit(text: &str) -> bool {
+    use std::sync::LazyLock;
+    static UNIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+        r"(?i)^(?:changes? in |amounts? in |in )?(?:",
+        r"[%‰]|(?:%|percent|percentage) (?:change|points?)|percent|basis points?|",
+        r"(?:(?:current|constant|us|canadian) )?(?:dollars?|euros?|pounds?|yen|usd|eur|gbp|cad|[$€£¥])",
+        r"(?: in (?:hundreds|thousands|millions|billions|trillions))?|",
+        r"(?:hundreds|thousands|millions|billions|trillions)(?: of (?:dollars|euros|pounds|yen|units|shares))?",
+        r")(?: \(except (?:rates|percentages|per share amounts)\))?$"
+    )).expect("units pattern")
+    });
+    if text.len() > 128 {
         return false;
     }
-    let mut last = "";
-    for w in t
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|w| !w.is_empty())
-    {
-        if last.eq_ignore_ascii_case("to") && w.eq_ignore_ascii_case("date") {
-            return false;
-        }
-        if [
-            "per", "each", "every", "prior", "current", "previous", "next", "full", "ending",
-            "ended", "over", "same", "this",
-        ]
-        .iter()
-        .any(|t| w.eq_ignore_ascii_case(t))
-        {
-            return false;
-        }
-        last = w;
-    }
-    [
-        "year",
-        "date",
-        "founded",
-        "opened",
-        "closed",
-        "established",
-        "born",
-        "hired",
-        "joined",
-        "retired",
-        "graduated",
-        "started",
-        "built",
-        "issued",
-        "expires",
-        "acquired",
-        "admitted",
-        "incorporated",
-    ]
-    .iter()
-    .any(|t| last.eq_ignore_ascii_case(t))
+    let name = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = name
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap_or(&name);
+    UNIT.is_match(trimmed.trim())
 }
 
-// Shape check for a possible compact date. No claim of a valid date.
-fn calendar_number(s: &str) -> bool {
-    if !matches!(s.len(), 4 | 8) || !s.bytes().all(|v| v.is_ascii_digit()) {
-        return false;
-    }
-    matches!(s[..4].parse::<u16>(), Ok(1800..=2199))
-        && (s.len() == 4
-            || (matches!(s[4..6].parse::<u8>(), Ok(1..=12))
-                && matches!(s[6..].parse::<u8>(), Ok(1..=31))))
-}
-
-fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
-    let mut protected: Vec<_> = columns
+// A spanner exposed by a blank subheading is still a parent. A leaf must
+// have one physical parent chain across its entire width, even if different
+// parents happen to print the same text. Resolve this outside the row scan.
+fn leaf_owners(columns: &[Column]) -> Vec<Option<[u32; 2]>> {
+    let mut leaves: BTreeSet<_> = columns
         .iter()
-        .map(|c| c.path.iter().any(|s| identifier(s)))
+        .filter_map(|c| c.header_cells.last().copied())
         .collect();
-    let mut years = vec![0_u32; columns.len()];
-    let mut number_columns = vec![false; columns.len()];
-    for c in rows
+    for c in columns {
+        if let Some((_, parents)) = c.header_cells.split_last() {
+            for parent in parents {
+                leaves.remove(parent);
+            }
+        }
+    }
+    let mut result = Vec::with_capacity(columns.len());
+    for group in columns.chunk_by(|a, b| a.header_cells.last() == b.header_cells.last()) {
+        let path = &group[0].header_cells;
+        let owner = path.last().copied().filter(|h| {
+            leaves.contains(h)
+                && group[0].path.last().is_some_and(|s| !s.trim().is_empty())
+                && group.iter().all(|c| &c.header_cells == path)
+        });
+        // A single cell below several distinct headings, such as a line of
+        // units, qualifies each of them. Require a printed heading above
+        // every column of this cell. A column owns the heading that covers it
+        // alone; the columns under a shared one stay unowned. In particular do
+        // not infer a divider across a gap or join numbers across it.
+        if owner.is_none()
+            && group.len() > 1
+            && group[0]
+                .path
+                .last()
+                .is_some_and(|text| !text.trim().is_empty())
+            && let Some((&bottom, above)) = path.split_last()
+            && leaves.contains(&bottom)
+            && let Some(&[row, _]) = above.last()
+            && row + 1 == bottom[0]
+            && group.iter().all(|c| c.inferred_cells.is_empty())
+        {
+            // The heading printed over a column in the row above the cell.
+            let over = |c: &Column| {
+                let (_, parents) = c.header_cells.split_last()?;
+                parents.last().copied().filter(|h| h[0] == row)
+            };
+            let complete = group.iter().all(|c| over(c).is_some());
+            let owns = |c: &Column| {
+                over(c).filter(|h| {
+                    h[1] == c.col
+                        && columns
+                            .get(c.col as usize + 1)
+                            .is_none_or(|next| !next.header_cells.contains(h))
+                })
+            };
+            if complete {
+                result.extend(group.iter().map(owns));
+                continue;
+            }
+        }
+        result.resize(result.len() + group.len(), owner);
+    }
+    result
+}
+
+fn plain(c: &Cell) -> bool {
+    c.rowspan == 1 && !c.spans.iter().any(|s| s.superscript || s.strikeout)
+}
+
+fn label_end(cells: &[Cell], label_col: Option<u32>) -> Option<u32> {
+    cells
+        .first()
+        .filter(|c| Some(c.col) == label_col && c.rowspan == 1 && !c.text.trim().is_empty())
+        .map(|c| c.col + c.colspan - 1)
+}
+
+fn crosses_heading(c: &Cell, owners: &[Option<[u32; 2]>]) -> bool {
+    let start = c.col as usize;
+    owners[start + 1..start + c.colspan as usize]
         .iter()
-        .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
-        .flat_map(|r| &r.cells)
-    {
-        let text = c.text.trim();
-        if c.rowspan != 1 || c.colspan != 1 || text.is_empty() {
-            continue;
-        }
-        let k = c.col as usize;
-        if text.bytes().any(|v| v.is_ascii_digit()) {
-            number_columns[k] = true;
-        }
-        if calendar_number(text) {
-            years[k] = years[k].saturating_add(1);
-        } else if !matches!(text, "–" | "—" | "-") {
-            years[k] = u32::MAX;
-        }
-    }
-    for (i, c) in columns.iter().enumerate() {
-        if (2..u32::MAX).contains(&years[i]) && c.path.last().is_some_and(|s| calendar(s)) {
-            protected[i] = true;
-        }
-    }
-    (protected, number_columns)
+        .any(|h| *h != owners[start])
 }
 
-fn marker(s: &str) -> bool {
-    let s = s.trim();
-    // A hyphen inside a word is not a free-standing sign.
-    if let Some((a, b)) = s.split_once('-')
-        && a.chars().next_back().is_some_and(char::is_alphabetic)
-        && b.starts_with(char::is_alphabetic)
-        && a.chars().chain(b.chars()).all(char::is_alphabetic)
-    {
-        return false;
-    }
-    !s.is_empty()
-        && !s.chars().any(char::is_numeric)
-        && s.chars().any(|c| {
-            matches!(
-                c,
-                '(' | ')'
-                    | '-'
-                    | '−'
-                    | '–'
-                    | '—'
-                    | '$'
-                    | '£'
-                    | '€'
-                    | '¥'
-                    | '%'
-                    | '+'
-                    | '±'
-                    | '﹣'
-                    | '－'
-                    | '\u{20a0}'..='\u{20cf}'
-            )
-        })
-        && s.chars().filter(|c| c.is_alphabetic()).take(5).count() <= 4
+// A separated sign at the right edge of a stub may belong to the first
+// figure. The cell boundary alone cannot settle its meaning.
+pub(super) fn sign_at_edge(label: &str) -> bool {
+    matches!(
+        label.split_whitespace().next_back(),
+        Some("-" | "−" | "+" | "–" | "—" | "(")
+    )
 }
 
-// When a detached sign precedes a currency designator it can affect the
-// following number. A dash by itself may also be a trailing minus.
-fn forward_only(s: &str) -> bool {
-    let s = s.trim();
-    s.starts_with(['−', '-', '–', '—', '('])
-        && s.chars().skip(1).any(|c| {
-            c.is_alphabetic() || matches!(c, '$' | '£' | '€' | '¥' | '\u{20a0}'..='\u{20cf}')
-        })
+// "$ —" or "— %" is how a statement prints that there is no amount.
+fn nothing(text: &str) -> bool {
+    let rest = text
+        .strip_prefix(['$', '€', '£', '¥'])
+        .or_else(|| text.strip_suffix('%'))
+        .map(str::trim);
+    matches!(rest, Some("-" | "−" | "–" | "—"))
 }
 
-// Compare complete paths. A note spanning all values can give different
-// periods the same terminal anchor. Grouping by that anchor would join them.
+// Currency and balanced accounting parentheses can occupy adjacent cells.
+// A detached minus can equally be a placeholder for a different field.
 fn values(
-    row: &Row,
-    columns: &[Column],
-    protected: &[bool],
-    number_columns: &[bool],
-    tenths: bool,
-    review: &mut BTreeSet<String>,
+    cells: &[Cell],
+    label_col: Option<u32>,
+    owners: &[Option<[u32; 2]>],
+    ambiguous: &mut bool,
 ) -> (Vec<Figure>, bool) {
     let mut out = Vec::new();
-    let mut complete = true;
-    let mut blocked = std::collections::BTreeMap::new();
-    let Some(label) = row
-        .cells
-        .first()
-        .filter(|c| Some(c.col) == row.label_col && c.rowspan == 1)
-    else {
+    let Some(end) = label_end(cells, label_col) else {
         return (out, false);
     };
-    // Some layouts place the detached currency designator in the stub.
-    // "USD−" may look alphabetic enough to be treated as a row name.
-    let stub = label.text.trim();
-    if marker(stub)
-        && (stub.starts_with(['-', '−', '–', '—', '﹣', '－', '('])
-            || stub.ends_with(['-', '−', '–', '—', '﹣', '－']))
-    {
-        review.insert("unbound_marker".into());
+    if sign_at_edge(&cells[0].text) {
+        *ambiguous = true;
         return (out, false);
     }
-    let anchor = |col: u32| columns[col as usize].header_cells.as_slice();
-    for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
+    let mut complete = !crosses_heading(&cells[0], owners);
+    let anchor = |col: u32| owners[col as usize];
+    let stub = anchor(end);
+    for group in cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
+        let header = anchor(group[0].col);
         let mut buffer = String::new();
         let mut parts = Vec::new();
         let mut number = None;
+        let owned = header.is_some() && header != stub;
         let mut valid = true;
-        let header = anchor(group[0].col);
-        if !header.is_empty() && header == anchor(label.col) {
-            valid = false;
-        }
+        let mut sign = false;
+        let mut fragment = false;
         let mut last = None;
-        for c in group.iter().filter(|c| !c.text.trim().is_empty()) {
+        let mut nil = false;
+        // A complete percentage beside a complete amount under one heading is
+        // a field of its own. It has no sum and takes nothing from the amount.
+        let share = |c: &Cell| {
+            let text = c.text.trim().strip_suffix('%');
+            text.is_some_and(|t| amount(t).is_some())
+        };
+        let mut full = group.iter().filter(|c| amount(&c.text).is_some());
+        let beside = full.next().is_some() && full.next().is_none();
+        for c in group {
+            if beside && share(c) && plain(c) && !crosses_heading(c, owners) {
+                complete = false;
+                continue;
+            }
             let text = c.text.trim();
-            if c.rowspan != 1
-                || c.spans.iter().any(|s| s.superscript || s.strikeout)
+            if text.is_empty() {
+                complete &= !crosses_heading(c, owners);
+                continue;
+            }
+            // This cell also occupies part of the next group. Discarding
+            // only the group where it starts would leave a partial field.
+            if crosses_heading(c, owners) {
+                *ambiguous = true;
+                return (vec![], false);
+            }
+            if nothing(text) {
+                complete = false;
+                nil = true;
+                valid &= number.is_none() && buffer.is_empty();
+                continue;
+            }
+            let no_letters = !text.chars().any(char::is_alphabetic);
+            let digits = no_letters && text.bytes().any(|b| b.is_ascii_digit());
+            // An amount that is complete in its cell has nothing to give to
+            // a neighbor, whatever its heading.
+            let whole = digits && amount(text.strip_suffix('%').unwrap_or(text)).is_some();
+            let minus = text.contains(['-', '−']);
+            sign |= no_letters && !whole && (minus || text.contains(['(', ')']));
+            fragment |=
+                no_letters && !digits && text.contains(['(', ')', '$', '£', '€', '¥', '%', '+']);
+            if (digits && number.replace(c.col).is_some())
+                // A detached decimal point could change the magnitude. Only
+                // currency, percent and balanced accounting punctuation
+                // can be separate. amount() still checks their placement.
+                || (!digits && !text.chars().all(|c| matches!(c,'(' | ')' | '$' | '€' | '£' | '¥' | '%')))
+                || !valid
+                || nil
+                || !plain(c)
                 || last.is_some_and(|k| k != c.col)
-                || (c.col..c.col + c.colspan).any(|k| anchor(k) != header)
                 || text.len() > 40
                 || buffer.len() + text.len() > 40
             {
                 valid = false;
-                break;
-            }
-            if text.bytes().any(|b| b.is_ascii_digit()) && number.replace(c.col).is_some() {
-                valid = false;
-                break;
+                continue;
             }
             last = Some(c.col + c.colspan);
             parts.push(c.col);
             buffer.push_str(text);
         }
-        // An orphan marker can negate a neighboring figure or change
-        // its unit. Quarantine both sides including gaps, retain only
-        // independently headed numeric siblings, and skip the total.
-        let parsed = valid.then(|| parse(&buffer, tenths)).flatten();
-        if parsed.is_none() && group.iter().any(|c| marker(&c.text)) {
-            // A dash in a separately headed column which holds numbers
-            // in other rows can stand for a missing value. A free-standing
-            // sign in a gutter or underneath a stub lacks that evidence.
-            let currency_tail = buffer.strip_prefix(['$', '£', '€', '¥']).map(str::trim);
-            let placeholder = valid
-                && !header.is_empty()
-                && (matches!(buffer.as_str(), "–" | "—")
-                    || matches!(currency_tail, Some("–" | "—" | "-" | "−")))
-                && group.iter().any(|c| {
-                    c.text.trim_end().ends_with(['-', '−', '–', '—'])
-                        && (c.col..c.col + c.colspan).any(|k| number_columns[k as usize])
-                });
-            // A supported numeric rate and its percent glyph already
-            // share an address. It is not an amount and neither of its
-            // neighbours depends on the glyph.
-            let percentage = valid
-                && !header.is_empty()
-                && buffer
-                    .strip_suffix('%')
-                    .and_then(|v| parse(v, true))
-                    .is_some_and(|(_, symbol)| symbol.is_none());
-            if !(placeholder || percentage) {
-                review.insert("unbound_marker".into());
-                let prefix = valid
-                    && number.is_none()
-                    && (forward_only(&buffer)
-                        || matches!(currency_tail, Some("–" | "—" | "-" | "−")));
-                blocked.insert(group[0].col, !prefix);
-            }
-            complete = false;
+        if valid && buffer.is_empty() {
+            complete &= !owned;
             continue;
         }
-        if !valid {
-            complete = false;
-            continue;
-        }
-        if buffer.is_empty() {
-            continue;
-        }
-        if let (Some(col), Some(&header), Some((cents, symbol))) = (number, header.last(), parsed) {
-            if protected[col as usize]
-                || (buffer.len() > 1
-                    && buffer.starts_with('0')
-                    && buffer.bytes().all(|b| b.is_ascii_digit()))
-            {
-                complete = false;
-                review.insert("possible_identifier".into());
-                continue;
-            }
+        if valid
+            && owned
+            && let (Some(col), Some(header), Some((cents, symbol))) =
+                (number, header, amount(&buffer))
+        {
             out.push(Figure {
                 cents,
                 symbol,
@@ -457,34 +356,30 @@ fn values(
             // Includes printed placeholders and secondary labels. Independent
             // numeric siblings stay addressable. No arithmetic on this row.
             complete = false;
-        }
-    }
-    if !blocked.is_empty() {
-        let mut unsafe_cols = BTreeSet::new();
-        let mut last = None;
-        let mut pending = false;
-        for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
-            let col = group[0].col;
-            if let Some(&backward) = blocked.get(&col) {
-                if backward && let Some(c) = last {
-                    unsafe_cols.insert(c);
-                }
-                pending = true;
-            } else if let Some(c) = group
-                .iter()
-                .find(|c| c.text.bytes().any(|b| b.is_ascii_digit()))
-            {
-                if pending {
-                    unsafe_cols.insert(c.col);
-                }
-                pending = false;
-                last = Some(c.col);
+            *ambiguous |= sign || fragment || (number.is_some() && (!valid || !owned));
+            // A dash under its own leaf can stand alone. An unowned sign
+            // or unmatched delimiter can qualify a neighboring figure.
+            if (fragment && number.is_none()) || (!owned && (sign || fragment)) {
+                return (vec![], false);
             }
         }
-        out.retain(|f| !unsafe_cols.contains(&f.col));
     }
     complete &= !out.is_empty();
     (out, complete)
+}
+
+// Try a verified single-column year stub without committing a label. Require
+// one independently owned figure per remaining column, including its sign.
+pub(super) fn period_figures(row: &Row, columns: &[Column]) -> Option<Vec<Figure>> {
+    let mut ambiguous = false;
+    let (figures, complete) = values(&row.cells, Some(0), &leaf_owners(columns), &mut ambiguous);
+    (complete
+        && !ambiguous
+        && figures.len() + 1 == columns.len()
+        && figures
+            .iter()
+            .all(|f| f.header[1] == f.col && f.parts == [f.col]))
+    .then_some(figures)
 }
 
 // A matching residual alone cannot justify a hint across units, distinct
@@ -503,6 +398,9 @@ fn comparable(a: &Column, b: &Column) -> bool {
     }
     if let (Some((x, xp)), Some((y, yp))) = (a.path.split_last(), b.path.split_last())
         && xp == yp
+        && let (Some((_, ap)), Some((_, bp))) =
+            (a.header_cells.split_last(), b.header_cells.split_last())
+        && ap == bp
         && let (Some((l, u, r)), Some((m, v, s))) = (period(x), period(y))
     {
         return l == m && u != v && r == s;
@@ -516,7 +414,12 @@ fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
         return None;
     }
     let result = &total.figures;
-    if result.is_empty() {
+    // A shared units label is a reason to withhold arithmetic advice.
+    if result.is_empty()
+        || result
+            .iter()
+            .any(|v| columns[v.col as usize].header_cells.last() != Some(&v.header))
+    {
         return None;
     }
     let mut diff: Vec<_> = result.iter().map(|v| -v.cents).collect();
@@ -530,10 +433,7 @@ fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
         for (i, v) in fields.iter().enumerate() {
             // A running balance or intervening subtotal can make the
             // flat sum uninformative. Do not drop those terms to force a fit.
-            if v.header != result[i].header
-                || columns[v.col as usize].header_cells
-                    != columns[result[i].col as usize].header_cells
-            {
+            if v.header != result[i].header {
                 return None;
             }
             if let Some(s) = v.symbol
@@ -590,28 +490,21 @@ pub(super) fn check(
     review: &mut BTreeSet<String>,
 ) -> Vec<Check> {
     let mut out = Vec::new();
-    let (protected, number_columns) = guarded_columns(rows, columns);
-    let tenths = rows
-        .iter()
-        .flat_map(|r| &r.cells)
-        .any(|c| c.text.contains(['$', '£', '€', '¥']) || super::roles::scale(&c.text));
+    let owners = leaf_owners(columns);
+    let mut ambiguous = false;
     for r in rows
         .iter_mut()
         .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
     {
-        (r.figures, r.complete_figures) =
-            values(r, columns, &protected, &number_columns, tenths, review);
-        if review.contains("ambiguous_total")
-            && r.cells.first().is_some_and(|c| {
-                c.text
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("total"))
-            })
-            && r.role == Kind::Data
-        {
+        (r.figures, r.complete_figures) = values(&r.cells, r.label_col, &owners, &mut ambiguous);
+        // Project a period as a candidate row name without treating a
+        // time series as evidence for a cross-footing suggestion.
+        if r.label_col == Some(0) && r.cells[0].text.trim().bytes().all(|b| b.is_ascii_digit()) {
             r.complete_figures = false;
         }
+    }
+    if ambiguous {
+        review.insert("ambiguous_amount".into());
     }
     let mut first = 0;
     for (i, row) in rows.iter().enumerate() {
@@ -639,28 +532,39 @@ pub(super) fn check(
 /// when every occupied slot completes an adjacent signed decimal and
 /// all headings over the suffix also cover the number. Never move the punctuation.
 pub(super) fn suffixes(rows: &[Row], columns: &[Column]) -> Vec<usize> {
+    let owners = leaf_owners(columns);
     let mut eligible = vec![None; columns.len()];
     for row in rows {
-        let mut previous: Option<&crate::layout::Cell> = None;
+        let label = label_end(&row.cells, row.label_col);
+        let mut previous: Option<&Cell> = None;
         for c in &row.cells {
             if c.text.trim().is_empty() {
                 continue;
             }
             let k = c.col as usize;
-            for v in &mut eligible[k + 1..k + c.colspan as usize] {
-                *v = Some(false);
+            // A spanning header covers both the suffix and its left neighbor.
+            // The physical prefix check below verifies those shared headings.
+            // A heading starting in the suffix slot still disqualifies it.
+            if row.role != Kind::Header {
+                for v in &mut eligible[k + 1..k + c.colspan as usize] {
+                    *v = Some(false);
+                }
             }
             let valid = c.text.trim() == ")"
-                && c.rowspan == 1
+                && plain(c)
                 && c.colspan == 1
                 && matches!(row.role, Kind::Data | Kind::Total)
                 && previous.is_some_and(|a| {
                     let left = a.text.trim();
-                    a.col + a.colspan == c.col
-                        && a.rowspan == 1
+                    let owner = owners[a.col as usize];
+                    owner.is_some()
+                        && label.is_some_and(|end| end < a.col && owners[end as usize] != owner)
+                        && a.col + a.colspan == c.col
+                        && !crosses_heading(a, &owners)
+                        && plain(a)
                         && left.len() <= 39
                         && left.contains('(')
-                        && parse(&format!("{left})"), true).is_some()
+                        && amount(&format!("{left})")).is_some()
                 });
             eligible[k] = Some(eligible[k].unwrap_or(true) && valid);
             previous = Some(c);

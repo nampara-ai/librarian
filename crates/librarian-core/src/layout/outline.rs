@@ -663,12 +663,21 @@ fn numbered_top_margin_requires_a_matching_subsection() {
     assert_eq!(repeated[0].role, Role::Header);
 }
 
-pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+pub(super) fn detect_headings(elements: &mut [Element], pages: usize) {
     if pages == 1 {
         section_at_margin(elements);
     }
     title_groups(elements);
     display_lines(elements);
+}
+
+pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+    detect_headings(elements, pages);
+    rank(elements, pages, titled);
+}
+
+/// The levels of the headings from their style.
+pub(super) fn rank(elements: &mut [Element], pages: usize, titled: bool) {
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();

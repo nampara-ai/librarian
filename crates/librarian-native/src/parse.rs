@@ -6,11 +6,14 @@ mod cipher;
 mod clip;
 mod codepage;
 mod decoding;
+mod downward;
 mod face;
 mod facsimile;
+mod figures;
 pub(crate) mod fluency;
 mod forms;
 mod frames;
+mod halo;
 mod illustrations;
 mod indic;
 mod ink;
@@ -35,11 +38,13 @@ mod spacing;
 mod standby;
 mod supplementary;
 pub(crate) mod symbols;
+mod tabular;
 mod thai;
 mod transcript;
 mod twice;
 mod type1;
 pub(crate) use decoding::Alphabets;
+pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
@@ -54,7 +59,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
-    Rect, ScriptRun, Tag, Word,
+    Rect, ScriptRun, Tag, Upright, Word,
 };
 use librarian_tags::{Owner, Tagged};
 pub use pdfium_render::prelude::Pdfium;
@@ -215,6 +220,9 @@ pub(crate) trait ReadRaster {
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         self.read(image)
     }
+
+    /// Give back the memory of the models. The next picture loads them again.
+    fn rest(&mut self) {}
 
     /// The scripts that it can read.
     fn alphabets(&self) -> Option<Alphabets> {
@@ -481,7 +489,9 @@ impl Modelled {
         let mut wanted: Vec<(usize, &mut PageInput)> = input.pages.iter_mut().enumerate().collect();
         wanted.retain(|(_, page)| {
             let sideways = page.words.iter().filter(|w| w.quarter_turns != 0).count();
-            !page.words.is_empty() && sideways * 2 <= page.words.len() && self.wants(page, document)
+            !page.words.is_empty()
+                && (sideways * 2 <= page.words.len() || Upright::of(page).is_some())
+                && self.wants(page, document)
         });
         let count = wanted.len();
         let jobs = wanted.into_iter().map(|(index, page)| {
@@ -496,18 +506,35 @@ impl Modelled {
             let measured = measured_tables(document, page.number);
             Ok(Some((page, image, measured)))
         });
-        self.readers.share(
+        let done = self.readers.share(
             jobs,
             || {
                 let threads = inference::threads();
                 let share = threads / inference::hands().clamp(1, count.max(1));
                 Structure::load(&self.engines, share).context(UNLOADED)
             },
-            |reader, (page, image, measured)| {
-                reader.read(&image, page, &measured)?;
+            |reader, (page, image, mut measured)| {
+                if let Some(mut view) = Upright::of(page) {
+                    let image = match view.turns {
+                        1 => image.rotate270(),
+                        2 => image.rotate180(),
+                        _ => image.rotate90(),
+                    };
+                    for bbox in &mut measured {
+                        *bbox = view.place(*bbox);
+                    }
+                    reader.read(&image, &mut view.page, &measured)?;
+                    page.regions = view.regions();
+                } else {
+                    reader.read(&image, page, &measured)?;
+                }
                 Ok(page.number)
             },
-        )
+        );
+        if inference::lean() {
+            self.readers.clear();
+        }
+        done
     }
 }
 
@@ -547,6 +574,26 @@ pub fn drawn(path: &Path) -> bool {
 
 pub fn readable(path: &Path) -> bool {
     drawn(path) || crate::office::supported(&crate::extract::format(path))
+}
+
+/// Pages of a parse without an OCR engine on which an engine would have read
+/// something, one-based. The choice of regions is that of `parse_file_with_routing`.
+pub fn wanting(input: &DocumentInput, selective: bool) -> Vec<u32> {
+    let wanted = |page: &&PageInput| {
+        let places = raster::placements(page, false, true).into_iter();
+        let places: Vec<(Rect, bool)> = places
+            .map(|place| (place, !selective || raster::select(page, place)))
+            .collect();
+        places.iter().any(|(_, selected)| *selected)
+            || !decoding::unreadable(page, &[]).is_empty()
+            || selective && transcript::suspect(page, &places)
+    };
+    input
+        .pages
+        .iter()
+        .filter(wanted)
+        .map(|p| p.number)
+        .collect()
 }
 
 pub fn collection(path: &Path) -> bool {
@@ -793,7 +840,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut tilts: HashMap<usize, f32> = HashMap::new();
     let counts: Vec<usize> = input.pages.iter().map(|page| page.words.len()).collect();
     let read = if pass == RasterPass::Pixels {
-        let scanner = reader.context("Scan requires an OCR reader")?;
+        let scanner = reader
+            .as_deref_mut()
+            .context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         notation::separate(&mut input);
@@ -950,6 +999,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
+        if let Some(reader) = reader.filter(|_| inference::lean() || !inference::roomy()) {
+            reader.rest();
+        }
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = if modelled.vision.is_some() {
@@ -1243,6 +1295,37 @@ fn family(name: &str) -> &str {
 /// Ideographs, kana and the signs set among them.
 fn unspaced(c: char) -> bool {
     matches!(u32::from(c), 0x3000..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0xFF01..=0xFF60)
+}
+
+/// Whether the letters around this one advance against its writing angle. A
+/// negative font size and a negative horizontal scale cancel out on the page,
+/// but not in the angle, which then says that upright text stands on its head.
+fn advances_against(
+    angle: f32,
+    character: &PdfPageTextChar<'_>,
+    chars: &PdfPageTextChars<'_>,
+    display: Display,
+    size: f32,
+) -> bool {
+    let place = |c: &PdfPageTextChar<'_>| {
+        let (x, y) = c.origin().ok()?;
+        Some(display.point(x.value, y.value))
+    };
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let Some(here) = place(character) else {
+        return false;
+    };
+    let step = |index: Option<usize>| {
+        let there = place(&chars.get(index?).ok()?)?;
+        let (dx, dy) = (there.0 - here.0, there.1 - here.1);
+        let length = dx.hypot(dy);
+        let along = (dx * cos + dy * sin) / length;
+        ((0.05 * size..=4.0 * size).contains(&length) && along.abs() > 0.9).then_some(along)
+    };
+    let index = character.index();
+    let ahead = step(index.checked_add(1));
+    let along = ahead.or_else(|| step(index.checked_sub(1)).map(|back| -back));
+    along.is_some_and(|along| along < 0.0)
 }
 
 fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
@@ -1660,6 +1743,7 @@ fn walk<'a>(
                 if let Some(rect) = bounds(chain) {
                     drawn.drawings.push(rect);
                 }
+                drawn.sketch.shade(&object, chain, display);
             }
             PdfPageObject::XObjectForm(form) => {
                 if depth < 8
@@ -1788,8 +1872,44 @@ fn walk<'a>(
 }
 
 fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
+    const MAX_ITEMS: usize = 5000;
+    const MAX_DEPTH: u8 = 16;
+
+    let target = |destination: &PdfDestination<'_>| -> Option<(u32, Option<f32>)> {
+        let page = destination.page_index().ok()? as u32;
+        let y = match destination.view_settings() {
+            Ok(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, Some(y), _))
+            | Ok(PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))) => {
+                heights.get(page as usize).map(|height| height - y.value)
+            }
+            _ => None,
+        };
+        Some((page, y))
+    };
+
+    // PdfBookmark::parent() in pdfium-render stores only a single hop (None for
+    // the grandparent), which flattened every bookmark of depth >= 3 to level 2.
+    // Walk first_child / next_sibling explicitly to preserve the full tree depth.
     let mut items = Vec::new();
-    for bookmark in pdf.bookmarks().iter().take(5000) {
+    let mut visited = 0usize;
+    let mut stack: Vec<(PdfBookmark<'_>, u8)> = Vec::new();
+    if let Some(root) = pdf.bookmarks().root() {
+        stack.push((root, 1));
+    }
+    while let Some((bookmark, depth)) = stack.pop() {
+        if visited >= MAX_ITEMS * 2 || items.len() >= MAX_ITEMS {
+            break;
+        }
+        visited += 1;
+        // Push next sibling before first child so pre-order document order is preserved.
+        if let Some(sibling) = bookmark.next_sibling() {
+            stack.push((sibling, depth));
+        }
+        if depth < MAX_DEPTH
+            && let Some(child) = bookmark.first_child()
+        {
+            stack.push((child, depth + 1));
+        }
         let Some(title) = bookmark.title() else {
             continue;
         };
@@ -1797,17 +1917,6 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         if title.is_empty() {
             continue;
         }
-        let target = |destination: &PdfDestination<'_>| -> Option<(u32, Option<f32>)> {
-            let page = destination.page_index().ok()? as u32;
-            let y = match destination.view_settings() {
-                Ok(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, Some(y), _))
-                | Ok(PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))) => {
-                    heights.get(page as usize).map(|height| height - y.value)
-                }
-                _ => None,
-            };
-            Some((page, y))
-        };
         let resolved = bookmark
             .destination()
             .as_ref()
@@ -1821,17 +1930,8 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         let Some((page, y)) = resolved else {
             continue;
         };
-        let mut level = 1u8;
-        let mut parent = bookmark.parent();
-        while let Some(up) = parent {
-            level = level.saturating_add(1);
-            if level > 8 {
-                break;
-            }
-            parent = up.parent();
-        }
         items.push(OutlineItem {
-            level,
+            level: depth,
             title,
             page: page + 1,
             y,
@@ -2236,9 +2336,12 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false, None)
 }
 
-/// The same with the shapes of every page, for work on the chart reader.
-pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_with(pdf, false, None, scene::Hold::All)
+/// The same with the structure that the author declared and with the shapes of
+/// every page, for work on the chart reader.
+pub fn pdf_drawing(pdfium: &Pdfium, path: &Path) -> Result<DocumentInput> {
+    let tagged = Tagged::open(pdfium, std::fs::File::open(path)?);
+    let pdf = pdfium.load_pdf_from_file(path, None)?;
+    mine_with(&pdf, false, tagged.as_ref(), scene::Hold::All)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2381,6 +2484,7 @@ fn mine_with(
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
+    let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut cipher = cipher::Cipher::default();
     let mut proofreader = crate::ocr::Proofreader::at(ENGINES.get());
@@ -2462,6 +2566,7 @@ fn mine_with(
                     p.compose();
                 }
                 words.push(Word {
+                    tabular_digits: Vec::new(),
                     ink_font: None,
                     superscript_start: raised,
                     scripts: if studio { Vec::new() } else { p.scripts() },
@@ -2544,8 +2649,12 @@ fn mine_with(
         }
         let mut after_accent = false;
         let mut struck = false;
+        let mut digits = tabular::Digits::default();
+        let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
         let mut shifted = None;
+        let mut painted = halo::Halo::default();
+        let mut repeats = Vec::new();
         for character in chars.iter() {
             if character.index() < consumed_until {
                 continue;
@@ -2718,7 +2827,49 @@ fn mine_with(
             let height = bbox.h;
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
             let bbox = second.map_or(bbox, |second| bbox.union(&second));
+            // Font scale along the glyph's y axis is a vector. Using only
+            // d collapses text at 90° and gives a negative size at 180°.
+            let size = character.matrix().map_or_else(
+                |_| character.scaled_font_size().value.abs(),
+                |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
+            );
             let hidden = unpainted(&character);
+            let single =
+                !studio && !hidden && !librarian_core::layout::bidi::kind(c).right_to_left();
+            let origin = character.origin().ok().map(|(x, y)| (x.value, y.value));
+            let copy = origin.filter(|_| single).map(|origin| halo::Copy {
+                text: c,
+                index: character.index(),
+                origin,
+                size,
+                bbox,
+            });
+            let ink = |index: usize| {
+                let color = chars.get(index).ok()?.fill_color().ok()?;
+                Some([color.red(), color.green(), color.blue()])
+            };
+            if let Some(at) = copy.as_ref().and_then(|copy| painted.first(copy, ink)) {
+                // The colour seen is that of the later copy.
+                text_chars -= 1;
+                bad_chars -= u32::from(c == char::REPLACEMENT_CHARACTER);
+                repeats.push(character.index());
+                let ink = ink(character.index());
+                match (words.get_mut(at), current.as_mut()) {
+                    (Some(word), _) => word.ink = ink.or(word.ink),
+                    (None, Some(p)) => p.ink = ink.or(p.ink),
+                    _ => {}
+                }
+                continue;
+            }
+            if !hidden
+                && display.upright
+                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
+                && current.as_ref().is_none_or(|p| {
+                    tabular::counted(&p.text, p.first_index, character.index(), &repeats)
+                })
+            {
+                tabular_digits.push(reading);
+            }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
@@ -2755,12 +2906,6 @@ fn mine_with(
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
-            // Font scale along the glyph's y axis is a vector. Using only
-            // d collapses text at 90° and gives a negative size at 180°.
-            let size = character.matrix().map_or_else(
-                |_| character.scaled_font_size().value.abs(),
-                |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
-            );
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
@@ -2776,10 +2921,12 @@ fn mine_with(
                     && p.bbox.h >= 0.35 * p.size.max(1.0)
                     && bbox.h >= 0.35 * size.max(1.0)
             };
-            if !studio
-                && current
-                    .as_ref()
-                    .is_some_and(|p| !p.rotated && (elsewhere(p) || stacked(p)))
+            // A plot label can follow a tick in the PDF stream while sitting
+            // several lines above it. Close the word before recording its box
+            // so the editable map and Markdown agree about the two objects.
+            if current
+                .as_ref()
+                .is_some_and(|p| !p.rotated && (elsewhere(p) || (!studio && stacked(p))))
             {
                 flush(&mut current, &mut words, line);
                 line += 1;
@@ -2812,10 +2959,13 @@ fn mine_with(
                 }
                 _ => c,
             };
-            let foot = match character.origin() {
-                Ok((x, y)) => display.point(x.value, y.value).1,
+            let foot = match origin {
+                Some((x, y)) => display.point(x, y).1,
                 _ => bbox.bottom(),
             };
+            if let Some(copy) = copy {
+                painted.add(copy, words.len());
+            }
             if !studio {
                 marks.push(leftward::Mark {
                     text: glyph,
@@ -2926,8 +3076,13 @@ fn mine_with(
                     }
                     let font = font_of(&character, &mut fonts);
                     let baseline = foot;
-                    let angle =
+                    let mut angle =
                         (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
+                    if (5.0..=355.0).contains(&angle)
+                        && advances_against(angle, &character, &chars, display, size)
+                    {
+                        angle = (angle + 180.0).rem_euclid(360.0);
+                    }
                     let rotated = angle > 5.0 && angle < 355.0;
                     let cardinal = (angle / 90.0).round();
                     let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {
@@ -2965,9 +3120,12 @@ fn mine_with(
 
         check_pale_text(&page, width, height, &mut words, &pale);
         let mut tags = Vec::new();
+        tabular::bind(&mut words, &cells, tabular_digits, &repeats);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+            } else if downward::present(&words) {
+                downward::rebuild(display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
             // Letters beyond the first plane may be missing where others are read.
@@ -3040,6 +3198,9 @@ fn mine_with(
         added
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
+        if !studio {
+            drawn.sketch.colour(&page, width, height);
+        }
         let overlays = studio.then(|| pdf_overlays(&page, display, width));
         if let Some(survey) = &overlays {
             // Annotation rectangles are only candidates. Require the actual
@@ -3103,6 +3264,7 @@ fn mine_with(
         } else {
             layout::mark_words(&mut input, &drawn.tints, &marked);
         }
+        tabular::apply(&mut input.words, &mut input.bad_chars);
         for word in &mut input.words {
             if word.superscript_start.is_some()
                 && (word.excluded.is_some()

@@ -144,6 +144,39 @@ pub fn rows(view: &View<'_>, region: &Frame, side: Side, taken: &[bool], reach: 
     out.into_iter().map(|(_, row)| row).collect()
 }
 
+/// Rows whose texts stand exactly under each other are lines of one row of
+/// labels: a month above its year.
+pub fn stacked(rows: Vec<Row>) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for row in rows {
+        let fits = out.last().is_some_and(|above| {
+            !above.angled
+                && !row.angled
+                && above.items.len() == row.items.len()
+                && row.items.len() >= 3
+                && (above.size - row.size).abs() < 0.1 * row.size
+                && row.frame.gap(&above.frame).1 < 0.9 * row.size
+                && above
+                    .items
+                    .iter()
+                    .zip(&row.items)
+                    .all(|(a, b)| (a.at - b.at).abs() < 0.5 * row.size)
+        });
+        match out.last_mut().filter(|_| fits) {
+            Some(above) => {
+                for (a, b) in above.items.iter_mut().zip(row.items) {
+                    a.text = format!("{} {}", a.text, b.text);
+                    a.words.extend(b.words);
+                    a.frame = a.frame.union(&b.frame);
+                }
+                above.frame = above.frame.union(&row.frame);
+            }
+            None => out.push(row),
+        }
+    }
+    out
+}
+
 /// Places of the tick marks and grid lines that cross the edge with the labels.
 fn uprights(view: &View<'_>, region: &Frame, side: Side) -> Vec<f32> {
     let edge = match side {
@@ -168,6 +201,29 @@ fn uprights(view: &View<'_>, region: &Frame, side: Side) -> Vec<f32> {
     out.sort_by(f32::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < 0.3);
     out
+}
+
+/// Slanted text may be centred below its place instead of ending there. The
+/// places decide where the one fits exactly and the other does not.
+pub fn centre(row: &mut Row, places: &[f32]) {
+    if !row.angled || row.items.len() < 2 || places.len() < 3 {
+        return;
+    }
+    let mut steps: Vec<f32> = places.windows(2).map(|w| w[1] - w[0]).collect();
+    steps.sort_by(f32::total_cmp);
+    let pitch = steps[steps.len() / 2].max(1.0);
+    let worst = |at: &dyn Fn(&Item) -> f32| {
+        row.items
+            .iter()
+            .filter_map(|i| nearest(places, at(i)).map(|s| (at(i) - places[s]).abs()))
+            .fold(0f32, f32::max)
+    };
+    let (end, middle) = (worst(&|i| i.at), worst(&|i| i.frame.cx()));
+    if middle < (0.04 * pitch).max(0.3) && end > (0.12 * pitch).max(3.0 * middle) {
+        for item in &mut row.items {
+            item.at = item.frame.cx();
+        }
+    }
 }
 
 /// Moves the labels by one common distance to the marks they stand for.
@@ -222,9 +278,13 @@ fn explode(view: &View<'_>, row: &Row, slots: &[f32], pitch: f32) -> Vec<Item> {
             continue;
         }
         let mut parts: Vec<(usize, Item)> = Vec::new();
-        for &w in &item.words {
-            let word = &view.scene.words[w];
-            let frame = view.turn(&word.frame);
+        // The smallest space at which the text is cut.
+        let mut space = f32::MAX;
+        for (w, text, frame) in item
+            .words
+            .iter()
+            .flat_map(|&w| pieces(view, w, slots, pitch))
+        {
             let Some(slot) = nearest(slots, frame.cx()) else {
                 continue;
             };
@@ -232,26 +292,38 @@ fn explode(view: &View<'_>, row: &Row, slots: &[f32], pitch: f32) -> Vec<Item> {
                 Some((s, part)) if *s == slot => {
                     part.words.push(w);
                     part.text.push(' ');
-                    part.text.push_str(&word.text);
+                    part.text.push_str(&text);
                     part.frame = part.frame.union(&frame);
                     part.at = part.frame.cx();
                 }
-                _ => parts.push((
-                    slot,
-                    Item {
-                        at: frame.cx(),
-                        text: word.text.clone(),
-                        words: vec![w],
-                        frame,
-                        size: item.size,
-                        phrase: item.phrase,
-                    },
-                )),
+                _ => {
+                    if let Some((_, part)) = parts.last() {
+                        space = space.min(frame.x0 - part.frame.x1);
+                    }
+                    parts.push((
+                        slot,
+                        Item {
+                            at: frame.cx(),
+                            text,
+                            words: vec![w],
+                            frame,
+                            size: item.size,
+                            phrase: item.phrase,
+                        },
+                    ))
+                }
             }
         }
-        let good = parts
+        // Running text has the same space at a cut as anywhere else.
+        let short = parts
             .iter()
-            .all(|(s, part)| (part.at - slots[*s]).abs() < 0.3 * pitch);
+            .all(|(_, p)| p.text.chars().count() <= 4 || num::read(&p.text).is_some());
+        let centred = |limit: f32| {
+            parts
+                .iter()
+                .all(|(s, part)| (part.at - slots[*s]).abs() < limit * pitch)
+        };
+        let good = centred(0.3) && (short || space > 0.4 * item.size || centred(0.06));
         if good && parts.len() >= 2 {
             out.extend(parts.into_iter().map(|(_, part)| part));
         } else {
@@ -259,6 +331,29 @@ fn explode(view: &View<'_>, row: &Row, slots: &[f32], pitch: f32) -> Vec<Item> {
         }
     }
     out
+}
+
+/// A word, or its two halves where labels that touch were read as one word:
+/// "TransportEnergy".
+fn pieces(view: &View<'_>, w: usize, slots: &[f32], pitch: f32) -> Vec<(usize, String, Frame)> {
+    let word = &view.scene.words[w];
+    let frame = view.turn(&word.frame);
+    let whole = || vec![(w, word.text.clone(), frame)];
+    let far = |x: f32| nearest(slots, x).map_or(f32::MAX, |s| (slots[s] - x).abs());
+    let letters: Vec<char> = word.text.chars().collect();
+    let seam = letters
+        .windows(2)
+        .position(|p| p[0].is_lowercase() && p[1].is_uppercase());
+    let Some(seam) = seam.filter(|_| far(frame.cx()) > 0.25 * pitch) else {
+        return whole();
+    };
+    let cut = frame.x0 + frame.w() * (seam + 1) as f32 / letters.len() as f32;
+    let left = Frame::new(frame.x0, frame.y0, cut, frame.y1);
+    let right = Frame::new(cut, frame.y0, frame.x1, frame.y1);
+    vec![
+        (w, letters[..=seam].iter().collect(), left),
+        (w, letters[seam + 1..].iter().collect(), right),
+    ]
 }
 
 pub fn nearest(slots: &[f32], at: f32) -> Option<usize> {
@@ -340,24 +435,50 @@ pub fn groups(
     side: Side,
     taken: &[bool],
 ) -> Option<Vec<Option<Name>>> {
-    let rows = rows(view, region, side, taken, 30.0);
-    let row = rows.first().filter(|r| !r.angled)?;
-    let of = grouping(&row.items, slots, pitch)?;
-    let mut sizes = vec![0usize; row.items.len()];
+    let numbers = |r: &Row| r.items.iter().all(|i| num::read(&i.text).is_some());
+    let mut rows = rows(view, region, side, taken, 45.0);
+    rows.retain(|r| !numbers(r));
+    let first = rows.first().filter(|r| !r.angled)?.clone();
+    // Names of two lines; a short one has a single line.
+    let mut heads: Vec<Vec<Item>> = first.items.iter().map(|i| vec![i.clone()]).collect();
+    let mut last = first.frame;
+    for row in &rows[1..] {
+        let gap = row.frame.gap(&last).1;
+        if row.angled || gap > 0.9 * first.size || (row.size - first.size).abs() > 0.06 * first.size
+        {
+            break;
+        }
+        for item in &row.items {
+            let home = heads
+                .iter_mut()
+                .find(|h| (h[0].at - item.at).abs() < 0.5 * first.size);
+            match home {
+                Some(home) => home.push(item.clone()),
+                None => heads.push(vec![item.clone()]),
+            }
+        }
+        last = row.frame;
+    }
+    heads.sort_by(|a, b| a[0].at.total_cmp(&b[0].at));
+    let items: Vec<Item> = heads.iter().map(|h| h[0].clone()).collect();
+    let of = grouping(&items, slots, pitch)?;
+    let mut sizes = vec![0usize; items.len()];
     for g in &of {
         sizes[*g] += 1;
     }
-    let numbers = row.items.iter().all(|i| num::read(&i.text).is_some());
-    (sizes.iter().all(|s| *s == sizes[0]) && sizes[0] > 1 && !numbers).then(|| {
-        of.iter()
-            .map(|&g| {
-                Some(Name {
-                    text: row.items[g].text.clone(),
-                    words: row.items[g].words.clone(),
-                })
-            })
-            .collect()
-    })
+    let names: Vec<Name> = heads
+        .iter_mut()
+        .map(|lines| {
+            lines.sort_by(|a, b| a.frame.y0.total_cmp(&b.frame.y0));
+            let mut name = Name::default();
+            for line in lines {
+                name.add(&line.text, &line.words);
+            }
+            name
+        })
+        .collect();
+    (sizes.iter().all(|s| *s == sizes[0]) && sizes[0] > 1)
+        .then(|| of.iter().map(|&g| Some(names[g].clone())).collect())
 }
 
 /// Names below or above a chart with columns.
@@ -374,13 +495,15 @@ pub fn below(
         groups: vec![None; slots.len()],
         frame: None,
     };
-    let rows = rows(view, region, side, taken, 90.0);
+    let mut rows = rows(view, region, side, taken, 90.0);
+    rows.iter_mut().for_each(|r| centre(r, slots));
     let mut last: Option<Row> = None;
     let mut cut = false;
     for (n, row) in rows.iter().take(9).enumerate() {
         let items = explode(view, row, slots, pitch);
         // Further lines of the names are cut where the first one was.
-        if last.is_some() && items.len() > row.items.len() && !cut {
+        let each = items.len() >= 3 && items.len() == band.named();
+        if last.is_some() && items.len() > row.items.len() && !cut && !each {
             break;
         }
         cut |= items.len() > row.items.len();
@@ -393,7 +516,13 @@ pub fn below(
             break;
         }
         let pairs = pair(&items, slots, pitch, row.angled);
-        let fits = pairs.len() * 10 >= items.len() * 6 && !pairs.is_empty();
+        // A line of running text is no name of one category.
+        let broad = slots.len() > 1
+            && !row.angled
+            && items
+                .iter()
+                .any(|i| i.words.len() > 3 && i.frame.w() > 2.0 * pitch);
+        let fits = pairs.len() * 10 >= items.len() * 6 && !pairs.is_empty() && !broad;
         match &last {
             None => {
                 let wide = slots.len() > 2 && items.len() == 1 && slots.len() > 3;
@@ -495,13 +624,29 @@ pub fn beside(
     let (Some(first), Some(last)) = (slots.first(), slots.last()) else {
         return band;
     };
+    // Slanted text ends at the axis, in the middle of its row.
+    let even = |p: &crate::text::Phrase| p.upright() && gap(&p.frame) >= -1.5;
+    let level = (0..view.phrases.len())
+        .filter(|&i| !taken[i] && even(&view.phrases[i]))
+        .any(|i| gap(&view.phrases[i].frame) < 4.0 * view.phrases[i].size);
+    let mids: Vec<f32> = view
+        .phrases
+        .iter()
+        .map(|p| match side {
+            _ if p.upright() => p.mid,
+            Side::Before if p.start.1 < p.end.1 => p.end.0,
+            Side::Before => p.start.0,
+            Side::After if p.start.1 < p.end.1 => p.start.0,
+            Side::After => p.end.0,
+        })
+        .collect();
     let pool: Vec<usize> = (0..view.phrases.len())
         .filter(|&i| {
             let p = &view.phrases[i];
             !taken[i]
-                && p.upright()
-                && p.mid > first - 0.75 * pitch.min(60.0)
-                && p.mid < last + 0.75 * pitch.min(60.0)
+                && (p.upright() || !level && slanted(p.angle))
+                && mids[i] > first - 0.75 * pitch.min(60.0)
+                && mids[i] < last + 0.75 * pitch.min(60.0)
                 && gap(&p.frame) >= -1.5
                 && gap(&p.frame) < 0.6 * view.page().h()
         })
@@ -532,8 +677,8 @@ pub fn beside(
             let mut far = f32::MAX;
             for &p in group {
                 let phrase = &view.phrases[p];
-                if let Some(s) = nearest(slots, phrase.mid)
-                    && (slots[s] - phrase.mid).abs() < 0.5 * pitch
+                if let Some(s) = nearest(slots, mids[p])
+                    && (slots[s] - mids[p]).abs() < 0.5 * pitch
                 {
                     hit[s] = true;
                 }
@@ -562,16 +707,13 @@ pub fn beside(
             chosen.push(p);
         }
     }
-    chosen.sort_by(|&a, &b| {
-        let (a, b) = (&view.phrases[a], &view.phrases[b]);
-        a.mid.total_cmp(&b.mid)
-    });
+    chosen.sort_by(|&a, &b| mids[a].total_cmp(&mids[b]));
     // Phrases of one line stand together.
     let mut texts: Vec<(f32, f32, Vec<usize>)> = Vec::new();
     for &p in &chosen {
         let phrase = &view.phrases[p];
         match texts.last_mut() {
-            Some((at, size, line)) if (phrase.mid - *at).abs() < 0.35 * *size => {
+            Some((at, size, line)) if (mids[p] - *at).abs() < 0.35 * *size => {
                 line.push(p);
                 line.sort_by(|&a, &b| {
                     view.phrases[a]
@@ -580,7 +722,7 @@ pub fn beside(
                         .total_cmp(&view.phrases[b].frame.y0)
                 });
             }
-            _ => texts.push((phrase.mid, phrase.size, vec![p])),
+            _ => texts.push((mids[p], phrase.size, vec![p])),
         }
     }
     let mut idle = vec![true; texts.len()];
@@ -689,6 +831,12 @@ pub fn over(
     offs.sort_by(f32::total_cmp);
     let spread = offs.last()? - offs.first()?;
     (band.named() * 10 >= slots.len() * 8 && spread < 0.25 * pitch).then_some(band)
+}
+
+/// Whether text runs neither along a side of the page nor across it.
+fn slanted(angle: f32) -> bool {
+    let turn = angle.rem_euclid(90.0);
+    (15.0..=75.0).contains(&turn)
 }
 
 fn title(view: &View<'_>, phrases: &[usize]) -> Name {

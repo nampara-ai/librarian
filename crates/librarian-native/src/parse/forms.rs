@@ -97,28 +97,66 @@ fn control(form: &mut Form, rect: Rect, field: &PdfFormField<'_>) -> bool {
     field.field_type() == PdfFormFieldType::Signature
 }
 
-pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Result<Form> {
+// Inspect by index. The iterator can stop at an unreadable slot. Check
+// the subtype before visibility, without changing annotation flags.
+fn inspect(
+    page: &PdfPage<'_>,
+    number: u32,
+    mut visit: impl FnMut(PdfPageAnnotationIndex, PdfPageAnnotationType),
+) -> anyhow::Result<()> {
     use PdfPageAnnotationType as A;
-    let mut form = Form::default();
+    use anyhow::Context;
     let notes = page.annotations();
     anyhow::ensure!(
         notes.len() <= MAX_ANNOTATION_SLOTS,
         "Incomplete annotation check on page {number}. Inspect this PDF in Studio."
     );
-    let mut has_appearance = false;
-    let mut candidates = Vec::new();
     for index in 0..notes.len() {
-        let note = notes.get(index)?;
+        let note = notes.get(index).with_context(|| {
+            format!("Incomplete annotation check on page {number}. Inspect this PDF in Studio.")
+        })?;
         let kind = note.annotation_type();
         anyhow::ensure!(
             kind != A::Redacted,
             "Page {number} has a redaction annotation. Inspect a private project in Studio."
         );
+        visit(index, kind);
+    }
+    Ok(())
+}
+
+/// Older workflows can reuse observations or begin editing while the
+/// remaining pages are still being extracted. Check the entire retained
+/// input before either can start. No page rendering or field values.
+pub(crate) fn check_source_annotations(
+    pdf: &PdfDocument<'_>,
+    mut checkpoint: impl FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let pages = pdf.pages();
+    for index in 0..pages.len() {
+        checkpoint()?;
+        let number = index as u32 + 1;
+        let page = pages.get(index).with_context(|| {
+            format!("Incomplete annotation check on page {number}. Inspect this PDF in Studio.")
+        })?;
+        inspect(&page, number, |_, _| {})?;
+    }
+    checkpoint()
+}
+
+pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Result<Form> {
+    use PdfPageAnnotationType as A;
+    let mut form = Form::default();
+    let notes = page.annotations();
+    let mut has_appearance = false;
+    let mut candidates = Vec::new();
+    inspect(page, number, |index, kind| {
         if !matches!(kind, A::Link) {
             has_appearance |= matches!(kind, A::Widget | A::XfaWidget | A::FreeText | A::Stamp);
             candidates.push(index);
         }
-    }
+    })?;
     if !has_appearance {
         return Ok(form);
     }
@@ -325,6 +363,8 @@ impl Sheet<'_> {
             word.excluded = Some(Exclusion::Filled);
         }
         for &at in &held {
+            // A field value owns its text, independent of the glyphs it covers.
+            self.words[at].tabular_digits.clear();
             self.words[at].font = self.font;
         }
         if !rows && !leftward(value) && !held.iter().any(|&i| self.words[i].rotated) {
@@ -342,6 +382,7 @@ impl Sheet<'_> {
                 && letters.next().is_none()
         });
         if let Some(word) = printed {
+            word.tabular_digits.clear();
             word.text = mark.to_owned();
             return;
         }

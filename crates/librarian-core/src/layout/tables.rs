@@ -1,5 +1,6 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
+pub(super) mod bounds;
 pub(super) mod columns;
 pub(super) mod framed;
 pub(super) mod grouped;
@@ -9,11 +10,13 @@ mod panels;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
+pub(super) mod spans;
+pub(super) mod tiers;
 mod tracks;
 pub(super) mod widen;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
-use super::text::{Ctx, Line, lines_from};
+use super::text::{Ctx, Line, lines_from, word_size};
 use super::{Element, Rect, Role};
 
 #[derive(Debug, Clone)]
@@ -229,8 +232,23 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
                 .sum::<usize>()
                 <= 40
     });
+    // Nor is the end of a line that began further to the left.
+    let severed = (0..ctx.page.words.len() as u32).any(|id| {
+        let word = ctx.word(id);
+        let bbox = word.bbox;
+        available[id as usize]
+            && !word.rotated
+            && bbox.x < reach
+            && track(bbox.cy())
+                .and_then(|row| labels.get(&row))
+                .is_some_and(|words| {
+                    let first = words.iter().map(|id| ctx.word(*id).bbox.x);
+                    let gap = first.fold(f32::MAX, f32::min) - bbox.right();
+                    gap.abs() < 0.6 * word_size(word)
+                })
+    });
     let mut extra_left = None;
-    if short && labelled >= 2 && labelled * 5 >= content_rows.len() * 3 {
+    if short && !severed && labelled >= 2 && labelled * 5 >= content_rows.len() * 3 {
         for cell in &mut cells {
             cell.col += 1;
         }

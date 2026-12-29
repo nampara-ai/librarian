@@ -206,6 +206,11 @@ fn settle(
 fn absorb(word: &mut Word, next: Word) {
     let offset = word.text.len() as u32;
     word.text.push_str(&next.text);
+    word.tabular_digits
+        .extend(next.tabular_digits.into_iter().map(|mut d| {
+            d.byte += offset;
+            d
+        }));
     word.bbox = word.bbox.union(&next.bbox);
     word.hyphen = next.hyphen;
     word.superscript_start = next.superscript_start.map(|at| at + offset);

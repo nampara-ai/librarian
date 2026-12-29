@@ -1,3 +1,4 @@
+mod extract_cmd;
 mod gui;
 mod onboarding;
 mod parse_cmd;
@@ -54,8 +55,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
+    ///
+    /// Use --json for per-project wall times in stages_ms, from setup to publication.
     Rip(studio::Rip),
-    /// Print source-addressed table records, inferred captions, headings and warnings about sections, dates, signs, identifiers or totals.
+    /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
         /// Input .layout.json from parse. Keep the output private.
         #[arg(required_unless_present = "schema")]
@@ -63,11 +66,20 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
-        /// Compare sparse ledger cells and headings with native PDF words and rules. Flags conflicting or missing readings. Requires parse --words.
+        /// Compare this file's bytes with the declared source_blake3.
+        /// This does not authenticate the layout.
+        #[arg(long, value_name = "PATH", requires = "layout")]
+        source: Option<PathBuf>,
+        /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
+        /// Compare native PDF columns with printed heading rules. Requires --words at parse time.
+        /// Supply the receipt digest with --expect-layout and the original PDF with --source.
+        /// Keep these tentative readings separate and compare signs and headings with the source.
+        #[arg(long, requires_all = ["layout", "expect_layout", "source"])]
+        check_schedules: bool,
         /// Print the JSON Schema of the records report.
-        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "check_bands"])]
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands", "check_schedules"])]
         schema: bool,
     },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
@@ -96,6 +108,10 @@ enum Command {
         action: ConfigCommand,
     },
     /// Choose source/destination, queue files, and process them sequentially.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Clean {
         /// Source file or folder. Omit on a terminal to choose it in the browser.
         source: Option<PathBuf>,
@@ -127,6 +143,10 @@ enum Command {
         queue_only: bool,
     },
     /// Process queued files, resuming committed work after an interruption.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Run {
         /// Show no progress display and print no per-job result lines.
         #[arg(long)]
@@ -244,6 +264,10 @@ enum Command {
         id: i64,
     },
     /// Render the source and run local OCR only; no paid calls or document export.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Prepare {
         /// Source file, or a folder whose files are each prepared.
         source: PathBuf,
@@ -320,6 +344,14 @@ enum Command {
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
     /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
     /// is sent to a provider.
+    ///
+    /// A file is degraded when text in it was not read: the reader was stopped
+    /// with OCR, models or saved pictures and the file was read without them,
+    /// or pages need OCR and no engine is installed. A line on standard error
+    /// names the file, the reason and the pages, also with --json, where
+    /// `status` is `degraded`. The exit status is 1 if a file failed, if the
+    /// reader was stopped, if a value of --ocr was given and no engine is
+    /// installed for pages that need it, or if the run was stopped.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,
@@ -380,7 +412,7 @@ enum Command {
         /// Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
-        /// Parse this many files at the same time. The default follows the processor and the free memory
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Stop reading a file after this many seconds without progress
@@ -392,6 +424,46 @@ enum Command {
         /// Use this PDFium library instead of the installed engine.
         #[arg(long, hide = true)]
         pdfium: Option<PathBuf>,
+    },
+    /// Fill a schema from documents. Every value is a run of words that stands in
+    /// the document and is given with its page, its place and a confidence. A
+    /// field without enough evidence stays empty. Runs on this computer; nothing
+    /// is sent to a provider.
+    Extract {
+        /// Document files, folders of documents, or .layout.json files that `parse --words` wrote.
+        #[arg(required = true, value_name = "SOURCE")]
+        sources: Vec<PathBuf>,
+        /// File with a JSON Schema, an example record in JSON, or field names.
+        /// Without --schema and --fields, the printed captions, the form fields
+        /// and the tables of the document are read as they stand.
+        #[arg(long, value_name = "FILE", conflicts_with = "fields")]
+        schema: Option<PathBuf>,
+        /// Field names separated by commas. `lines.amount` is a field of a list of records.
+        #[arg(long, value_name = "NAMES")]
+        fields: Option<String>,
+        /// Output folder of an earlier run whose JSON reports you corrected. The captions
+        /// that name the corrected values are used for this run.
+        #[arg(long, value_name = "FOLDER")]
+        learn: Option<PathBuf>,
+        /// Folder for one JSON file per document, records.jsonl and CSV tables. Several documents need it, unless --json is given.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Include subfolders when a source is a folder.
+        #[arg(short, long)]
+        recursive: bool,
+        /// Read only the text that is in the files: no OCR of scanned pages and no structure models.
+        #[arg(long)]
+        fast: bool,
+        /// Withhold single values with a lower confidence, from 0 to 1, and table
+        /// cells with less than half of it.
+        #[arg(long, default_value_t = librarian_core::pointing::CERTAIN)]
+        certain: f32,
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
+        #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
+        jobs: Option<u16>,
+        /// Stop reading a file after this many seconds without progress.
+        #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
+        timeout: u64,
     },
     /// Convert UTF-8 text/Markdown directly, without adding it to the library.
     Convert {
@@ -519,6 +591,21 @@ async fn cli_main() -> ExitCode {
     }
 }
 
+fn records_input(path: &std::path::Path) -> Result<(std::fs::File, u64)> {
+    #[cfg(unix)]
+    let file = {
+        // Opening a FIFO for reading can block before the regular-file check.
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        std::fs::File::from(open(path, flags, Mode::empty())?)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(metadata.is_file(), "Expected a regular file");
+    Ok((file, metadata.len()))
+}
+
 async fn run(cli: Cli) -> Result<u8> {
     #[cfg(target_os = "macos")]
     librarian_native::config::read_distribution()?;
@@ -526,7 +613,9 @@ async fn run(cli: Cli) -> Result<u8> {
         Some(Command::Records {
             layout,
             expect_layout,
+            source,
             check_bands,
+            check_schedules,
             schema,
         }) => {
             use librarian_core::records;
@@ -537,17 +626,42 @@ async fn run(cli: Cli) -> Result<u8> {
                 serde_json::to_writer(&mut out, &schemars::schema_for!(records::Report))?;
             } else {
                 let path = layout.as_ref().context("Choose a parse layout")?;
-                let file = std::fs::File::open(path).context("Cannot open parse layout")?;
-                anyhow::ensure!(file.metadata()?.is_file(), "Expected a regular layout file");
-                let mut bytes = Vec::new();
-                file.take(records::MAX_BYTES as u64 + 1)
-                    .read_to_end(&mut bytes)?;
-                let read = if *check_bands {
-                    records::check_bands
+                let (file, len) = records_input(path).context("Cannot open parse layout")?;
+                anyhow::ensure!(
+                    len <= records::MAX_BYTES as u64,
+                    "Parse layout exceeds 128 MiB"
+                );
+                let mut bytes = Vec::with_capacity(len as usize + 1);
+                file.take(len + 1).read_to_end(&mut bytes)?;
+                anyhow::ensure!(
+                    bytes.len() as u64 == len,
+                    "Layout size changed while reading"
+                );
+                let original = source
+                    .as_ref()
+                    .map(|path| records_input(path).context("Cannot open original source"))
+                    .transpose()?;
+                let report = if *check_schedules {
+                    let (file, len) = original.context("Schedule checks require --source")?;
+                    let digest = expect_layout
+                        .as_deref()
+                        .context("Schedule checks require --expect-layout")?;
+                    records::check_schedules(&bytes, digest, file, len, *check_bands)
+                        .map_err(anyhow::Error::msg)?
                 } else {
-                    records::project
+                    let read = if *check_bands {
+                        records::check_bands
+                    } else {
+                        records::project
+                    };
+                    let mut report =
+                        read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
+                    if let Some((file, len)) = original {
+                        records::verify_source(&mut report, file, len)
+                            .map_err(anyhow::Error::msg)?;
+                    }
+                    report
                 };
-                let report = read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
                 report.serialize(&mut serde_json::Serializer::with_formatter(
                     &mut out,
                     parse_cmd::Coordinates,
@@ -702,6 +816,44 @@ async fn run(cli: Cli) -> Result<u8> {
                 patience: timeout,
                 replace,
                 stop: None,
+            });
+        }
+        Command::Extract {
+            ref sources,
+            ref schema,
+            ref fields,
+            ref learn,
+            ref output,
+            recursive,
+            fast,
+            certain,
+            jobs,
+            timeout,
+        } => {
+            anyhow::ensure!(
+                (0. ..=1.).contains(&certain),
+                "--certain takes a number from 0 to 1"
+            );
+            anyhow::ensure!(
+                learn.is_none() || schema.is_some() || fields.is_some(),
+                "--learn needs the schema of the earlier run: --schema or --fields"
+            );
+            let language = Config::load(&config_path)
+                .map(|c| c.processing.ocr_language)
+                .unwrap_or_else(|_| "en".into());
+            return extract_cmd::run(&extract_cmd::Request {
+                root: &root,
+                sources,
+                shape: extract_cmd::shape(schema.as_deref(), fields.as_deref())?,
+                learn: learn.as_deref(),
+                output: output.as_deref(),
+                recursive,
+                fast,
+                language: &language,
+                certain,
+                jobs: jobs.map(usize::from),
+                patience: timeout,
+                json: cli.json,
             });
         }
         Command::Convert { source, output } => {

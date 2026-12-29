@@ -2,7 +2,7 @@
 use crate::{
     band::{Band, Name, Side},
     chart::Kind,
-    legend::Sample,
+    legend::{Entry, Sample},
     marks::{apart, white},
     num,
     plot::{Plot, Point, Strand},
@@ -35,23 +35,32 @@ struct Round {
     outer: f32,
     inner: f32,
     wedges: Vec<Wedge>,
+    /// How much wider than high a pie is that is seen from the side.
+    tilt: f32,
+    /// The outer edge is no circle.
+    loose: bool,
 }
 
 impl Round {
+    /// Drawn with depth, often in a perspective, or not round.
+    fn vague(&self) -> bool {
+        self.tilt > 1.2 || self.loose
+    }
     fn frame(&self) -> Frame {
+        let high = self.outer / self.tilt;
         Frame::new(
             self.x - self.outer,
-            self.y - self.outer,
+            self.y - high,
             self.x + self.outer,
-            self.y + self.outer,
+            self.y + high,
         )
     }
     fn far(&self, x: f32, y: f32) -> f32 {
-        ((x - self.x).powi(2) + (y - self.y).powi(2)).sqrt()
+        (x - self.x).hypot((y - self.y) * self.tilt)
     }
     fn angle(&self, x: f32, y: f32) -> f32 {
         // Clockwise from the top; y grows downwards.
-        (x - self.x).atan2(self.y - y).rem_euclid(TAU)
+        (x - self.x).atan2((self.y - y) * self.tilt).rem_euclid(TAU)
     }
 }
 
@@ -74,6 +83,7 @@ fn circle(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Option<(f32, f32, f32)
     ))
 }
 
+#[derive(Clone)]
 struct Outline<'a> {
     dots: &'a [Dot],
     closed: bool,
@@ -92,27 +102,47 @@ fn arcs(dots: &[Dot], closed: bool) -> Vec<(f32, f32, f32, f32)> {
     if closed && let (Some(first), Some(last)) = (ends.first(), ends.last()) {
         spans.push((*last, first + count));
     }
-    for (from, to) in spans {
+    let at = |i: usize| (dots[i % count].x, dots[i % count].y);
+    let round = |from: usize, to: usize, slack: f32| {
+        let (x, y, r) = circle(at(from), at((from + to) / 2), at(to))?;
+        let even = (from..=to).all(|i| {
+            let (px, py) = at(i);
+            (((px - x).powi(2) + (py - y).powi(2)).sqrt() - r).abs() < slack * r + 0.08
+        });
+        (even && (4.0..2000.0).contains(&r)).then_some((x, y, r))
+    };
+    let mut next = 0;
+    while let Some(&(from, mut to)) = spans.get(next) {
+        next += 1;
         if to - from < 3 {
             continue;
         }
-        let at = |i: usize| (dots[i % count].x, dots[i % count].y);
-        let Some((x, y, r)) = circle(at(from), at((from + to) / 2), at(to)) else {
+        let Some(mut found) = round(from, to, 0.012) else {
             continue;
         };
-        if !(4.0..2000.0).contains(&r) {
-            continue;
+        let part = |(x, y, r): (f32, f32, f32), i: usize, j: usize| {
+            let ((ax, ay), (bx, by)) = (at(i), at(j));
+            let cross = (ax - x) * (by - y) - (ay - y) * (bx - x);
+            let dot = (ax - x) * (bx - x) + (ay - y) * (by - y);
+            (cross.atan2(dot), r)
+        };
+        let mut span = part(found, from, to).0;
+        // An arc may consist of many short curves.
+        while let Some(&(a, b)) = spans.get(next)
+            && a == to
+            && b - a >= 3
+            && let Some(longer) = round(from, b, 0.004)
+        {
+            let more = part(longer, a, b).0;
+            if more * span <= 0.0 || (more + span).abs() > 0.95 * TAU {
+                break;
+            }
+            span += more;
+            to = b;
+            found = longer;
+            next += 1;
         }
-        let even = (from..=to).all(|i| {
-            let (px, py) = at(i);
-            (((px - x).powi(2) + (py - y).powi(2)).sqrt() - r).abs() < 0.012 * r + 0.08
-        });
-        if !even {
-            continue;
-        }
-        let (a, b) = (at(from), at(to));
-        let chord = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
-        out.push((x, y, r, 2.0 * (chord / 2.0 / r).clamp(0.0, 1.0).asin()));
+        out.push((found.0, found.1, found.2, span.abs()));
     }
     out
 }
@@ -247,14 +277,288 @@ fn wedge(outline: &Outline<'_>, x: f32, y: f32, outer: f32) -> Option<(f32, f32,
     (span.abs() > 0.004).then_some((from, span.abs(), inner))
 }
 
+/// Where wedges lap over each other a little, the one painted later is seen.
+fn cover(wedges: &mut [Wedge]) {
+    let count = wedges.len();
+    if count < 2 {
+        return;
+    }
+    for i in 0..count {
+        let next = (i + 1) % count;
+        let apart = (wedges[next].from - wedges[i].from).rem_euclid(TAU);
+        let lap = wedges[i].span - apart;
+        let least = wedges[i].span.min(wedges[next].span);
+        if lap <= 0.0 || lap > 0.12 || lap > 0.5 * least {
+            continue;
+        }
+        if wedges[next].shape > wedges[i].shape {
+            wedges[i].span -= lap;
+        } else {
+            wedges[next].from = (wedges[next].from + lap).rem_euclid(TAU);
+            wedges[next].span -= lap;
+        }
+    }
+}
+
 fn rounds(scene: &Scene) -> Vec<Round> {
     let outlines = outlines(scene);
+    let reach = scene.width.max(scene.height);
+    let (mut out, used) = circles(&outlines, reach);
+    let hubs = hubs(&outlines, &used);
+    out.extend(pulled(&outlines, &used));
+    for more in [tilted(&outlines, &hubs, reach), fans(&outlines, &hubs)] {
+        for round in more {
+            if out.iter().all(|r| !r.frame().holds(round.x, round.y)) {
+                out.push(round);
+            }
+        }
+    }
+    // Of two pies on one place the later one is seen.
+    let depth = |r: &Round| r.wedges.iter().map(|w| w.shape).max();
+    let hidden: Vec<bool> = out
+        .iter()
+        .map(|r| {
+            out.iter().any(|o| {
+                let apart = o.far(r.x, r.y);
+                depth(o) > depth(r) && apart > 0.05 * o.outer && apart < 0.5 * o.outer
+            })
+        })
+        .collect();
+    let mut hidden = hidden.into_iter();
+    out.retain(|_| !hidden.next().unwrap_or_default());
+    // A splinter in the colour of a real wedge is a piece of its edge.
+    for round in &mut out {
+        let whole: Vec<(Ink, f32)> = round.wedges.iter().map(|w| (w.ink, w.span)).collect();
+        round.wedges.retain(|w| {
+            let part = |(ink, span): &(Ink, f32)| *ink == w.ink && *span > 5.0 * w.span;
+            w.span > 0.06 || !whole.iter().any(part)
+        });
+    }
+    out
+}
+
+/// Points in which corners of several outlines meet, with these outlines.
+fn hubs(outlines: &[Outline<'_>], used: &[bool]) -> Vec<((f32, f32), Vec<usize>)> {
+    let open: Vec<usize> = (0..outlines.len())
+        .filter(|&i| {
+            let o = &outlines[i];
+            !used[i] && o.pen == 0.0 && !white(o.ink)
+        })
+        .collect();
+    if !(2..=2000).contains(&open.len()) {
+        return Vec::new();
+    }
+    let mut corners: Vec<(i32, i32, usize)> = Vec::new();
+    for &i in &open {
+        for dot in outlines[i].dots.iter().filter(|d| d.node) {
+            corners.push((
+                (2.0 * dot.x).round() as i32,
+                (2.0 * dot.y).round() as i32,
+                i,
+            ));
+        }
+    }
+    corners.sort_unstable();
+    corners.dedup();
+    let mut out: Vec<((f32, f32), Vec<usize>)> = Vec::new();
+    for at in corners
+        .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+        .filter(|c| c.len() >= 2)
+    {
+        let (x, y) = (at[0].0 as f32 / 2.0, at[0].1 as f32 / 2.0);
+        if out
+            .iter()
+            .any(|((ox, oy), own)| own.len() >= at.len() && (ox - x).hypot(oy - y) < 0.8)
+        {
+            continue;
+        }
+        let near = |i: usize| {
+            let dots = outlines[i].dots.iter().filter(|d| d.node);
+            let far = |d: &Dot| (d.x - x).hypot(d.y - y);
+            dots.min_by(|a, b| far(a).total_cmp(&far(b)))
+                .filter(|d| far(d) < 1.2)
+        };
+        let own: Vec<(usize, &Dot)> = open.iter().filter_map(|&i| Some((i, near(i)?))).collect();
+        let mean = |of: fn(&Dot) -> f32| {
+            own.iter().map(|(_, d)| of(d)).sum::<f32>() / own.len().max(1) as f32
+        };
+        out.push((
+            (mean(|d| d.x), mean(|d| d.y)),
+            own.iter().map(|o| o.0).collect(),
+        ));
+        if out.len() > 200 {
+            return Vec::new();
+        }
+    }
+    out.sort_by_key(|c| std::cmp::Reverse(c.1.len()));
+    out
+}
+
+/// Wedges around one point whose outer edge is no circle: only the angles
+/// between their straight edges count.
+fn fans(outlines: &[Outline<'_>], hubs: &[((f32, f32), Vec<usize>)]) -> Vec<Round> {
+    let mut out: Vec<Round> = Vec::new();
+    for ((x, y), own) in hubs.iter().filter(|h| h.1.len() >= 3) {
+        if out.iter().any(|r| r.frame().holds(*x, *y)) {
+            continue;
+        }
+        let mut wedges: Vec<Wedge> = Vec::new();
+        let mut reach: Vec<f32> = Vec::new();
+        for &i in own {
+            let o = &outlines[i];
+            // Four cells of a table meet in a corner as well.
+            let level = |w: &[Dot]| {
+                let (dx, dy) = ((w[0].x - w[1].x).abs(), (w[0].y - w[1].y).abs());
+                dx < 0.1 || dy < 0.1
+            };
+            if o.dots.windows(2).all(level) {
+                continue;
+            }
+            let turn = |a: f32, b: f32| (b - a + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+            // The outline starts and ends at the centre.
+            let Some(tip) = o.dots.iter().position(|d| (d.x - x).hypot(d.y - y) <= 2.0) else {
+                continue;
+            };
+            let round: Vec<(f32, f32)> = o.dots[tip..]
+                .iter()
+                .chain(&o.dots[..tip])
+                .map(|d| (d.x - x, y - d.y))
+                .filter(|(dx, dy)| dx.hypot(*dy) > 2.0)
+                .map(|(dx, dy)| (dx.atan2(dy), dx.hypot(dy)))
+                .collect();
+            let (Some(first), Some(last)) = (round.first(), round.last()) else {
+                continue;
+            };
+            let span: f32 = round.windows(2).map(|w| turn(w[0].0, w[1].0)).sum();
+            let from = if span < 0.0 { last.0 } else { first.0 };
+            reach.push(round.iter().map(|p| p.1).fold(f32::MAX, f32::min));
+            if span.abs() < 0.02 || span.abs() > 0.99 * TAU {
+                continue;
+            }
+            let from = from.rem_euclid(TAU);
+            let own = Wedge {
+                from,
+                span: span.abs(),
+                ink: o.ink,
+                shape: o.shape,
+            };
+            match wedges
+                .iter_mut()
+                .find(|w| turn(w.from, from).abs() < 0.03 && (w.span - own.span).abs() < 0.03)
+            {
+                Some(w) => *w = own,
+                None => wedges.push(own),
+            }
+        }
+        wedges.sort_by(|a, b| a.from.total_cmp(&b.from));
+        let whole: f32 = wedges.iter().map(|w| w.span).sum();
+        let lapped = wedges
+            .windows(2)
+            .any(|w| w[0].from + w[0].span > w[1].from + 0.04);
+        reach.sort_by(f32::total_cmp);
+        let Some(&outer) = reach.get(reach.len() / 2) else {
+            continue;
+        };
+        if wedges.len() < 3 || lapped || (whole - TAU).abs() > 0.03 * TAU || outer < 14.0 {
+            continue;
+        }
+        out.push(Round {
+            x: *x,
+            y: *y,
+            outer,
+            inner: 0.0,
+            wedges,
+            tilt: 1.0,
+            loose: true,
+        });
+    }
+    out
+}
+
+/// Pies drawn with depth or stretched: a circle pressed flat. The wedges meet
+/// in one point, and their other points lie on one ellipse around it.
+fn tilted(outlines: &[Outline<'_>], hubs: &[((f32, f32), Vec<usize>)], reach: f32) -> Vec<Round> {
+    let mut out: Vec<Round> = Vec::new();
+    for ((x, y), own) in hubs {
+        let (x, y) = (*x, *y);
+        if out.iter().any(|r| r.frame().holds(x, y))
+            || own.iter().map(|&i| outlines[i].dots.len()).sum::<usize>() < 12
+        {
+            continue;
+        }
+        // The ellipse a dx^2 + b dy^2 = 1 through the points. Walls below the
+        // face meet the centre as well; their points are left out.
+        let (mut a, mut b) = (0f64, 0f64);
+        let off = |dots: &[Dot], a: f64, b: f64| {
+            let far = dots.iter().filter_map(|d| {
+                let (dx, dy) = (f64::from(d.x - x), f64::from(d.y - y));
+                (dx.hypot(dy) > 2.0).then(|| ((a * dx * dx + b * dy * dy).sqrt() - 1.0).abs())
+            });
+            far.fold(0.0, f64::max)
+        };
+        let mut own = own.clone();
+        for slack in [f64::MAX, 0.3, 0.1] {
+            if slack < 1.0 {
+                own.retain(|&i| off(outlines[i].dots, a, b) < slack);
+            }
+            let (mut xx, mut xy, mut yy, mut sx, mut sy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for d in own.iter().flat_map(|&i| outlines[i].dots) {
+                let (dx, dy) = (f64::from(d.x - x), f64::from(d.y - y));
+                if dx.hypot(dy) > 2.0 {
+                    let (p, q) = (dx * dx, dy * dy);
+                    (xx, xy, yy) = (xx + p * p, xy + p * q, yy + q * q);
+                    (sx, sy) = (sx + p, sy + q);
+                }
+            }
+            let whole = xx * yy - xy * xy;
+            (a, b) = ((sx * yy - sy * xy) / whole, (sy * xx - sx * xy) / whole);
+        }
+        own.retain(|&i| off(outlines[i].dots, a, b) < 0.04);
+        if !(a > 0.0 && b > 0.0) || own.len() < 2 {
+            continue;
+        }
+        let tilt = (b / a).sqrt();
+        if !(0.4..4.0).contains(&tilt) || (0.985..1.015).contains(&tilt) {
+            continue;
+        }
+        let tilt = tilt as f32;
+        let dots: Vec<Vec<Dot>> = own
+            .iter()
+            .map(|&i| {
+                let mut dots = outlines[i].dots.to_vec();
+                for dot in &mut dots {
+                    dot.y = y + (dot.y - y) * tilt;
+                }
+                dots
+            })
+            .collect();
+        let raised: Vec<Outline<'_>> = own
+            .iter()
+            .zip(&dots)
+            .map(|(&i, dots)| Outline {
+                dots,
+                ..outlines[i].clone()
+            })
+            .collect();
+        for mut round in circles(&raised, reach).0 {
+            if (round.x - x).hypot(round.y - y) < 0.1 * round.outer {
+                round.y = y + (round.y - y) / tilt;
+                round.tilt = tilt;
+                out.push(round);
+            }
+        }
+    }
+    out
+}
+
+/// Pies seen from above, and the outlines they are made of.
+fn circles(outlines: &[Outline<'_>], reach: f32) -> (Vec<Round>, Vec<bool>) {
     // Circles that arcs lie on, weighted by the angle they cover.
     let mut circles: Vec<(f32, f32, f32, f32)> = Vec::new();
-    for outline in &outlines {
+    for outline in outlines {
         for (x, y, r, span) in arcs(outline.dots, outline.closed) {
             let r = r + outline.pen / 2.0;
-            if r < 14.0 || span < 0.12 || r > scene.width.max(scene.height) {
+            if r < 14.0 || span < 0.12 || r > reach {
                 continue;
             }
             // The centre of a short arc is uncertain.
@@ -270,7 +574,7 @@ fn rounds(scene: &Scene) -> Vec<Round> {
                 None => circles.push((x, y, r, span)),
             }
             if circles.len() > 400 {
-                return Vec::new();
+                return (Vec::new(), vec![false; outlines.len()]);
             }
         }
     }
@@ -314,6 +618,8 @@ fn rounds(scene: &Scene) -> Vec<Round> {
                 let off = (w.from - from).rem_euclid(TAU);
                 off.min(TAU - off) < 0.02 && (w.span - span).abs() < 0.02
             }) {
+                // A white edge is not the colour of the wedge.
+                Some(w) if white(own.ink) => w.shape = w.shape.max(own.shape),
                 Some(w) => *w = own,
                 None => wedges.push(own),
             }
@@ -322,6 +628,7 @@ fn rounds(scene: &Scene) -> Vec<Round> {
             continue;
         }
         wedges.sort_by(|a, b| a.from.total_cmp(&b.from));
+        cover(&mut wedges);
         let whole: f32 = wedges.iter().map(|w| w.span).sum();
         if let Some(ground) = ground
             && whole < 0.985 * TAU
@@ -374,6 +681,102 @@ fn rounds(scene: &Scene) -> Vec<Round> {
             outer,
             inner,
             wedges,
+            tilt: 1.0,
+            loose: false,
+        });
+    }
+    (out, used)
+}
+
+/// Wedges that are pulled apart, each around a point of its own.
+fn pulled(outlines: &[Outline<'_>], used: &[bool]) -> Vec<Round> {
+    struct Piece {
+        x: f32,
+        y: f32,
+        r: f32,
+        wedge: Wedge,
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (outline, _) in outlines.iter().zip(used).filter(|(_, used)| !**used) {
+        if outline.pen > 0.0 || white(outline.ink) {
+            continue;
+        }
+        let arc = arcs(outline.dots, outline.closed)
+            .into_iter()
+            .max_by(|a, b| (a.2 * a.3).total_cmp(&(b.2 * b.3)));
+        let Some((x, y, r, span)) = arc.filter(|a| a.2 >= 14.0 && a.3 > 0.1) else {
+            continue;
+        };
+        let tip = outline
+            .dots
+            .iter()
+            .any(|d| d.node && (d.x - x).hypot(d.y - y) < 0.06 * r);
+        if !tip {
+            continue;
+        }
+        let Some((from, span, _)) = wedge(outline, x, y, r).filter(|w| (w.1 - span).abs() < 0.3)
+        else {
+            continue;
+        };
+        // Of a wedge painted twice, the later one is seen.
+        pieces.retain(|p| {
+            (p.x - x).hypot(p.y - y) > 0.6
+                || (p.wedge.from - from).abs() + (p.wedge.span - span).abs() > 0.05
+        });
+        let wedge = Wedge {
+            from,
+            span,
+            ink: outline.ink,
+            shape: outline.shape,
+        };
+        pieces.push(Piece { x, y, r, wedge });
+        if pieces.len() > 400 {
+            return Vec::new();
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(first) = pieces.pop() {
+        let mut group = vec![first];
+        let mut rest = Vec::new();
+        for piece in pieces {
+            let near = |o: &Piece| {
+                (o.x - piece.x).hypot(o.y - piece.y) < 0.25 * o.r
+                    && (o.r - piece.r).abs() < 0.05 * o.r
+            };
+            if near(&group[0]) {
+                group.push(piece);
+            } else {
+                rest.push(piece);
+            }
+        }
+        pieces = rest;
+        let whole: f32 = group.iter().map(|p| p.wedge.span).sum();
+        if group.len() < 2 || (whole - TAU).abs() > 0.035 * TAU {
+            continue;
+        }
+        group.sort_by(|a, b| a.wedge.from.total_cmp(&b.wedge.from));
+        let lap = group
+            .windows(2)
+            .any(|w| w[0].wedge.from + w[0].wedge.span > w[1].wedge.from + 0.08);
+        if lap {
+            continue;
+        }
+        let count = group.len() as f32;
+        let mean = |of: fn(&Piece) -> f32| group.iter().map(of).sum::<f32>() / count;
+        let (x, y, r) = (mean(|p| p.x), mean(|p| p.y), mean(|p| p.r));
+        let far = |p: &Piece| (p.x - x).hypot(p.y - y);
+        let outer = r + group.iter().map(far).fold(0.0, f32::max);
+        for piece in &mut group {
+            piece.wedge.span *= TAU / whole;
+        }
+        out.push(Round {
+            x,
+            y,
+            outer,
+            inner: 0.0,
+            wedges: group.into_iter().map(|p| p.wedge).collect(),
+            tilt: 1.0,
+            loose: false,
         });
     }
     out
@@ -420,7 +823,11 @@ fn notes(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Vec<No
         let home = out.iter_mut().find(|n| {
             let last = &view.phrases[n.phrases[n.phrases.len() - 1]];
             let step = phrase.mid - last.mid;
-            let near = step > 0.5 * phrase.size && step < 1.45 * phrase.size.max(last.size);
+            // A word that is broken at a hyphen covers two lines.
+            let below = phrase.frame.y0 - last.frame.y1;
+            let near = step > 0.5 * phrase.size && step < 1.45 * phrase.size.max(last.size)
+                || last.frame.h() > 1.6 * last.size
+                    && (-0.35 * last.size..0.6 * last.size).contains(&below);
             let lined = (phrase.frame.x0 - last.frame.x0).abs() < 1.5
                 || (phrase.frame.x1 - last.frame.x1).abs() < 1.5
                 || (phrase.frame.cx() - last.frame.cx()).abs() < 2.5
@@ -428,8 +835,16 @@ fn notes(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Vec<No
                     && phrase.frame.x0 > last.frame.x0 - 2.0
                     && phrase.frame.x1 < last.frame.x1 + 2.0;
             // A number closes its note, unless it stood first.
+            let first = n.phrases[0];
+            let leads = || {
+                let word = n.number.and_then(|i| view.numbers[i].words.first());
+                word == view.phrases[first].words.first()
+            };
+            let even = (phrase.size - last.size).abs() < 0.1 * last.size;
             let shut = n.number.is_some()
-                && !(n.phrases.len() == 1 && alone(n.phrases[0]) && numbers[p].is_none());
+                && !(numbers[p].is_none()
+                    && leads()
+                    && (n.phrases.len() == 1 && alone(first) || n.phrases.len() < 5 && even));
             near && lined && !shut
         });
         match home {
@@ -518,7 +933,9 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
                 let at = round.angle(f.cx(), f.cy());
                 for (i, w) in wedges.iter().enumerate() {
                     let miss = (num.value - whole * share(w)).abs();
-                    if miss > 0.55 * unit + 0.006 * whole {
+                    // Depth is often drawn with a perspective.
+                    let slack = if round.vague() { 0.025 } else { 0.006 };
+                    if miss > 0.55 * unit + slack * whole {
                         continue;
                     }
                     let turn = off(w, at);
@@ -565,11 +982,29 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             number,
             value,
             decimals,
+            firm: true,
         });
         busy[note] = true;
         names[w] = name(view, &notes[note], number);
     }
-    // A legend that knows the colours.
+    // A legend that knows the colours. A shade that is a little off belongs to
+    // the entry that is much closer than all others beside the pie.
+    let shade = |ink: Ink| {
+        let mut near: Vec<(u32, &Entry)> = view
+            .entries
+            .iter()
+            .filter(|e| {
+                let (x, y) = round.frame().gap(&e.frame);
+                x + y < 2.0 * round.outer
+            })
+            .filter_map(|e| Some((e.inks.iter().map(|i| apart(*i, ink)).min()?, e)))
+            .collect();
+        near.sort_by_key(|(far, _)| *far);
+        let next = near.get(1).map_or(u32::MAX, |n| n.0);
+        near.first()
+            .filter(|(far, _)| *far <= 60 && next > 3 * far)
+            .map(|(_, e)| *e)
+    };
     let entry = |ink: Ink| {
         view.entries
             .iter()
@@ -581,12 +1016,14 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
                 };
                 far(&a.frame).total_cmp(&far(&b.frame))
             })
+            .or_else(|| shade(ink))
     };
     let mut inks: Vec<Ink> = wedges.iter().map(|w| w.ink).collect();
     inks.sort_unstable();
     inks.dedup();
     let known = wedges.iter().filter(|w| entry(w.ink).is_some()).count();
     let legend = inks.len() == wedges.len() && known * 10 >= wedges.len() * 7;
+    let sequence = if legend { None } else { sequence(view, wedges) };
     if legend {
         for (i, w) in wedges.iter().enumerate() {
             if let Some(e) = entry(w.ink) {
@@ -596,8 +1033,16 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
                 });
             }
         }
-    } else if names.iter().flatten().count() * 2 < wedges.len() {
+    } else if let Some(entries) = sequence {
+        for (i, e) in entries {
+            names[i] = Some(Name {
+                text: view.entries[e].text.clone(),
+                words: view.entries[e].words.clone(),
+            });
+        }
+    } else if names.iter().any(Option::is_none) {
         // Names outside and numbers inside the wedges.
+        let few = names.iter().flatten().count() * 2 >= wedges.len();
         let mut all: Vec<(f32, usize, usize)> = Vec::new();
         for (j, note) in notes.iter().enumerate() {
             let f = &note.frame;
@@ -617,7 +1062,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             for (i, w) in wedges.iter().enumerate() {
                 if names[i].is_none() {
                     let turn = off(w, round.angle(x, y)).min(off(w, round.angle(f.cx(), f.cy())));
-                    if turn < 0.7 {
+                    if turn < if few { 0.35 } else { 0.7 } {
                         all.push((turn + 0.4 * reach, i, j));
                     }
                 }
@@ -666,7 +1111,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             let w = &wedges[i];
             let (x, y) = (
                 round.x + 0.7 * round.outer * w.middle().sin(),
-                round.y - 0.7 * round.outer * w.middle().cos(),
+                round.y - 0.7 * round.outer * w.middle().cos() / round.tilt,
             );
             Some(Point {
                 value: 100.0 * share(w),
@@ -682,6 +1127,10 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             })
         })
         .collect();
+    // What a perspective shows cannot be measured well.
+    if round.vague() && printed * 10 < wedges.len() * 7 {
+        return None;
+    }
     // Shares measured beside printed sums would mix two units.
     if printed > 0 && printed < wedges.len() {
         let shares = hits
@@ -716,6 +1165,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             points,
             order: wedges[0].shape,
             inks: wedges.iter().map(|w| w.ink).collect(),
+            soft: false,
         }],
         base: None,
         bars: Vec::new(),
@@ -733,6 +1183,55 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
         tags: Vec::new(),
     };
     Some(plot)
+}
+
+/// Wedges and the entries of a legend in which a colour comes twice, when both
+/// have the same sequence of colours.
+fn sequence(view: &View<'_>, wedges: &[Wedge]) -> Option<Vec<(usize, usize)>> {
+    let mut blocks: Vec<usize> = view.entries.iter().map(|e| e.block).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut round: Vec<usize> = (0..wedges.len()).collect();
+    round.sort_by(|&a, &b| wedges[a].from.total_cmp(&wedges[b].from));
+    blocks.into_iter().find_map(|block| {
+        let mut own: Vec<usize> = (0..view.entries.len())
+            .filter(|&e| view.entries[e].block == block)
+            .collect();
+        own.sort_by(|&a, &b| {
+            let (a, b) = (&view.entries[a].mark, &view.entries[b].mark);
+            if (a.cy() - b.cy()).abs() < 0.5 * a.h().max(b.h()).max(4.0) {
+                a.x0.total_cmp(&b.x0)
+            } else {
+                a.cy().total_cmp(&b.cy())
+            }
+        });
+        if own.len() != wedges.len() || own.len() < 3 {
+            return None;
+        }
+        let n = own.len();
+        let mut fits = Vec::new();
+        for back in [false, true] {
+            for shift in 0..n {
+                let pairs: Vec<(usize, usize)> = (0..n)
+                    .map(|i| {
+                        let w = if back { n - 1 - i } else { i };
+                        (round[(w + shift) % n], own[i])
+                    })
+                    .collect();
+                let same = |(w, e): &(usize, usize)| {
+                    view.entries[*e]
+                        .inks
+                        .iter()
+                        .any(|i| apart(*i, wedges[*w].ink) < 12)
+                };
+                if pairs.iter().all(same) {
+                    fits.push(pairs);
+                }
+            }
+        }
+        // Two ways of pairing would be a guess.
+        (fits.len() == 1).then(|| fits.remove(0))
+    })
 }
 
 /// The text of a note without its number.
@@ -761,4 +1260,26 @@ fn name(view: &View<'_>, note: &Note, number: usize) -> Option<Name> {
     text.chars()
         .any(char::is_alphanumeric)
         .then_some(Name { text, words })
+}
+
+#[cfg(feature = "explain")]
+pub fn explain(scene: &Scene) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for o in outlines(scene) {
+        for (x, y, r, span) in arcs(o.dots, o.closed) {
+            if r > 14.0 {
+                let _ = writeln!(
+                    out,
+                    "arc {x:.2} {y:.2} r {r:.2} span {span:.2} {:?} wedge {:?}",
+                    o.ink,
+                    wedge(&o, x, y, r)
+                );
+            }
+        }
+    }
+    for r in rounds(scene) {
+        let _ = writeln!(out, "round {:.1?} wedges {}", r.frame(), r.wedges.len());
+    }
+    out
 }

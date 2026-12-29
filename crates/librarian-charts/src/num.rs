@@ -26,6 +26,8 @@ pub struct Num {
     pub style: Style,
     /// "<1", "~5": not the value itself.
     pub loose: bool,
+    /// Written as a power of ten.
+    pub power: bool,
 }
 
 impl Num {
@@ -43,6 +45,9 @@ pub fn readings(text: &str) -> Vec<Num> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 24 {
         return Vec::new();
+    }
+    if let Some(num) = power(text) {
+        return vec![num];
     }
     let mut rest: Vec<char> = text
         .chars()
@@ -70,7 +75,12 @@ pub fn readings(text: &str) -> Vec<Num> {
     }
     let head: String = rest[..first].iter().collect();
     let mut signs = 0;
+    let mut last = ' ';
     for c in head.chars() {
+        // Some programs print a sign twice when they change the font for it.
+        if std::mem::replace(&mut last, c) == c && MINUS.contains(&c) {
+            continue;
+        }
         if MINUS.contains(&c) {
             negative = true;
             signs += 1;
@@ -112,9 +122,43 @@ pub fn readings(text: &str) -> Vec<Num> {
                 comma,
             },
             loose,
+            power: false,
         });
     }
     out
+}
+
+/// "10³", also with a factor before it.
+fn power(text: &str) -> Option<Num> {
+    const RAISED: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let at = text.find(|c| c == '⁻' || RAISED.contains(&c))?;
+    let (head, tail) = text.split_at(at);
+    let digits = tail.strip_prefix('⁻').unwrap_or(tail);
+    let mut exponent = 0i32;
+    for c in digits.chars() {
+        exponent = exponent * 10 + RAISED.iter().position(|r| *r == c)? as i32;
+    }
+    if digits.is_empty() || exponent > 30 {
+        return None;
+    }
+    let exponent = if digits.len() < tail.len() {
+        -exponent
+    } else {
+        exponent
+    };
+    let factor = head.strip_suffix("10")?.trim();
+    let factor = if factor.is_empty() {
+        1.0
+    } else {
+        factor.strip_suffix(['×', 'x', '·'])?.trim().parse().ok()?
+    };
+    Some(Num {
+        value: factor * 10f64.powi(exponent),
+        decimals: (-exponent).clamp(0, 12) as u8,
+        style: Style::default(),
+        loose: false,
+        power: true,
+    })
 }
 
 /// The usual reading.
@@ -262,6 +306,26 @@ fn digits(body: &str) -> Vec<(f64, u8, Option<char>, bool)> {
 }
 
 /// Writes a value with a fixed number of decimals in a given style.
+/// The number with the fewest digits that lies within `slack` of a value, and
+/// its decimal places.
+pub fn plainest(value: f64, slack: f64) -> (f64, u8) {
+    for place in (-6..=9).rev() {
+        for half in [1.0, 0.5] {
+            let unit = 10f64.powi(place) * half;
+            let near = (value / unit).round() * unit;
+            if (near - value).abs() <= slack && (near != 0.0 || value.abs() <= slack) {
+                let digits = if half < 1.0 && place <= 0 {
+                    1 - place
+                } else {
+                    -place
+                };
+                return (near, digits.clamp(0, 9) as u8);
+            }
+        }
+    }
+    (value, 6)
+}
+
 pub fn write(value: f64, decimals: u8, style: &Style) -> String {
     let mut text = format!("{:.*}", usize::from(decimals), value.abs());
     let zero = text.chars().all(|c| matches!(c, '0' | '.'));

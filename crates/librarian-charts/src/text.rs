@@ -56,11 +56,21 @@ fn describe(scene: &Scene, words: Vec<usize>) -> Phrase {
     }
     let ((ux, uy), long) = axis(first);
     let (_, tail) = axis(last);
-    let text = words
-        .iter()
-        .map(|&w| scene.words[w].text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut text = first.text.clone();
+    for pair in words.windows(2) {
+        let (a, b) = (&scene.words[pair[0]], &scene.words[pair[1]]);
+        // Digits that touch are one number that was cut in two; the same digit
+        // painted twice in one place is not.
+        let digit = |c: char| c.is_ascii_digit();
+        let cut = a.angle == 0.0
+            && a.text.ends_with(digit)
+            && b.text.starts_with(digit)
+            && (b.frame.x0 - a.frame.x1).abs() < 0.06 * a.size;
+        if !cut {
+            text.push(' ');
+        }
+        text.push_str(&b.text);
+    }
     let size = words
         .iter()
         .map(|&w| scene.words[w].size)

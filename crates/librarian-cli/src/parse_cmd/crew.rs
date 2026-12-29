@@ -1,4 +1,4 @@
-use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, worker};
+use super::{Cause, Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, ranges, worker};
 use anyhow::{Context, Result, bail};
 use librarian_native::{
     parse,
@@ -178,6 +178,10 @@ fn need(request: &Request<'_>, items: &[Item]) -> u64 {
 
 const READERS: usize = 4;
 
+/// Pages of one file that are read at the same time, however much memory is
+/// free. Each further one takes about a gigabyte.
+const PAGES: usize = 2;
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(2, usize::from)
 }
@@ -202,9 +206,10 @@ pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
 fn spread(request: &Request<'_>, items: &[Item], room: u64, crowd: usize) -> Spread {
     let threads = (cores() / crowd).max(1);
     let spare = (room / crowd as u64).saturating_sub(need(request, items));
+    let most = request.jobs.map_or(PAGES, |jobs| jobs.max(PAGES));
     Spread {
         threads,
-        hands: threads.min(1 + (spare / GIB) as usize),
+        hands: threads.min(1 + (spare / GIB) as usize).min(most),
     }
 }
 
@@ -405,6 +410,7 @@ impl<'a> Crew<'a> {
             attachments: side(&attachments, source.attachments(Path::new(""))),
             known,
             reduced: trouble.is_some_and(|t| t.reduced),
+            lean: trouble.is_some(),
             look: trouble.is_none(),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
@@ -493,9 +499,14 @@ impl<'a> Crew<'a> {
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
             if trouble.reduced {
+                record.degraded = Some(Cause::Stopped);
+                let unread = match record.unread_pages.as_slice() {
+                    [] => String::new(),
+                    pages => format!(". Page(s) {} need OCR and were not read", ranges(pages)),
+                };
                 let last = trouble.losses.last().map_or("", String::as_str);
                 record.note = Some(format!(
-                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}"
+                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}{unread}"
                 ));
             }
         }
@@ -938,5 +949,105 @@ impl Queue {
             return self.lane;
         }
         self.waiting.pop_front()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scan_read_without_ocr_after_its_reader_was_stopped_is_degraded() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let (output, source) = (folder.path().join("out"), folder.path().join("scan.pdf"));
+        std::fs::create_dir(&output)?;
+        let request = Request {
+            root: folder.path(),
+            source: &source,
+            output: Some(&output),
+            create_output: false,
+            recursive: false,
+            options: Default::default(),
+            words: false,
+            pdfium: None,
+            ocr: Some("en"),
+            selective: false,
+            automatic: true,
+            multilingual: false,
+            server: None,
+            careful: Default::default(),
+            structure: None,
+            attachments: false,
+            redlines: false,
+            json: true,
+            jobs: Some(1),
+            patience: 300,
+            replace: false,
+            stop: None,
+        };
+        let items = [Item {
+            source: source.clone(),
+            name: "scan.pdf".into(),
+            bytes: 1,
+        }];
+        let digest = || Some("0".repeat(64));
+        let read = Parsed {
+            source_blake3: digest(),
+            markdown_blake3: digest(),
+            layout_blake3: digest(),
+            unread_pages: vec![1, 2, 3, 7],
+            ..Parsed::default()
+        };
+        let held = || Held {
+            item: 0,
+            since: Instant::now(),
+            markdown: output.join("0.md"),
+            layout: None,
+            images: None,
+            attachments: None,
+        };
+        let ledger = Ledger::open(Some(&output), "settings".into())?;
+        let mut crew = Crew::new(&request, &items, ledger, None, output.clone(), 1, GIB);
+        let first = crew.finish(held(), read.clone()).record;
+        assert_eq!((first.status(), first.warning()), ("parsed", None));
+
+        let killed = || "it ended with signal: 9 (SIGKILL)".to_owned();
+        assert_eq!(crew.lost(0, killed(), false), Ok(false));
+        assert_eq!(crew.lost(0, killed(), false), Ok(false));
+        let last = crew.finish(held(), read).record;
+        let line = last.line();
+        assert_eq!(
+            (&line["status"], &line["attempts"]),
+            (&"degraded".into(), &3.into())
+        );
+        let both = |text: String| text.contains("signal: 9") && text.contains("1-3, 7");
+        assert!(last.warning().is_some_and(both));
+
+        let (mut outcome, mut told) = (Vec::new(), 0);
+        crew.settle(vec![(0, Ok(last.clone()))], &mut outcome, &mut |_| {
+            told += 1
+        })?;
+        assert_eq!(told, 1);
+        let mut whole = Outcome {
+            files: vec![last],
+            ..Outcome::default()
+        };
+        assert!(!whole.whole(true), "the exit status is not 0");
+        // `auto` asks for OCR only where an engine is installed.
+        whole.files[0].degraded = Some(Cause::NoEngine);
+        assert_eq!((whole.whole(true), whole.whole(false)), (true, false));
+        assert_eq!(whole.files[0].status(), "degraded");
+        drop(crew);
+        let ledger = Ledger::open(Some(&output), "settings".into())?;
+        assert!(
+            ledger
+                .earlier(&source)
+                .is_some_and(|old| old.degraded == Some(Cause::Stopped))
+        );
+        assert!(
+            ledger.settled(&source).is_none(),
+            "the next run reads it again"
+        );
+        Ok(())
     }
 }

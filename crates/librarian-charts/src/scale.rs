@@ -90,9 +90,26 @@ impl Scale {
         (self.high() - self.low()) / (self.ticks.len().max(2) - 1) as f32
     }
 
-    /// Plain whole numbers in the range of calendar years.
+    /// Plain whole numbers in the range of calendar years, close to each other.
     pub fn years(&self) -> bool {
+        let range = self.max() - self.min();
+        // "2010.1", "2010.7": the month after a point.
+        let month = |v: f64| {
+            let rest = (v.fract() * 10f64.powi(i32::from(self.decimals))).round();
+            (1.0..=12.0).contains(&rest)
+        };
+        if !self.log
+            && (1..=2).contains(&self.decimals)
+            && self.style == Style::default()
+            && self
+                .ticks
+                .iter()
+                .all(|t| (1900.0..=2110.0).contains(&t.value) && month(t.value))
+        {
+            return true;
+        }
         !self.log
+            && range <= 10.0 * (self.ticks.len().max(2) - 1) as f64
             && self.decimals == 0
             && self.style == Style::default()
             && self
@@ -350,7 +367,11 @@ fn fit(lane: &[&Token], log: bool) -> Option<Fit> {
                             hits.push((k, r));
                         }
                     }
-                    let hits = regular(lane, hits);
+                    let hits = if log {
+                        stepped(lane, hits)
+                    } else {
+                        regular(lane, hits)
+                    };
                     if !plain(lane, &hits, log) {
                         continue;
                     }
@@ -398,6 +419,25 @@ fn regular(lane: &[&Token], hits: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     best.to_vec()
 }
 
+/// On a logarithmic axis 1, 2 and 5 or 1 and 3 stand at uneven distances. Then
+/// only a foreign number breaks the run.
+fn stepped(lane: &[&Token], hits: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    let whole = hits.windows(2).all(|w| w[1].0 == w[0].0 + 1);
+    let lead = |(k, r): &(usize, usize)| {
+        let v = lane[*k].nums[*r].value;
+        v / 10f64.powf((v.log10() + 1e-9).floor())
+    };
+    let plain = hits.iter().all(|h| {
+        [1.0, 2.0, 3.0, 5.0]
+            .iter()
+            .any(|x| (lead(h) - x).abs() < 1e-6)
+    });
+    if hits.len() >= 4 && whole && plain {
+        return hits;
+    }
+    regular(lane, hits)
+}
+
 /// Whether a number is a multiple of 1, 2, 2.5 or 5 at some power of ten.
 fn round(value: f64) -> bool {
     let value = value.abs();
@@ -426,7 +466,9 @@ fn plain(lane: &[&Token], hits: &[(usize, usize)], log: bool) -> bool {
             let lead = n.value / 10f64.powf(n.value.log10().floor() + 1e-12);
             [1.0, 2.0, 3.0, 5.0].iter().any(|x| (lead - x).abs() < 1e-6)
         });
-        return nums.len() >= 3 && (even || steps);
+        // Two powers of ten written as such are a logarithmic axis.
+        let powers = nums.len() == 2 && nums.iter().all(|n| n.power);
+        return powers || nums.len() >= 3 && (even || steps);
     }
     if nums.len() > 2 {
         return true;
@@ -540,7 +582,7 @@ pub fn find(tokens: &[Token], edges: &[fn(&Token) -> f32]) -> Vec<Scale> {
         }
     }
     // One label serves one axis: the longest run of labels keeps it.
-    found.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    found.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
     let mut used = vec![false; tokens.len()];
     let mut out = Vec::new();
     for (scale, taken) in found {
@@ -564,11 +606,46 @@ fn lengthen(scale: &mut Scale, tokens: &[Token], used: &mut [bool]) {
     if scale.log || scale.ticks.len() < 2 {
         return;
     }
-    for end in [0, scale.ticks.len() - 1] {
-        let next = if end == 0 { 1 } else { end - 1 };
+    for first in [true, false] {
+        let end = if first { 0 } else { scale.ticks.len() - 1 };
+        let next = if first { 1 } else { end - 1 };
         let (a, b) = (&scale.ticks[next], &scale.ticks[end]);
         let (at, value) = (2.0 * b.at - a.at, 2.0 * b.value - a.value);
         let step = (b.value - a.value).abs();
+        // The outer labels may be moved inwards to stay within the drawing.
+        let flush = tokens.iter().enumerate().find_map(|(i, t)| {
+            let reading = t
+                .nums
+                .iter()
+                .find(|n| (n.value - value).abs() < 1e-6 * step && n.decimals <= scale.decimals)?;
+            let fits = !used[i]
+                && t.frame.y0 - 0.5 < at
+                && at < t.frame.y1 + 0.5
+                && (t.size - scale.size).abs() < 0.03 * t.size
+                && t.frame.x0 < scale.lane.x1
+                && t.frame.x1 > scale.lane.x0;
+            fits.then_some((i, reading))
+        });
+        if let Some((i, _)) = flush
+            && scale.ticks.len() > 2
+        {
+            used[i] = true;
+            let token = &tokens[i];
+            scale.lane.y0 = scale.lane.y0.min(token.frame.y0);
+            scale.lane.y1 = scale.lane.y1.max(token.frame.y1);
+            let tick = Tick {
+                at,
+                value,
+                phrase: token.phrase,
+                drawn: false,
+            };
+            if first {
+                scale.ticks.insert(0, tick);
+            } else {
+                scale.ticks.push(tick);
+            }
+            continue;
+        }
         let found = tokens.iter().enumerate().find_map(|(i, t)| {
             let reading = t.nums.iter().find(|n| {
                 (n.value - value).abs() < 1e-6 * step
@@ -607,7 +684,7 @@ fn lengthen(scale: &mut Scale, tokens: &[Token], used: &mut [bool]) {
         // The lane stays as narrow as the aligned labels are.
         scale.lane.y0 = scale.lane.y0.min(token.frame.y0);
         scale.lane.y1 = scale.lane.y1.max(token.frame.y1);
-        if end == 0 {
+        if first {
             scale.ticks.insert(0, tick);
         } else {
             scale.ticks.push(tick);
@@ -712,6 +789,7 @@ pub fn number(text: &str) -> Vec<Num> {
             decimals: 0,
             style: Style::default(),
             loose: false,
+            power: false,
         }];
     }
     num::readings(bare)

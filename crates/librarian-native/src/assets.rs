@@ -112,7 +112,7 @@ pub const LANGUAGES: &[&str] = &[
 ];
 pub const STRUCTURE: &[&str] = &[
     "onnxruntime",
-    "layout",
+    "page-layout",
     "table-encoder",
     "table-decoder",
     "table-boxes",

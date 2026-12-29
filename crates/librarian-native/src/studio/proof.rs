@@ -227,8 +227,19 @@ struct Assessment<'a> {
     decision: Decision,
 }
 
+#[cfg(windows)]
+type FileStamps = [same_file::Handle; 2];
+
+#[cfg(windows)]
+fn stamps(files: &[File; 2]) -> Option<FileStamps> {
+    let identity = |f: &File| same_file::Handle::from_file(f.try_clone().ok()?).ok();
+    Some([identity(&files[0])?, identity(&files[1])?])
+}
+
+#[cfg(not(windows))]
 type FileStamps = [[u64; 5]; 2];
 
+#[cfg(not(windows))]
 fn stamps(files: &[File; 2]) -> Option<FileStamps> {
     use super::render::file_stamp;
     Some([file_stamp(&files[0])?, file_stamp(&files[1])?])
@@ -247,10 +258,14 @@ impl Backend {
 
     fn local_files(&self) -> Result<Option<[File; 2]>> {
         let (model, executable) = match self {
+            // A warm cache must pass the same input checks as the scorer.
+            // Resolving the leaf first would silently accept a link.
             Self::Ranker {
-                model, executable, ..
-            }
-            | Self::Standalone {
+                model,
+                executable,
+                threads,
+            } => return Ranker::open_inputs(executable, model, *threads).map(Some),
+            Self::Standalone {
                 model, executable, ..
             } => (model, executable),
             Self::Service { .. } => return Ok(None),
@@ -269,10 +284,10 @@ impl Backend {
 
     // Detect replacements, even with identical bytes. These stamps are
     // never persisted or used instead of hashing the open files.
-    fn check_files(&self, expected: Option<FileStamps>) -> Result<()> {
+    fn check_files(&self, expected: Option<&FileStamps>) -> Result<()> {
         if expected.is_some() {
             ensure!(
-                self.local_files()?.as_ref().and_then(stamps) == expected,
+                self.local_files()?.as_ref().and_then(stamps).as_ref() == expected,
                 "The local model or executable changed during preparation or comparison. Retry cleanup."
             );
         }
@@ -295,6 +310,11 @@ impl Backend {
         let files = self.local_files()?;
         let before = files.as_ref().and_then(stamps);
         let local = files.is_some();
+        #[cfg(any(unix, windows))]
+        ensure!(
+            !local || before.is_some(),
+            "Cannot identify the selected model and runtime"
+        );
         let mut audit = || -> Result<()> {
             project.publication_checks(Some(library), &mut progress)?;
             if local {
@@ -321,7 +341,7 @@ impl Backend {
             audit()?;
             digest()?
         };
-        self.check_files(before)?;
+        self.check_files(before.as_ref())?;
         Ok((identity, before))
     }
 
@@ -557,7 +577,7 @@ async fn compare_ranked(
     worker: &mut Option<Ranker>,
     start: impl FnOnce() -> Result<Ranker>,
     check_files: impl Fn() -> Result<()>,
-    cache: Option<&Cache>,
+    cache: Option<&mut Cache>,
     q: &Question,
     report: &mut CleanReport,
 ) -> Result<Option<Score>> {
@@ -566,12 +586,16 @@ async fn compare_ranked(
         super::rank::render(&q.left, &q.current, &q.right)?,
         super::rank::render(&q.left, &q.alternative, &q.right)?,
     ))?;
-    if let Some(cache) = cache
-        && let Some(score) = cache.read::<Score>(&key)?.filter(Score::valid)
-    {
-        report.cached += 1;
-        return Ok(Some(score));
-    }
+    let before = if let Some(cache) = cache.as_deref() {
+        let (saved, before) = cache.lookup_score(&key)?;
+        if let Some(score) = saved {
+            report.cached += 1;
+            return Ok(Some(score));
+        }
+        before
+    } else {
+        None
+    };
     let ranker = match worker {
         Some(ranker) => ranker,
         None => worker.insert(start()?),
@@ -585,13 +609,13 @@ async fn compare_ranked(
         ensure!(score.valid(), "Invalid ranker score");
         let tokens = u64::from(score.a) + u64::from(score.b);
         add_count(&mut report.input_tokens, Some(tokens));
-        if let Some(cache) = cache {
-            check_files()?;
-            cache.save(&key, &score)?;
-        }
     } else {
         // A skip carries no token counts and must be retried on the next run.
         report.input_tokens = None;
+    }
+    if let Some(cache) = cache {
+        check_files()?;
+        cache.stage_score(&key, before, score.as_ref())?;
     }
     Ok(score)
 }
@@ -694,7 +718,7 @@ impl Project {
         // Give an interrupted CLI job a cancellation point before cache use.
         tokio::task::yield_now().await;
         super::host::check()?;
-        let check_files = || options.backend.check_files(files);
+        let check_files = || options.backend.check_files(files.as_ref());
         ensure!(
             self.marks_for(&[])?.1 == mark_revision,
             super::ProjectError::MarksChanged
@@ -751,7 +775,7 @@ impl Project {
             &fingerprint,
             options.profile,
         ))?;
-        let cache = (needs_backend && decision_cache != CacheMode::Off)
+        let mut cache = (needs_backend && decision_cache != CacheMode::Off)
             .then(|| Cache::open(&self.dir, &identity, decision_cache == CacheMode::Fresh))
             .transpose()?;
 
@@ -761,8 +785,16 @@ impl Project {
         let mut reviews = Vec::new();
         let mut selected = Vec::new();
         let mut attempted = 0;
+        let mut progress_result = Ok(());
         for (i, q) in plan.questions.iter().enumerate() {
-            super::host::check()?;
+            // Warm hits can run without another network or process await.
+            if i > 0 && i % 16 == 0 {
+                tokio::task::yield_now().await;
+            }
+            progress_result = super::host::check();
+            if progress_result.is_err() {
+                break;
+            }
             let mut first_only = None;
             let mut likelihood = None;
             let mut skipped = false;
@@ -787,7 +819,7 @@ impl Project {
                     &mut ranker,
                     start,
                     check_files,
-                    cache.as_ref(),
+                    cache.as_mut(),
                     q,
                     &mut report,
                 )
@@ -936,11 +968,23 @@ impl Project {
                 held,
                 decision,
             });
-            update("compare", i + 1, report.cached, None)?;
+            progress_result = update("compare", i + 1, report.cached, None);
+            if progress_result.is_err() {
+                break;
+            }
         }
+        // A cooperative stop between exchanges can still validate the prefix.
+        // A failed exchange returns above, even if shutdown would see no child.
         if let Some(worker) = ranker {
             worker.shutdown().await.context(JobIssue::Runtime)?;
+            if let Some(cache) = &mut cache
+                && cache.has_pending_scores()
+            {
+                check_files()?;
+                self.with_current(true, || cache.commit_scores())?;
+            }
         }
+        progress_result?;
         drop(client);
         if let Some(server) = active {
             server.shutdown().await;
@@ -949,6 +993,8 @@ impl Project {
             attempted == 0 || report.invalid_answers < attempted,
             JobIssue::Replies
         );
+        tokio::task::yield_now().await;
+        super::host::check()?;
         update("publish", total, report.cached, None)?;
         let mut patch = self.template();
         patch.mark_revision = Some(mark_revision.clone());

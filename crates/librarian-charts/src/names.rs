@@ -78,12 +78,17 @@ pub fn find(view: &View<'_>, plot: &Plot, taken: &[bool]) -> (Vec<Option<Name>>,
     }
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     let inks: Vec<Ink> = plot.strands.iter().map(|s| s.ink).collect();
+    let usual = plot
+        .scale
+        .as_ref()
+        .map_or_else(|| typical(view, &plot.region), |s| s.size);
     let near = plot.region.grow(0.35 * page.h().min(page.w()) + 20.0);
     for (i, p) in view.phrases.iter().enumerate() {
         if busy[i] || !p.upright() || num::read(&p.text).is_some() || p.text.chars().count() > 70 {
             continue;
         }
-        if !near.touches(&p.frame) || !p.text.chars().any(char::is_alphabetic) {
+        let unit = p.text.starts_with('(') && p.text.ends_with(')');
+        if unit || !near.touches(&p.frame) || !p.text.chars().any(char::is_alphabetic) {
             continue;
         }
         for (s, strand) in plot.strands.iter().enumerate() {
@@ -102,7 +107,10 @@ pub fn find(view: &View<'_>, plot: &Plot, taken: &[bool]) -> (Vec<Option<Name>>,
             let end = tip(view, strand, p);
             let cost = match (coloured, end) {
                 (true, Some(d)) => d * 0.3,
-                (true, None) => 3.0 + gap(&plot.region, &p.frame) / 40.0,
+                // A heading in the colour of the series is larger than its name.
+                (true, None) => {
+                    3.0 + gap(&plot.region, &p.frame) / 40.0 + 4.0 * (p.size / usual - 1.0).max(0.0)
+                }
                 (false, Some(d)) if d < 1.6 => 1.5 + d,
                 _ => continue,
             };
@@ -162,25 +170,30 @@ fn rest(
     else {
         return;
     };
-    for s in 0..names.len() {
-        let strand = &plot.strands[s];
-        if names[s].is_some() {
+    for (own, strand) in names.iter_mut().zip(&plot.strands) {
+        if own.is_some() {
             continue;
         }
         let near = (0..view.entries.len()).find(|&e| {
             let entry = &view.entries[e];
             !used.contains(&e)
                 && entry.block != block
-                && gap(&frame, &entry.frame) < 24.0
+                && gap(&frame, &entry.frame)
+                    < if (frame.cy() - entry.frame.cy()).abs() < 2.0 {
+                        140.0
+                    } else {
+                        24.0
+                    }
                 && !inside_marks(view, &plot.bars, entry)
                 && strand.inks.iter().any(|ink| {
                     entry
                         .distance(*ink, strand.sample, strand.dashed, strand.width)
-                        .is_some_and(|d| d < 8)
+                        // The dashes of a sample may be painted as small boxes.
+                        .is_some_and(|d| d < 8 || d <= 30 && entry.inks.contains(ink))
                 })
         });
         if let Some(e) = near {
-            names[s] = name(e);
+            *own = name(e);
             used.push(e);
         }
     }
@@ -195,6 +208,15 @@ fn rest(
         names[*s] = name(*e);
         used.push(*e);
     }
+}
+
+/// The size of most texts at a chart.
+fn typical(view: &View<'_>, region: &Frame) -> f32 {
+    let around = region.grow(20.0);
+    let own = view.phrases.iter().filter(|p| around.touches(&p.frame));
+    let mut sizes: Vec<f32> = own.map(|p| p.size).collect();
+    sizes.sort_by(f32::total_cmp);
+    sizes.get(sizes.len() / 2).copied().unwrap_or(10.0)
 }
 
 fn gap(a: &Frame, b: &Frame) -> f32 {
@@ -350,13 +372,17 @@ fn matching(
     let mut costs: Vec<(u32, usize, usize)> = Vec::new();
     for (s, strand) in strands.iter().enumerate() {
         for (at, &e) in own.iter().enumerate() {
-            let far = strand
-                .inks
-                .iter()
-                .filter_map(|ink| {
-                    entries[e].distance(*ink, strand.sample, strand.dashed, strand.width)
-                })
-                .min();
+            // One bar in another colour stands out; it does not name the row.
+            let bar = matches!(strand.kind, Kind::Bar | Kind::StackedBar);
+            let main = std::slice::from_ref(&strand.ink);
+            let far = if bar && strands.len() == 1 {
+                main
+            } else {
+                &strand.inks[..]
+            }
+            .iter()
+            .filter_map(|ink| entries[e].distance(*ink, strand.sample, strand.dashed, strand.width))
+            .min();
             if let Some(far) = far {
                 let far = far
                     + u32::from(

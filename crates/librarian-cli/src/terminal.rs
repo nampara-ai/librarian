@@ -216,6 +216,10 @@ n  Clean documents with AI
    checks each section until it confirms it. The editorial pipeline
    reads every page as an image. Setup selects the pipeline.
 
+   PDF jobs stop for redaction annotations or incomplete annotation
+   checks, including on resume. Inspect the original in a private Studio
+   project. Painted covers can escape this check.
+
 e  Extract to the library
    Import supported files, including photos and PDFs, with extraction only
    selected. The result can be searched and exported without a provider.
@@ -234,13 +238,17 @@ a  Parse PDFs now
    Parsing the same folder again continues where it stopped.
    Use librarian records FILE.layout.json in a shell to inspect
    table rows, grouped headings and totals. Keep this output private.
-   Check captions, dates, ambiguous sections, identifiers, units and signs
-   against the source.
    Add --check-bands for a PDF parsed with --words to review sparse
-   ledgers, partial lines and wrapped labels against word positions.
-   Inspect disagreements and missing evidence in the band review flags.
-   Use --expect-layout HASH to check the layout digest or
+   ledgers. Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
+   To compare printed schedules in a PDF parsed with --words, run
+   librarian records FILE.layout.json --check-schedules
+   --expect-layout HASH --source ORIGINAL.pdf on one command line.
+   Check the proposed headings and amounts on the original page.
+   Use librarian extract FILE --fields \"invoice number, total\" in a
+   shell to get named values with the page and place of each. --schema
+   takes a JSON Schema or an example record. Without either it returns
+   every caption with its value, and the tables. No model is called.
 
 HOME
 

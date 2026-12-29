@@ -283,7 +283,7 @@ pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&s
     } else {
         assets::load_pdf(engines)?;
     }
-    if need.contains(&"layout") {
+    if need.contains(&"page-layout") {
         parse::Modelled::load(engines.to_owned(), parse::Scope::Every)?;
     }
     if let Some(language) = tesseract {
@@ -354,7 +354,7 @@ pub fn ensure_engines(
     if assets::missing(&root.join("engines"), need).is_empty() {
         return Ok(true);
     }
-    let description = match (need.contains(&"rec"), need.contains(&"layout")) {
+    let description = match (need.contains(&"rec"), need.contains(&"page-layout")) {
         (true, true) => {
             "The PDF engine, the OCR models or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
         }
@@ -362,7 +362,7 @@ pub fn ensure_engines(
             "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
         }
         (false, true) => {
-            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 282 MB. Nothing else is installed."
+            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 276 MB. Nothing else is installed."
         }
         (false, false) => {
             "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."

@@ -491,6 +491,11 @@ fn read(
                         None => matched = Some(first),
                     }
                 }
+                // An omitted duplicate never gets a slot. A link to the
+                // next free slot would silently identify a different word.
+                if matched.is_none() && !fresh && repeated.get(index) == Some(&true) {
+                    continue;
+                }
                 if matched.is_none_or(|i| page.words[i].text == text) {
                     let slot = matched.unwrap_or(page.words.len()) as u32;
                     for i in conflicts {
@@ -510,9 +515,6 @@ fn read(
                         existing.quarter_turns = word.turn;
                         existing.line = base + word.line;
                     }
-                    continue;
-                }
-                if !fresh && repeated.get(index) == Some(&true) {
                     continue;
                 }
                 page.words.push(Word {

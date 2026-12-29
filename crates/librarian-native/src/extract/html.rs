@@ -92,6 +92,47 @@ fn inner_text(element: ElementRef<'_>) -> String {
         .trim()
         .to_owned()
 }
+
+fn decorative_img(e: ElementRef<'_>) -> bool {
+    e.attr("alt") == Some("")
+        || matches!(e.attr("role"), Some("presentation" | "none"))
+        || e.attr("aria-hidden") == Some("true")
+}
+
+fn img_label(e: ElementRef<'_>) -> Option<String> {
+    if decorative_img(e) {
+        return None;
+    }
+    e.attr("alt")
+        .or_else(|| e.attr("aria-label"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn cell_text(cell: ElementRef<'_>) -> String {
+    let mut out = String::new();
+    for node in cell.descendants() {
+        if node
+            .ancestors()
+            .any(|a| ElementRef::wrap(a).is_some_and(omitted))
+        {
+            continue;
+        }
+        if let Some(t) = node.value().as_text() {
+            out.push_str(t);
+        } else if let Some(e) = ElementRef::wrap(node)
+            && e.value().name() == "img"
+            && let Some(label) = img_label(e)
+        {
+            if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(&label);
+        }
+    }
+    out.trim().to_owned()
+}
 fn escaped_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -471,7 +512,7 @@ pub(super) fn extract(
                             row_span: rs,
                             column_span: cs,
                             header: cell.value().name() == "th",
-                            text: inner_text(cell),
+                            text: cell_text(cell),
                         });
                         col += cs;
                     }
@@ -603,7 +644,7 @@ pub(super) fn extract(
                         }
                         continue;
                     }
-                    if tag != "img" {
+                    if tag != "img" || decorative_img(item) {
                         continue;
                     }
                     panel += 1;

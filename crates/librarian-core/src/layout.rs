@@ -15,6 +15,7 @@ mod charts;
 pub mod finder;
 mod geom;
 mod guide;
+pub mod hierarchy;
 mod judge;
 mod labels;
 mod lattice;
@@ -23,7 +24,9 @@ mod marks;
 pub mod math;
 mod numbering;
 mod outline;
+mod panes;
 mod reconstruct;
+pub mod references;
 mod regions;
 pub(crate) mod render;
 pub mod tables;
@@ -36,17 +39,21 @@ mod turns;
 mod typewriter;
 
 pub use apparent::{Placed, headings as apparent_headings};
+pub use charts::barred;
 pub use geom::Rect;
 pub use guide::table_extent;
+pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative};
 pub use judge::{FACE, bold, italic};
 pub use marks::mark_words;
 pub use math::{EquationLabel, Expr, Formula};
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
+pub use references::{CrossReference, ReferenceKind, ReferenceStatus, ReferenceTarget};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
     markdown_with_sources,
 };
+pub use turns::Upright;
 
 pub(crate) use text::ends_with_break_hyphen;
 
@@ -121,6 +128,9 @@ pub enum Exclusion {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Word {
+    /// Exceptions to the PDF text mapping. Verify these values against the print.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabular_digits: Vec<GlyphReading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded: Option<Exclusion>,
     pub text: String,
@@ -275,6 +285,21 @@ pub enum RegionKind {
     CheckboxUnselected,
     Form,
     KeyValueRegion,
+    Chart,
+    Seal,
+    PageNumber,
+    /// Text beside the reading flow, such as a margin note.
+    Aside,
+    /// One entry of a bibliography.
+    Reference,
+    FormulaNumber,
+}
+
+impl RegionKind {
+    /// Whether the region is drawn, not written.
+    pub fn pictorial(self) -> bool {
+        matches!(self, Self::Picture | Self::Chart | Self::Seal)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -306,8 +331,20 @@ pub struct ModelRegion {
     pub kind: RegionKind,
     pub bbox: Rect,
     pub score: f32,
+    /// Rank in the reading order of the page, when the model gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
+    /// What else the model took the same place for, with a lower score.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Rival>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<TableShape>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Rival {
+    pub kind: RegionKind,
+    pub score: f32,
 }
 
 impl ModelRegion {
@@ -407,6 +444,19 @@ pub struct Tag {
     pub colspan: u32,
 }
 
+/// A painted digit recovered from a named, shape-equivalent tabular variant.
+/// The index refers to the source PDFium character, independent of word grouping.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct GlyphReading {
+    /// UTF-8 start of this digit in its owning word.
+    pub byte: u32,
+    pub index: u32,
+    pub original: u32,
+    pub value: char,
+    pub bbox: Rect,
+    pub font_blake3: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -491,13 +541,16 @@ impl PageInput {
         last.map_or(0, |line| line.saturating_add(1))
     }
 
+    /// Whether the file states a text of the page, more than a stamp or a page
+    /// number on a scan.
+    fn typed(&self) -> bool {
+        let mut typed = (self.words.iter())
+            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden);
+        typed.nth(7).is_some()
+    }
+
     fn insets(&self) -> Vec<Rect> {
-        let typed = self
-            .words
-            .iter()
-            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden)
-            .count();
-        if typed < 8 {
+        if !self.typed() {
             return Vec::new();
         }
         self.raster_regions
@@ -522,6 +575,8 @@ impl PageInput {
                 && w.bbox.area() > 0.
                 && !w.rotated
                 && region.contains_center(&w.bbox)
+                // An inferred digit alone cannot establish raster coverage.
+                && (w.tabular_digits.is_empty() || w.corroborated)
                 && !w.text.contains('\u{fffd}')
                 && w.text.contains(char::is_alphanumeric)
             {
@@ -932,6 +987,10 @@ pub struct Document {
     pub elements: Vec<Element>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reading_figures: Vec<ReadingFigure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hierarchy: Option<Hierarchy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<CrossReference>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }

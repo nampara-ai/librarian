@@ -84,9 +84,13 @@ pub(in crate::layout) fn attach(ctx: &Ctx, table: &mut TableNode, label: &Elemen
     true
 }
 
-/// Repair unruled column headings before composing text, preserving all word IDs.
+/// Repair column headings before composing text, preserving all word IDs.
 pub(in crate::layout) fn regroup(ctx: &Ctx, table: &mut TableNode) {
-    if table.ruled || !(6..=80).contains(&table.cols) {
+    if !(6..=80).contains(&table.cols) {
+        return;
+    }
+    if table.ruled {
+        restore_tier(ctx, table);
         return;
     }
     let Some(last) = table
@@ -105,6 +109,153 @@ pub(in crate::layout) fn regroup(ctx: &Ctx, table: &mut TableNode) {
     }
     axis(ctx, table, last);
     repeated(ctx, table, last);
+}
+
+/// A missing horizontal rule can swallow the lower row of a repeated header.
+/// Keep the actual words in both groups. The intact group supplies a vertical
+/// cut and a check on the labels. Only the body below supplies column edges.
+fn restore_tier(ctx: &Ctx, table: &mut TableNode) {
+    let Some(last) = table
+        .cells
+        .iter()
+        .filter(|c| c.header)
+        .map(|c| c.row)
+        .max()
+        .filter(|r| (1..=8).contains(r))
+    else {
+        return;
+    };
+    let width = table.cols as usize;
+    let Some(body) = table.cells.windows(width).find(|row| {
+        row[0].row > last
+            && row[0].col == 0
+            && row.iter().enumerate().all(|(i, c)| {
+                c.row == row[0].row
+                    && c.col as usize == i
+                    && !c.header
+                    && c.colspan == 1
+                    && c.rowspan == 1
+                    && !c.words.is_empty()
+                    && c.rect.w > 0.
+            })
+    }) else {
+        return;
+    };
+    let heads: Vec<_> = table
+        .cells
+        .iter()
+        .filter(|c| c.header && c.row == last - 1)
+        .collect();
+    let leaves: Vec<_> = table
+        .cells
+        .iter()
+        .filter(|c| c.header && c.row == last)
+        .collect();
+    if heads.len() > width || leaves.len() > width {
+        return;
+    }
+    let mut fixes = Vec::new();
+    for &span in &heads {
+        let n = span.colspan;
+        if span.rowspan != 2 || !(3..=24).contains(&n) || span.words.len() != n as usize + 1 {
+            continue;
+        }
+        for &peer in &heads {
+            if peer.rowspan != 1
+                || peer.colspan != n
+                || peer.col.abs_diff(span.col) != n
+                || peer.words.len() != 1
+                || (peer.rect.y - span.rect.y).abs() > 0.1
+            {
+                continue;
+            }
+            if let Some(cells) = split_tier(ctx, span, peer, &leaves, body) {
+                fixes.push((span.col, cells));
+                break;
+            }
+        }
+    }
+    if fixes.is_empty() {
+        return;
+    }
+    table
+        .cells
+        .retain(|c| c.row != last - 1 || !fixes.iter().any(|(col, _)| *col == c.col));
+    for (_, cells) in fixes {
+        table.cells.extend(cells);
+    }
+    table.cells.sort_by_key(|c| (c.row, c.col));
+}
+
+fn split_tier(
+    ctx: &Ctx,
+    span: &TableCell,
+    peer: &TableCell,
+    leaves: &[&TableCell],
+    body: &[TableCell],
+) -> Option<Vec<TableCell>> {
+    let cut = peer.rect.bottom();
+    let top = span.rect.y;
+    let bottom = span.rect.bottom();
+    let (&title, labels) = span.words.split_first()?;
+    let heading = ctx.word(title);
+    let other = ctx.word(peer.words[0]);
+    if !(top < cut && cut < bottom)
+        || heading.text.trim().is_empty()
+        || heading.text != other.text
+        || heading.bbox.y < top
+        || heading.bbox.bottom() > cut
+        || (heading.bbox.cy() - other.bbox.cy()).abs() > 0.25 * (cut - top)
+        || !(span.rect.x..span.rect.right()).contains(&heading.bbox.cx())
+    {
+        return None;
+    }
+    let stripes = body.get(span.col as usize..)?.get(..labels.len())?;
+    if (stripes.first()?.rect.x - span.rect.x).abs() > 0.1
+        || (stripes.last()?.rect.right() - span.rect.right()).abs() > 0.1
+        || stripes
+            .windows(2)
+            .any(|c| (c[0].rect.right() - c[1].rect.x).abs() > 0.1)
+    {
+        return None;
+    }
+    let mut result = Vec::with_capacity(labels.len() + 1);
+    result.push(TableCell {
+        rowspan: 1,
+        words: vec![title],
+        rect: super::Rect::from_edges(span.rect.x, top, span.rect.right(), cut),
+        ..span.clone()
+    });
+    for (i, (&id, stripe)) in labels.iter().zip(stripes).enumerate() {
+        let leaf = leaves.iter().find(|c| c.col == peer.col + i as u32)?;
+        let word = ctx.word(id);
+        if leaf.colspan != 1
+            || leaf.rowspan != 1
+            || leaf.words.len() != 1
+            || (leaf.rect.y - cut).abs() > 0.1
+            || (leaf.rect.bottom() - bottom).abs() > 0.1
+            || word.text.trim().is_empty()
+            || word.text != ctx.word(leaf.words[0]).text
+            || labels[..i].iter().any(|&j| ctx.word(j).text == word.text)
+            || word.bbox.y < cut
+            || word.bbox.bottom() > bottom
+            || word.bbox.x < stripe.rect.x
+            || word.bbox.right() > stripe.rect.right()
+            || (word.bbox.cy() - ctx.word(leaf.words[0]).bbox.cy()).abs() > 0.25 * (bottom - cut)
+        {
+            return None;
+        }
+        result.push(TableCell {
+            row: leaf.row,
+            col: stripe.col,
+            header: true,
+            colspan: 1,
+            rowspan: 1,
+            words: vec![id],
+            rect: super::Rect::from_edges(stripe.rect.x, cut, stripe.rect.right(), bottom),
+        });
+    }
+    Some(result)
 }
 
 /// Repeated leaf titles identify the width of the groups above them. Rejoin

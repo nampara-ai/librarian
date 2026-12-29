@@ -122,6 +122,50 @@ fn nearest(marks: &[f32], at: f32) -> usize {
         .unwrap_or(0)
 }
 
+/// Two printed lines can each have a label and one amount in different
+/// columns, leaving no column with two numbers to vote for a row break.
+/// Require the labels to share a left edge and each number to match its
+/// own label baseline. Never invent a balance on the empty side.
+fn alternating(ctx: &Ctx, table: &TableNode, members: &[usize], lines: &[f32], em: f32) -> bool {
+    let [upper, lower] = lines else {
+        return false;
+    };
+    if members.len() != 3 || !table.modelled || lower - upper < 0.9 * em {
+        return false;
+    }
+    let mut left = [f32::INFINITY; 2];
+    let mut values = [false; 2];
+    let mut labels = [false; 2];
+    for &i in members {
+        let c = &table.cells[i];
+        if c.header || c.colspan != 1 {
+            return false;
+        }
+        if c.col == 0 {
+            for &id in &c.words {
+                let w = ctx.word(id);
+                let at = nearest(lines, level(ctx, id));
+                left[at] = left[at].min(w.bbox.x);
+                labels[at] |= w.text.contains(char::is_alphabetic);
+            }
+        } else {
+            let text = content(ctx, &c.words);
+            if !text.contains(|ch: char| ch.is_ascii_digit()) || !value(&text) {
+                return false;
+            }
+            let at = nearest(lines, level(ctx, c.words[0]));
+            if c.words
+                .iter()
+                .any(|id| (level(ctx, *id) - lines[at]).abs() > 0.25 * em)
+            {
+                return false;
+            }
+            values[at] = true;
+        }
+    }
+    labels == [true; 2] && values == [true; 2] && (left[0] - left[1]).abs() < 0.5 * em
+}
+
 pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
     for row in (0..table.rows).rev() {
         let members: Vec<usize> = (0..table.cells.len())
@@ -174,15 +218,18 @@ pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
                 held.dedup();
                 held.len() == lines.len()
             });
-        if !even && (stacked == 0 || (stacked == 1 && members.len() > 2)) {
-            continue;
-        }
-        let marks: Vec<f32> = lines
-            .iter()
-            .zip(&votes)
-            .filter(|(_, votes)| even || **votes * 2 >= stacked)
-            .map(|(line, _)| *line)
-            .collect();
+        let marks: Vec<f32> = match stacked {
+            _ if even => lines,
+            0 if alternating(ctx, table, &members, &lines, size) => lines,
+            0 => continue,
+            1 if members.len() > 2 => continue,
+            _ => lines
+                .into_iter()
+                .zip(votes)
+                .filter(|(_, votes)| votes * 2 >= stacked)
+                .map(|(line, _)| line)
+                .collect(),
+        };
         let extra = marks.len().saturating_sub(1) as u32;
         if extra == 0 {
             continue;
@@ -841,4 +888,288 @@ pub(super) fn settle_headers(ctx: &Ctx, table: &mut TableNode) {
         cell.header = cell.row < heading;
     }
     table.cells.sort_by_key(|c| (c.row, c.col));
+}
+
+/// A scan may return a single grid covering the full-width titles above
+/// a schedule and explanatory text below it. Only release both margins
+/// together, where a separated heading leads into an aligned block of
+/// amounts. The released words stay available to the page's normal flow.
+pub(super) fn isolate_schedule(ctx: &Ctx, table: &mut TableNode) {
+    if table.cols < 3 || table.rows < 4 || table.cells.iter().any(|c| c.rowspan != 1) {
+        return;
+    }
+    let mut rows = vec![Vec::new(); table.rows as usize];
+    for cell in table.cells.iter().filter(|c| !c.words.is_empty()) {
+        rows[cell.row as usize].push(cell);
+    }
+    rows.retain(|r| !r.is_empty());
+    let Some(start) = rows
+        .iter()
+        .position(|r| r.iter().any(|c| c.colspan < table.cols))
+    else {
+        return;
+    };
+    if start == 0 || rows[start].len() < 2 {
+        return;
+    }
+    let amount_row = |row: &[&TableCell]| {
+        let mut amounts = 0;
+        for cell in row.iter().filter(|c| c.col > 0 && c.colspan == 1) {
+            if amount(&content(ctx, &cell.words)) {
+                amounts += 1;
+            }
+        }
+        amounts >= 2 && amounts * 2 >= row.len()
+    };
+    let Some(first) = rows.iter().position(|r| amount_row(r)) else {
+        return;
+    };
+    let last = rows.iter().rposition(|r| amount_row(r)).unwrap_or(first);
+    if first <= start || first - start > 3 || last + 1 == rows.len() {
+        return;
+    }
+    let body_width = rows[first].len();
+    if rows[last + 1..].iter().any(|row| {
+        row.len() >= body_width
+            && row
+                .iter()
+                .filter(|c| c.col > 0)
+                .all(|c| value(&content(ctx, &c.words)))
+    }) {
+        return;
+    }
+    let ink = |row: usize| {
+        union_all(
+            rows[row]
+                .iter()
+                .flat_map(|c| &c.words)
+                .map(|id| ctx.word(*id).bbox),
+        )
+    };
+    let pitch = median(
+        &mut rows[first]
+            .iter()
+            .flat_map(|cell| &cell.words)
+            .map(|id| ctx.word(*id).bbox.h)
+            .collect::<Vec<_>>(),
+    );
+    if pitch <= 0.
+        || ink(start).y - ink(start - 1).bottom() < pitch
+        || ink(last + 1).y - ink(last).bottom() < pitch * 1.4
+    {
+        return;
+    }
+    let (start, first, last) = (rows[start][0].row, rows[first][0].row, rows[last][0].row);
+    table.cells.retain(|c| (start..=last).contains(&c.row));
+    table.bbox = union_all(table.cells.iter().map(|c| c.rect));
+    for cell in &mut table.cells {
+        cell.header = cell.row < first;
+    }
+}
+
+// Some PDFs use one continuous set of column tracks for two schedules.
+// A new header needs two printed full-width boundaries, a partial rule
+// below a spanner, and a complete label row between dense numeric rows.
+fn ruled_panel(ctx: &Ctx, table: &TableNode) -> Option<(u32, u32)> {
+    if table.modelled
+        || table.ruled
+        || table.cols < 4
+        || table.rows < 8
+        || table.cells.iter().any(|c| c.rowspan != 1)
+    {
+        return None;
+    }
+    let width = table.cols as usize;
+    let mut rows = vec![Vec::new(); table.rows as usize];
+    for c in table.cells.iter().filter(|c| !c.words.is_empty()) {
+        rows[c.row as usize].push(c);
+    }
+    let ink: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            union_all(
+                row.iter()
+                    .flat_map(|c| &c.words)
+                    .map(|&id| ctx.word(id).bbox),
+            )
+        })
+        .collect();
+    if ink.iter().any(|r| r.h <= 0.) || ink.windows(2).any(|w| w[0].cy() >= w[1].cy()) {
+        return None;
+    }
+    let mut full = vec![false; rows.len()];
+    let mut tier = vec![false; rows.len()];
+    for line in &ctx.page.rules {
+        if line.h > 1.5 || line.w < table.bbox.w * 0.25 {
+            continue;
+        }
+        let i = ink.partition_point(|r| r.cy() < line.cy());
+        if i == 0
+            || i == rows.len()
+            || ink[i - 1].bottom() > line.cy() + 0.5
+            || ink[i].y < line.cy() - 0.5
+        {
+            continue;
+        }
+        if line.overlap_x(&table.bbox) > 0.92 * table.bbox.w {
+            full[i] = true;
+        } else if line.x > table.bbox.x
+            && line.overlap_x(&table.bbox) >= 0.95 * line.w
+            && rows[i - 1]
+                .iter()
+                .any(|c| c.col > 0 && c.colspan > 1 && line.overlap_x(&c.rect) >= c.rect.w * 0.9)
+        {
+            tier[i] = true;
+        }
+    }
+    let record = |row: &[&TableCell]| {
+        row.first().is_some_and(|c| {
+            c.col == 0 && !c.header && content(ctx, &c.words).contains(char::is_alphabetic)
+        }) && row
+            .iter()
+            .skip(1)
+            .filter(|c| value(&content(ctx, &c.words)))
+            .count()
+            * 3
+            >= 2 * (width - 1)
+    };
+    let mut edges = full.iter().enumerate().filter_map(|(i, &f)| f.then_some(i));
+    let mut prior = edges.next()?;
+    for end in edges {
+        let start = std::mem::replace(&mut prior, end);
+        if start < 3
+            || !(2..=6).contains(&(end - start))
+            || rows.len() - end < 2
+            || !tier[start + 1]
+            || rows[start].iter().any(|c| c.col == 0 || c.header)
+            || !record(&rows[start - 1])
+            || !record(&rows[end])
+        {
+            continue;
+        }
+        let labels = &rows[end - 1];
+        if labels.len() == width
+            && labels
+                .iter()
+                .enumerate()
+                .all(|(i, c)| c.col == i as u32 && c.colspan == 1)
+            && content(ctx, &labels[0].words).contains(char::is_alphabetic)
+            && labels[1..]
+                .iter()
+                .filter(|c| content(ctx, &c.words).contains(char::is_alphabetic))
+                .count()
+                * 2
+                >= width - 1
+        {
+            return Some((start as u32, (end - start) as u32));
+        }
+    }
+    None
+}
+
+pub(crate) fn separate_statement(ctx: &Ctx, table: &mut TableNode) -> Option<TableNode> {
+    let (split, depth) = if table.modelled {
+        (model_boundary(ctx, table)?, 1)
+    } else {
+        ruled_panel(ctx, table)?
+    };
+    Some(split_statement(table, split, depth))
+}
+
+/// A model may draw one rectangle around consecutive statements. A second
+/// period header with a changed stub and the same distinct column labels
+/// starts a new statement only when separated from the preceding amounts.
+fn model_boundary(ctx: &Ctx, table: &TableNode) -> Option<u32> {
+    if table.ruled || table.cols < 3 || table.rows < 6 || table.cells.iter().any(|c| c.rowspan != 1)
+    {
+        return None;
+    }
+    let mut rows = vec![Vec::new(); table.rows as usize];
+    for cell in table.cells.iter().filter(|cell| !cell.words.is_empty()) {
+        rows[cell.row as usize].push(cell);
+    }
+    let header = &rows[0];
+    let complete = |row: &[&TableCell]| {
+        row.len() == table.cols as usize
+            && row
+                .iter()
+                .enumerate()
+                .all(|(i, c)| c.col == i as u32 && c.colspan == 1)
+    };
+    let bold = |c: &&TableCell| {
+        c.words
+            .iter()
+            .all(|&id| ctx.font(id).is_some_and(|f| f.bold))
+    };
+    if !complete(header) || !header.iter().all(|c| c.header) || !header[1..].iter().all(bold) {
+        return None;
+    }
+    let stub = content(ctx, &header[0].words);
+    let periods: Vec<_> = header[1..].iter().map(|c| content(ctx, &c.words)).collect();
+    if !stub.contains(char::is_alphabetic)
+        || !periods
+            .iter()
+            .all(|s| s.chars().all(|c| c.is_ascii_digit()))
+        || periods.iter().all(|s| *s == periods[0])
+    {
+        return None;
+    }
+    let ink = |i: usize| {
+        union_all(
+            rows[i]
+                .iter()
+                .flat_map(|c| &c.words)
+                .map(|&id| ctx.word(id).bbox),
+        )
+    };
+    let split = (3..rows.len() - 2).find(|&i| {
+        let row = &rows[i];
+        if !complete(row)
+            || !row.iter().all(bold)
+            || !row[1..]
+                .iter()
+                .zip(&periods)
+                .all(|(c, p)| content(ctx, &c.words) == *p)
+            || rows[i - 1].len() < 2
+            || rows[i + 1].len() < 2
+        {
+            return false;
+        }
+        let label = content(ctx, &row[0].words);
+        let (last, here, next) = (ink(i - 1), ink(i), ink(i + 1));
+        let gap = here.y - last.bottom();
+        label != stub
+            && label.contains(char::is_alphabetic)
+            && gap > 1.5 * here.h.max(last.h)
+            && gap > 2.0 * (next.y - here.bottom()).max(0.)
+    })? as u32;
+    Some(split)
+}
+
+fn split_statement(table: &mut TableNode, split: u32, depth: u32) -> TableNode {
+    let bounds = |cells: &[TableCell]| {
+        union_all(
+            cells
+                .iter()
+                .filter(|c| c.rect.w > 0. && c.rect.h > 0.)
+                .map(|c| c.rect),
+        )
+    };
+    let (head, mut tail): (Vec<_>, Vec<_>) = std::mem::take(&mut table.cells)
+        .into_iter()
+        .partition(|cell| cell.row < split);
+    for c in &mut tail {
+        c.row -= split;
+        c.header = c.row < depth;
+    }
+    let second = TableNode {
+        bbox: bounds(&tail),
+        rows: table.rows - split,
+        cells: tail,
+        ..*table
+    };
+    table.rows = split;
+    table.bbox = bounds(&head);
+    table.cells = head;
+    second
 }

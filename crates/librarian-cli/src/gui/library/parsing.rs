@@ -148,7 +148,7 @@ fn summary(w: &Workspace, outcome: &Outcome) -> Result<Value> {
     let available = readable(w, outcome, &key);
     Ok(
         json!({"key":key,"available":available,"destination":available.then_some(&outcome.destination),"files":outcome.files.len(),
-        "pages":outcome.pages(),"failures":outcome.failures.len(),"skipped":outcome.skipped,"seconds":outcome.seconds}),
+        "pages":outcome.pages(),"failures":outcome.failures.len(),"degraded":outcome.degraded(),"skipped":outcome.skipped,"seconds":outcome.seconds}),
     )
 }
 

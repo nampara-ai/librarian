@@ -1,5 +1,5 @@
 use super::{
-    build::{Builder, Grid, GridCell, Rich, Style, letters},
+    build::{Builder, Grid, GridCell, Rich, Style, filed, letters},
     drawing,
     epub::unquoted,
     package::joined,
@@ -36,6 +36,11 @@ struct Walk<'o> {
     hidden: u64,
     depth: u32,
     pages: bool,
+    /// Pictures inside a line, with the file each shows. They follow the line,
+    /// or the list that the line belongs to.
+    pending: Vec<Option<String>>,
+    /// The line ends with the description of a picture.
+    described: bool,
 }
 
 fn element<'a>(node: Knot<'a>) -> Option<&'a Element> {
@@ -289,10 +294,13 @@ pub fn write(text: &str, out: &mut Builder) -> u64 {
         hidden: 0,
         depth: 0,
         pages: false,
+        pending: Vec::new(),
+        described: false,
     };
     walk.source = visible(tree.tree.root());
     walk.children(tree.tree.root(), &Setting::default());
     walk.close(&Setting::default());
+    walk.flush_pictures();
     let (source, hidden) = (walk.source, walk.hidden);
     if hidden > 0 {
         out.finding(format!("{hidden} characters of hidden text left out"));
@@ -308,6 +316,9 @@ impl Walk<'_> {
     }
 
     fn text(&mut self, text: &str, setting: &Setting) {
+        if std::mem::take(&mut self.described) && text.starts_with(char::is_alphanumeric) {
+            self.line.push(" ", &Style::default());
+        }
         if setting.pre {
             self.line.push(text, &setting.style);
             return;
@@ -345,13 +356,27 @@ impl Walk<'_> {
         }
     }
 
+    fn flush_pictures(&mut self) {
+        if !self.lists.is_empty() {
+            return;
+        }
+        for part in std::mem::take(&mut self.pending) {
+            self.out.picture("", part);
+        }
+    }
+
     fn close(&mut self, setting: &Setting) {
         let line = std::mem::take(&mut self.line);
+        self.described = false;
         if line.is_blank() {
+            if setting.furniture.is_none() {
+                self.flush_pictures();
+            }
             return;
         }
         if let Some(role) = setting.furniture {
             self.label = None;
+            self.pending.clear();
             self.out.add(role, line);
             return;
         }
@@ -363,6 +388,7 @@ impl Walk<'_> {
         } else {
             self.out.add(Role::Paragraph, line);
         }
+        self.flush_pictures();
     }
 
     fn node(&mut self, node: Knot<'_>, setting: &Setting) {
@@ -470,6 +496,7 @@ impl Walk<'_> {
                 self.close(&inner);
                 self.lists.pop();
                 self.label = None;
+                self.flush_pictures();
                 return;
             }
             "li" => {
@@ -523,27 +550,63 @@ impl Walk<'_> {
     }
 
     fn image(&mut self, e: &Element, setting: &Setting) {
+        if setting.furniture.is_some() {
+            return;
+        }
+        let decorative = e.attr("alt") == Some("")
+            || matches!(e.attr("role"), Some("presentation" | "none"))
+            || e.attr("aria-hidden") == Some("true");
+        if decorative {
+            return;
+        }
         let side = |name: &str| {
             e.attr(name)
                 .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
         };
         let small =
             side("width").is_some_and(|w| w <= 24.0) || side("height").is_some_and(|h| h <= 24.0);
-        let described = e.attr("alt").unwrap_or_default().trim();
-        if small || setting.furniture.is_some() || e.attr("alt") == Some("") {
+        let described = e
+            .attr("alt")
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                e.attr("aria-label")
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+            })
+            .or_else(|| {
+                if e.attr("alt").is_none() {
+                    e.attr("title").map(str::trim).filter(|v| !v.is_empty())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        // Keep explicit descriptions even on small icons (such as status lamps
+        // beside table records), while still suppressing undescribed <=24px UI chrome.
+        if small && (described.is_empty() || filed(described)) {
             return;
         }
-        if self.line.is_blank() && self.label.is_none() {
-            let part = self
-                .out
-                .folder
-                .as_ref()
-                .zip(e.attr("src"))
-                .filter(|(_, target)| !target.contains(':'))
-                .map(|(folder, target)| joined(folder, &unquoted(target)));
+        let part = self
+            .out
+            .folder
+            .as_ref()
+            .zip(e.attr("src"))
+            .filter(|(_, target)| !target.contains(':'))
+            .map(|(folder, target)| joined(folder, &unquoted(target)));
+        let listed = described.is_empty() && !self.lists.is_empty();
+        if self.line.is_blank() && self.label.is_none() && !listed {
             self.out.picture(described, part);
         } else if !described.is_empty() {
+            // A picture of one letter is the first letter of its word.
+            let word = described.chars().nth(1).is_some();
+            if word && self.line.text.ends_with(char::is_alphanumeric) {
+                self.line.push(" ", &Style::default());
+            }
             self.line.mark(described, &setting.style);
+            self.described = word;
+        } else {
+            self.pending.push(part);
         }
     }
 
@@ -590,6 +653,15 @@ impl Walk<'_> {
                     cell.descendants()
                         .filter_map(|n| n.value().as_text())
                         .any(|text| !text.trim().is_empty())
+                        || cell.descendants().filter_map(element).any(|e| {
+                            e.name() == "img"
+                                && e.attr("alt") != Some("")
+                                && !matches!(e.attr("role"), Some("presentation" | "none"))
+                                && e.attr("aria-hidden") != Some("true")
+                                && e.attr("alt")
+                                    .or_else(|| e.attr("aria-label"))
+                                    .is_some_and(|v| !v.trim().is_empty())
+                        })
                 })
                 .count()
         };
@@ -669,11 +741,13 @@ impl Walk<'_> {
         }
         self.close(setting);
         self.out.table(grid.compact());
+        self.flush_pictures();
         self.label = label;
     }
 
     fn cell(&mut self, node: Knot<'_>, setting: &Setting) -> Rich {
         let mut held = Builder::new();
+        held.folder.clone_from(&self.out.folder);
         let mut walk = Walk {
             out: &mut held,
             line: Rich::default(),
@@ -683,6 +757,8 @@ impl Walk<'_> {
             hidden: 0,
             depth: self.depth + 1,
             pages: false,
+            pending: Vec::new(),
+            described: false,
         };
         let inner = Setting {
             style: element(node)
@@ -700,6 +776,8 @@ impl Walk<'_> {
         }
         walk.close(&inner);
         self.hidden += walk.hidden;
+        self.pending.append(&mut walk.pending);
+        self.pending.extend(held.undescribed_pictures());
         held.joined()
     }
 }
@@ -707,4 +785,58 @@ impl Walk<'_> {
 fn within(node: Knot<'_>, names: &[&str]) -> bool {
     node.ancestors()
         .any(|n| element(n).is_some_and(|e| names.contains(&e.name())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::Tier;
+
+    #[test]
+    fn preserves_small_status_alt_suppresses_ornaments_and_flags_inline_unlabelled() {
+        let html = r#"<!doctype html><html><body>
+            <p><img src="o.png" width="16" height="16" alt="">Intro.</p>
+            <p><img src="o.png" width="16" height="16" role="presentation" alt="Skip">Next.</p>
+            <table>
+              <tr><th>Pump</th><th>Status</th></tr>
+              <tr><td>A</td><td><img src="r.png" width="16" height="16" alt="Failed"></td></tr>
+              <tr><td>B</td><td><img src="g.png" width="16" height="16" alt="Operational"></td></tr>
+            </table>
+            <p>Inline diagram: <img src="chart.png" width="400" height="240"></p>
+            <ul><li><img src="flag.png" alt="Flag">Peru<img src="p.jpg"></li><li><img src="o.png" alt="O">slo</li></ul>
+        </body></html>"#;
+        let mut builder = Builder::new();
+        let source = write(html, &mut builder);
+        builder.source = Some(source);
+        let doc = builder.finish("html");
+        assert_eq!(doc.pages[0].tier, Tier::Vision);
+        let table = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Table)
+            .expect("table");
+        let cell_texts: Vec<&str> = table.cells.iter().map(|c| c.text.as_str()).collect();
+        assert!(cell_texts.contains(&"Failed"), "cells: {cell_texts:?}");
+        assert!(cell_texts.contains(&"Operational"), "cells: {cell_texts:?}");
+        assert!(
+            doc.elements.iter().all(|e| !e.text.contains("Skip")),
+            "role=presentation icon must be omitted"
+        );
+        let undescribed = doc
+            .elements
+            .iter()
+            .filter(|e| e.role == Role::Picture && e.text.is_empty())
+            .count();
+        assert_eq!(undescribed, 2, "inline unlabelled pictures must be emitted");
+        let end: Vec<(Role, &str)> = doc
+            .elements
+            .iter()
+            .rev()
+            .take(3)
+            .map(|e| (e.role, e.text.as_str()))
+            .collect();
+        assert_eq!(end[0], (Role::Picture, ""), "after the list, not inside it");
+        assert_eq!(end[1].1, "• Oslo");
+        assert_eq!(end[2].1, "• Flag Peru");
+    }
 }

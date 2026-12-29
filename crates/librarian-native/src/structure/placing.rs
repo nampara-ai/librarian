@@ -638,6 +638,8 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             kind: RegionKind::Table,
             bbox: hull,
             score: covered,
+            order: None,
+            also: Vec::new(),
             table: Some(TableShape {
                 rows,
                 cols: columns,
@@ -1338,6 +1340,8 @@ mod source_order_tests {
             kind: RegionKind::Table,
             bbox: Rect::new(45.0, 90.0, 360.0, 25.0 * (rows + 1) as f32),
             score: 0.97,
+            order: None,
+            also: Vec::new(),
             table: Some(TableShape {
                 rows: (rows + 1) as u32,
                 cols: 3,
