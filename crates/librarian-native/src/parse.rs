@@ -1047,9 +1047,17 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let done = if let Some((recruit, first)) = crew {
             let readers = Stock::default();
             readers.put(Hand::Lent(first));
+            let structure = modelled.as_deref().map(|m| &m.readers);
             readers.share(
                 plans,
-                || recruit(inference::share()).map(Hand::Own),
+                || {
+                    // Both stages share the same budget for extra readers. Keep
+                    // warm structures until a second OCR reader is actually needed.
+                    if let Some(pool) = structure {
+                        pool.release_spare();
+                    }
+                    recruit(inference::share()).map(Hand::Own)
+                },
                 |hand, sheet| sheets::read(sheet, Some(hand.reader()), None),
             )?
         } else {
@@ -2866,7 +2874,6 @@ fn mine_with(
         let mut consumed_until = 0;
         let mut shifted = None;
         let mut painted = halo::Halo::default();
-        let mut repeats = Vec::new();
         for character in chars.iter() {
             if character.index() < consumed_until {
                 continue;
@@ -3085,7 +3092,6 @@ fn mine_with(
                 // The colour seen is that of the later copy.
                 text_chars -= 1;
                 bad_chars -= u32::from(c == char::REPLACEMENT_CHARACTER);
-                repeats.push(character.index());
                 let ink = ink(character.index());
                 match (words.get_mut(at), current.as_mut()) {
                     (Some(word), _) => word.ink = ink.or(word.ink),
@@ -3093,15 +3099,6 @@ fn mine_with(
                     _ => {}
                 }
                 continue;
-            }
-            if !hidden
-                && display.upright
-                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
-                && current.as_ref().is_none_or(|p| {
-                    tabular::counted(&p.text, p.first_index, character.index(), &repeats)
-                })
-            {
-                tabular_digits.push(reading);
             }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
@@ -3275,6 +3272,25 @@ fn mine_with(
                     flush(&mut current, &mut words, line);
                 }
             }
+            // Capture the destination after every word boundary decision.
+            // A skipped PDF character or a decoded surrogate pair means
+            // source indices need not advance with Unicode scalars. Letters whose
+            // marks are still to be joined would move the place.
+            if !hidden
+                && display.upright
+                && current
+                    .as_ref()
+                    .is_none_or(|p| accents::composed(&p.text).is_none())
+                && let Some(reading) = digits.read(
+                    &mut catalogs,
+                    &character,
+                    c,
+                    current.as_ref().map_or(0, |p| p.text.len()),
+                    &to_rect,
+                )
+            {
+                tabular_digits.push((words.len(), reading));
+            }
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
                 // letter or digit describes it, or the first behind a small number.
@@ -3383,7 +3399,14 @@ fn mine_with(
             let left = parts.iter().filter(|at| words[**at].excluded.is_none());
             mixed += left.count() as u32;
         }
-        covers::rejoin(&severed, &mut words, &mut cells, &mut marks, &mut pale);
+        covers::rejoin(
+            &severed,
+            &mut words,
+            &mut cells,
+            &mut marks,
+            &mut pale,
+            &mut tabular_digits,
+        );
         let vast = !studio && covers.doubtful(&page, &words, &mut pale);
         if vast {
             covers::still(&page, true);
@@ -3393,7 +3416,7 @@ fn mine_with(
             covers::still(&page, false);
         }
         let mut tags = Vec::new();
-        tabular::bind(&mut words, &cells, tabular_digits, &repeats);
+        tabular::bind(&mut words, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);

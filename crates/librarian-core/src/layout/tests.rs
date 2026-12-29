@@ -70,6 +70,8 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
     }];
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
+        observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -101,6 +103,8 @@ fn a_sentence_that_runs_on_keeps_its_paragraph() {
         let fonts = [Font::default()];
         let stats = text::DocStats::measure(std::iter::once(&input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: &input,
             fonts: &fonts,
             stats: &stats,
@@ -167,6 +171,8 @@ fn a_change_of_weight_does_not_part_a_sentence() {
         let fonts = [Font::default(), bold];
         let stats = text::DocStats::measure(std::iter::once(&input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: &input,
             fonts: &fonts,
             stats: &stats,
@@ -190,6 +196,8 @@ fn a_line_with_room_for_the_next_word_ends_its_paragraph() {
         let fonts = [Font::default()];
         let stats = text::DocStats::measure(std::iter::once(&input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: &input,
             fonts: &fonts,
             stats: &stats,
@@ -224,6 +232,8 @@ fn a_number_inside_a_sentence_opens_no_list_item() {
         let fonts = [Font::default()];
         let stats = text::DocStats::measure(std::iter::once(&input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: &input,
             fonts: &fonts,
             stats: &stats,
@@ -270,6 +280,8 @@ fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     ];
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
+        observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -315,6 +327,8 @@ fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
     ];
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
+        observed: None,
+        whole: &[],
         page: &input,
         fonts: &fonts,
         stats: &stats,
@@ -1196,6 +1210,8 @@ fn a_group_name_covers_the_columns_that_the_page_shows() {
         };
         let stats = text::DocStats::measure(std::iter::once(&input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: &input,
             fonts: &[],
             stats: &stats,
@@ -1279,6 +1295,8 @@ fn a_repeated_series_resolves_an_ambiguous_centered_title() {
     let read = |input: &PageInput| {
         let stats = text::DocStats::measure(std::iter::once(input));
         let ctx = text::Ctx {
+            observed: None,
+            whole: &[],
             page: input,
             fonts: &[],
             stats: &stats,
@@ -1645,6 +1663,8 @@ fn a_page_without_a_layout_keeps_every_word_line_by_line() {
     let input = page(1, words);
     let stats = text::DocStats::measure(std::iter::once(&input));
     let ctx = text::Ctx {
+        observed: None,
+        whole: &[],
         page: &input,
         fonts: &[Font::default()],
         stats: &stats,
@@ -1675,6 +1695,8 @@ fn a_group_can_take_two_separate_bands_on_one_line() {
     );
     let stats = DocStats::measure(std::iter::once(&page));
     let ctx = Ctx {
+        observed: None,
+        whole: &[],
         page: &page,
         fonts: &[],
         stats: &stats,
@@ -1741,6 +1763,8 @@ fn wrapped_column_names_keep_their_words_and_the_existing_body() {
         let page = page(1, words);
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
+            observed: None,
+            whole: &[],
             page: &page,
             fonts: &[],
             stats: &stats,
@@ -1772,6 +1796,8 @@ fn wrapped_column_names_keep_their_words_and_the_existing_body() {
 fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) -> R) -> R {
     let stats = text::DocStats::measure(std::iter::once(input));
     let ctx = text::Ctx {
+        observed: None,
+        whole: &[],
         page: input,
         fonts: &[],
         stats: &stats,

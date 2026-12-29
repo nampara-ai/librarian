@@ -226,7 +226,7 @@ const MAX_PIXELS: usize = 24_000_000;
 
 // Render just the object and a small surrounding margin. No unbounded
 // page bitmap, no disk image, no dependency on fonts or OCR outside PDFium.
-fn config(r: Rect, number: u32) -> Result<(PdfRenderConfig, i32, i32)> {
+fn config(r: Rect, number: u32, background: PdfColor) -> Result<(PdfRenderConfig, i32, i32)> {
     let [x, y, right, bottom] = window(r);
     let w = (right - x) as i32;
     let h = (bottom - y) as i32;
@@ -235,6 +235,7 @@ fn config(r: Rect, number: u32) -> Result<(PdfRenderConfig, i32, i32)> {
         JobIssue::CoverBudget(number)
     );
     let config = PdfRenderConfig::new()
+        .set_clear_color(background)
         .set_fixed_size(w, h)
         .clip(0, 0, w, h)
         .render_form_data(false)
@@ -251,34 +252,56 @@ fn confirmed(
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
     let limit = || JobIssue::CoverBudget(number);
-    let (config, w, h) = config(run.rect, number)?;
-    let pixels = (w as usize) * (h as usize);
-    let mut view = || -> Result<blake3::Hash> {
-        check()?;
-        *remaining = remaining.checked_sub(pixels).with_context(limit)?;
-        let bitmap = page.render_with_config(&config)?;
+    enum Ink {
+        Visible,
+        Covered,
+        Uncertain,
+    }
+    let mut inspect = |background| -> Result<Ink> {
+        let (config, w, h) = config(run.rect, number, background)?;
+        let pixels = (w as usize) * (h as usize);
+        let mut view = || -> Result<blake3::Hash> {
+            check()?;
+            *remaining = remaining.checked_sub(pixels).with_context(limit)?;
+            let bitmap = page.render_with_config(&config)?;
+            ensure!(
+                bitmap.width() == w && bitmap.height() == h,
+                "Unexpected cover preview size"
+            );
+            Ok(blake3::hash(&bitmap.as_raw_bytes()))
+        };
+        let original = view()?;
+        let unchanged = without(page, &[run.object], &mut view)? == original;
+        let hidden = unchanged
+            && without(page, &run.fills, || {
+                let uncovered = view()?;
+                Ok(uncovered != original && without(page, &[run.object], &mut view)? != uncovered)
+            })?;
         ensure!(
-            bitmap.width() == w && bitmap.height() == h,
-            "Unexpected cover preview size"
+            view()? == original,
+            "The inspection view did not return to its original pixels"
         );
-        Ok(blake3::hash(&bitmap.as_raw_bytes()))
+        Ok(if !unchanged {
+            Ink::Visible
+        } else if hidden {
+            Ink::Covered
+        } else {
+            Ink::Uncertain
+        })
     };
-    let original = view()?;
-    let unchanged = without(page, &[run.object], &mut view)? == original;
-    let hidden = unchanged
-        && without(page, &run.fills, || {
-            let uncovered = view()?;
-            Ok(uncovered != original && without(page, &[run.object], &mut view)? != uncovered)
-        })?;
+    match inspect(PdfColor::WHITE)? {
+        Ink::Visible => return Ok(false),
+        Ink::Covered => return Ok(true),
+        Ink::Uncertain => {}
+    }
+    // Uncovering white text on unpainted paper still shows white. A
+    // contrasting backing can confirm a hold, never clear one. Both
+    // inspections draw from the same per-page pixel budget.
     ensure!(
-        view()? == original,
-        "The inspection view did not return to its original pixels"
-    );
-    ensure!(
-        !unchanged || hidden,
+        matches!(inspect(PdfColor::BLACK)?, Ink::Covered),
         "The covered text check was inconclusive. Inspect this PDF privately."
     );
-    Ok(hidden)
+    Ok(true)
 }
 
 // Only direct page objects are paired here. Nested and partial covers
@@ -399,7 +422,7 @@ fn redrawn(
     remaining: &mut usize,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
-    let (config, w, h) = config(run.rect, number)?;
+    let (config, w, h) = config(run.rect, number, PdfColor::WHITE)?;
     let (w, h) = (w as usize, h as usize);
     let mut view = || -> Result<Vec<u8>> {
         check()?;

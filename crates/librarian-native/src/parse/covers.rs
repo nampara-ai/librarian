@@ -1,7 +1,9 @@
 use super::{Display, apply, blackout, leftward::Mark, spacing::Cell};
 use image::GenericImageView;
 use librarian_charts::{Frame, Shape};
-use librarian_core::layout::{BAR, Exclusion, MAX_ANNOTATION_SLOTS, Marks, Rect, Word};
+use librarian_core::layout::{
+    BAR, Exclusion, GlyphReading, MAX_ANNOTATION_SLOTS, Marks, Rect, Word,
+};
 use pdfium_render::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -870,6 +872,7 @@ pub fn rejoin(
     cells: &mut Vec<Cell>,
     marks: &mut [Mark],
     pale: &mut Vec<usize>,
+    digits: &mut [(usize, GlyphReading)],
 ) {
     for &at in severed.iter().rev() {
         let whole = |word: &Word| word.excluded.is_none();
@@ -903,6 +906,10 @@ pub fn rejoin(
             *word -= 1;
         }
         pale.dedup();
+        for (word, digit) in digits.iter_mut().filter(|(word, _)| *word >= at) {
+            digit.byte += if *word == at { length } else { 0 };
+            *word -= 1;
+        }
     }
 }
 
@@ -1063,12 +1070,33 @@ mod tests {
         let mut cells = (0..4).map(cell).collect();
         let mut marks: Vec<Mark> = (0..4).map(mark).collect();
         let mut pale = vec![1, 2];
-        rejoin(&[1, 3], &mut words, &mut cells, &mut marks, &mut pale);
+        let digit = |word| {
+            let reading = GlyphReading {
+                byte: 0,
+                index: 0,
+                original: 0,
+                value: '0',
+                bbox: Rect::default(),
+                font_blake3: String::new(),
+            };
+            (word, reading)
+        };
+        let mut digits: Vec<_> = (0..4).map(digit).collect();
+        rejoin(
+            &[1, 3],
+            &mut words,
+            &mut cells,
+            &mut marks,
+            &mut pale,
+            &mut digits,
+        );
         let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
         assert_eq!(texts, ["file", "John", "son"]);
         assert_eq!(cells.len(), 3);
         assert_eq!(pale, [0, 1]);
         let owners: Vec<usize> = marks.iter().map(|mark| mark.word).collect();
         assert_eq!(owners, [0, 0, 1, 2]);
+        let places: Vec<_> = digits.iter().map(|(word, d)| (*word, d.byte)).collect();
+        assert_eq!(places, [(0, 0), (0, 2), (1, 0), (2, 0)]);
     }
 }

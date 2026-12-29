@@ -22,8 +22,18 @@ pub(crate) struct DocStats {
     ocr_english: bool,
 }
 
+pub(crate) struct OpticalSource<'a> {
+    pub words: &'a [Word],
+    /// At index i, the fitter admitted both i and i+1 into the same run.
+    pub joined: &'a [bool],
+}
+
 pub(crate) struct Ctx<'a> {
     pub page: &'a PageInput,
+    /// Source slots before optical alignment, only on fitted pages.
+    pub observed: Option<OpticalSource<'a>>,
+    /// Sorted first slots of two-part readings supported by the scan layer.
+    pub whole: &'a [u32],
     pub fonts: &'a [Font],
     pub stats: &'a DocStats,
 }
@@ -31,6 +41,27 @@ pub(crate) struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn word(&self, id: u32) -> &Word {
         &self.page.words[id as usize]
+    }
+    fn source_word(&self, id: u32) -> &Word {
+        self.observed
+            .as_ref()
+            .map_or_else(|| self.word(id), |source| &source.words[id as usize])
+    }
+    /// Equal baselines on opposite sides of a divider are independent.
+    pub fn fitted_pair(&self, left: u32, right: u32) -> bool {
+        left.checked_add(1) == Some(right)
+            && self
+                .observed
+                .as_ref()
+                .is_some_and(|source| source.joined[left as usize])
+    }
+    pub fn divided(&self, a: Rect, b: Rect) -> bool {
+        let top = a.y.max(b.y);
+        let bottom = a.bottom().min(b.bottom());
+        top < bottom
+            && self.page.rules.iter().any(|r| {
+                r.h > r.w && r.cx() > a.cx() && r.cx() < b.cx() && r.bottom() > top && r.y < bottom
+            })
     }
     pub fn font(&self, id: u32) -> Option<&Font> {
         let word = self.word(id);
@@ -494,6 +525,48 @@ impl PageInput {
     }
 }
 
+// A tilted OCR line may be tall enough to contain part of another
+// line. A fitted baseline cannot justify stacking ink at the same x.
+fn stacked(ctx: &Ctx, ids: &[u32]) -> bool {
+    if ctx.observed.is_none() || ids.len() < 2 {
+        return false;
+    }
+    let first = ctx.word(ids[0]).line;
+    let (mut multiple, mut fitted) = (false, false);
+    let (mut top, mut bottom) = (f32::NEG_INFINITY, f32::INFINITY);
+    for &i in ids {
+        let w = ctx.word(i);
+        if w.origin != super::Origin::Ocr {
+            return false;
+        }
+        multiple |= w.line != first;
+        fitted |= w.baseline != ctx.source_word(i).baseline;
+        top = top.max(w.bbox.y);
+        bottom = bottom.min(w.bbox.bottom());
+    }
+    if !multiple || !fitted || top < bottom {
+        return false;
+    }
+    let mut ordered = ids.to_vec();
+    ordered.sort_unstable_by(|a, b| ctx.word(*a).bbox.x.total_cmp(&ctx.word(*b).bbox.x));
+    let mut active: Vec<&Word> = Vec::new();
+    for i in ordered {
+        let w = ctx.word(i);
+        active.retain(|a| a.bbox.right() > w.bbox.x);
+        // Dense overlapping layers are ambiguous. Keep their source lines
+        // separate instead of comparing every box with every other one.
+        if active.len() >= 32
+            || active
+                .iter()
+                .any(|a| a.line != w.line && a.bbox.overlap_y(&w.bbox) <= 0.0)
+        {
+            return true;
+        }
+        active.push(w);
+    }
+    false
+}
+
 /// Group words of one column flow into text lines, top to bottom.
 pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut ids: Vec<u32> = words.to_vec();
@@ -518,10 +591,17 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
             _ => groups.push((baseline, size, vec![id])),
         }
     }
-    let mut lines: Vec<Line> = groups
-        .into_iter()
-        .map(|(_, _, members)| Line::build(ctx, members))
-        .collect();
+    let mut lines = Vec::with_capacity(groups.len());
+    for (_, _, mut members) in groups {
+        if stacked(ctx, &members) {
+            members.sort_unstable_by_key(|&i| (ctx.word(i).line, i));
+            for row in members.chunk_by(|a, b| ctx.word(*a).line == ctx.word(*b).line) {
+                lines.push(Line::build(ctx, row.to_vec()));
+            }
+        } else {
+            lines.push(Line::build(ctx, members));
+        }
+    }
     // Superscripts and subscripts sit on their own baseline. Fold a small-type
     // line into the neighbouring line whose band contains it.
     let mut index = 0;
@@ -558,7 +638,12 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
                     neighbour
                 };
                 let mut merged = lines[neighbour].words.clone();
-                merged.extend(small.words);
+                merged.extend_from_slice(&small.words);
+                if stacked(ctx, &merged) {
+                    lines.insert(index, small);
+                    index += 1;
+                    continue;
+                }
                 lines[neighbour] = Line::build(ctx, merged);
                 index = index.saturating_sub(1);
             }
@@ -1070,25 +1155,169 @@ fn english_evidence(vocab: &HashSet<String>) -> usize {
     if known * 2 >= words { words } else { 0 }
 }
 
+fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
+    let a = ctx.source_word(first);
+    let b = ctx.source_word(second);
+    if join == Join::Flow && ctx.stats.ocr_english && split_ocr_word(a, b) {
+        return true;
+    }
+    if first.checked_add(1) != Some(second) || ctx.whole.binary_search(&first).is_err() {
+        return false;
+    }
+    match join {
+        Join::Flow => true,
+        // A blank inside a cell may mark a field boundary. Only collapse
+        // touching ink if the document also contains the intact word.
+        Join::Cell => {
+            (a.bbox.right() - b.bbox.x).abs() <= 0.01 * word_size(a).min(word_size(b))
+                && ctx
+                    .stats
+                    .vocab
+                    .contains(&format!("{}{}", a.text, b.text).to_ascii_lowercase())
+        }
+        Join::Lines => false,
+    }
+}
+
+fn same_ocr_run(left: &Word, right: &Word) -> bool {
+    left.line == right.line
+        && left.font == right.font
+        && left.ink_font == right.ink_font
+        && [left, right].iter().all(|w| {
+            w.origin == super::Origin::Ocr
+                && w.excluded.is_none()
+                && !w.rotated
+                && !w.hidden
+                && !w.leftward
+                && w.quarter_turns == 0
+                && w.scripts.is_empty()
+                && w.superscript_start.is_none()
+                && w.marks.is_empty()
+        })
+}
+
+// The two OCR passes sometimes agree on every character but disagree about
+// a space. Only adjacent, visible OCR slots can supply text. The older
+// transcript is a spacing witness, never a source of missing letters.
+pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
+    use super::{Exclusion, Origin, OverlayKind};
+    if !page
+        .words
+        .iter()
+        .any(|w| matches!(w.excluded, Some(Exclusion::OcrConflict(_))))
+        || !page.has_hidden_ocr_layer()
+        || !page.covered_text.is_empty()
+        || page.overlays.as_ref().is_some_and(|s| {
+            !s.complete || s.items.iter().any(|a| a.kind == OverlayKind::Redaction)
+        })
+        || page
+            .words
+            .iter()
+            .any(|w| matches!(w.excluded, Some(Exclusion::Covered | Exclusion::Filled)))
+    {
+        return Vec::new();
+    }
+
+    // Multiple PDF words can point to one observation. Keep the blank if
+    // either slot has another claimant. Ignore out-of-range references.
+    let mut claims = vec![0u8; page.words.len()];
+    for w in &page.words {
+        if let Some(Exclusion::OcrConflict(id)) = w.excluded
+            && let Some(n) = claims.get_mut(id as usize)
+        {
+            *n = n.saturating_add(1);
+        }
+    }
+    let mut boundaries = Vec::new();
+    for old in &page.words {
+        let Some(Exclusion::OcrConflict(id)) = old.excluded else {
+            continue;
+        };
+        let i = id as usize;
+        let Some([a, b]) = page
+            .words
+            .get(i..)
+            .and_then(|words| words.first_chunk::<2>())
+        else {
+            continue;
+        };
+        if claims[i] == 1
+            && claims[i + 1] == 0
+            && old.hidden
+            && matches!(old.origin, Origin::Native | Origin::OcrLayer)
+            && !old.rotated
+            && !old.leftward
+            && old.quarter_turns == 0
+            && old.scripts.is_empty()
+            && old.superscript_start.is_none()
+            && old.marks.is_empty()
+            && old.text.strip_prefix(a.text.as_str()) == Some(b.text.as_str())
+            && same_ocr_run(a, b)
+            && supports_one_word(a, b, old.bbox)
+        {
+            boundaries.push(id);
+        }
+    }
+    boundaries.sort_unstable();
+    boundaries
+}
+
+fn supports_one_word(left: &Word, right: &Word, prior: Rect) -> bool {
+    let (a, b) = (left.text.as_str(), right.text.as_str());
+    if !(4..=24).contains(&(a.len() + b.len()))
+        || a.len() < 2
+        || b.is_empty()
+        || !a.as_bytes()[0].is_ascii_alphabetic()
+        || !(a.as_bytes()[1..]
+            .iter()
+            .chain(b.as_bytes())
+            .all(u8::is_ascii_lowercase)
+            || a.bytes().chain(b.bytes()).all(|c| c.is_ascii_uppercase()))
+    {
+        return false;
+    }
+
+    let size = word_size(left).min(word_size(right));
+    let gap = (right.bbox.x - left.bbox.right()) / size;
+    let both = left.bbox.union(&right.bbox);
+    if !(-0.05..=0.30).contains(&gap)
+        || ![left.baseline, right.baseline]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0)
+        || (left.baseline - right.baseline).abs() > 0.12 * size
+        || (word_size(left) - word_size(right)).abs() > 0.10 * size
+        || ![prior, left.bbox, right.bbox]
+            .iter()
+            .all(|r| r.finite() && r.w > 0.0 && r.h > 0.0)
+        || prior.overlap_y(&both) < 0.65 * both.h.max(prior.h)
+        || (prior.x - both.x)
+            .abs()
+            .max((prior.right() - both.right()).abs())
+            > 0.45 * size
+    {
+        return false;
+    }
+
+    let (head, tail) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    if (tail.len() == 1 && gap.abs() > 0.01)
+        || matches!(tail.as_str(), "a" | "i")
+        || recognized(&head) && recognized(&tail)
+    {
+        return false;
+    }
+    // Require a lexical witness across a visible gap. Touching boxes can
+    // also support longer fragments of a word outside the English list.
+    recognized(&format!("{head}{tail}"))
+        || (gap.abs() <= 0.01
+            && a.len().min(b.len()) >= 3
+            && !recognized(&head)
+            && !recognized(&tail))
+}
+
 // The recognizer can emit a false blank inside a single word. Leave the
 // source boxes intact. Compose only adjacent fragments of ordinary prose.
 fn split_ocr_word(left: &Word, right: &Word) -> bool {
-    if left.origin != super::Origin::Ocr
-        || right.origin != super::Origin::Ocr
-        || left.line != right.line
-        || left.font != right.font
-        || left.ink_font != right.ink_font
-        || [left, right].iter().any(|w| {
-            w.excluded.is_some()
-                || w.rotated
-                || w.hidden
-                || w.leftward
-                || w.quarter_turns != 0
-                || !w.scripts.is_empty()
-                || w.superscript_start.is_some()
-                || !w.marks.is_empty()
-        })
-    {
+    if !same_ocr_run(left, right) {
         return false;
     }
     let a = left.text.as_str();
@@ -1228,14 +1457,15 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         || trailing
                         || label
                         || cjk_ordinal(ctx, line, word_index)
-                        || (ctx.stats.ocr_english
-                            && join == Join::Flow
+                        || (join != Join::Lines
+                            && (ctx.stats.ocr_english || !ctx.whole.is_empty())
                             && !line.mono
                             && !style.code
                             && style.link.is_none()
                             && style.script == Script::Level
                             && run.as_ref().is_some_and(|(active, _)| *active == style)
-                            && split_ocr_word(left, word))
+                            && one_ocr_word(ctx, before, id, join)
+                            && !ctx.divided(left.bbox, word.bbox))
                     {
                         ""
                     } else {
@@ -1367,6 +1597,8 @@ fn a_logo_beside_the_text_does_not_set_the_type_of_the_line() {
     };
     let stats = DocStats::measure(std::iter::once(&page));
     let ctx = Ctx {
+        observed: None,
+        whole: &[],
         page: &page,
         fonts: &[],
         stats: &stats,
@@ -1399,6 +1631,8 @@ fn false_ocr_blanks_preserve_provenance_and_style_boundaries() {
         let mut stats = DocStats::measure(std::iter::once(&page));
         stats.ocr_english = true;
         let ctx = Ctx {
+            observed: None,
+            whole: &[],
             page: &page,
             fonts: &[],
             stats: &stats,

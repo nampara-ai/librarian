@@ -122,7 +122,15 @@ fn edge(page: &PageInput, elements: &[&Element], top: bool) -> Option<Row> {
     if line.split_whitespace().count() > 15 {
         return None;
     }
-    let margin = MarginRow::new(line, bounds, page)?;
+    let margin = MarginRow::new(
+        line,
+        bounds,
+        page,
+        match parts.as_slice() {
+            [p] => &p.words,
+            _ => &[],
+        },
+    )?;
     let orders = parts
         .iter()
         .map(|e| (e.order, margin.role(&e.text)))

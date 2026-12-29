@@ -29,6 +29,14 @@ impl<H: Send> Stock<H> {
         self.shelf().push(hand);
     }
 
+    /// Give one extra reader's slot to the next stage. Keep the primary warm.
+    pub fn release_spare(&self) {
+        let mut shelf = self.shelf();
+        if shelf.len() > 1 {
+            shelf.pop();
+        }
+    }
+
     pub fn share<J: Send, D: Send>(
         &self,
         jobs: impl ExactSizeIterator<Item = Result<Option<J>>>,

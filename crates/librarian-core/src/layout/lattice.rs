@@ -1452,6 +1452,71 @@ fn spaced(grids: &mut Vec<Grid>) {
     });
 }
 
+fn nearby(rules: &[Rect], xs: &[f32], ys: &[f32]) -> Vec<Rect> {
+    let last = ys.len() - 1;
+    let right = xs.len() - 1;
+    // Don't sort every stroke in a diagram again for a nearby table.
+    let margin = SNAP + 0.5;
+    rules
+        .iter()
+        .copied()
+        .filter(|r| {
+            r.right() >= xs[0] - margin
+                && r.x <= xs[right] + margin
+                && r.bottom() >= ys[0] - margin
+                && r.y <= ys[last] + margin
+        })
+        .collect()
+}
+
+/// Recheck an unusually subdivided table using only the lines the author
+/// actually drew. Keep the existing coordinate system, including line breaks
+/// in a neighbouring description. An open or nonrectangular region is no
+/// authority for changing word ownership.
+pub(super) fn closed_cells(page: &PageInput, xs: &[f32], ys: &[f32]) -> Vec<GridCell> {
+    if ![xs, ys]
+        .into_iter()
+        .all(|v| v.len() > 1 && v.windows(2).all(|w| w[1] - w[0] > SNAP))
+    {
+        return vec![];
+    }
+    let local = nearby(&page.rules, xs, ys);
+    let (hs, _) = strokes(&local, true);
+    let (vs, _) = strokes(&local, false);
+    if hs
+        .len()
+        .saturating_add(vs.len())
+        .saturating_mul(xs.len())
+        .saturating_mul(ys.len())
+        > 2_000_000
+    {
+        return vec![];
+    }
+    let (cells, ambiguous) = grid_cells(&hs, &vs, xs, ys);
+    if ambiguous {
+        return vec![];
+    }
+    // One uninterrupted line must close each side. Two partial rules
+    // that merely overlap in projection do not establish a border.
+    let continuous = |lines: &[Stroke], at: f32, lo: f32, hi: f32| {
+        lines
+            .iter()
+            .any(|s| (s.at - at).abs() <= SNAP && s.from <= lo + 1.0 && s.to >= hi - 1.0)
+    };
+    cells
+        .into_iter()
+        .filter(|cell| {
+            let r = cell.rect;
+            [r.x, r.right()]
+                .into_iter()
+                .all(|x| continuous(&vs, x, r.y, r.bottom()))
+                && [r.y, r.bottom()]
+                    .into_iter()
+                    .all(|y| continuous(&hs, y, r.x, r.right()))
+        })
+        .collect()
+}
+
 fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<GridCell>, bool) {
     let (rows, cols) = (ys.len() - 1, xs.len() - 1);
     // Cells without a separating line between them are one spanning cell.
@@ -1539,18 +1604,8 @@ pub(super) fn drawn_headers(
 ) -> Option<Vec<GridCell>> {
     let last = ys.len() - 1;
     let right = xs.len() - 1;
-    // Don't sort every stroke in a diagram again for a nearby table.
     let margin = SNAP + 0.5;
-    let local: Vec<_> = rules
-        .iter()
-        .copied()
-        .filter(|r| {
-            r.right() >= xs[0] - margin
-                && r.x <= xs[right] + margin
-                && r.bottom() >= ys[0] - margin
-                && r.y <= ys[last] + margin
-        })
-        .collect();
+    let local = nearby(rules, xs, ys);
     let (mut hs, _) = strokes(&local, true);
     let (vs, _) = strokes(&local, false);
     // A continuous painted background never overrides a drawn split.

@@ -128,6 +128,28 @@ impl Known {
     }
 }
 
+// Only coordinator measurements may enter the saved report. Reader error
+// strings can contain paths and are confined to the command diagnostics.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(super) enum RetryLimit {
+    MemoryMib(u64),
+    NoProgressSeconds(u64),
+}
+
+impl std::fmt::Display for RetryLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MemoryMib(mib) => write!(
+                f,
+                "it exceeded the sampled worker memory threshold of {mib} MiB"
+            ),
+            Self::NoProgressSeconds(seconds) => {
+                write!(f, "it made no progress for {seconds} seconds")
+            }
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
@@ -139,6 +161,8 @@ pub struct Job {
     pub reduced: bool,
     /// Take as little memory as possible: an earlier attempt was stopped.
     pub lean: bool,
+    #[serde(default)]
+    pub(super) retry_limit: Option<RetryLimit>,
     pub look: bool,
 }
 
@@ -478,7 +502,8 @@ impl Bench {
             attachments: attached,
             ..Parsed::default()
         };
-        record.note = record.limitation(None).or(bare);
+        let limit = job.retry_limit.map(|limit| limit.to_string());
+        record.note = record.limitation(limit.as_deref()).or(bare);
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {
             let words = self.settings.words;

@@ -39,6 +39,7 @@ impl Digits {
         catalogs: &mut Catalogs,
         ch: &PdfPageTextChar<'_>,
         original: char,
+        byte: usize,
         to_rect: &impl Fn(PdfRect) -> Rect,
     ) -> Option<GlyphReading> {
         if !(original == char::REPLACEMENT_CHARACTER || original.is_ascii_punctuation()) {
@@ -88,7 +89,7 @@ impl Digits {
             return None;
         }
         Some(GlyphReading {
-            byte: 0,
+            byte: byte.try_into().ok()?,
             index: ch.index().try_into().ok()?,
             original: ch.unicode_char()? as u32,
             value,
@@ -114,64 +115,35 @@ fn raw(d: &GlyphReading) -> Option<char> {
     })
 }
 
-/// Bind candidates to source scalars while the original word boundaries
-/// are available. No correction participates in fraction or script parsing.
-/// `repeats` are the scalars, in ascending order, that were left out because
-/// they were painted again in the place of another. The others keep their index.
-pub(super) fn bind(
-    words: &mut [Word],
-    cells: &[super::spacing::Cell],
-    readings: Vec<GlyphReading>,
-    repeats: &[usize],
-) {
-    if readings.is_empty() || cells.len() != words.len() {
-        return;
-    }
+/// Attach each candidate to the word being built when its glyph was
+/// emitted. Only the page-wide duplicate check needs the remaining glyphs.
+/// No correction participates in fraction or script parsing.
+pub(super) fn bind(words: &mut [Word], readings: Vec<(usize, GlyphReading)>) {
     let mut seen = HashSet::new();
     let mut repeated = HashSet::new();
-    for d in &readings {
+    for (_, d) in &readings {
         let key = position(d);
         if !seen.insert(key) {
             repeated.insert(key);
         }
     }
-    let mut readings = readings.into_iter().peekable();
-    for (i, (w, cell)) in words.iter_mut().zip(cells).enumerate() {
-        let first = cell.first;
-        let end = cells.get(i + 1).map_or(usize::MAX, |next| next.first);
-        while readings.peek().is_some_and(|d| (d.index as usize) < first) {
-            readings.next();
-        }
-        let Some(d) = readings.peek() else { break };
-        if d.index as usize >= end
-            || w.hidden
+    for (slot, d) in readings {
+        let Some(w) = words.get_mut(slot) else {
+            continue;
+        };
+        if w.hidden
             || w.rotated
             || w.excluded.is_some()
             || w.superscript_start.is_some()
             || !w.scripts.is_empty()
             || w.text.contains(['/', '⁄', '∕'])
+            || repeated.contains(&position(&d))
+            || !w.bbox.contains_center(&d.bbox)
+            || w.text.get(d.byte as usize..).and_then(|s| s.chars().next()) != raw(&d)
         {
             continue;
         }
-        let places = (first..).filter(|at| repeats.binary_search(at).is_err());
-        for (at, (byte, c)) in places.zip(w.text.char_indices()) {
-            let Some(d) = readings.peek() else { break };
-            if d.index as usize >= end {
-                break;
-            }
-            if at != d.index as usize {
-                continue;
-            }
-            let mut d = readings.next().unwrap();
-            if repeated.contains(&position(&d))
-                || raw(&d) != Some(c)
-                || !w.bbox.contains_center(&d.bbox)
-            {
-                continue;
-            }
-            d.byte = byte as u32;
-            w.tabular_digits.push(d);
-        }
+        w.tabular_digits.push(d);
     }
 }
 
@@ -188,6 +160,9 @@ pub(super) fn apply(words: &mut [Word], bad: &mut u32) {
             || w.superscript_start.is_some()
             || !w.scripts.is_empty()
             || w.text.contains(['/', '⁄', '∕'])
+            || w.tabular_digits
+                .windows(2)
+                .any(|pair| pair[0].byte >= pair[1].byte)
             || w.tabular_digits
                 .iter()
                 .any(|d| w.text.get(d.byte as usize..).and_then(|s| s.chars().next()) != raw(d))
@@ -213,26 +188,9 @@ pub(super) fn apply(words: &mut [Word], bad: &mut u32) {
     }
 }
 
-/// Does the word read so far hold one letter for each position of the text
-/// layer? An accent joined to its letter, or a sign left out, shifts the letters
-/// after it. A digit would then be written over its neighbor.
-/// The positions in `repeats` are known to have none and are not counted.
-pub(super) fn counted(text: &str, first: usize, index: usize, repeats: &[usize]) -> bool {
-    let known = repeats.iter().filter(|at| (first..index).contains(at));
-    first + text.chars().count() + known.count() == index
-        && super::accents::composed(text).is_none()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_digit_behind_a_position_without_a_letter_is_not_placed() {
-        assert!(counted("$1", 40, 42, &[]));
-        assert!(!counted("\u{fffd}", 40, 42, &[]));
-        assert!(!counted("e\u{301}", 40, 42, &[]));
-    }
 
     /// A digit bound to the wrong letter prints a wrong number.
     #[test]
@@ -243,30 +201,22 @@ mod tests {
             w: 4.0,
             h: 6.0,
         };
-        let reading = |index: u32, value: char| GlyphReading {
-            byte: 0,
-            index,
+        // Every letter is painted twice in a row: 0 and 1, 2 and 3, 4 and 5.
+        let reading = |place: u32, value: char| GlyphReading {
+            byte: 3 * place,
+            index: 2 * place,
             original: char::REPLACEMENT_CHARACTER as u32,
             value,
-            bbox: at((index / 2) as f32 * 5.0),
+            bbox: at(place as f32 * 5.0),
             font_blake3: String::new(),
         };
-        // Every letter is painted twice in a row: 0 and 1, 2 and 3, 4 and 5.
         let mut words = vec![Word {
             text: "\u{fffd}\u{fffd}\u{fffd}".into(),
             bbox: Rect { w: 14.0, ..at(0.0) },
             ..Word::default()
         }];
-        let cells = [super::super::spacing::Cell {
-            bounds: words[0].bbox,
-            first: 0,
-        }];
-        let repeats = [1, 3, 5];
-        assert!(counted("\u{fffd}", 0, 2, &repeats[..1]));
-        assert!(counted("\u{fffd}\u{fffd}", 0, 4, &repeats[..2]));
         // The third has no reading of its own.
-        let readings = vec![reading(0, '4'), reading(2, '7')];
-        bind(&mut words, &cells, readings, &repeats);
+        bind(&mut words, vec![(0, reading(0, '4')), (0, reading(1, '7'))]);
         apply(&mut words, &mut 3);
         assert_eq!(words[0].text, "47\u{fffd}");
     }
