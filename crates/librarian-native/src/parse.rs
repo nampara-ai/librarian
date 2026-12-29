@@ -1441,6 +1441,7 @@ fn read_stacked_fraction(
         let r = to_rect(ch.tight_bounds().ok()?);
         let before = lower.unwrap_or(slash_box);
         if unpainted(&ch) != pending.hidden
+            || clip::away(&ch) != pending.clipped
             || !aligned(r, lower)
             || r.cy() - upper.cy() < 0.18 * height
             || r.cx() <= before.cx()
@@ -1641,6 +1642,7 @@ fn walk<'a>(
                     drawn.outlined.push(rect);
                 }
                 if drawn.paths > PATH_BUDGET || segments.len() > SEGMENT_BUDGET {
+                    drawn.colors.incomplete();
                     drawn.drawings.push(rect);
                     continue;
                 }
@@ -2406,14 +2408,16 @@ fn mine_pdf(
                     scripts: if studio { Vec::new() } else { p.scripts() },
                     marks: Marks::default(),
                     text: p.text,
-                    excluded: None,
+                    // Outside the clip is not evidence of a hidden OCR layer.
+                    // Keep the original slot but never promote it as a scan.
+                    excluded: p.clipped.then_some(Exclusion::Invisible),
                     bbox: p.bbox,
                     font: p.font,
                     size: p.size,
                     line,
                     baseline: p.baseline,
                     hyphen: p.hyphen,
-                    hidden: p.hidden || p.clipped,
+                    hidden: p.hidden && !p.clipped,
                     rotated: p.rotated,
                     quarter_turns: p.quarter_turns,
                     leftward: false,
@@ -2436,6 +2440,9 @@ fn mine_pdf(
         let mut visited = 0;
         for character in chars.iter() {
             let at = character.index();
+            if at.is_multiple_of(1024) {
+                check()?;
+            }
             if !masked.is_empty() && at != visited {
                 return Err(paint::Inconclusive.into());
             }
@@ -2530,7 +2537,13 @@ fn mine_pdf(
                 continue;
             }
             let hidden = unpainted(&character);
-            if current.as_ref().is_some_and(|p| p.hidden != hidden) {
+            // Adjacent operators can use the same style and render mode but
+            // different clipping paths. Don't inherit visibility from a prefix.
+            let clipped = clip::away(&character);
+            if current
+                .as_ref()
+                .is_some_and(|p| p.hidden != hidden || p.clipped != clipped)
+            {
                 flush(&mut current, &mut words, line);
             }
             if c == '⁄'
@@ -2650,6 +2663,7 @@ fn mine_pdf(
             // A skipped PDF character or a decoded surrogate pair means
             // source indices need not advance with Unicode scalars.
             if !hidden
+                && !clipped
                 && display.upright
                 && let Some(reading) = digits.read(
                     &mut catalogs,
@@ -2686,6 +2700,7 @@ fn mine_pdf(
                 }
                 None => {
                     if !hidden
+                        && !clipped
                         && character
                             .fill_color()
                             .is_ok_and(|c| c.red().min(c.green()).min(c.blue()) >= 252)
@@ -2716,7 +2731,7 @@ fn mine_pdf(
                         size,
                         hyphen: soft,
                         hidden,
-                        clipped: !hidden && clip::away(&character),
+                        clipped,
                         rotated,
                         quarter_turns,
                         runs: vec![(0, size, foot)],
@@ -2835,6 +2850,7 @@ fn mine_pdf(
                 words[i].excluded = Some(Exclusion::Covered);
             }
         }
+        let (color_boxes, rendered_boxes) = drawn.colors.finish(&page, display, &words);
         let mut input = PageInput {
             regions: None,
             number,
@@ -2857,7 +2873,8 @@ fn mine_pdf(
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
-            color_boxes: drawn.colors.finish(),
+            color_boxes,
+            rendered_boxes,
             outlined: drawn.outlined,
             residue: None,
             frames: added.fills,
