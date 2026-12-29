@@ -69,6 +69,10 @@ fn matches(left: &[Glyph], right: &[Glyph], extra: Ink, tolerance: f32) -> bool 
                 && b.ink == extra
                 && a.value == b.value
                 && a.font == b.font
+                // A small absolute distance is insufficient for narrow
+                // digits or punctuation in a condensed font.
+                && a.points[2].max(b.points[2]) < a.points[4].min(b.points[4])
+                && a.points[3].max(b.points[3]) < a.points[5].min(b.points[5])
                 && a.points
                     .iter()
                     .zip(b.points)
@@ -107,6 +111,7 @@ fn usable(page: &PageInput, w: &Word) -> bool {
 fn beside(left: &Word, right: &Word) -> bool {
     let gap = right.bbox.x - left.bbox.right();
     left.font == right.font
+        && left.line == right.line
         && (left.size - right.size).abs() < 0.01
         && (left.baseline - right.baseline).abs() < 0.02
         && gap >= -0.04 * right.size
@@ -136,12 +141,21 @@ impl Print<'_, '_> {
         letters(self.chars, &self.slots[i], w)
     }
 
+    fn space_after(&self, i: usize) -> bool {
+        let gap = self.slots[i].end;
+        gap.checked_add(1) == Some(self.slots[i + 1].start)
+            && self.chars.get(gap).ok().and_then(|c| c.unicode_char()) == Some(' ')
+    }
+
     fn pair(&self, end: usize, copy: usize) -> Option<Pair> {
         let words = &self.page.words;
         let keep = end.checked_sub(1)?;
         let first = &words[keep];
         let last = &words[end];
-        if !beside(first, last) {
+        if !beside(first, last)
+            || !self.space_after(keep)
+            || !self.space_after(copy.checked_sub(1)?)
+        {
             return None;
         }
         let target = self.glyphs(end)?;
@@ -165,7 +179,12 @@ impl Print<'_, '_> {
                 if offset > 1
                     || part.len() < 3
                     || !first.text.chars().all(char::is_alphabetic)
-                    || (offset == 1 && whole[0].ink != Ink::Stroke)
+                    || (offset == 1
+                        && (whole[0].ink != Ink::Stroke
+                            || whole[0].font != whole[1].font
+                            || (whole[0].points[1] - whole[1].points[1]).abs() > tolerance
+                            || !(-0.12 * first.size..=0.2 * first.size)
+                                .contains(&(whole[1].points[2] - whole[0].points[4]))))
                     || !matches(&whole[offset..], &part, ink, tolerance)
                 {
                     return None;
@@ -199,6 +218,14 @@ impl Print<'_, '_> {
                         return None;
                     }
                     if slot + 1 < copy {
+                        // Each printed separator must sit between the
+                        // same digits or letters as the generated blank.
+                        let dash = whole.get(end)?;
+                        if dash.points[2] < whole[end - 1].points[4] - tolerance
+                            || dash.points[4] > whole.get(end + 1)?.points[2] + tolerance
+                        {
+                            return None;
+                        }
                         let gap = self.slots[slot].end;
                         let space = self.chars.get(gap).ok()?;
                         if gap + 1 != self.slots[slot + 1].start
@@ -237,6 +264,7 @@ pub(super) fn observe(
     if slots.len() != page.words.len()
         || slots.len() < 4
         || slots.len() > 32_768
+        || slots.windows(2).any(|r| r[0].end > r[1].start)
         || found.len() >= MAX_PAIRS
         || page.clip_reading.is_some()
         || !page.covered_text.is_empty()
@@ -305,6 +333,8 @@ pub(super) fn observe(
             let original = pair.slots().map(|i| page.words[i].clone()).collect();
             found.push(Proof {
                 number: page.number,
+                transform: page.pdf_to_view,
+                size: (page.width, page.height),
                 pair,
                 original,
             });
@@ -323,6 +353,8 @@ impl Pair {
 const MAX_PAIRS: usize = 4096;
 pub(super) struct Proof {
     number: u32,
+    transform: Option<[f32; 6]>,
+    size: (f32, f32),
     pair: Pair,
     original: Vec<Word>,
 }
@@ -330,9 +362,16 @@ pub(super) struct Proof {
 // OCR routing, visibility and operator recovery must see the unmodified
 // source. Recheck the exact slots after those passes. A competing reading
 // or a third drawing on either word invalidates the entire pair.
-pub(super) fn apply(pages: &mut [PageInput], proofs: Vec<Proof>) {
+pub(super) fn apply(
+    pages: &mut [PageInput],
+    proofs: Vec<Proof>,
+    tilts: &HashMap<usize, f32>,
+) -> bool {
+    let mut changed = false;
     for Proof {
         number,
+        transform,
+        size,
         pair,
         original,
     } in proofs
@@ -344,6 +383,9 @@ pub(super) fn apply(pages: &mut [PageInput], proofs: Vec<Proof>) {
             continue;
         };
         if page.number != number
+            || tilts.contains_key(&(number as usize - 1))
+            || page.pdf_to_view != transform
+            || (page.width, page.height) != size
             || page.clip_reading.is_some()
             || !page.covered_text.is_empty()
             || page.words.len() > 32_768
@@ -362,6 +404,18 @@ pub(super) fn apply(pages: &mut [PageInput], proofs: Vec<Proof>) {
             continue;
         }
         let line = &page.words[pair.keep..pair.keep + 2];
+        // Grid rules can have zero width. A shared baseline and font
+        // do not give separate fields the same owner.
+        if page.rules.len() + page.frames.len() > 16_384 {
+            continue;
+        }
+        let span = line[0].bbox.union(&line[1].bbox);
+        let inside = |x: f32| x > span.x && x < span.right();
+        if page.rules.iter().chain(&page.frames).any(|r| {
+            r.y <= span.cy() && span.cy() <= r.bottom() && (inside(r.x) || inside(r.right()))
+        }) {
+            continue;
+        }
         if page.words.iter().enumerate().any(|(i, w)| {
             if pair.extra.contains(&i) || (pair.keep..pair.keep + 2).contains(&i) {
                 return false;
@@ -376,10 +430,12 @@ pub(super) fn apply(pages: &mut [PageInput], proofs: Vec<Proof>) {
         }) {
             continue;
         }
+        changed = true;
         let last = pair.extra.end - 1;
         for j in pair.extra {
             let kept = pair.keep + usize::from(j == last);
             page.words[j].excluded = Some(Exclusion::Coincident(kept as u32));
         }
     }
+    changed
 }

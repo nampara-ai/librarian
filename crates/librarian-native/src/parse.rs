@@ -992,21 +992,27 @@ pub(crate) fn parse_open<R: ReadRaster>(
     };
     unread_pages.sort_unstable();
     unread_pages.dedup();
-    overprint::apply(&mut input.pages, repeated);
+    if modelled.is_none() {
+        overprint::apply(&mut input.pages, std::mem::take(&mut repeated), &tilts);
+    }
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
         structure_pages =
             modelled.read(&usage, &pdf, &mut input, &document, &tilts, &mut progress)?;
-        if !structure_pages.is_empty() {
-            document = if modelled.vision.is_some() {
-                crate::structure::checked_readings(&mut input, |pages| {
-                    modelled.transcribe(&usage, &pdf, pages, &tilts, &mut progress)
-                })?
-            } else {
-                reconstruct(&input)?
-            };
+        // Selection and model inference use all the original words.
+        // Comparison against a vision transcript needs that same evidence
+        // throughout. Leave those imports uncollapsed.
+        if !structure_pages.is_empty() && modelled.vision.is_some() {
+            document = crate::structure::checked_readings(&mut input, |pages| {
+                modelled.transcribe(&usage, &pdf, pages, &tilts, &mut progress)
+            })?;
+        } else {
+            let adjusted = overprint::apply(&mut input.pages, repeated, &tilts);
+            if adjusted || !structure_pages.is_empty() {
+                document = reconstruct(&input)?;
+            }
         }
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
@@ -2219,7 +2225,7 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     let mut repeated = Vec::new();
     let mut input = mine_pdf(pdf, false, &mut repeated, &mut || Ok(()))?;
-    overprint::apply(&mut input.pages, repeated);
+    overprint::apply(&mut input.pages, repeated, &HashMap::new());
     Ok(input)
 }
 
