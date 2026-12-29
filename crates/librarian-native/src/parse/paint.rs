@@ -289,9 +289,116 @@ fn confirmed(
     // inspections draw from the same per-page pixel budget.
     ensure!(
         matches!(inspect(PdfColor::BLACK)?, Ink::Covered),
-        "The covered text check was inconclusive. Inspect this PDF privately."
+        Inconclusive
     );
     Ok(true)
+}
+
+// An inconclusive comparison can be a second copy of a chart that the
+// generator placed entirely outside its own clipping window. Do not make
+// those glyphs available as a hidden transcript. Retry on a private page
+// with only the provably clipped objects inactive and repeat every cover
+// check. This path is never used to approve previously stored evidence.
+#[derive(Debug, thiserror::Error)]
+#[error("The covered text check was inconclusive. Inspect this PDF privately.")]
+pub(super) struct Inconclusive;
+
+pub(super) fn visible_text<'p>(
+    page: &'p PdfPage<'_>,
+    display: Display,
+    number: u32,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<(PdfPageText<'p>, u32)> {
+    let limit = || JobIssue::CoverBudget(number);
+    ensure!(
+        page.annotations().is_empty()
+            && display.verified_bounds
+            && display.rotation == 0
+            && display.upright,
+        Inconclusive
+    );
+    let n = page.objects().len();
+    ensure!(n <= MAX_OBJECTS, limit());
+    let mut outside = Vec::new();
+    for i in 0..n {
+        if i.is_multiple_of(512) {
+            check()?
+        }
+        let obj = page.objects().get(i)?;
+        let PdfPageObject::Text(ref source) = obj else {
+            continue;
+        };
+        if source.render_mode() != PdfPageTextRenderMode::FilledUnstroked || !obj.is_active()? {
+            continue;
+        }
+        let Some(clip) = clip_bounds(&obj, display) else {
+            continue;
+        };
+        let ink = bounds(&obj, display)?;
+        if ink.finite() && ink.w > 0. && ink.h > 0. && clip.clear_of(ink) {
+            ensure!(outside.len() < 4096, limit());
+            outside.push(i);
+        }
+    }
+    ensure!(!outside.is_empty(), Inconclusive);
+    let width = (page.width().value * 2.).ceil() as i32;
+    let height = (page.height().value * 2.).ceil() as i32;
+    ensure!(
+        (1..=4096).contains(&width)
+            && (1..=4096).contains(&height)
+            && i64::from(width) * i64::from(height) <= 3_000_000,
+        limit()
+    );
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(width, height)
+        .render_form_data(false)
+        .limit_render_image_cache_size(true);
+    let frame = || -> Result<_> {
+        let bitmap = page.render_with_config(&config)?;
+        ensure!(
+            bitmap.width() == width && bitmap.height() == height,
+            Inconclusive
+        );
+        Ok(blake3::hash(&bitmap.as_raw_bytes()))
+    };
+    check()?;
+    let before = frame()?;
+    let (text, count, transcript) = without(page, &outside, || {
+        check()?;
+        ensure!(before == frame()?, Inconclusive);
+        require_visible(page, display, number, check)?;
+        let text = page.text()?;
+        let chars = text.chars();
+        let n = chars.len();
+        ensure!(n > 0 && n <= 100_000, limit());
+        for i in 0..n {
+            if i.is_multiple_of(512) {
+                check()?
+            }
+            let ch = chars.get(i)?;
+            if ch.is_generated()? {
+                ensure!(
+                    ch.unicode_char().is_some_and(char::is_whitespace),
+                    Inconclusive
+                );
+            } else {
+                ensure!(
+                    PdfPageObject::Text(ch.text_object()?).is_active()?,
+                    Inconclusive
+                );
+            }
+        }
+        let digest = blake3::hash(text.all().as_bytes());
+        Ok((text, n, digest))
+    })?;
+    check()?;
+    ensure!(
+        frame()? == before
+            && text.chars().len() == count
+            && blake3::hash(text.all().as_bytes()) == transcript,
+        Inconclusive
+    );
+    Ok((text, u32::try_from(outside.len())?))
 }
 
 // The fill and stroke may have separate opacity. Keep unknown paths

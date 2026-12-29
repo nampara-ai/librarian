@@ -2267,10 +2267,17 @@ fn mine_pdf(
             markup(&page, display)
         };
         let mut form = forms::Form::default();
+        let mut retry_clipped = false;
         let mut own = usize::MAX;
         let number = index as u32 + 1;
         if !studio {
-            form = forms::survey(&page, display, number, check)?;
+            match forms::survey(&page, display, number, check) {
+                Ok(found) => form = found,
+                Err(err) if err.is::<paint::Inconclusive>() && page.annotations().is_empty() => {
+                    retry_clipped = true
+                }
+                Err(err) => return Err(err),
+            }
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2296,9 +2303,16 @@ fn mine_pdf(
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
-        let Ok(text) = page.text() else {
-            pages.push(unopened(pdf, index));
-            continue;
+        let (text, omitted_clipped_runs) = if retry_clipped {
+            let (checked, n) = paint::visible_text(&page, display, number, check)
+                .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
+            (checked, Some(n))
+        } else {
+            let Ok(text) = page.text() else {
+                pages.push(unopened(pdf, index));
+                continue;
+            };
+            (text, None)
         };
         let chars = text.chars();
         let mut current: Option<Pending> = None;
@@ -2726,6 +2740,7 @@ fn mine_pdf(
             markers_checked: false,
             overlays,
             omitted_printable_widgets: (form.omitted_widgets > 0).then_some(form.omitted_widgets),
+            omitted_clipped_runs,
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,

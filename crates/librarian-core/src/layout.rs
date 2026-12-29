@@ -409,6 +409,10 @@ pub struct PageInput {
     /// Positive count from the printable form survey. Studio inspects overlays separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omitted_printable_widgets: Option<u32>,
+    /// Text objects removed from the extraction view because their complete
+    /// bounds fall outside their own verified clipping paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_clipped_runs: Option<u32>,
     pub number: u32,
     /// Affine transform from original PDF user space to top-left display points.
     /// [a,b,c,d,e,f] maps (x,y) to (a*x+c*y+e, b*x+d*y+f).
