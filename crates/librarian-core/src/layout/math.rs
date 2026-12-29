@@ -9,6 +9,7 @@ use super::geom::union_all;
 use super::text::{Ctx, word_baseline, word_size};
 use super::{Rect, ScriptRun, Word};
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::HashSet;
 
 /// A recovered mathematical expression tree preserving printed locations and
@@ -1411,105 +1412,273 @@ pub(crate) fn extract_display_formulas(
             .cloned()
             .collect();
 
-        // Separate marginal equation label (right-margin or left-margin) if present.
-        let (label, expr_words) = extract_marginal_label(page, &band_words, body);
-        if expr_words.is_empty() {
-            continue;
-        }
-
-        // Distinguish a displayed equation from an inline fraction embedded in prose.
-        let prose_count: usize = expr_words
-            .iter()
-            .map(|&id| prose_words(&page.words[id as usize].text))
-            .sum();
-        let currency_count = expr_words
-            .iter()
-            .filter(|&&id| is_currency(&page.words[id as usize].text))
-            .count();
-        if currency_count > 0 {
-            continue;
-        }
-        let expr_bbox = union_all(expr_words.iter().map(|&id| page.words[id as usize].bbox));
-        let has_label = label.is_some();
-        let is_display = if has_label {
-            prose_count <= 4
-        } else {
-            // Without an explicit marginal equation tag, require low prose count
-            // and avoid full-width prose sentences.
-            prose_count <= 2
-                || (prose_count <= 3 && expr_bbox.w < 0.75 * col_w && !band_rules.is_empty())
-        };
-        if !is_display {
-            continue;
-        }
-
-        // Ensure no word in expr_words or label is already claimed.
-        let mut all_words = expr_words.clone();
-        if let Some(ref lbl) = label {
-            all_words.extend(lbl.words.iter().copied());
-        }
-        if all_words.iter().any(|&id| !available[id as usize]) {
-            continue;
-        }
-
-        let (tree, mut doubts) = build_expr(page, &expr_words, &band_rules, body);
-        for rd in &rule_doubts {
-            if rd.bbox.cx() >= col_x0
-                && rd.bbox.cx() <= col_x1
-                && rd.bbox.cy() >= top - 0.5 * body
-                && rd.bbox.cy() <= bottom + 0.5 * body
-            {
-                doubts.push(rd.clone());
+        let rows = split_rows(page, &band_words, &band_rules, body);
+        let several = rows.len() > 1;
+        for (row_words, band_rules) in rows {
+            // Separate marginal equation label (right-margin or left-margin) if present.
+            let (label, expr_words) = extract_marginal_label(page, &row_words, body);
+            if expr_words.is_empty() {
+                continue;
             }
-        }
-        let latex = expr_to_latex(&tree);
 
-        // Build literal source transcription from the owned words in canonical
-        // order so exact character accounting (chars_in == chars_out) holds.
-        let mut literal_ids = all_words.clone();
-        literal_ids.sort_unstable();
-        let literal_text = literal_ids
-            .iter()
-            .map(|&id| page.words[id as usize].text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-
-        let mut bbox = expr_bbox;
-        for mr in &band_rules {
-            bbox = bbox.union(&mr.rect);
-        }
-        if let Some(ref lbl) = label {
-            bbox = bbox.union(&lbl.bbox);
-        }
-
-        for &id in &all_words {
-            available[id as usize] = false;
-            taken[id as usize] = true;
-        }
-
-        let mut rule_rects: Vec<Rect> = Vec::new();
-        for mr in &band_rules {
-            match &mr.kind {
-                RuleKind::Brace { ext_rules, .. } => rule_rects.extend(ext_rules.iter().copied()),
-                _ => rule_rects.push(mr.rect),
+            // Distinguish a displayed equation from an inline fraction embedded in prose.
+            let prose_count: usize = expr_words
+                .iter()
+                .map(|&id| prose_words(&page.words[id as usize].text))
+                .sum();
+            let currency_count = expr_words
+                .iter()
+                .filter(|&&id| is_currency(&page.words[id as usize].text))
+                .count();
+            if currency_count > 0 {
+                continue;
             }
+            let expr_bbox = union_all(expr_words.iter().map(|&id| page.words[id as usize].bbox));
+            let has_label = label.is_some();
+            // A line without a bar, a large sign or a number has to look like a formula.
+            let anchored = has_label
+                || !band_rules.is_empty()
+                || expr_words
+                    .iter()
+                    .any(|&id| towers(&page.words[id as usize], body));
+            let ids = expr_words.iter();
+            let own: Vec<(u32, &Word)> = ids.map(|&id| (id, &page.words[id as usize])).collect();
+            let relation = own.iter().any(|(_, w)| has_math_relation(&w.text));
+            if several && !anchored && !(relation && prose_count == 0 && symbolic(ctx, &own)) {
+                continue;
+            }
+            if !has_label && sentence(&own, &band_rules) {
+                continue;
+            }
+            let is_display = if has_label {
+                prose_count <= 4
+            } else {
+                // Without an explicit marginal equation tag, require low prose count
+                // and avoid full-width prose sentences.
+                prose_count <= 2
+                    || (prose_count <= 3 && expr_bbox.w < 0.75 * col_w && !band_rules.is_empty())
+            };
+            if !is_display {
+                continue;
+            }
+
+            // Ensure no word in expr_words or label is already claimed.
+            let mut all_words = expr_words.clone();
+            if let Some(ref lbl) = label {
+                all_words.extend(lbl.words.iter().copied());
+            }
+            if all_words.iter().any(|&id| !available[id as usize]) {
+                continue;
+            }
+
+            let Some((tree, mut doubts)) = build_expr(page, &expr_words, &band_rules, body) else {
+                continue;
+            };
+            for rd in &rule_doubts {
+                if rd.bbox.cx() >= col_x0
+                    && rd.bbox.cx() <= col_x1
+                    && rd.bbox.cy() >= top - 0.5 * body
+                    && rd.bbox.cy() <= bottom + 0.5 * body
+                {
+                    doubts.push(rd.clone());
+                }
+            }
+            let latex = expr_to_latex(&tree);
+
+            // Build literal source transcription from the owned words in canonical
+            // order so exact character accounting (chars_in == chars_out) holds.
+            let mut literal_ids = all_words.clone();
+            literal_ids.sort_unstable();
+            let literal_text = literal_ids
+                .iter()
+                .map(|&id| page.words[id as usize].text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+
+            let mut bbox = expr_bbox;
+            for mr in &band_rules {
+                bbox = bbox.union(&mr.rect);
+            }
+            if let Some(ref lbl) = label {
+                bbox = bbox.union(&lbl.bbox);
+            }
+
+            for &id in &all_words {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+
+            let mut rule_rects: Vec<Rect> = Vec::new();
+            for mr in &band_rules {
+                match &mr.kind {
+                    RuleKind::Brace { ext_rules, .. } => {
+                        rule_rects.extend(ext_rules.iter().copied())
+                    }
+                    _ => rule_rects.push(mr.rect),
+                }
+            }
+            nodes.push(FormulaNode {
+                bbox,
+                words: literal_ids,
+                literal_text,
+                font_size: body,
+                formula: Formula {
+                    latex,
+                    tree,
+                    label,
+                    display: true,
+                    rules: rule_rects,
+                    doubts,
+                },
+            });
         }
-        nodes.push(FormulaNode {
-            bbox,
-            words: literal_ids,
-            literal_text,
-            font_size: body,
-            formula: Formula {
-                latex,
-                tree,
-                label,
-                display: true,
-                rules: rule_rects,
-                doubts,
-            },
-        });
     }
     nodes
+}
+
+/// Whether words from left to right are a line of text with a formula in it: it begins
+/// and ends with words, or a new sentence begins in it.
+fn sentence(words: &[(u32, &Word)], bars: &[MathRule]) -> bool {
+    let apart = |w: &&Word| {
+        let under = |bar: &MathRule| {
+            let near = w.bbox.cy() > bar.band_top - 1.0 && w.bbox.cy() < bar.band_bottom + 1.0;
+            near && w.bbox.overlap_x(&bar.rect) > 0.45 * w.bbox.w
+        };
+        !bars.iter().any(under)
+    };
+    let line: Vec<&Word> = words.iter().map(|(_, w)| *w).filter(apart).collect();
+    let prose = |w: Option<&&Word>| w.is_some_and(|w| is_prose_word(&w.text));
+    let begins = |w: &Word| w.text.starts_with(char::is_uppercase) && is_prose_word(&w.text);
+    line.len() > 1 && prose(line.first()) && prose(line.last())
+        || line
+            .windows(2)
+            .any(|pair| pair[0].text.ends_with('.') && begins(pair[1]))
+}
+
+/// Whether a delimiter is higher than the text beside it.
+fn towers(word: &Word, body: f32) -> bool {
+    let clean = clean_symbol(&word.text);
+    let mark = clean.chars().all(|c| !c.is_alphanumeric());
+    mark && word.bbox.h >= 1.35 * body || is_big_op(&clean).is_some()
+}
+
+/// The rows of a display in which several formulas, or the lines of one, stand so close
+/// that their fractions touch. Nothing comes back for a matrix or a list of cases.
+fn split_rows(
+    page: &super::PageInput,
+    words: &[u32],
+    rules: &[MathRule],
+    body: f32,
+) -> Vec<(Vec<u32>, Vec<MathRule>)> {
+    let word = |id: u32| &page.words[id as usize];
+    let pieces = |w: &Word| w.text.chars().any(|c| matches!(c, '⎛'..='⎳'));
+    if words.iter().any(|id| pieces(word(*id))) {
+        return Vec::new();
+    }
+    // Each bar with the wider one around it, if there is one.
+    let around = |at: usize| {
+        let own = &rules[at].rect;
+        let outer = |other: &&MathRule| {
+            other.rect.w > own.w + 0.5
+                && own.x >= other.rect.x - 1.0
+                && own.right() <= other.rect.right() + 1.0
+                && own.cy() >= other.band_top - 0.3 * body
+                && own.cy() <= other.band_bottom + 0.3 * body
+        };
+        rules.iter().any(|other| outer(&other))
+    };
+    let bars: Vec<&MathRule> = (0..rules.len())
+        .filter(|at| matches!(rules[*at].kind, RuleKind::Fraction) && !around(*at))
+        .map(|at| &rules[at])
+        .collect();
+    // The bar that a word stands over or under.
+    let bar = |w: &Word| {
+        let away =
+            |bar: &&&MathRule| (w.bbox.y - bar.rect.cy()).max(bar.rect.cy() - w.bbox.bottom());
+        let part = |bar: &&&MathRule| {
+            !towers(w, body)
+                && w.bbox.overlap_x(&bar.rect) > 0.45 * w.bbox.w.max(0.1)
+                && w.bbox.cy() >= bar.band_top - 0.1 * body
+                && w.bbox.cy() <= bar.band_bottom + 0.1 * body
+        };
+        bars.iter()
+            .filter(part)
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
+    };
+    let mut levels: Vec<f32> = bars.iter().map(|bar| bar.rect.cy() + 0.25 * body).collect();
+    let full = |w: &Word| word_size(w) > 0.88 * body && !towers(w, body);
+    let free = |id: &&u32| full(word(**id)) && bar(word(**id)).is_none();
+    levels.extend(words.iter().filter(free).map(|id| word_baseline(word(*id))));
+    levels.sort_by(f32::total_cmp);
+    let mut rows: Vec<(f32, f32)> = Vec::new();
+    for level in levels {
+        match rows.last_mut() {
+            Some(row) if level - row.1 <= 0.6 * body => row.1 = level,
+            _ => rows.push((level, level)),
+        }
+    }
+    if rows.len() < 2 {
+        return vec![(words.to_vec(), rules.to_vec())];
+    }
+    let axes: Vec<f32> = rows
+        .iter()
+        .map(|row| 0.5 * (row.0 + row.1) - 0.25 * body)
+        .collect();
+    let nearest = |y: f32| {
+        let far = |at: &usize| (axes[*at] - y).abs();
+        (0..axes.len())
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+            .unwrap_or(0)
+    };
+    let spans = |w: &Word| {
+        let inside = |axis: &&f32| w.bbox.y < **axis && w.bbox.bottom() > **axis;
+        axes.iter().filter(inside).count() > 1
+    };
+    if words.iter().any(|id| spans(word(*id))) {
+        return Vec::new();
+    }
+    // Limits belong to the row of their operator.
+    let signs: Vec<&Word> = words
+        .iter()
+        .map(|id| word(*id))
+        .filter(|w| is_big_op(&w.text).is_some())
+        .collect();
+    let limit = |w: &Word| {
+        let near = |sign: &&&Word| {
+            !full(w)
+                && w.bbox.cx() >= sign.bbox.x - 0.65 * body
+                && w.bbox.cx() <= sign.bbox.right() + 0.65 * body
+                && w.bbox.y - sign.bbox.bottom() <= 0.95 * body
+                && sign.bbox.y - w.bbox.bottom() <= 0.95 * body
+        };
+        signs.iter().find(near).map(|sign| sign.bbox.cy())
+    };
+    let mut parts = vec![(Vec::new(), Vec::new()); rows.len()];
+    for id in words {
+        let w = word(*id);
+        let level = match bar(w) {
+            Some(bar) => bar.rect.cy(),
+            None if full(w) => word_baseline(w) - 0.25 * body,
+            None => limit(w).unwrap_or(w.bbox.cy()),
+        };
+        parts[nearest(level)].0.push(*id);
+    }
+    for rule in rules {
+        let holds = |bar: &&&MathRule| {
+            rule.rect.x >= bar.rect.x - 1.0
+                && rule.rect.right() <= bar.rect.right() + 1.0
+                && rule.rect.cy() >= bar.band_top - 0.3 * body
+                && rule.rect.cy() <= bar.band_bottom + 0.3 * body
+        };
+        let level = match &rule.kind {
+            RuleKind::Radical(sign) => word(*sign).bbox.cy(),
+            _ => rule.rect.cy(),
+        };
+        let level = bars.iter().find(holds).map_or(level, |bar| bar.rect.cy());
+        parts[nearest(level)].1.push(rule.clone());
+    }
+    parts.retain(|part| !part.0.is_empty());
+    parts
 }
 
 /// Separate a marginal equation number like `(7)` or `(4.1)` at the far right
@@ -1778,8 +1947,9 @@ fn build_expr(
     expr_words: &[u32],
     band_rules: &[MathRule],
     body: f32,
-) -> (Expr, Vec<FormulaDoubt>) {
+) -> Option<(Expr, Vec<FormulaDoubt>)> {
     let mut doubts = Vec::new();
+    let level = &Cell::new(true);
     let mut items: Vec<Item> = Vec::with_capacity(expr_words.len());
     for &id in expr_words {
         let w = &page.words[id as usize];
@@ -1789,7 +1959,7 @@ fn build_expr(
                 reason: "undecodable symbol inside expression".to_owned(),
             });
         }
-        items.push(make_item(id, w));
+        items.extend(brackets(id, w, body).unwrap_or_else(|| vec![make_item(id, w)]));
     }
 
     // Sort rules so inner fractions and radicals reduce first (ascending width),
@@ -1852,7 +2022,7 @@ fn build_expr(
                 let body_items: Vec<Item> =
                     body_indices.iter().map(|&i| items[i].clone()).collect();
                 let index_expr = index_pos.map(|i| Box::new(items[i].expr.clone()));
-                let mut body_expr = reduce_flat_items(body_items, body);
+                let mut body_expr = reduce_flat_items(body_items, body, level);
                 let mut trailing_punct: Option<Expr> = None;
                 if let Expr::Seq {
                     items: ref mut seq, ..
@@ -1996,8 +2166,8 @@ fn build_expr(
                     above_idx.iter().chain(&below_idx).copied().collect();
                 let above_items: Vec<Item> = above_idx.iter().map(|&i| items[i].clone()).collect();
                 let below_items: Vec<Item> = below_idx.iter().map(|&i| items[i].clone()).collect();
-                let num_expr = reduce_flat_items(above_items, body);
-                let den_expr = reduce_flat_items(below_items, body);
+                let num_expr = reduce_flat_items(above_items, body, level);
+                let den_expr = reduce_flat_items(below_items, body, level);
                 let combined = rule.union(&num_expr.bbox()).union(&den_expr.bbox());
                 let mut kept = Vec::with_capacity(items.len() - remove_set.len() + 1);
                 for (i, it) in items.into_iter().enumerate() {
@@ -2137,13 +2307,13 @@ fn build_expr(
                     .iter()
                     .map(|it| it.baseline)
                     .fold(brect.cy(), f32::max);
-                let body_expr = reduce_flat_items(body_items, body);
+                let body_expr = reduce_flat_items(body_items, body, level);
                 let note_expr = if note_idx.is_empty() {
                     None
                 } else {
                     let note_items: Vec<Item> =
                         note_idx.iter().map(|&i| items[i].clone()).collect();
-                    Some(Box::new(reduce_flat_items(note_items, body * 0.75)))
+                    Some(Box::new(reduce_flat_items(note_items, body * 0.75, level)))
                 };
                 let mut combined = brect.union(&body_expr.bbox());
                 if let Some(ref n) = note_expr {
@@ -2177,13 +2347,37 @@ fn build_expr(
         }
     }
 
-    let expr = reduce_flat_items(items, body);
-    (expr, doubts)
+    let expr = reduce_flat_items(items, body, level);
+    level.get().then_some((expr, doubts))
+}
+
+/// The single brackets of a word that is nothing but high brackets, such as the end of
+/// two groups.
+fn brackets(id: u32, word: &Word, body: f32) -> Option<Vec<Item>> {
+    let clean = clean_symbol(&word.text);
+    let count = clean.chars().count();
+    let sign = |c: char| "()[]{}⟨⟩⌊⌋⌈⌉".contains(c);
+    if count < 2 || word.bbox.h < 1.35 * body || !clean.chars().all(sign) {
+        return None;
+    }
+    let wide = word.bbox.w / count as f32;
+    let one = |(at, sign): (usize, char)| {
+        let mut part = word.clone();
+        part.text = sign.to_string();
+        part.scripts.clear();
+        part.bbox.x += at as f32 * wide;
+        part.bbox.w = wide;
+        make_item(id, &part)
+    };
+    Some(clean.chars().enumerate().map(one).collect())
 }
 
 /// Reduce a group of items with no remaining unconsumed rules:
 /// big operators + limits, tall fences, spatial scripts, and left-to-right sequence.
-fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
+///
+/// `level` becomes false when full-size parts of one row are at different heights. Then
+/// the order from left to right is not the order of the formula.
+fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Expr {
     if items.is_empty() {
         return Expr::Seq {
             items: Vec::new(),
@@ -2268,12 +2462,12 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
         let upper_expr = (!upper_idx.is_empty()).then(|| {
             let mut sub: Vec<Item> = upper_idx.iter().map(|&i| items[i].clone()).collect();
             sub.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
-            Box::new(reduce_flat_items(sub, body))
+            Box::new(reduce_flat_items(sub, body, level))
         });
         let lower_expr = (!lower_idx.is_empty()).then(|| {
             let mut sub: Vec<Item> = lower_idx.iter().map(|&i| items[i].clone()).collect();
             sub.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
-            Box::new(reduce_flat_items(sub, body))
+            Box::new(reduce_flat_items(sub, body, level))
         });
         let mut bbox = op_bbox;
         if let Some(ref u) = upper_expr {
@@ -2365,7 +2559,7 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
         remove.insert(open_i);
         remove.insert(close_i);
         let inside_items: Vec<Item> = inside_idx.iter().map(|&k| items[k].clone()).collect();
-        let body_expr = reduce_flat_items(inside_items, body);
+        let body_expr = reduce_flat_items(inside_items, body, level);
         let bbox = open_item
             .bbox
             .union(&close_item.bbox)
@@ -2464,7 +2658,22 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
                 continue;
             }
 
-            let is_script = small && (-0.25 * body..=0.55 * body).contains(&gap) && {
+            // A lowered mark can stand under a raised one, and the other way round.
+            let rise = prev.baseline - cur.baseline;
+            let under = match &prev.expr {
+                Expr::Script { base, sup, sub, .. } if sup.is_none() != sub.is_none() => {
+                    let free = if rise > 0.0 {
+                        sup.is_none()
+                    } else {
+                        sub.is_none()
+                    };
+                    let start = cur.bbox.x - base.bbox().right();
+                    free && (gap >= -cur.bbox.w - 0.35 * body || start >= -0.25 * body)
+                }
+                _ => false,
+            };
+            let beside = (-0.25 * body..=0.55 * body).contains(&gap) || (under && gap < 0.0);
+            let is_script = small && beside && {
                 if tall_prev {
                     cur.bbox.cy() < prev.bbox.y + 0.35 * prev.bbox.h
                         || cur.bbox.cy() > prev.bbox.bottom() - 0.35 * prev.bbox.h
@@ -2513,7 +2722,7 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
                 let script_expr = if script_items.len() == 1 {
                     script_items.pop().unwrap().expr
                 } else {
-                    reduce_flat_items(script_items, cur.size.max(body * 0.5))
+                    reduce_flat_items(script_items, cur.size.max(body * 0.5), level)
                 };
                 let new_bbox = prev.bbox.union(&script_expr.bbox());
                 let prev_expr = std::mem::replace(
@@ -2537,6 +2746,9 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
         idx += 1;
     }
 
+    if !even(&out) {
+        level.set(false);
+    }
     if out.len() == 1 {
         out.pop().unwrap().expr
     } else {
@@ -2546,6 +2758,34 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
             bbox,
         }
     }
+}
+
+/// Whether the full-size words of a row stand on one line.
+fn even(row: &[Item]) -> bool {
+    let written = |it: &&Item| {
+        let plain = match &it.expr {
+            // High brackets hang below the line on which they are set.
+            Expr::Atom { text, .. } => {
+                it.bbox.h < 1.35 * it.size || text.chars().any(char::is_alphanumeric)
+            }
+            Expr::Script { .. } | Expr::Seq { .. } => true,
+            _ => false,
+        };
+        plain && it.delimiter.is_none()
+    };
+    let size = row
+        .iter()
+        .filter(written)
+        .map(|it| it.size)
+        .fold(0.0, f32::max);
+    let full = row
+        .iter()
+        .filter(written)
+        .filter(|it| it.size > 0.88 * size);
+    let heights: Vec<f32> = full.map(|it| it.baseline).collect();
+    let low = heights.iter().copied().fold(f32::MAX, f32::min);
+    let high = heights.iter().copied().fold(f32::MIN, f32::max);
+    heights.is_empty() || high - low <= 0.35 * size
 }
 
 fn attach_script(base: Expr, sup: Option<Expr>, sub: Option<Expr>, bbox: Rect) -> Expr {
