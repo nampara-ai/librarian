@@ -919,12 +919,15 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         .first()
                         .zip(previous.words.last())
                         .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
-                (step > 1.2 * steps.pitch(size) * size && !wrap)
+                let runs_on = runs_on(ctx, previous, &line, right);
+                let prose = previous.chars >= 20 && !before.ends_with([',', ';', ':']);
+                let within = if runs_on && prose { 1.5 } else { 1.2 };
+                (step > within * steps.pitch(size) * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
                     || step < 0.4 * size
-                    || (!scan_wrap && !caption_title
+                    || (!scan_wrap && !caption_title && !runs_on
                         && (previous.size - line.size).abs() > 0.12 * size)
                     || (previous.bold != line.bold && !carried)
                     // An italic lead that runs on into the sentence is emphasis,
@@ -937,7 +940,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
-                    || ((hanging || indented) && !display && !beside_cap)
+                    || ((hanging || indented) && !display && !beside_cap && !runs_on)
                     || short_end
             }
         };

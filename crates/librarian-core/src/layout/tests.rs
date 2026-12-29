@@ -88,6 +88,39 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
 }
 
 #[test]
+fn a_sentence_that_runs_on_keeps_its_paragraph() {
+    let blocks = |upper: &[&str], lower: &[&str], x: f32, baseline: f32| {
+        let mut words = vec![];
+        for above in [60., 72., 84.] {
+            let row = ["The", "committee", "of", "the", "county", "met"];
+            line(&mut words, &row, 72., above, 10.);
+        }
+        line(&mut words, upper, 72., 120., 10.);
+        line(&mut words, lower, x, baseline, 10.);
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    let full = ["It", "decided", "to", "leave", "the", "whole"];
+    assert_eq!(blocks(&full, &["question", "open."], 72., 137.), 2);
+    assert_eq!(blocks(&full, &["Question", "open."], 72., 137.), 3);
+    assert_eq!(
+        blocks(&["It", "decided"], &["question", "open."], 72., 137.),
+        3
+    );
+    let short = ["It", "decided", "to", "leave"];
+    assert_eq!(blocks(&short, &["unquestionably."], 100., 132.), 2);
+    assert_eq!(blocks(&short, &["open."], 100., 132.), 3);
+}
+
+#[test]
 fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     let mut words = Vec::new();
     line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);
