@@ -18,6 +18,7 @@ tempfile.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+aws-lc-rs.workspace = true
 blake3.workspace = true
 tokio.workspace = true
 reqwest.workspace = true

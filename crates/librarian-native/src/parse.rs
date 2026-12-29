@@ -8,6 +8,7 @@ mod clip;
 mod covers;
 mod decoding;
 mod downward;
+mod earlier;
 mod face;
 mod facsimile;
 mod figures;
@@ -32,6 +33,7 @@ mod scans;
 pub mod scene;
 mod shapes;
 mod sheets;
+mod signatures;
 mod spacing;
 mod standby;
 mod supplementary;
@@ -775,6 +777,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
         };
         anyhow::anyhow!("Cannot open {}: {reason}", path.display())
     })?;
+    let form = pdf.form().is_some();
+    let whole = again.as_ref().ok().and_then(|file| file.try_clone().ok());
     let opened = started.elapsed();
     let pages = pdf.pages().len() as usize;
     progress(0, pages)?;
@@ -961,10 +965,21 @@ pub(crate) fn parse_open<R: ReadRaster>(
     }
     reasons.extend((left > 0).then(|| unread(left)));
     for reason in reasons {
-        if let Some(route) = document.routing.first_mut() {
-            match route.tier {
-                layout::Tier::Ocr | layout::Tier::Vision => route.reasons.push(reason),
-                _ => document.doubt(0, reason),
+        doubted(&mut document, 0, reason);
+    }
+    if let Some(file) = whole.filter(|_| pass == RasterPass::Legacy) {
+        if form {
+            document.signatures = signatures::check(pdfium, &file);
+        }
+        for (page, reason) in layout::signature::findings(&document.signatures) {
+            doubted(&mut document, page as usize - 1, reason);
+        }
+        document.earlier = earlier::states(pdfium, &file);
+        for (page, words) in layout::hidden_before(&document.earlier) {
+            if let Some(route) = document.routing.get_mut(page as usize - 1) {
+                route.reasons.push(format!(
+                    "the file still holds an earlier state of this page, with {words} word(s) that are no longer shown"
+                ));
             }
         }
     }
@@ -980,6 +995,16 @@ pub(crate) fn parse_open<R: ReadRaster>(
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+/// Send a page to a person, unless a stronger reading is due anyway.
+fn doubted(document: &mut Document, page: usize, reason: String) {
+    match document.routing.get_mut(page) {
+        Some(route) if matches!(route.tier, layout::Tier::Ocr | layout::Tier::Vision) => {
+            route.reasons.push(reason);
+        }
+        _ => document.doubt(page, reason),
+    }
 }
 
 pub fn unread(count: usize) -> String {

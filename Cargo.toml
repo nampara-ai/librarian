@@ -20,6 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 pulldown-cmark = { version = "0.13", default-features = false }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 blake3 = { version = "1", features = ["pure"] }
 clap = { version = "4", features = ["derive"] }
 tempfile = "3"
