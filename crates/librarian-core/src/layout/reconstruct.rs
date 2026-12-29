@@ -1,6 +1,7 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
 mod compare;
+mod fields;
 mod optical;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
@@ -206,6 +207,7 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
 }
 
 fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
+    super::tables::annotated::restore(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
@@ -2542,6 +2544,13 @@ pub fn observe(
         .enumerate()
         .map(|(i, p)| (p.number, i))
         .collect();
+    fields::separate(
+        &mut elements,
+        &body_indices,
+        &views,
+        &page_index,
+        &input.fonts,
+    );
     if directions.iter().any(|d| *d != 0) {
         for element in &mut elements {
             let Some(&i) = page_index.get(&element.page) else {

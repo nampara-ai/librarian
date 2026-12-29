@@ -110,6 +110,14 @@ impl Known {
     }
 }
 
+// Only coordinator measurements may enter the saved report. Reader error
+// strings can contain paths and are confined to the command diagnostics.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(super) enum RetryLimit {
+    MemoryMib(u64),
+    NoProgressSeconds(u64),
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
@@ -117,6 +125,8 @@ pub struct Job {
     pub layout: Option<Spot>,
     pub known: Option<Known>,
     pub reduced: bool,
+    #[serde(default)]
+    pub(super) retry_limit: Option<RetryLimit>,
     pub look: bool,
 }
 
@@ -391,7 +401,7 @@ impl Bench {
             unread_pages,
             ..Parsed::default()
         };
-        record.note = record.limitation();
+        record.note = record.limitation(job.retry_limit);
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {
             let words = self.settings.words;

@@ -483,6 +483,9 @@ pub enum Action {
         /// Private evidence only. Include eligible stored values on one page, unverified against print.
         #[arg(long, requires = "page")]
         include_values: bool,
+        /// Suggest source word indices for printed captions on one verified page.
+        #[arg(long, requires = "page")]
+        captions: bool,
     },
     /// JSON Schema for the form inventory and private value evidence.
     FormsSchema,
@@ -948,13 +951,23 @@ impl Action {
                 page,
                 revision,
                 include_values,
+                captions,
             } => {
                 let p = Project::open(&project)?;
                 ensure!(
                     revision.as_deref().is_none_or(|r| r == p.version.revision),
                     librarian_native::studio::ProjectError::Stale
                 );
-                emit(&p.inspect_forms(root, page, include_values)?)?;
+                let inventory = if captions {
+                    p.inspect_form_captions(
+                        root,
+                        page.context("Choose a page for caption hints")?,
+                        include_values,
+                    )?
+                } else {
+                    p.inspect_forms(root, page, include_values)?
+                };
+                emit(&inventory)?;
                 return Ok(0);
             }
             Self::FormsSchema => {

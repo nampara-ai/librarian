@@ -1,5 +1,6 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
+pub(super) mod annotated;
 pub(super) mod bounds;
 pub(super) mod columns;
 pub(super) mod framed;
@@ -1151,6 +1152,7 @@ mod sparse_band_tests {
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
             observed: None,
+            whole: &[],
             page: &page,
             fonts: &[],
             stats: &stats,

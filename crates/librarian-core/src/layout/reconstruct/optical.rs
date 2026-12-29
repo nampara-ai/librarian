@@ -142,6 +142,7 @@ struct Fitted {
 pub(super) struct Flow<'a> {
     source: &'a PageInput,
     fitted: Option<Fitted>,
+    whole: Vec<u32>,
 }
 
 impl<'a> From<&'a Cow<'_, PageInput>> for Flow<'a> {
@@ -154,6 +155,10 @@ impl<'a> From<&'a Cow<'_, PageInput>> for Flow<'a> {
         };
         Self {
             source: view.as_ref(),
+            whole: match view {
+                Cow::Borrowed(page) => super::super::text::corroborated_boundaries(page),
+                Cow::Owned(_) => Vec::new(),
+            },
             fitted,
         }
     }
@@ -163,6 +168,7 @@ impl Flow<'_> {
     pub(super) fn context<'b>(&'b self, fonts: &'b [Font], stats: &'b DocStats) -> Ctx<'b> {
         Ctx {
             page: self.fitted.as_ref().map_or(self.source, |view| &view.page),
+            whole: &self.whole,
             observed: self.fitted.as_ref().map(|view| OpticalSource {
                 words: &self.source.words,
                 joined: &view.joined,

@@ -1531,6 +1531,7 @@ mod tests {
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
             observed: None,
+            whole: &[],
             page: &page,
             fonts: &[],
             stats: &stats,

@@ -141,14 +141,27 @@ impl Parsed {
 
     // Keep the human notice short even on long runs of alternating pages.
     // The machine-readable page list is always complete.
-    fn limitation(&self) -> Option<String> {
-        let mut message = match self.degradation? {
+    fn limitation(&self, limit: Option<worker::RetryLimit>) -> Option<String> {
+        let reason = self.degradation?;
+        let stopped = match limit {
+            Some(worker::RetryLimit::MemoryMib(mib)) => {
+                format!("The reader exceeded the sampled memory threshold of {mib} MiB")
+            }
+            Some(worker::RetryLimit::NoProgressSeconds(seconds)) => {
+                format!("The reader made no progress for {seconds} seconds")
+            }
+            None => "The reader was stopped".to_owned(),
+        };
+        let mut message = match reason {
             Degradation::OcrUnavailable => "The requested OCR reader was unavailable.".to_owned(),
-            Degradation::OcrIncomplete => "Some requested pages could not be opened or drawn for OCR.".to_owned(),
-            Degradation::ReducedInspection => "The reader was stopped while drawing. The retry skipped the search for additional image text.".to_owned(),
+            Degradation::OcrIncomplete => {
+                "Some requested pages could not be opened or drawn for OCR.".to_owned()
+            }
+            Degradation::ReducedInspection => format!(
+                "{stopped} while drawing. The retry skipped the search for additional image text."
+            ),
             Degradation::ReducedRetry => {
-                "The reader was stopped. The file was read again without OCR or structure models."
-                    .to_owned()
+                format!("{stopped}. The file was read again without OCR or structure models.")
             }
         };
         if !self.unread_pages.is_empty() {
@@ -410,7 +423,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 13;
+const PARSE_REVISION: u32 = 15;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.

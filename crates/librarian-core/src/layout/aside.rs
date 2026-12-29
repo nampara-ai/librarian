@@ -16,6 +16,7 @@ pub(super) fn blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let view = turns::reading(ctx.page, turn);
         let upright = Ctx {
             observed: None,
+            whole: &[],
             page: &view,
             fonts: ctx.fonts,
             stats: ctx.stats,

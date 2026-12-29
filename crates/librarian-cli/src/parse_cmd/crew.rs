@@ -99,6 +99,7 @@ fn end(child: &mut Child) {
 #[derive(Clone, Default)]
 struct Trouble {
     losses: Vec<String>,
+    retry_limit: Option<worker::RetryLimit>,
     lost_drawing: bool,
     reduced: bool,
     alone: bool,
@@ -424,6 +425,7 @@ impl<'a> Crew<'a> {
             layout: layout.as_deref().map(Into::into),
             known,
             reduced: trouble.is_some_and(|t| t.reduced),
+            retry_limit: trouble.and_then(|t| t.retry_limit),
             // A normal reader retry still needs the visual search for
             // residual text. Skip it only when drawing itself was interrupted.
             look: trouble.is_none_or(|t| !t.lost_drawing && !t.reduced),
@@ -489,6 +491,12 @@ impl<'a> Crew<'a> {
             && (self.request.ocr.is_some() || self.request.structure.is_some());
         let memory = matches!(fault, Fault::Memory(_));
         let slow = matches!(fault, Fault::Stalled(_));
+        let trouble = self.trouble.entry(item).or_default();
+        trouble.retry_limit = match &fault {
+            Fault::Memory(bytes) => Some(worker::RetryLimit::MemoryMib(*bytes >> 20)),
+            Fault::Stalled(seconds) => Some(worker::RetryLimit::NoProgressSeconds(*seconds)),
+            Fault::Reader(_) => None,
+        };
         let fault = match fault {
             Fault::Memory(bytes) => format!(
                 "it exceeded the sampled worker memory threshold of {} MiB",
@@ -497,7 +505,6 @@ impl<'a> Crew<'a> {
             Fault::Stalled(seconds) => format!("it made no progress for {seconds} seconds"),
             Fault::Reader(message) => message,
         };
-        let trouble = self.trouble.entry(item).or_default();
         let repeated = trouble.losses.contains(&fault);
         trouble.losses.push(fault);
         if memory && !trouble.alone {
@@ -530,10 +537,17 @@ impl<'a> Crew<'a> {
         if let Some(trouble) = self.trouble.get(&held.item) {
             record.attempts = trouble.losses.len() as u32 + 1;
             if trouble.reduced
+                && trouble.retry_limit.is_none()
                 && let (Some(message), Some(reason)) = (&mut record.note, trouble.losses.last())
             {
                 message.push(' ');
-                message.push_str(reason);
+                if let Some(tail) = reason.strip_prefix("it ") {
+                    message.push_str("The previous reader ");
+                    message.push_str(tail);
+                    message.push('.');
+                } else {
+                    message.push_str(reason);
+                }
             }
         }
         let staged = self
