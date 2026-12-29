@@ -466,10 +466,13 @@ impl Plan {
         let mut sizes = Vec::new();
         for piece in pieces(ctx, &words) {
             sizes.push(piece.size);
-            let ink = piece
-                .words
-                .iter()
-                .fold(piece.anchor, |all, &id| all.union(&ctx.word(id).bbox));
+            // A small reference mark behind an entry leaves the gap beside it as wide.
+            let small = |id: &&u32| ctx.word(**id).size <= 0.85 * piece.size;
+            let marks = piece.words.iter().rev().take_while(small).count();
+            let ink = match piece.words.len() - marks {
+                0 => piece.anchor,
+                own => union_all(piece.words[..own].iter().map(|&id| ctx.word(id).bbox)),
+            };
             rows.entry(lines[&piece.words[0]])
                 .or_insert_with(|| Row { pieces: Vec::new() })
                 .pieces

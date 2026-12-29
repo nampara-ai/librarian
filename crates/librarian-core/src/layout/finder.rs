@@ -922,43 +922,51 @@ impl Sheet {
             row
         };
         let first = on(line);
-        let opens = first.iter().position(|&at| {
+        let labelled = |at: usize| {
             let piece = &self.pieces[at].bbox;
             captions
                 .iter()
                 .any(|(label, _)| piece.contains_center(label) && label.x - piece.x < 0.5 * em)
-        });
-        let Some(opens) = opens else {
-            return Some(field);
         };
-        let mut caption = vec![first[opens]];
-        for &next in &first[opens + 1..] {
-            let last = &self.pieces[caption[caption.len() - 1]].bbox;
-            if self.pieces[next].bbox.x - last.right() > 4.0 * em {
-                break;
-            }
-            caption.push(next);
-        }
-        let ink = union_all(caption.iter().map(|&at| self.pieces[at].bbox));
-        // A caption that fills its line runs on in the next one.
-        if ink.w >= 0.85 * field.bbox.w {
-            let below = field.pieces.iter().map(|&at| self.pieces[at].line);
-            let next = below
-                .filter(|&at| at > line)
-                .min()
-                .map(&on)
-                .unwrap_or_default();
-            if let [only] = next[..] {
-                let text = &self.pieces[only].bbox;
-                let near = text.y - ink.bottom() < 0.8 * em;
-                let level = (text.x - ink.x).abs() < 0.5 * em;
-                let centred = (text.cx() - ink.cx()).abs() < 0.5 * em;
-                if near
-                    && (level || centred)
-                    && (self.lines[self.pieces[only].line].size - em).abs() < 0.1 * em
-                {
-                    caption.push(only);
+        let mut caption = Vec::new();
+        let (ink, below) = if let Some(opens) = first.iter().position(|&at| labelled(at)) {
+            caption.push(first[opens]);
+            for &next in &first[opens + 1..] {
+                let last = &self.pieces[caption[caption.len() - 1]].bbox;
+                if self.pieces[next].bbox.x - last.right() > 4.0 * em {
+                    break;
                 }
+                caption.push(next);
+            }
+            let lines = field.pieces.iter().map(|&at| self.pieces[at].line);
+            let next = lines.filter(|&at| at > line).min();
+            (
+                union_all(caption.iter().map(|&at| self.pieces[at].bbox)),
+                next.map(&on).unwrap_or_default(),
+            )
+        } else {
+            // The caption itself is above the field, and its end is in it.
+            let top = self.pieces[*first.first()?].bbox.y;
+            let above = (0..self.pieces.len()).find(|&at| {
+                let bottom = self.pieces[at].bbox.bottom();
+                bottom <= top && top - bottom < 0.8 * em && labelled(at)
+            });
+            let Some(above) = above else {
+                return Some(field);
+            };
+            (self.pieces[above].bbox, first)
+        };
+        // A caption that fills its line runs on in the next one.
+        if ink.w >= 0.85 * field.bbox.w
+            && let [only] = below[..]
+        {
+            let text = &self.pieces[only].bbox;
+            let near = text.y - ink.bottom() < 0.8 * em;
+            let level = (text.x - ink.x).abs() < 0.5 * em;
+            let centred = (text.cx() - ink.cx()).abs() < 0.5 * em;
+            let size = self.lines[self.pieces[only].line].size;
+            if near && (level || centred) && (size - em).abs() < 0.1 * em {
+                caption.push(only);
             }
         }
         field.pieces.retain(|at| !caption.contains(at));

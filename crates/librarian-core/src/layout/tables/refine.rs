@@ -126,9 +126,10 @@ pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
                     // One blank of a typewriter face is wider than the usual limit.
                     let blank = ctx.stats.space(before.font);
                     let limit = if blank > 0.45 { 1.25 * blank } else { 0.45 };
+                    let mark = word.size <= 0.85 * before.size;
                     gap < limit * size
                         && !currency(&word.text)
-                        && !(ended(&before.text) && value(&word.text))
+                        && (mark || !(ended(&before.text) && value(&word.text)))
                 }
             });
             match found.last_mut().filter(|_| joined) {

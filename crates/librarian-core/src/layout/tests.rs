@@ -2086,6 +2086,42 @@ fn records_in_one_drawn_row_come_apart() {
     assert_eq!(cells.iter().filter(|c| c.header).count(), 3);
 }
 
+/// A raised "(1)" leaves less than half a type size to the next column.
+#[test]
+fn a_reference_mark_does_not_close_the_gap_between_two_columns() {
+    let rows = [
+        ["Region", "Canada", "Europe", "Asia", "Total"],
+        ["Year 2018", "427.3", "526.7", "131.3", "1,085.3"],
+        ["Year 2017", "742.8", "485.1", "140.4", "1,368.3"],
+        ["Year 2016", "706.5", "537.4", "154.5", "1,398.4"],
+        ["Year 2015", "688.1", "512.9", "149.7", "1,350.7"],
+    ];
+    let columns = [74.0, 214.0, 250.0, 330.0, 400.0];
+    let mut words = Vec::new();
+    for (index, texts) in rows.iter().enumerate() {
+        let y = 100.0 + 14.0 * index as f32;
+        for (x, text) in columns.iter().zip(texts) {
+            let parts: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &parts, *x, y, 9.0);
+        }
+    }
+    let after = words.iter().find(|w| w.text == "427.3").map(|w| w.bbox);
+    let after = after.expect("the amount").right();
+    line(&mut words, &["(1)"], after + 3.0, 112.0, 5.5);
+    let document = document(vec![page(1, words)]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let col = |text: &str| {
+        cells
+            .iter()
+            .find(|c| c.text.starts_with(text))
+            .map(|c| c.col)
+    };
+    assert_eq!((col("427.3"), col("526.7")), (Some(1), Some(2)));
+    assert_eq!((col("742.8"), col("485.1")), (Some(1), Some(2)));
+}
+
 /// Paragraphs side by side share their baselines, but their lines are full.
 #[test]
 fn paragraphs_in_one_drawn_row_stay_together() {
@@ -2207,20 +2243,32 @@ fn figures_behind_dotted_labels_are_no_pages() {
 /// A justified caption has gaps as wide as those between two columns.
 #[test]
 fn a_numbered_caption_is_no_row_of_the_table() {
+    let mut words = Vec::new();
+    // Justified to the width of the table: wide gaps between the words.
+    let caption = [
+        "TABLE 2:",
+        "COMPOSITION OF",
+        "THE FOUR",
+        "LIPID MIXTURES",
+        "IN PERCENT",
+    ];
+    let mut left = 74.0;
+    for text in caption {
+        let parts: Vec<&str> = text.split(' ').collect();
+        line(&mut words, &parts, left, 86.0, 9.0);
+        left = words.last().map_or(left, |w| w.bbox.right()) + 16.0;
+    }
     let columns = [74.0, 214.0, 304.0, 394.0];
     let rows = [
-        ["TABLE 2:", "COMPOSITION OF", "THE FOUR", "MIXTURES"],
         ["Mixture", "Lipid", "Water", "Yield"],
         ["F1", "12.5", "80.1", "61.0"],
         ["F2", "14.0", "78.4", "63.2"],
         ["F3", "15.5", "77.7", "66.9"],
         ["F4", "17.0", "75.2", "64.8"],
     ];
-    let mut words = Vec::new();
     for (index, texts) in rows.iter().enumerate() {
         for (x, text) in columns.iter().zip(texts) {
-            let parts: Vec<&str> = text.split(' ').collect();
-            line(&mut words, &parts, *x, 100.0 + 14.0 * index as f32, 9.0);
+            line(&mut words, &[text], *x, 100.0 + 14.0 * index as f32, 9.0);
         }
     }
     let document = document(vec![page(1, words)]);
