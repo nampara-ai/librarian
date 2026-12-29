@@ -1226,14 +1226,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     // 2.5 Displayed mathematical formulas (fractions, radicals, display operators)
     // with separate marginal equation labels, kept atomic before column splitting.
-    let mut uncertain_formulas: Vec<Rect> = Vec::new();
-    for formula in super::math::extract_display_formulas(
+    let (formulas, uncertain_formulas) = super::math::extract_display_formulas(
         ctx,
         &mut available,
         &mut taken,
         &table_boxes,
         &figures,
-    ) {
+    );
+    for formula in formulas {
         atoms.push(Node::Formula(Box::new(formula)));
     }
 
@@ -1332,12 +1332,6 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 e.words = node.words;
                 if !node.formula.rules.is_empty() {
                     e.evidence = Evidence::Ruling;
-                }
-                if !node.formula.doubts.is_empty() {
-                    e.confidence = 0.5;
-                    for doubt in &node.formula.doubts {
-                        uncertain_formulas.push(doubt.bbox);
-                    }
                 }
                 e.formula = Some(node.formula);
                 elements.push(e);
