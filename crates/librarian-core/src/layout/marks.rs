@@ -44,9 +44,77 @@ fn hugged(page: &PageInput, line: &Rect, held: impl Fn(&Word, f32) -> bool) -> V
     }
 }
 
+fn is_fraction_bar_for_marks(page: &PageInput, rule: &Rect, above: &[usize]) -> bool {
+    let Some(&first) = above.first() else {
+        return false;
+    };
+    let size = word_size(&page.words[first]).max(1.0);
+    // Genuine underlined prose phrases ("Payment Terms.", "Summary of Charges")
+    // have multiple alphabetic words (or end in sentence punctuation) and are
+    // never fraction numerators.
+    let prose_above = above
+        .iter()
+        .filter(|&&i| {
+            let core = page.words[i]
+                .text
+                .trim_matches(|c: char| !c.is_alphabetic());
+            core.chars().count() >= 4 && core.chars().all(|c| c.is_ascii_alphabetic())
+        })
+        .count();
+    if prose_above >= 2 {
+        return false;
+    }
+    let slack = (0.45 * size).min(0.45 * rule.w + 1.5);
+    let below: Vec<&Word> = page
+        .words
+        .iter()
+        .filter(|w| {
+            marked(w)
+                && w.bbox.cy() > rule.cy()
+                && w.bbox.y - rule.cy() <= 0.85 * size
+                && w.bbox.overlap_x(rule) > 0.5 * w.bbox.w.max(0.1)
+        })
+        .collect();
+    if below.is_empty() {
+        return false;
+    }
+    let prose_below = below
+        .iter()
+        .filter(|w| {
+            let core = w.text.trim_matches(|c: char| !c.is_alphabetic());
+            core.chars().count() >= 4 && core.chars().all(|c| c.is_ascii_alphabetic())
+        })
+        .count();
+    if prose_below >= 2 {
+        return false;
+    }
+    let den_left = below.iter().map(|w| w.bbox.x).fold(f32::MAX, f32::min);
+    let den_right = below
+        .iter()
+        .map(|w| w.bbox.right())
+        .fold(f32::MIN, f32::max);
+    if den_left < rule.x - slack || den_right > rule.right() + slack {
+        return false;
+    }
+    // An underline above a regular prose line has prose continuing on that lower
+    // baseline well beyond the rule's horizontal extent.
+    let den_base = baseline(below[0]);
+    let prose_outside = page
+        .words
+        .iter()
+        .filter(|w| {
+            marked(w)
+                && (baseline(w) - den_base).abs() <= 0.25 * size
+                && (w.bbox.right() < rule.x - slack || w.bbox.x > rule.right() + slack)
+                && w.text.chars().filter(|c| c.is_alphabetic()).count() >= 3
+        })
+        .count();
+    prose_outside < 2
+}
+
 pub fn mark_words(page: &mut PageInput, tints: &[Rect], notes: &[(Rect, Marks)]) {
     let mut marks = vec![Marks::default(); page.words.len()];
-    for rule in page.rules.iter().filter(|r| r.h <= 1.5 && r.w >= 3.0) {
+    for rule in page.rules.iter().filter(|r| r.h <= 1.8 && r.w >= 3.0) {
         let place = |word: &Word, size: f32| {
             let drop = (rule.cy() - baseline(word)) / size;
             let slack = if word.origin == Origin::Native {
@@ -62,8 +130,13 @@ pub fn mark_words(page: &mut PageInput, tints: &[Rect], notes: &[(Rect, Marks)])
                 0
             }
         };
-        for index in hugged(page, rule, |w, s| place(w, s) == 1) {
-            marks[index].underline = true;
+        let under = hugged(page, rule, |w, s| place(w, s) == 1);
+        let divides = is_fraction_bar_for_marks(page, rule, &under)
+            && super::math::level_sign(page, rule, &page.rules);
+        if !divides {
+            for index in under {
+                marks[index].underline = true;
+            }
         }
         for index in hugged(page, rule, |w, s| place(w, s) == 2) {
             marks[index].strikeout = true;

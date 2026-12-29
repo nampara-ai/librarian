@@ -41,6 +41,17 @@ pub fn size(quad: &Quad) -> (f32, f32) {
     )
 }
 
+/// The upright box around an outline.
+pub fn around(quad: &Quad) -> [f32; 4] {
+    let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
+        quad[1..]
+            .iter()
+            .fold(quad[0][axis], |held, at| pick(held, at[axis]))
+    };
+    let (x, y) = (edge(0, f32::min), edge(1, f32::min));
+    [x, y, edge(0, f32::max) - x, edge(1, f32::max) - y]
+}
+
 fn blend(quad: &Quad, u: f32, v: f32) -> Point {
     let axis = |k: usize| {
         (quad[0][k] * (1.0 - u) + quad[1][k] * u) * (1.0 - v)
@@ -121,6 +132,22 @@ impl Strip {
         }
     }
 
+    /// The columns of a line, for a closer look.
+    pub fn part(&self, from: u32, to: u32) -> Self {
+        let width = self.image.width() as f32;
+        let (left, right) = (from as f32 / width, to as f32 / width);
+        Self {
+            image: imageops::crop_imm(&self.image, from, 0, to - from, HEIGHT).to_image(),
+            quad: [
+                blend(&self.quad, left, 0.0),
+                blend(&self.quad, right, 0.0),
+                blend(&self.quad, right, 1.0),
+                blend(&self.quad, left, 1.0),
+            ],
+            turn: self.turn,
+        }
+    }
+
     pub fn pieces(self) -> Vec<Self> {
         if self.image.width() <= LONGEST {
             return vec![self];
@@ -139,20 +166,7 @@ impl Strip {
         }
         cuts.push(width);
         cuts.windows(2)
-            .map(|pair| {
-                let (from, to) = (pair[0] as f32 / width as f32, pair[1] as f32 / width as f32);
-                Self {
-                    image: imageops::crop_imm(&self.image, pair[0], 0, pair[1] - pair[0], HEIGHT)
-                        .to_image(),
-                    quad: [
-                        blend(&self.quad, from, 0.0),
-                        blend(&self.quad, to, 0.0),
-                        blend(&self.quad, to, 1.0),
-                        blend(&self.quad, from, 1.0),
-                    ],
-                    turn: self.turn,
-                }
-            })
+            .map(|pair| self.part(pair[0], pair[1]))
             .collect()
     }
 }

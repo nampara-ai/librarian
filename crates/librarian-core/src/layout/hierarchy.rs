@@ -2587,6 +2587,7 @@ mod tests {
         y: f32,
     ) -> Element {
         Element {
+            formula: None,
             id: id.to_owned(),
             page,
             role,

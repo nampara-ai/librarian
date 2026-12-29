@@ -19,6 +19,8 @@ pub(crate) struct Draft {
     /// Distance from the previous block, in ordinary line steps.
     pub gap_above: f32,
     pub stacked: bool,
+    /// The line above ended although the first word had room there.
+    pub apart: bool,
     pub hyphens_removed: u32,
     pub hyphens_kept: u32,
 }
@@ -55,6 +57,7 @@ impl Draft {
         self.lines += number.lines;
         self.gap_above = number.gap_above;
         self.stacked = number.stacked;
+        self.apart = number.apart;
         self.hyphens_removed += number.hyphens_removed;
         self.hyphens_kept += number.hyphens_kept;
     }
@@ -63,6 +66,7 @@ impl Draft {
 struct Block {
     lines: Vec<Line>,
     stacked: bool,
+    apart: bool,
     indents: Vec<u8>,
     mono_prose: bool,
 }
@@ -278,8 +282,17 @@ struct Steps {
     others: f32,
 }
 
-/// The type size and the step of two lines, and whether both are full lines.
-type Step = (f32, f32, bool);
+/// Two lines, one below the other.
+struct Step {
+    size: f32,
+    /// In units of the size.
+    step: f32,
+    /// Both are long enough for lines of text.
+    full: bool,
+    /// The sentence of the upper line goes on in the lower one, whose first word had no
+    /// place above.
+    runs: bool,
+}
 
 fn alike(one: f32, other: f32) -> bool {
     (one - other).abs() <= 0.05 * one.max(1.0)
@@ -289,7 +302,7 @@ fn alike(one: f32, other: f32) -> bool {
 /// not count beside many that share a wider step.
 fn smallest(steps: &[Step], wanted: impl Fn(&Step) -> bool) -> Option<f32> {
     let steps = steps.iter().filter(|step| wanted(step));
-    let mut steps: Vec<f32> = steps.map(|step| step.1).collect();
+    let mut steps: Vec<f32> = steps.map(|step| step.step).collect();
     steps.sort_by(f32::total_cmp);
     let runs = (0..steps.len()).map(|i| {
         let run = steps[i..].iter().take_while(|r| **r <= steps[i] * 1.06);
@@ -302,38 +315,54 @@ fn smallest(steps: &[Step], wanted: impl Fn(&Step) -> bool) -> Option<f32> {
 }
 
 impl Steps {
-    fn of(lines: &[Line], usual: f32) -> Self {
+    fn of(ctx: &Ctx, lines: &[Line], usual: f32) -> Self {
         // The limits of a sum and the parts of a fraction are no lines of text.
         const FULL: usize = 8;
+        let edge = lines.iter().map(|line| line.bbox.right());
+        let edge = edge.fold(f32::MIN, f32::max);
         let steps = lines.windows(2).filter_map(|pair| {
             let (upper, lower) = (&pair[0], &pair[1]);
             let step = (lower.baseline - upper.baseline) / upper.size.max(1.0);
             let full = upper.chars.min(lower.chars) >= FULL;
-            (alike(upper.size, lower.size) && (0.8..3.0).contains(&step))
-                .then_some((upper.size, step, full))
+            (alike(upper.size, lower.size) && (0.8..3.0).contains(&step)).then(|| Step {
+                size: upper.size,
+                step,
+                full,
+                runs: runs_on(ctx, upper, lower, edge),
+            })
         });
         Self::among(&steps.collect::<Vec<_>>(), usual)
     }
 
     /// A column of one-line entries shows only paragraph steps, so the document's
-    /// own leading caps it.
+    /// own leading caps it, except where sentences run on from line to line.
     fn among(steps: &[Step], usual: f32) -> Self {
         let capped = |found: Option<f32>| found.map(|step| step.min(usual * 1.05));
+        let prose = |size: f32, found: f32| {
+            let pairs = steps.iter().filter(|pair| {
+                pair.full && alike(size, pair.size) && (pair.step - found).abs() <= 0.06 * found
+            });
+            let (all, runs) = pairs.fold((0, 0), |(all, runs), pair| {
+                (all + 1, runs + usize::from(pair.runs))
+            });
+            runs >= 2 && runs * 3 >= all
+        };
         let mut sizes: Vec<(f32, f32)> = Vec::new();
-        for (size, _, _) in steps {
+        for Step { size, .. } in steps {
             if sizes.iter().any(|(known, _)| alike(*known, *size)) {
                 continue;
             }
             let own = |least: f32| {
-                smallest(steps, |(other, step, full)| {
-                    *full && *step >= least && alike(*size, *other)
+                smallest(steps, |other| {
+                    other.full && other.step >= least && alike(*size, other.size)
                 })
             };
             // Lines of text closer than their own size would touch.
             let own = own(1.0).or_else(|| own(0.0));
-            sizes.extend(capped(own).map(|step| (*size, step)));
+            let own = own.filter(|own| prose(*size, *own)).or_else(|| capped(own));
+            sizes.extend(own.map(|step| (*size, step)));
         }
-        let any = smallest(steps, |step| step.2).or_else(|| smallest(steps, |_| true));
+        let any = smallest(steps, |step| step.full).or_else(|| smallest(steps, |_| true));
         Self {
             sizes,
             others: capped(any).unwrap_or(usual),
@@ -344,6 +373,91 @@ impl Steps {
         let own = self.sizes.iter().find(|(known, _)| alike(*known, size));
         own.map_or(self.others, |(_, step)| *step)
     }
+}
+
+/// The sentence of a full line goes on below in the same type. Neither an inset, a
+/// centred line nor type that changes within the lines parts it.
+pub(super) fn runs_on(ctx: &Ctx, upper: &Line, lower: &Line, right: f32) -> bool {
+    let (Some(last), Some(first)) = (upper.words.last(), lower.words.first()) else {
+        return false;
+    };
+    let face = |id: u32| ctx.font(id).map_or((false, false), |f| (f.bold, f.italic));
+    let same = face(*last) == face(*first) && !upper.mono && !lower.mono;
+    let (last, first) = (ctx.word(*last), ctx.word(*first));
+    let stem = first
+        .text
+        .trim_end_matches(|c: char| c.is_ascii_punctuation());
+    same && alike(last.size, first.size)
+        && stem.starts_with(char::is_lowercase)
+        && stem.chars().all(char::is_alphabetic)
+        && !sentence_end(&last.text)
+        && upper.bbox.right() + 0.25 * upper.size + first.bbox.w > right
+}
+
+/// Whether a line that opens like a list item can go on with a sentence, as `1.
+/// oktoobrist`, `(24) hours` or `v. Smith` do. The item that follows the one at the
+/// head of the block is a new item.
+fn within_a_sentence(line: &str, head: &str) -> bool {
+    let parts = |text: &str| {
+        let text = text.trim_start_matches('(');
+        let end = text.find(['.', ')'])?;
+        let next = text[end + 1..].trim_start().chars().next()?;
+        Some((text[..end].to_owned(), next))
+    };
+    let Some((mark, next)) = parts(line) else {
+        return false;
+    };
+    let above = list_marker(head).and_then(|_| parts(head));
+    let above = above.map(|(mark, _)| mark).unwrap_or_default();
+    if let Ok(number) = mark.parse::<u32>() {
+        return next.is_lowercase() && above.parse::<u32>().ok().map(|n| n + 1) != Some(number);
+    }
+    let letter = |mark: &str| {
+        let mut mark = mark.chars();
+        mark.next().filter(|_| mark.next().is_none()).map(u32::from)
+    };
+    line.starts_with(char::is_lowercase)
+        && letter(&mark).is_some_and(|own| {
+            !matches!(mark.as_str(), "a" | "i") && letter(&above).map(|c| c + 1) != Some(own)
+        })
+}
+
+/// A wrapped line ends because the next word did not fit. Where that word had ample
+/// room, beside the longest line of the paragraph or the line that it opens, the
+/// author ended the line. For a centred line, the longest line of the column with the
+/// same axis shows the room. A word with a small letter tells nothing here, for verses
+/// and forms break their lines inside a sentence.
+fn ended_early(ctx: &Ctx, block: &Block, line: &Line, body: f32, column: &[Rect]) -> bool {
+    const ROOM: f32 = 3.0;
+    let (previous, first) = (block.last(), block.first());
+    let Some(word) = line.words.first().map(|id| ctx.word(*id)) else {
+        return false;
+    };
+    let size = previous.size.max(line.size).max(1.0);
+    let opens = word.text.starts_with(|c: char| {
+        c.is_alphanumeric() && !c.is_lowercase() || "([{«„“‘\"'¿¡–—-•".contains(c)
+    });
+    let aside = (previous.bbox.x - line.bbox.x).abs();
+    let centred = (previous.bbox.cx() - line.bbox.cx()).abs() <= 0.5 * size && aside > size;
+    let display = previous.size.min(line.size) >= 1.15 * body;
+    let beside_cap = first.drop_cap && previous.bbox.cy() <= first.bbox.bottom();
+    let ends = block.lines.iter().map(|l| l.bbox.right());
+    let edge = ends.fold(line.bbox.right(), f32::max);
+    let taken = (0.3 + ROOM) * size + word.bbox.w;
+    let room = if centred {
+        let axis = previous.bbox.cx();
+        let level = column
+            .iter()
+            .filter(|l| (l.cx() - axis).abs() <= 0.4 * size);
+        level.map(|l| l.w).fold(0.0, f32::max) - previous.bbox.w
+    } else {
+        edge - previous.bbox.right()
+    };
+    opens
+        && (centred || aside <= 4.0 * size)
+        && previous.chars >= 4
+        && !(previous.mono || line.mono || display || beside_cap)
+        && taken <= room
 }
 
 fn deliberate_breaks(ctx: &Ctx, lines: &[Line], steps: &Steps, body: f32, right: f32) -> Vec<bool> {
@@ -767,7 +881,7 @@ pub(super) fn flow_with_bookmarks(
         .iter()
         .map(|l| l.bbox.right())
         .fold(f32::MIN, f32::max);
-    let steps = Steps::of(&lines, ctx.stats.pitch);
+    let steps = Steps::of(ctx, &lines, ctx.stats.pitch);
     let flush = lines
         .iter()
         .filter(|l| l.bbox.right() >= right - 1.5)
@@ -776,6 +890,7 @@ pub(super) fn flow_with_bookmarks(
     let mut broken = deliberate_breaks(ctx, &lines, &steps, body, right).into_iter();
 
     let mut blocks: Vec<Block> = Vec::new();
+    let column: Vec<Rect> = lines.iter().map(|line| line.bbox).collect();
     let mut lines = lines.into_iter();
     let mut ordinary = 0;
     let mut mono_prose = false;
@@ -802,6 +917,7 @@ pub(super) fn flow_with_bookmarks(
                 blocks.push(Block {
                     lines: lines.by_ref().take(indents.len()).collect(),
                     stacked: false,
+                    apart: false,
                     indents,
                     mono_prose: false,
                 });
@@ -816,10 +932,14 @@ pub(super) fn flow_with_bookmarks(
         let guided = blocks
             .last()
             .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
+        let above = blocks.last().filter(|_| guided.is_none());
+        let early = above.is_some_and(|block| ended_early(ctx, block, &line, body, &column));
+        let entry = early && above.is_some_and(|block| !sentence_end(&block.last().text(ctx)));
         let starts_new = match blocks.last() {
             None => true,
             Some(_) if hard || line.drop_cap => true,
             Some(_) if guided.is_some() => guided == Some(true),
+            Some(_) if early => true,
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
@@ -864,8 +984,41 @@ pub(super) fn flow_with_bookmarks(
                 let (tail, head) = (face(previous.words.last()), face(line.words.first()));
                 let lower = text.chars().next().is_some_and(char::is_lowercase);
                 let open = !sentence_end(&before);
-                let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
-                let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
+                // The line before was full: this first word did not fit there. A
+                // phrase in bold or italics can fill that line and end here.
+                let wrapped = line.words.first().is_some_and(|id| {
+                    previous.bbox.right() + 0.25 * size + ctx.word(*id).bbox.w > right
+                });
+                let emphasized = |tail: bool, line: bool| tail && (!line || wrapped);
+                let carried =
+                    tail.0 == head.0 && open && (lower || emphasized(tail.0, previous.bold));
+                let leaned = tail.1 == head.1 && open && emphasized(tail.1, previous.italic);
+                // Emphasis can begin or end where a line ends. An address that begins
+                // with a small letter stands on its own.
+                let plain = text.split_whitespace().next().is_some_and(|word| {
+                    let word = word.trim_end_matches(|c: char| c.is_ascii_punctuation());
+                    word.chars().all(char::is_alphabetic)
+                });
+                let within = open && lower && wrapped && plain && previous.chars >= 20;
+                // The initial of a name looks like the letter of a list item.
+                let capital = |text: &str| {
+                    let mut text = text.chars();
+                    text.next().is_some_and(char::is_uppercase) && text.next() == Some('.')
+                };
+                let initial = capital(&text)
+                    && open
+                    && wrapped
+                    && !before.trim_end().ends_with(':')
+                    && !capital(&first.text(ctx));
+                // The two words belong together: neither would stand alone at the end.
+                let pair = line.words.get(1).map(|id| ctx.word(*id).bbox.right());
+                let numbered = open
+                    && !before.trim_end().ends_with([',', ';', ':', '-', '–', '—'])
+                    && (-4.0 * size..=0.5 * size).contains(&(line.bbox.x - previous.bbox.x))
+                    && pair.is_some_and(|end| {
+                        previous.bbox.right() + 0.25 * size + end - line.bbox.x > right
+                    })
+                    && within_a_sentence(&text, &first.text(ctx));
                 // Widely led display text can wrap a final phrase on a
                 // short follow-up line. Require an open, aligned run.
                 let wrap = display
@@ -884,32 +1037,36 @@ pub(super) fn flow_with_bookmarks(
                         .first()
                         .zip(previous.words.last())
                         .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
-                (step > 1.2 * steps.pitch(size) * size && !wrap)
+                let runs_on = runs_on(ctx, previous, &line, right);
+                let prose = previous.chars >= 20 && !before.ends_with([',', ';', ':']);
+                let reach = if runs_on && prose { 1.5 } else { 1.2 };
+                (step > reach * steps.pitch(size) * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
                     || step < 0.4 * size
-                    || (!scan_wrap && !caption_title
+                    || (!scan_wrap && !caption_title && !runs_on
                         && (previous.size - line.size).abs() > 0.12 * size)
-                    || (previous.bold != line.bold && !carried)
+                    || (previous.bold != line.bold && !carried && !within)
                     // An italic lead that runs on into the sentence is emphasis,
                     // not a separate block.
                     || (previous.italic != line.italic
                         && !leaned
                         && (!open || !lower))
                     || previous.mono != line.mono
-                    || list_marker(&text).is_some()
+                    || (list_marker(&text).is_some() && !initial && !numbered)
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
-                    || ((hanging || indented) && !display && !beside_cap)
+                    || ((hanging || indented) && !display && !beside_cap && !runs_on)
                     || short_end
             }
         };
         if starts_new {
             blocks.push(Block {
                 lines: vec![line],
-                stacked: hard,
+                stacked: hard || entry,
+                apart: early,
                 indents: Vec::new(),
                 mono_prose,
             });
@@ -928,9 +1085,11 @@ pub(super) fn flow_with_bookmarks(
                 && block.indents.is_empty()
                 && titles.separate(ctx, &block.lines)
             {
+                let mut apart = block.apart;
                 separated.extend(block.lines.into_iter().map(|line| Block {
                     lines: vec![line],
                     stacked: false,
+                    apart: std::mem::take(&mut apart),
                     indents: Vec::new(),
                     mono_prose: false,
                 }));
@@ -1047,7 +1206,7 @@ pub(super) fn flow_with_bookmarks(
             }
         } else if opens_contents {
             Role::Heading
-        } else if mono && chars >= 2 {
+        } else if mono && chars >= 2 && !text.chars().all(|c| c.is_numeric() || c.is_whitespace()) {
             Role::Code
         } else if compact
             && scan_heading
@@ -1097,6 +1256,7 @@ pub(super) fn flow_with_bookmarks(
             lines: refs.len(),
             gap_above,
             stacked: block.stacked,
+            apart: block.apart,
             hyphens_removed,
             hyphens_kept,
         });
@@ -1223,21 +1383,42 @@ pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {
     compose(ctx, &refs, Join::Lines)
 }
 
+#[cfg(test)]
+fn pairs(count: usize, size: f32, step: f32, full: bool, runs: bool) -> impl Iterator<Item = Step> {
+    (0..count).map(move |_| Step {
+        size,
+        step,
+        full,
+        runs,
+    })
+}
+
 #[test]
 fn notes_and_limits_do_not_narrow_the_lines_of_the_text() {
-    let mut lines = vec![(11.0, 1.48, true); 3];
-    lines.extend([(11.0, 0.95, false); 3]);
-    lines.extend([(11.0, 0.87, true); 2]);
-    lines.extend([(8.0, 1.19, true); 3]);
-    let steps = Steps::among(&lines, 1.47);
+    let lines = pairs(3, 11.0, 1.48, true, true)
+        .chain(pairs(3, 11.0, 0.95, false, false))
+        .chain(pairs(2, 11.0, 0.87, true, false))
+        .chain(pairs(3, 8.0, 1.19, true, true));
+    let steps = Steps::among(&lines.collect::<Vec<_>>(), 1.47);
     assert!((steps.pitch(11.0) - 1.48).abs() < 0.01);
     assert!((steps.pitch(8.0) - 1.19).abs() < 0.01);
 }
 
 #[test]
 fn three_lines_set_closer_do_not_break_the_others() {
-    let mut lines = vec![(12.0, 1.33, true); 24];
-    lines.extend([(12.0, 1.07, true), (12.0, 1.0, true), (12.0, 1.0, true)]);
-    let steps = Steps::among(&lines, 1.33);
+    let lines = pairs(24, 12.0, 1.33, true, true)
+        .chain(pairs(1, 12.0, 1.07, true, false))
+        .chain(pairs(2, 12.0, 1.0, true, false));
+    let steps = Steps::among(&lines.collect::<Vec<_>>(), 1.33);
     assert!((steps.pitch(12.0) - 1.33).abs() < 0.01);
+}
+
+#[test]
+fn widely_set_text_is_known_by_sentences_that_run_on() {
+    let pitch = |runs: usize| {
+        let lines = pairs(runs, 9.0, 1.53, true, true).chain(pairs(4, 9.0, 1.53, true, false));
+        Steps::among(&lines.collect::<Vec<_>>(), 1.2).pitch(9.0)
+    };
+    assert!((pitch(9) - 1.53).abs() < 0.01);
+    assert!((pitch(1) - 1.26).abs() < 0.01);
 }

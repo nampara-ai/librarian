@@ -50,7 +50,30 @@ pub(crate) fn word_size(word: &Word) -> f32 {
     }
 }
 
+/// The line on which a word stands. The signs of TeX that grow with a formula hang from
+/// their own baseline and have their middle at the height of a minus sign.
 pub(crate) fn word_baseline(word: &Word) -> f32 {
+    let (own, size) = (set_baseline(word), word_size(word));
+    let sign = |c: char| "∑∏∐∫∬∭∮⋃⋂⋁⋀⨀⨁⨂⨄⨆√()[]{}|‖/\\⌊⌋⌈⌉⟨⟩".contains(c);
+    let hangs = !word.rotated
+        && own < word.bbox.cy()
+        && word.bbox.h >= 0.9 * size
+        && !word.text.is_empty()
+        && word.text.chars().all(|c| sign(c) || brace_part(c));
+    if hangs {
+        word.bbox.cy() + 0.25 * size
+    } else {
+        own
+    }
+}
+
+/// The parts of which TeX builds a high bracket.
+fn brace_part(c: char) -> bool {
+    matches!(c, '⎛'..='⎳' | '⏐')
+}
+
+/// The baseline on which a word is set in the file.
+pub(crate) fn set_baseline(word: &Word) -> f32 {
     if word.baseline > 0.0 && word.baseline.is_finite() {
         word.baseline
     } else {
@@ -160,10 +183,55 @@ fn a_term_goes_on_after_a_sign_at_the_line_end() {
     }
 }
 
-/// A word that ends with a hyphen directly after a letter.
+/// A word that ends with a hyphen directly after a letter. Some print shops set the
+/// hyphen with the glyph of the minus. Behind a single letter that is a formula.
 pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
     let mut chars = text.chars().rev();
-    chars.next().is_some_and(hyphen_char) && chars.next().is_some_and(char::is_alphabetic)
+    let sign = chars.next();
+    let mut lower = chars.clone().take(2).filter(|c| c.is_lowercase());
+    sign.is_some_and(hyphen_char) && chars.next().is_some_and(char::is_alphabetic)
+        || sign == Some('\u{2212}') && lower.nth(1).is_some()
+}
+
+#[test]
+fn a_minus_behind_a_word_is_its_hyphen() {
+    for (text, hyphen) in [("ενδιαφέρο−", true), ("x−", false), ("10−", false)] {
+        assert_eq!(ends_with_break_hyphen(text), hyphen, "{text}");
+    }
+}
+
+/// Whether the words parted at line ends are compounds as far as the document tells: none
+/// of them occurs in one piece, and at least half are found with their hyphen, or begin
+/// like another word with a hyphen, as `mill-` and `l-` do in Maltese.
+fn compounds(parted: &[(String, String)], vocab: &HashSet<String>) -> bool {
+    let first = vocab.iter().filter_map(|word| word.split_once(hyphen_char));
+    let first: HashSet<&str> = first.map(|(first, _)| first).collect();
+    let whole = |(head, tail): &(String, String)| vocab.contains(&format!("{head}{tail}"));
+    let known = |(head, tail): &&(String, String)| {
+        vocab.contains(&format!("{head}-{tail}"))
+            || first.contains(head.rsplit(hyphen_char).next().unwrap_or(head))
+    };
+    let kept = parted.iter().filter(known).count();
+    kept > 0 && kept * 2 >= parted.len() && !parted.iter().any(whole)
+}
+
+#[test]
+fn a_document_tells_whether_it_divides_words() {
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<HashSet<_>>();
+    let parted = |list: &[(&str, &str)]| {
+        let pairs = list.iter().map(|(a, b)| (a.to_string(), b.to_string()));
+        pairs.collect::<Vec<_>>()
+    };
+    let maltese = words(&["l-ewwel", "mill-qorti", "opposizzjoni"]);
+    let ends = parted(&[("l", "istess"), ("mill", "appellant"), ("fil", "passagg")]);
+    assert!(compounds(&ends, &maltese));
+    let divided = parted(&[("l", "istess"), ("oppo", "sizzjoni")]);
+    assert!(!compounds(&divided, &maltese));
+    assert!(!compounds(
+        &parted(&[("regulamenta", "riamente")]),
+        &maltese
+    ));
+    assert!(!compounds(&[], &maltese));
 }
 
 impl DocStats {
@@ -174,6 +242,7 @@ impl DocStats {
         let mut vocab = HashSet::new();
         let mut ratios = Vec::new();
         let (mut line_count, mut hyphen_ends) = (0usize, 0usize);
+        let mut parted = Vec::new();
         for page in pages {
             let mut previous: Option<(u32, f32, f32, Rect)> = None; // line, baseline, size, bbox
             let mut current: Option<(u32, f32, f32, Rect)> = None;
@@ -201,6 +270,9 @@ impl DocStats {
                             line_count += 1;
                             if ends_with_break_hyphen(last_text) {
                                 hyphen_ends += 1;
+                                if word.text.starts_with(char::is_lowercase) {
+                                    parted.push((core_token(last_text), core_token(&word.text)));
+                                }
                             }
                             if let Some(before) = previous {
                                 let size = before.2.max(done.2);
@@ -241,6 +313,7 @@ impl DocStats {
             0
         };
         let english = hyphen_ends > 0 && evidence > 0;
+        let joined = compounds(&parted, &vocab);
         DocStats {
             body,
             pitch,
@@ -249,7 +322,7 @@ impl DocStats {
             ocr_english: ocr && evidence >= 16,
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
-            hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
+            hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count && !joined,
         }
     }
 }
@@ -500,14 +573,69 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     lines
 }
 
+/// The rest of a telephone number behind its area code, such as ` 983-6800`, and not
+/// a span of years.
+fn telephone(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let after = rest[digits..].strip_prefix(['-', '\u{2010}', '\u{2011}', '\u{2013}']);
+    let after = after.unwrap_or_default().bytes();
+    let years = digits == 4 && (rest.starts_with("19") || rest.starts_with("20"));
+    (3..=5).contains(&digits) && !years && after.take_while(u8::is_ascii_digit).count() == 4
+}
+
+/// A decimal digit of any script. Each script has its ten digits in a row.
+fn decimal(c: char) -> bool {
+    const ZEROS: [u32; 19] = [
+        0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6,
+        0xE50, 0xED0, 0xF20, 0x1040, 0x17E0, 0xFF10,
+    ];
+    let code = u32::from(c);
+    c.is_ascii_digit() || ZEROS.iter().any(|zero| (*zero..zero + 10).contains(&code))
+}
+
+/// The end of a list marker in another script: a number such as `๑.` or `（２）`, a letter
+/// before a closing bracket such as `β)`, or an encircled number. A letter with a full
+/// stop is as often an abbreviation, as in `г. Москва`.
+fn foreign_marker(text: &str) -> Option<usize> {
+    let open = text.strip_prefix(['(', '（']).unwrap_or(text);
+    let first = open.chars().next()?;
+    if matches!(first, '\u{2460}'..='\u{2473}' | '\u{2776}'..='\u{2793}') {
+        return (open.len() == text.len()).then_some(first.len_utf8());
+    }
+    let rest = open.trim_start_matches(decimal);
+    let number = &open[..open.len() - rest.len()];
+    let (rest, ends) = match number.chars().count() {
+        0 if first.is_ascii() || !first.is_alphabetic() => return None,
+        // Of the characters that fill a square, only some serve to count.
+        0 if wide(first)
+            && !matches!(first, 'ア'..='ン')
+            && !"一二三四五六七八九十".contains(first) =>
+        {
+            return None;
+        }
+        0 => (&open[first.len_utf8()..], ")）"),
+        1..=3 if number.is_ascii() => (rest, "）．"),
+        1..=3 => (rest, ".)）．۔"),
+        _ => return None,
+    };
+    let end = rest.chars().next().filter(|c| ends.contains(*c))?;
+    Some(text.len() - rest.len() + end.len_utf8())
+}
+
 /// Length in bytes of a leading list marker and its following whitespace.
 pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
     // Symbol and dingbat fonts map their bullets into the private-use area.
-    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}');
-    let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒".contains(first)
+    // The shapes and ornaments of Wingdings are bullets too.
+    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}'
+        | '\u{2B08}'..='\u{2B4F}' | '\u{2B56}'..='\u{2BFF}' | '\u{1F650}'..='\u{1F67F}'
+        | '\u{1F780}'..='\u{1F8FF}' | '⚫' | '◼' | '◾' | '⧫' | '⦁' | '✶');
+    let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒⎯▸▹♦◉➙➜➣・".contains(first)
     {
         first.len_utf8()
+    } else if let Some(end) = foreign_marker(text) {
+        end
     } else {
         let bytes = text.as_bytes();
         let mut i = 0;
@@ -535,6 +663,7 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
             return None;
         }
         match bytes.get(i) {
+            Some(b')') if telephone(&text[i + 1..]) => return None,
             Some(b'.') | Some(b')') => i + 1,
             _ => return None,
         }
@@ -694,7 +823,18 @@ fn mark_like(text: &str, lowered: bool) -> bool {
 fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     let word = ctx.word(line.words[index]);
     let small = |w: &super::Word| word_size(w) <= 0.82 * line.size;
-    if !small(word)
+    let size = line.size.max(1.0);
+    let rise = (line.baseline - word_baseline(word)) / size;
+    // Browsers set marks at five sixths of the letter. A number in slightly smaller type
+    // is one only where it follows its letter without a gap.
+    let follows = || {
+        let last = index.checked_sub(1).and_then(|at| line.words.get(at));
+        let gap = last.map(|id| word.bbox.x - ctx.word(*id).bbox.right());
+        gap.is_some_and(|gap| (-0.2 * size..=0.12 * size).contains(&gap))
+    };
+    let slight = word_size(word) <= 0.9 * size && rise.abs() >= 0.15;
+    let mark = small(word) || (slight && word.text.chars().count() <= 3 && follows());
+    if !mark
         || word.ocr_typography()
         || word.rotated
         || !mark_like(&word.text, false)
@@ -708,7 +848,6 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     {
         return Script::Level;
     }
-    let size = line.size.max(1.0);
     let near = |other: &super::Word| {
         let gap = (word.bbox.x - other.bbox.right()).max(other.bbox.x - word.bbox.right());
         gap <= 0.45 * size
@@ -717,7 +856,6 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
         .into_iter()
         .filter_map(|at| line.words.get(at))
         .any(|id| near(ctx.word(*id)));
-    let rise = (line.baseline - word_baseline(word)) / size;
     if beside && (0.15..=0.75).contains(&rise) {
         Script::Raised
     } else if beside && (-0.5..=-0.06).contains(&rise) && mark_like(&word.text, true) {
@@ -725,6 +863,13 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     } else {
         Script::Level
     }
+}
+
+/// Whether a lowered part of a word stands behind its letter, as the word
+/// `room` behind `T`. Its length then says nothing against it.
+fn index_of_a_letter(before: &str, part: &str) -> bool {
+    let base = |c: char| c.is_alphanumeric() || matches!(c, ')' | ']' | '}' | '|');
+    before.ends_with(base) && part.chars().nth(24).is_none()
 }
 
 /// Whether a word begins with the raised number of a note and goes on with the
@@ -753,7 +898,9 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         }
         // Preserve the measured script, including raised ordinal suffixes.
         // A plain ordinal has no script run and stays on the baseline.
-        let script = if !mark_like(&word.text[from..to], run.lowered) {
+        let part = &word.text[from..to];
+        let index = run.lowered && index_of_a_letter(&word.text[..from], part);
+        let script = if !index && !mark_like(part, run.lowered) {
             Script::Level
         } else if run.lowered {
             Script::Lowered
@@ -780,8 +927,30 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
         start: 2,
         end: 4,
         lowered: false,
+        inner: None,
+        behind: false,
     });
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
+}
+
+#[test]
+fn a_whole_word_can_be_the_index_of_a_letter() {
+    let lowered = |text: &str, start| {
+        let word = super::Word {
+            text: text.into(),
+            scripts: vec![super::ScriptRun {
+                start,
+                end: text.len() as u32,
+                lowered: true,
+                inner: None,
+                behind: false,
+            }],
+            ..Default::default()
+        };
+        segments(&word, Script::Level).last().map(|part| part.1) == Some(Script::Lowered)
+    };
+    assert!(lowered("Troom", 1) && lowered("max(j=0,...,n", 3));
+    assert!(!lowered("'ROOM", 1));
 }
 
 #[test]
@@ -829,6 +998,27 @@ fn a_hyphen_that_no_program_sets_stays_at_the_line_end() {
     }
 }
 
+/// Whether two parts of a word make up an address of the web or of electronic mail.
+fn address(left: &str, right: &str) -> bool {
+    let link = |text: &str| text.contains("://") || text.contains("www.");
+    let mail = |text: &str| {
+        let inside = text.trim_matches(|c: char| !c.is_alphanumeric());
+        inside
+            .split_once('@')
+            .is_some_and(|(_, host)| host.contains('.'))
+    };
+    link(left) || mail(&format!("{left}{right}"))
+}
+
+#[test]
+fn the_hyphen_of_an_address_is_kept() {
+    assert!(address("sanna-", "mari.renfors@samk.fi"));
+    assert!(address("office@plast-", "box.com,"));
+    assert!(address("(https://csi-", "cop.eu/mooc)"));
+    assert!(!address("regulamenta-", "riamente"));
+    assert!(!address("work@", "home"));
+}
+
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
 /// a compound, `false` removes it as a typesetter's word break.
 pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
@@ -837,6 +1027,9 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
     }
     let next = right.chars().next().unwrap_or(' ');
     if !next.is_alphabetic() || next.is_uppercase() || bidi::kind(next) == Kind::Arabic {
+        return true;
+    }
+    if address(left, right) {
         return true;
     }
     let head = core_token(left.trim_end_matches(hyphen_char));

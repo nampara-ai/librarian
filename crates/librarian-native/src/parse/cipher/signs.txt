@@ -72,12 +72,12 @@ bracerighttp ⎫
 bracerightmid ⎬
 bracerightbt ⎭
 braceex ⎪
-hatwide ^
-hatwider ^
-hatwidest ^
-tildewide ~
-tildewider ~
-tildewidest ~
+hatwide ˆ
+hatwider ˆ
+hatwidest ˆ
+tildewide ˜
+tildewider ˜
+tildewidest ˜
 prime ′
 bardbl ‖
 arrowvertex ⏐
@@ -96,3 +96,7 @@ Sigma1 Σ
 Phi1 Φ
 Psi1 Ψ
 Omega1 Ω
+epsilon1 ϵ
+pi1 ϖ
+rho1 ϱ
+vector ⃗

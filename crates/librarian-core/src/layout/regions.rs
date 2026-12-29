@@ -10,6 +10,8 @@ pub(crate) enum Node {
     /// Words of one column of running text.
     Flow(Vec<u32>),
     Table(TableNode),
+    /// A displayed mathematical expression recovered from page geometry.
+    Formula(Box<super::math::FormulaNode>),
     /// A picture or vector figure with the words drawn inside it.
     Figure(Rect, Vec<u32>),
     /// A chart that was read, by its place in the list of claims.
@@ -25,6 +27,7 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
+            Node::Formula(formula) => formula.bbox,
             Node::Figure(rect, _)
             | Node::Chart(rect, _)
             | Node::Contents(rect, _)

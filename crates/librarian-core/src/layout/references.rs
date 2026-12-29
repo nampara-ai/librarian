@@ -1019,6 +1019,7 @@ mod tests {
         bold: bool,
     ) -> Element {
         Element {
+            formula: None,
             id: id.to_owned(),
             page,
             role,

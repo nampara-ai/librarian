@@ -751,6 +751,11 @@ impl Covers {
         mixed
     }
 
+    /// Whether one of the boxes that hide words of the page lies over this place.
+    pub fn hides(&self, place: &Rect) -> bool {
+        self.hiding.iter().any(|cover| inside(cover, place))
+    }
+
     /// Whether a shape can be seen. Where words are hidden, a drawing is often
     /// hidden with them, and a chart must not be read from it. No other shape is
     /// asked for.

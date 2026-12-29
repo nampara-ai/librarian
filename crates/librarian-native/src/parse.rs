@@ -5,12 +5,14 @@ mod accents;
 mod blackout;
 mod cipher;
 mod clip;
+mod codepage;
 mod covers;
 mod decoding;
 mod downward;
 mod face;
 mod facsimile;
 mod figures;
+pub(crate) mod fluency;
 mod forms;
 mod frames;
 mod halo;
@@ -18,8 +20,12 @@ mod illustrations;
 mod indic;
 mod ink;
 pub mod invoice;
+mod keyed;
 mod leftward;
+mod letters;
 mod level;
+mod notation;
+mod omitted;
 mod operators;
 mod outlines;
 mod paint;
@@ -38,8 +44,11 @@ mod standby;
 mod supplementary;
 pub(crate) mod symbols;
 mod tabular;
+mod thai;
 mod transcript;
+mod twice;
 mod type1;
+pub(crate) use decoding::Alphabets;
 pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
@@ -62,6 +71,7 @@ pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::LazyCell,
     collections::HashMap,
     path::{Path, PathBuf},
     time::Instant,
@@ -93,9 +103,13 @@ pub fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
     )
 }
 
+/// Where the text recognizer is, for the check of restored fonts.
+static ENGINES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 /// Bind PDFium: an explicit library path, the managed engine folder, or the
 /// engines folder bundled beside the executable.
 pub fn pdfium(library_root: &Path, explicit: Option<&Path>) -> Result<Pdfium> {
+    let _ = ENGINES.set(library_root.join("engines"));
     let path: PathBuf = match explicit {
         Some(path) => path.to_owned(),
         None => pdfium_engine(library_root)?,
@@ -169,6 +183,14 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         (**self).glance(image)
     }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        (**self).alphabets()
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        (**self).missed()
+    }
 }
 
 type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
@@ -206,6 +228,16 @@ pub(crate) trait ReadRaster {
 
     /// Give back the memory of the models. The next picture loads them again.
     fn rest(&mut self) {}
+
+    /// The scripts that it can read.
+    fn alphabets(&self) -> Option<Alphabets> {
+        None
+    }
+
+    /// The places of the lines that it left out of its last reading.
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        Vec::new()
+    }
 }
 
 impl ReadRaster for Reader {
@@ -240,6 +272,7 @@ impl ReadRaster for Reader {
                 if engine.multilingual
                     && let Some(words) = crate::ocr::recovery::read(image, &primary)
                 {
+                    engine.missed();
                     return Ok(words);
                 }
                 Ok(primary)
@@ -256,6 +289,22 @@ impl ReadRaster for Reader {
         match self {
             Reader::Paddle(engine) => engine.glance(image),
             Reader::Tesseract(_) => self.read(image),
+        }
+    }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        match self {
+            Reader::Paddle(engine) => {
+                Some(Alphabets::of(engine.letters().iter().map(String::as_str)))
+            }
+            Reader::Tesseract(_) => None,
+        }
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        match self {
+            Reader::Paddle(engine) => engine.missed(),
+            Reader::Tesseract(_) => Vec::new(),
         }
     }
 }
@@ -828,9 +877,25 @@ pub(crate) fn parse_open<R: ReadRaster>(
             .context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
+        notation::separate(&mut input);
+        twice::separate(&mut input);
         let legacy = pass == RasterPass::Legacy;
+        let mut margins = if legacy {
+            fluency::margins(&input)
+        } else {
+            Vec::new()
+        };
+        codepage::mend(&mut input, &mut margins);
+        let mut foreign: Vec<bool> = margins.into_iter().map(fluency::foreign).collect();
+        let alphabets = reader
+            .as_deref()
+            .filter(|_| legacy && decoding::distant(&input))
+            .and_then(ReadRaster::alphabets);
+        let garbled = foreign.clone();
         let broken = match reader.as_deref_mut() {
-            Some(reader) if legacy => broken_fonts(&pdf, &input, reader)?,
+            Some(reader) if legacy => {
+                broken_fonts(&pdf, &input, alphabets.as_ref(), &mut foreign, reader)?
+            }
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
@@ -844,7 +909,12 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if index > 0 {
                 progress(index, pages)?;
             }
-            let unreadable = if legacy && reading {
+            let sensible = |word: &&Word| {
+                let garbled = garbled.get(word.font as usize) == Some(&true);
+                decoding::plain(word) && !garbled
+            };
+            let strange = |known: &Alphabets| known.beyond(page.words.iter().filter(sensible));
+            let unreadable = if legacy && reading && !alphabets.as_ref().is_some_and(strange) {
                 decoding::unreadable(page, &broken)
             } else {
                 Vec::new()
@@ -952,6 +1022,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             }
             done
         };
+        fluency::doubt(&mut input, &foreign);
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
@@ -1041,10 +1112,19 @@ fn enclosed(
 fn broken_fonts(
     pdf: &PdfDocument<'_>,
     input: &DocumentInput,
+    alphabets: Option<&Alphabets>,
+    foreign: &mut [bool],
     reader: &mut (impl ReadRaster + ?Sized),
 ) -> Result<Vec<bool>> {
     let mut broken = decoding::broken_fonts(input);
-    let mut suspects = proof::suspects(input, &broken);
+    let mut suspects = proof::suspects(input, &broken, foreign);
+    if let Some(known) = alphabets {
+        suspects.retain(|(font, index)| {
+            let words = input.pages[*index].words.iter();
+            foreign.get(*font as usize) == Some(&true)
+                || !known.beyond(words.filter(|w| w.font == *font && decoding::plain(w)))
+        });
+    }
     suspects.sort_by_key(|(_, index)| *index);
     for group in suspects.chunk_by(|a, b| a.1 == b.1) {
         let index = group[0].1;
@@ -1053,7 +1133,15 @@ fn broken_fonts(
             continue;
         };
         for (font, _) in group {
-            broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
+            match proof::judge(page, *font, &image, reader)? {
+                proof::Verdict::Wrong => broken[*font as usize] = true,
+                proof::Verdict::Sound => {
+                    if let Some(foreign) = foreign.get_mut(*font as usize) {
+                        *foreign = false;
+                    }
+                }
+                proof::Verdict::Open => {}
+            }
         }
     }
     Ok(broken)
@@ -1235,6 +1323,14 @@ fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     digit({ before }.find(printed)) || digit({ after }.find(printed))
 }
 
+/// Whether Thai letters are near. Pictures of other fonts have the same private codes.
+fn beside_thai(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
+    const REACH: usize = 3;
+    let read = |at: usize| chars.get(at).ok()?.unicode_char();
+    let mut near = (at.saturating_sub(REACH)..=at + REACH).filter_map(read);
+    near.any(|c| ('\u{e01}'..='\u{e5b}').contains(&c))
+}
+
 /// The name of a typeface without that of the subset and the style.
 fn family(name: &str) -> &str {
     let name = match name.split_once('+') {
@@ -1252,6 +1348,7 @@ fn unspaced(c: char) -> bool {
 /// Whether the letters around this one advance against its writing angle. A
 /// negative font size and a negative horizontal scale cancel out on the page,
 /// but not in the angle, which then says that upright text stands on its head.
+/// Letters read from right to left always advance against it and are no evidence.
 fn advances_against(
     angle: f32,
     character: &PdfPageTextChar<'_>,
@@ -1263,12 +1360,21 @@ fn advances_against(
         let (x, y) = c.origin().ok()?;
         Some(display.point(x.value, y.value))
     };
+    let sort = |c: &PdfPageTextChar<'_>| {
+        let c = c.unicode_char()?;
+        let leftward = librarian_core::layout::bidi::kind(c).right_to_left();
+        Some((c.is_alphanumeric(), leftward))
+    };
     let (sin, cos) = angle.to_radians().sin_cos();
-    let Some(here) = place(character) else {
+    let Some((here, own)) = place(character).zip(sort(character)) else {
         return false;
     };
     let step = |index: Option<usize>| {
-        let there = place(&chars.get(index?).ok()?)?;
+        let next = chars.get(index?).ok()?;
+        let (there, other) = place(&next).zip(sort(&next))?;
+        if own.1 || other.1 || !(own.0 || other.0) {
+            return None;
+        }
         let (dx, dy) = (there.0 - here.0, there.1 - here.1);
         let length = dx.hypot(dy);
         let along = (dx * cos + dy * sin) / length;
@@ -1309,9 +1415,12 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    large: bool,
     angle: f32,
     ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
+    /// From where to where each run reaches.
+    reach: Vec<(f32, f32)>,
 }
 
 impl Pending {
@@ -1337,8 +1446,10 @@ impl Pending {
 
     fn base(&self) -> (f32, f32) {
         let initial = match self.runs[..] {
-            [(_, first, _), (1, second, _), ..] => {
+            [(_, first, line), (1, second, level), ..] => {
+                // The mark of a single letter hangs under the line, a word does not.
                 second <= 0.65 * first
+                    && level <= line + 0.06 * first
                     && self.text.starts_with(char::is_uppercase)
                     && self.text[1..].starts_with(char::is_alphabetic)
             }
@@ -1362,22 +1473,49 @@ impl Pending {
                 .map_or(self.text.len() as u32, |r| r.0)
         };
         let (size, baseline) = self.base();
-        self.runs
-            .iter()
-            .enumerate()
-            .filter(|(_, run)| run.1 <= 0.82 * size)
-            .filter_map(|(index, run)| {
+        // The last run that belongs to a letter of the line, and whether it is lowered.
+        let mut outer: Option<(f32, f32, bool)> = None;
+        let mut found = Vec::new();
+        for (index, run) in self.runs.iter().enumerate() {
+            let side = |size: f32, baseline: f32| {
                 let rise = (baseline - run.2) / size;
                 let raised = (0.15..=0.75).contains(&rise);
-                let lowered = (-0.5..=-0.06).contains(&rise);
-                (raised || lowered).then_some(ScriptRun {
-                    start: run.0,
-                    end: end(index),
-                    lowered,
-                })
-            })
-            .collect()
+                // Browsers set marks at five sixths, Word at up to nine tenths of a small
+                // letter; a size like that is a mark only well off the line.
+                let most = if rise.abs() >= 0.15 { 0.9 } else { 0.82 };
+                let side = raised || (-0.5..=-0.06).contains(&rise);
+                (side && run.1 <= most * size).then_some(!raised)
+            };
+            let inner = outer.and_then(|outer| side(outer.0, outer.1));
+            let lowered = match inner {
+                Some(_) => outer.map(|outer| outer.2),
+                None => side(size, baseline),
+            };
+            if inner.is_none() {
+                outer = lowered.map(|lowered| (run.1, run.2, lowered));
+            }
+            found.extend(lowered.map(|lowered| ScriptRun {
+                start: run.0,
+                end: end(index),
+                lowered,
+                inner: inner.map(|lowered| !lowered),
+                behind: inner.is_none()
+                    && found.last().is_some_and(|last: &ScriptRun| {
+                        last.end == run.0
+                            && last.inner.is_none()
+                            && last.lowered != lowered
+                            && self.reach[index].0 >= self.reach[index - 1].1 - 0.06 * size
+                    }),
+            }));
+        }
+        found
     }
+}
+
+/// The form of a phi of this height in a font of formulas. The fonts of TeX call the
+/// upright letter "phi" and the round one "phi1"; to Unicode the names mean the opposite.
+fn phi(height: f32) -> char {
+    if height >= 0.78 { 'ϕ' } else { 'φ' }
 }
 
 // Only remeasure tokens ending in a size drop. Require two stable runs in
@@ -1699,7 +1837,7 @@ fn walk<'a>(
                 drawn
                     .sketch
                     .add(&object, path, filled, stroked, chain, display);
-                if rect.h <= 1.5 && rect.w >= 4.0 {
+                if rect.h <= 1.8 && rect.w >= 2.8 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
                 }
@@ -2470,7 +2608,9 @@ fn mine_with(
     let mut font_index = HashMap::new();
     let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
+    let mut heavy = HashMap::new();
     let mut cipher = cipher::Cipher::default();
+    let mut proofreader = crate::ocr::Proofreader::at(ENGINES.get());
     let mut restored: HashMap<u32, cipher::Mend> = HashMap::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
@@ -2543,12 +2683,13 @@ fn mine_with(
         let mut severed: Vec<usize> = Vec::new();
         let chars = text.chars();
         if !studio {
-            cipher.survey(&chars, |spot| {
+            let ink = |spot: cipher::Spot| {
                 let [left, low, right, high] = spot.area;
                 let area = to_rect(PdfRect::new_from_values(low, left, high, right));
                 let turns = display.rotation + spot.turns;
                 pictures::cells(&page, (width, height), area, cipher::SIDE, turns)
-            });
+            };
+            cipher.survey(&chars, ink, |lines| proofreader.read(lines));
         }
         let mut current: Option<Pending> = None;
         // The gaps between letters without a blank, with the line of each.
@@ -2604,18 +2745,28 @@ fn mine_with(
             !studio && signs.any(wanted)
         };
         let accents = match some(accents::mark) {
-            true => accents::joined(chars.iter().map(|c| {
-                let bounds = c.tight_bounds().ok().map(&to_rect);
-                let read = match cipher.at(c.index()) {
-                    Some(better) => better.text.chars().next(),
-                    None => c.unicode_char(),
-                };
-                let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
-                (c.index(), read.unwrap_or('\0'), bounds)
-            })),
+            true => accents::joined(
+                chars.iter().map(|c| {
+                    let bounds = c.tight_bounds().ok().map(&to_rect);
+                    let read = match cipher.at(c.index()) {
+                        Some(better) => better.text.chars().next(),
+                        None => {
+                            let own = c.unicode_char();
+                            let drawn = own.and_then(|own| letters::drawn(&c.font_name(), own));
+                            drawn.or(own)
+                        }
+                    };
+                    let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
+                    (c.index(), read.unwrap_or('\0'), bounds)
+                }),
+                |index| {
+                    let letter = chars.get(index);
+                    letter.is_ok_and(|letter| layout::math::formula_font(&cipher.title(&letter)))
+                },
+            ),
             false => HashMap::new(),
         };
-        let spoken = match some(indic::leads) {
+        let mut spoken = match some(indic::leads) {
             true => indic::spoken(chars.iter().map(|c| indic::Glyph {
                 index: c.index(),
                 text: match cipher.at(c.index()) {
@@ -2626,8 +2777,26 @@ fn mine_with(
             })),
             false => HashMap::new(),
         };
+        if some(|c| thai::mark(symbols::thai(c).unwrap_or(c))) {
+            spoken.extend(thai::spoken(chars.iter().map(|c| {
+                let own = c.unicode_char().unwrap_or('\0');
+                let better = cipher.at(c.index());
+                let read = better.and_then(|better| better.text.chars().next());
+                let level = c.origin().map(|(x, y)| {
+                    let point = PdfRect::new_from_values(y.value, x.value, y.value, x.value);
+                    to_rect(point).y
+                });
+                thai::Glyph {
+                    index: c.index(),
+                    text: read.unwrap_or(symbols::thai(own).unwrap_or(own)),
+                    bounds: c.tight_bounds().ok().map(&to_rect),
+                    level: level.unwrap_or_default(),
+                }
+            })));
+        }
         let mut after_accent = false;
         let mut struck = false;
+        let mut bars = Vec::new();
         let mut digits = tabular::Digits::default();
         let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
@@ -2639,6 +2808,7 @@ fn mine_with(
                 continue;
             }
             let raw = character.unicode_value();
+            let mut second = None;
             let mut c = if let Some(c) = char::from_u32(raw) {
                 c
             } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
@@ -2647,9 +2817,14 @@ fn mine_with(
                     continue;
                 }
                 c
+            } else if let Some((c, bounds)) = supplementary::two_boxes(&chars, &character, raw) {
+                consumed_until = character.index() + 2;
+                second = Some(to_rect(bounds));
+                c
             } else {
                 '\0'
             };
+            let font_name = LazyCell::new(|| cipher.title(&character));
             let mut tail = "";
             let mut mend = cipher::Mend::default();
             if let Some(better) = cipher.at(character.index()) {
@@ -2661,6 +2836,20 @@ fn mine_with(
                 c = ' ';
             } else if !studio && c.is_whitespace() && cipher.hides(character.index()) {
                 c = char::REPLACEMENT_CHARACTER;
+            } else if c.is_ascii_alphanumeric() {
+                c = letters::drawn(&font_name, c).unwrap_or(c);
+            } else if let Some(sign) = symbols::equation(&font_name, c) {
+                if sign == symbols::BAR {
+                    let bounds = character.tight_bounds().ok().map(&to_rect);
+                    let bar = bounds.filter(|r| r.finite() && r.w > 0.0);
+                    bars.extend(bar.map(|r| match r.w < r.h {
+                        true => Rect::new(r.cx(), r.y, 0.0, r.h),
+                        false => Rect::new(r.x, r.cy(), r.w, 0.0),
+                    }));
+                    text_chars += 1;
+                    continue;
+                }
+                c = sign;
             }
             if let Some(text) = spoken.get(&character.index()) {
                 let mut text = text.chars();
@@ -2686,8 +2875,9 @@ fn mine_with(
                     after_accent = true;
                     continue;
                 }
-                Some(accents::Part::Letter(whole, bounds)) => {
+                Some(accents::Part::Letter(whole, mark, bounds)) => {
                     c = *whole;
+                    tail = if mark.is_empty() { tail } else { mark };
                     accent = Some(*bounds);
                 }
                 None => {}
@@ -2715,6 +2905,11 @@ fn mine_with(
             if c == '¤' && beside_number(&chars, character.index()) {
                 c = '€';
             }
+            if let Some(known) = symbols::thai(c)
+                && beside_thai(&chars, character.index())
+            {
+                c = known;
+            }
             if let Some(picture) = cipher.picture(character.index(), c) {
                 c = picture;
             }
@@ -2738,7 +2933,7 @@ fn mine_with(
                 }
             }
             if ('\u{e000}'..='\u{f8ff}').contains(&c)
-                && let Some(known) = symbols::decoded(&character.font_name(), c)
+                && let Some(known) = symbols::decoded(&font_name, c)
             {
                 c = known;
             }
@@ -2781,7 +2976,9 @@ fn mine_with(
             // PDFium replaces every line-end hyphen with a marker, whether it is
             // a word break or part of a compound; only U+00AD is truly soft.
             let marker = c == '\u{2}';
-            let soft = c == '\u{ad}';
+            // The typefaces of Bijoy have a letter under its code.
+            let soft =
+                c == '\u{ad}' && (studio || keyed::named(&font_name) != Some(keyed::Keys::Bijoy));
             let Ok(bounds) = character.tight_bounds() else {
                 continue;
             };
@@ -2790,7 +2987,9 @@ fn mine_with(
             if !bbox.finite() {
                 continue;
             }
+            let height = bbox.h;
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
+            let bbox = second.map_or(bbox, |second| bbox.union(&second));
             // Font scale along the glyph's y axis is a vector. Using only
             // d collapses text at 90° and gives a negative size at 180°.
             let size = character.matrix().map_or_else(
@@ -2843,6 +3042,13 @@ fn mine_with(
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
+            // A sign that grows with its formula belongs to no word.
+            let grows = symbols::large(&font_name);
+            let c = if grows { symbols::grown(c) } else { c };
+            let large = c == '√' || grows;
+            if large || current.as_ref().is_some_and(|p| p.large) {
+                flush(&mut current, &mut words, line);
+            }
             if c == '⁄'
                 && let Some(p) = current.as_mut().filter(|p| !p.rotated)
                 && let Some((end, digits)) =
@@ -2855,7 +3061,7 @@ fn mine_with(
                 // fraction otherwise inherits the small, raised numerator.
                 p.size = character.scaled_font_size().value;
                 p.baseline = match character.origin() {
-                    Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+                    Ok((x, y)) => display.point(x.value, y.value).1,
                     _ => bbox.bottom(),
                 };
                 continue;
@@ -2873,10 +3079,25 @@ fn mine_with(
             let elsewhere = |p: &Pending| {
                 (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
             };
+            // The parts of a fraction and the limits of a sum follow each other in
+            // the file and stand one over the other on the page, each on its own line.
+            // An accent that is a glyph of its own shares the line of its letter.
+            let level = character.origin().ok();
+            let level = level.map(|(x, y)| display.point(x.value, y.value).1);
+            let stacked = |p: &Pending| {
+                level.is_none_or(|level| (level - p.baseline).abs() > 0.1 * size.max(1.0))
+                    && bbox.overlap_x(&p.bbox) > 0.0
+                    && bbox.overlap_y(&p.bbox) == 0.0
+                    && p.bbox.h >= 0.35 * p.size.max(1.0)
+                    && bbox.h >= 0.35 * size.max(1.0)
+            };
             // A plot label can follow a tick in the PDF stream while sitting
             // several lines above it. Close the word before recording its box
             // so the editable map and Markdown agree about the two objects.
-            if current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+            if current
+                .as_ref()
+                .is_some_and(|p| !p.rotated && (elsewhere(p) || (!studio && stacked(p))))
+            {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
@@ -2894,7 +3115,10 @@ fn mine_with(
                 if c.is_alphabetic() && p.text.ends_with(char::is_alphabetic) {
                     gaps.push((line, gap));
                 }
-                if gap > 0.1 {
+                // No word begins with a comma or a closing bracket. Behind a slanted or a
+                // raised letter such a mark stands further off.
+                let closing = matches!(c, ',' | '.' | ')' | ']' | '}') && !p.text.ends_with('.');
+                if gap > if closing { 0.25 } else { 0.1 } {
                     flush(&mut current, &mut words, line);
                 }
             }
@@ -2906,9 +3130,15 @@ fn mine_with(
                 flush(&mut current, &mut words, line);
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
-            let glyph = if soft || marker { '-' } else { c };
+            let glyph = match c {
+                _ if soft || marker => '-',
+                'φ' | 'ϕ' if layout::math::formula_font(&font_name) => {
+                    phi(height / size.max(1.0))
+                }
+                _ => c,
+            };
             let foot = match origin {
-                Some((x, y)) if rotation == 0 => display.point(x, y).1,
+                Some((x, y)) => display.point(x, y).1,
                 _ => bbox.bottom(),
             };
             if let Some(copy) = copy {
@@ -2942,7 +3172,7 @@ fn mine_with(
                 });
                 // Different fonts of a file can share one name.
                 let own = cipher.face_at(character.index());
-                let key = ((character.font_name(), slanted, traced, look), own);
+                let key = ((cipher.title(character), slanted, traced, look), own);
                 match font_index.get(&key) {
                     Some(id) => *id,
                     None => {
@@ -2995,6 +3225,9 @@ fn mine_with(
                             || (foot - level).abs() > 0.05 * height
                     }) {
                         p.runs.push((p.text.len() as u32, size, foot));
+                        p.reach.push((bbox.x, bbox.right()));
+                    } else if let Some(reach) = p.reach.last_mut() {
+                        reach.1 = reach.1.max(bbox.right());
                     }
                     if !studio && glyph.is_alphanumeric() && first {
                         p.font = font_of(&character, &mut fonts);
@@ -3055,9 +3288,11 @@ fn mine_with(
                         beneath: under,
                         rotated,
                         quarter_turns,
+                        large,
                         angle: if rotated { angle } else { 0.0 },
                         ink,
                         runs: vec![(0, size, foot)],
+                        reach: vec![(bbox.x, bbox.right())],
                     });
                 }
             }
@@ -3102,6 +3337,32 @@ fn mine_with(
                 downward::rebuild(display, &chars, &marks, &mut words, &mut cells);
             }
             tags = declared(tagged, index as u32, &chars, &cells, &mut words);
+            // Letters beyond the first plane may be missing where others are read.
+            let wide = |c: PdfPageTextChar<'_>| (0xd800..0xdc00).contains(&c.unicode_value());
+            if display.upright
+                && rotation == 0
+                && let Some(again) = tagged
+                && chars.iter().any(wide)
+            {
+                let letters = again.omitted(index as u32).into_iter().map(|own| {
+                    let bounds = PdfRect::new_from_values(own.bottom, own.left, own.top, own.right);
+                    let bbox = to_rect(bounds);
+                    let over = |run: &&paint::CoveredRun| {
+                        !run.redrawn() && run.place().contains_center(&bbox)
+                    };
+                    omitted::Letter {
+                        covered: buried.iter().any(|run| over(&run)) || covers.hides(&bbox),
+                        text: own.text,
+                        bbox,
+                        baseline: display.point(own.origin.0, own.origin.1).1,
+                        size: own.size,
+                        font: own.font,
+                    }
+                });
+                let letters: Vec<omitted::Letter> = letters.collect();
+                text_chars += letters.len() as u32;
+                omitted::restore(letters, &fonts, &mut words, &mut cells);
+            }
             let typed = |first: usize| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {
@@ -3110,8 +3371,12 @@ fn mine_with(
                 })
             };
             spacing::mend(&mut words, &mut cells, typed);
+            spacing::spread(&mut words, &mut cells);
             spacing::close(&mut words, &mut cells, &gaps, typed);
             symbols::letter_bullets(&mut words, &fonts);
+            // Copies that thicken the type say that it is bold. They come first.
+            twice::copies(&mut words, &mut fonts, &mut heavy);
+            faces.resize_with(fonts.len(), || None);
             covers::repeated(&mut words);
             covers.bars(&page, width, height, &mut words);
             covers.buried(&page, width, height, &mut words);
@@ -3146,6 +3411,7 @@ fn mine_with(
                 0,
             );
         }
+        drawn.rules.append(&mut bars);
         drawn.images.append(&mut added.images);
         drawn.drawings.append(&mut added.drawings);
         drawn.outlined.append(&mut added.outlined);
@@ -3224,6 +3490,8 @@ fn mine_with(
             enclosed,
             mixed,
             overdrawn,
+            doubtful: 0,
+            missed: 0,
             links,
             text_chars,
             bad_chars,

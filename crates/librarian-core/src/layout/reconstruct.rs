@@ -40,6 +40,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         bold: false,
         spans: Vec::new(),
         cells: Vec::new(),
+        formula: None,
         rows: 0,
         cols: 0,
         chart: None,
@@ -1392,6 +1393,19 @@ fn page_elements(
         atoms.push(Node::Figure(region, inside));
     }
 
+    // 2.5 Displayed mathematical formulas (fractions, radicals, display operators)
+    // with separate marginal equation labels, kept atomic before column splitting.
+    let (formulas, uncertain_formulas) = super::math::extract_display_formulas(
+        ctx,
+        &mut available,
+        &mut taken,
+        &table_boxes,
+        &figures,
+    );
+    for formula in formulas {
+        atoms.push(Node::Formula(Box::new(formula)));
+    }
+
     // 3. Whitespace segmentation of everything else.
     let mut free: Vec<u32> = (0..total as u32)
         .filter(|id| available[*id as usize])
@@ -1521,6 +1535,18 @@ fn page_elements(
                     flows.push(flow as u32);
                 }
             }
+            Node::Formula(node) => {
+                let mut e = element(number, Role::Formula, node.bbox);
+                e.text = node.literal_text;
+                e.font_size = node.font_size;
+                e.words = node.words;
+                if !node.formula.rules.is_empty() {
+                    e.evidence = Evidence::Ruling;
+                }
+                e.formula = Some(node.formula);
+                elements.push(e);
+                flows.push(flow as u32);
+            }
             Node::Figure(rect, words) => {
                 elements.push(picture(ctx, rect, words, tally));
                 flows.push(flow as u32);
@@ -1546,6 +1572,9 @@ fn page_elements(
             }
         }
     }
+    let [removed, kept] = super::resumed::join(ctx, &mut elements, &mut flows);
+    tally.hyphens_removed += removed;
+    tally.hyphens_kept += kept;
     // 4. Words outside the reading flow stay in the model, out of the text.
     if !numbering.is_empty() {
         let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));
@@ -1711,7 +1740,23 @@ fn page_elements(
             font.is_some_and(|f| f.restored.is_some())
         })
         .collect();
-    if !restored.is_empty() {
+    let by = |way: Restoration| {
+        let found = restored
+            .iter()
+            .filter_map(|w| ctx.fonts[w.font as usize].restored);
+        let found = found.filter(move |r| r.by == way);
+        found.map(|r| r.certainty).reduce(f32::min)
+    };
+    if let Some(least) = by(Restoration::Shapes) {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "the text layer gives wrong characters for a font; they were restored from the shapes of its letters with a certainty of {:.0} percent",
+            100.0 * least
+        ));
+    } else if by(Restoration::CodePage).is_some() {
+        raise(&mut tier, Tier::Review);
+        reasons.push("the text layer gives wrong characters for a font; its words fit a language when they are read with another code page".to_owned());
+    } else if !restored.is_empty() {
         reasons.push("the text layer gives wrong characters for a font; they were restored from the glyph names of the font".to_owned());
     }
     let unread = |w: &&&Word| w.text.contains(char::REPLACEMENT_CHARACTER);
@@ -1741,6 +1786,51 @@ fn page_elements(
     if !covers.is_empty() {
         raise(&mut tier, Tier::Review);
         reasons.extend(covers);
+    }
+    let notes = |w: &&Word| w.excluded == Some(Exclusion::Notation);
+    let notes = page.words.iter().filter(notes).count();
+    if notes > 0 {
+        raise(&mut tier, Tier::Vision);
+        reasons.push(format!(
+            "{notes} sign(s) of musical notation are not in the text"
+        ));
+    }
+    let strange = |w: &&Word| w.excluded == Some(Exclusion::Doubtful);
+    let strange = page.words.iter().filter(strange).count();
+    if strange > 0 {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "{strange} single character(s) of another script were read with doubt and are not in the text"
+        ));
+    }
+    if page.doubtful > 0 && tier < Tier::Ocr {
+        let read = page.words.iter().filter(|w| in_flow(w));
+        let most = page.doubtful as usize * 2 > read.count();
+        raise(&mut tier, if most { Tier::Ocr } else { Tier::Review });
+        reasons.push(format!(
+            "{} word(s) use a font whose characters do not spell words of a known language; its character table may be wrong",
+            page.doubtful
+        ));
+    }
+    let scored = || {
+        let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
+        let whole = read.filter(|w| w.excluded.is_none() && w.text.chars().count() > 1);
+        whole.map(|w| w.confidence)
+    };
+    let (weak, read) = (scored().filter(|c| *c < 0.8).count(), scored().count());
+    if weak >= 8 && weak * 4 > read {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "local OCR was unsure of {weak} of {read} words; compare them with the page image"
+        ));
+    }
+    if page.missed > 0 {
+        let most = page.missed as usize * 4 > read;
+        raise(&mut tier, if most { Tier::Vision } else { Tier::Review });
+        reasons.push(format!(
+            "{} line(s) in images look like text, but local OCR could not read them",
+            page.missed
+        ));
     }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {
@@ -1780,6 +1870,13 @@ fn page_elements(
         raise(&mut tier, Tier::Review);
         reasons.push("table rows or cell structure need confirmation".to_owned());
         regions.extend(uncertain_tables.iter().copied());
+    }
+    if !uncertain_formulas.is_empty() {
+        raise(&mut tier, Tier::Review);
+        reasons.push(
+            "mathematical expression structure or symbol identity needs confirmation".to_owned(),
+        );
+        regions.extend(uncertain_formulas.iter().copied());
     }
     if let Some(notice) = page.widget_notice() {
         raise(&mut tier, Tier::Review);
@@ -3033,6 +3130,9 @@ pub fn observe(
             if let Some(chart) = &mut element.chart {
                 let r = element.bbox;
                 chart.frame = librarian_charts::Frame::new(r.x, r.y, r.right(), r.bottom());
+            }
+            if let Some(formula) = &mut element.formula {
+                formula.map_rects(view);
             }
         }
         for (i, route) in routing.iter_mut().enumerate() {

@@ -7,11 +7,15 @@ mod gather;
 mod matching;
 mod paddle;
 pub(crate) mod recovery;
+mod section;
 mod spacing;
+mod spelling;
+pub(crate) mod stray;
 mod strip;
 mod support;
 mod vision;
 pub use paddle::Paddle;
+pub(crate) use paddle::Proofreader;
 pub use vision::{ROOM as VISION_ROOM, Service, Vision};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

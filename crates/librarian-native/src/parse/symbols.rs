@@ -5,31 +5,9 @@ const SYMBOL_HIGH: &str =
     "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪";
 const SYMBOL_TOP: &str = "⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭";
 const WINGDINGS: &[(u32, char)] = &[
-    (0x22, '✂'),
-    (0x23, '✁'),
     (0x28, '☎'),
-    (0x29, '✆'),
     (0x2a, '✉'),
-    (0x36, '⌛'),
-    (0x3e, '✇'),
-    (0x3f, '✍'),
-    (0x41, '✌'),
-    (0x45, '☜'),
-    (0x46, '☞'),
-    (0x47, '☝'),
-    (0x48, '☟'),
-    (0x4a, '☺'),
-    (0x4c, '☹'),
     (0x4e, '☠'),
-    (0x51, '✈'),
-    (0x52, '☼'),
-    (0x54, '❄'),
-    (0x56, '✞'),
-    (0x58, '✠'),
-    (0x59, '✡'),
-    (0x5a, '☪'),
-    (0x5b, '☯'),
-    (0x5d, '☸'),
     (0x6c, '●'),
     (0x6d, '○'),
     (0x6e, '■'),
@@ -39,11 +17,8 @@ const WINGDINGS: &[(u32, char)] = &[
     (0x72, '□'),
     (0x73, '◆'),
     (0x74, '◆'),
-    (0x75, '◆'),
-    (0x76, '❖'),
     (0x77, '◆'),
     (0x78, '☒'),
-    (0x7a, '⌘'),
     (0x80, '⓪'),
     (0x81, '①'),
     (0x82, '②'),
@@ -67,27 +42,18 @@ const WINGDINGS: &[(u32, char)] = &[
     (0x94, '❾'),
     (0x95, '❿'),
     (0x9e, '·'),
-    (0x9f, '•'),
     (0xa1, '○'),
     (0xa2, '○'),
     (0xa4, '●'),
-    (0xa7, '▪'),
     (0xa8, '□'),
     (0xaa, '✦'),
-    (0xab, '★'),
-    (0xb5, '✪'),
-    (0xb6, '✰'),
-    (0xd5, '⌫'),
-    (0xd6, '⌦'),
     (0xd8, '➢'),
     (0xdf, '←'),
     (0xe0, '→'),
     (0xe1, '↑'),
     (0xe2, '↓'),
     (0xe8, '➔'),
-    (0xf0, '⇨'),
     (0xfb, '✗'),
-    (0xfc, '✓'),
     (0xfd, '☒'),
     (0xfe, '☑'),
 ];
@@ -115,24 +81,17 @@ const WINGDINGS2: &[(u32, char)] = &[
     (0x4f, '✗'),
     (0x50, '✓'),
     (0x51, '☒'),
-    (0x52, '☑'),
     (0x53, '☒'),
-    (0x54, '☒'),
-    (0xa3, '□'),
     (0xcb, '✚'),
 ];
-const WINGDINGS3: &[(u32, char)] = &[
-    (0x70, '▲'),
-    (0x71, '▼'),
-    (0x72, '△'),
-    (0x73, '▽'),
-    (0x74, '◀'),
-    (0x75, '▶'),
-    (0x76, '◁'),
-    (0x77, '▷'),
-    (0x7d, '▶'),
-];
+const WINGDINGS3: &[(u32, char)] = &[(0x7d, '▶')];
 const WEBDINGS: &[(u32, char)] = &[(0x61, '✓'), (0x63, '□'), (0x67, '■'), (0x6e, '●')];
+/// The pictures at the codes from 0x21 on, after dingbat-to-unicode by Michael
+/// Williamson. The lists above go first and give a plainer sign for the same picture.
+const WINGDINGS_ALL: &str = "🖉✂✁👓🕭🕮🕯🕿✆🖂🖃📪📫📬📭🗀🗁🗎🗏🗐🗄⌛🖮🖰🖲🖳🖴🖫🖬✇✍🖎✌🖏👍👎☜☞☝☟🖐☺😐☹💣🕱🏳🏱✈☼🌢❄🕆✞🕈✠✡☪☯🕉☸♈♉♊♋♌♍♎♏♐♑♒♓🙰🙵⚫🔾◼🞏🞐❑❒🞟⧫◆❖⬩⌧⮹⌘🏵🏶🙶🙷▯🄋➀➁➂➃➄➅➆➇➈➉🄌➊➋➌➍➎➏➐➑➒➓🙢🙠🙡🙣🙞🙜🙝🙟∙•⬝⭘🞆🞈🞊🞋🔿▪🞎🟁🟅★🟋🟏🟓🟑⯐⌖⯎⯏⯑✪✰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛⮰⮱⮲⮳⮴⮵⮶⮷🙪🙫🙕🙔🙗🙖🙐🙑🙒🙓⌫⌦⮘⮚⮙⮛⮈⮊⮉⮋🡨🡪🡩🡫🡬🡭🡯🡮🡸🡺🡹🡻🡼🡽🡿🡾⇦⇨⇧⇩⬄⇳⬁⬀⬃⬂🢬🢭🗶✓🗷🗹";
+const WINGDINGS2_ALL: &str = "🖊🖋🖌🖍✄✀🕾🕽🗅🗆🗇🗈🗉🗊🗋🗌🗍📋🗑🗔🖵🖶🖷🖸🖭🖯🖱🖒🖓🖘🖙🖚🖛👈👉🖜🖝🖞🖟🖠🖡👆👇🖢🖣🖑🗴🗸🗵☑⮽☒⮾⮿🛇⦸🙱🙴🙲🙳‽🙹🙺🙻🙦🙤🙥🙧🙚🙘🙙🙛⓪①②③④⑤⑥⑦⑧⑨⑩⓿❶❷❸❹❺❻❼❽❾❿ ☉🌕☽☾⸿✝🕇🕜🕝🕞🕟🕠🕡🕢🕣🕤🕥🕦🕧🙨🙩⋅🞄⦁●○🞅🞇🞉⊙⦿🞌🞍◾■□🞑🞒🞓🞔▣🞕🞖🞗🞘⬩⬥◇🞚◈🞛🞜🞝🞞⬪⬧◊🞠◖◗⯊⯋⯀⯁⬟⯂⬣⬢⯃⯄🞡🞢🞣🞤🞥🞦🞧🞨🞩🞪🞫🞬🞭🞮🞯🞰🞱🞲🞳🞴🞵🞶🞷🞸🞹🞺🞻🞼🞽🞾🞿🟀🟂🟄🟆🟉🟊✶🟌🟎🟐🟒✹🟃🟇✯🟍🟔⯌⯍※⁂";
+const WINGDINGS3_ALL: &str = "⭠⭢⭡⭣⭦⭧⭩⭨⭰⭲⭱⭳⭶⭸⭻⭽⭤⭥⭪⭬⭫⭭⭍⮠⮡⮢⮣⮤⮥⮦⮧⮐⮑⮒⮓⮀⮃⭾⭿⮄⮆⮅⮇⮏⮍⮎⮌⭮⭯⎋⌤⌃⌥␣⍽⇪⮸🢠🢡🢢🢣🢤🢥🢦🢧🢨🢩🢪🢫🡐🡒🡑🡓🡔🡕🡗🡖🡘🡙▲▼△▽◀▶◁▷◣◢◤◥🞀🞂🞁 🞃⯅⯆⯇⯈⮜⮞⮝⮟🠐🠒🠑🠓🠔🠖🠕🠗🠘🠚🠙🠛🠜🠞🠝🠟🠀🠂🠁🠃🠄🠆🠅🠇🠈🠊🠉🠋🠠🠢🠤🠦🠨🠪🠬🢜🢝🢞🢟🠮🠰🠲🠴🠶🠸🠺🠹🠻🢘🢚🢙🢛🠼🠾🠽🠿🡀🡂🡁🡃🡄🡆🡅🡇⮨⮩⮪⮫⮬⮭⮮⮯🡠🡢🡡🡣🡤🡥🡧🡦🡰🡲🡱🡳🡴🡵🡷🡶🢀🢂🢁🢃🢄🢅🢇🢆🢐🢒🢑🢓🢔🢖🢕🢗";
+const WEBDINGS_ALL: &str = "🕷🕸🕲🕶🏆🎖🖇🗨🗩🗰🗱🌶🎗🙾🙼🗕🗖🗗⏴⏵⏶⏷⏪⏩⏮⏭⏸⏹⏺🗚🗳🛠🏗🏘🏙🏚🏜🏭🏛🏠🏖🏝🛣🔍🏔👁👂🏞🏕🛤🏟🛳🕬🕫🕨🔈🎔🎕🗬🙽🗭🗪🗫⮔✔🚲⬜🛡📦🛱⬛🚑🛈🛩🛰🟈🕴⬤🛥🚔🗘🗙❓🛲🚇🚍⛳⦸⊖🚭🗮⏐🗯🗲 🚹🚺🛉🛊🚼👽🏋⛷🏂🏌🏊🏄🏍🏎🚘🗠🛢💰🏷💳👪🗡🗢🗣✯🖄🖅🖃🖆🖹🖺🖻🕵🕰🖽🖾📋🗒🗓🕮📚🗞🗟🗃🗂🖼🎭🎜🎘🎙🎧💿🎞📷🎟🎬📽📹📾📻🎚🎛📺💻🖥🖦🖧🕹🎮🕻🕼📟🖁🖀🖨🖩🖿🖪🗜🔒🔓🗝📥📤🕳🌣🌤🌥🌦☁🌨🌧🌩🌪🌬🌫🌜🌡🛋🛏🍽🍸🛎🛍Ⓟ♿🛆🖈🎓🗤🗥🗦🗧🛪🐿🐦🐟🐕🐈🙬🙮🙭🙯🗺🌍🌏🌎🕊";
 /// The place of a picture among the glyphs of Wingdings, with its code. Some
 /// programs store the first for the second.
 const PLACES: &[(u32, u32)] = &[
@@ -203,6 +162,16 @@ impl Set {
         }
     }
 
+    fn pictures(self) -> &'static str {
+        match self {
+            Self::Wingdings => WINGDINGS_ALL,
+            Self::Wingdings2 => WINGDINGS2_ALL,
+            Self::Wingdings3 => WINGDINGS3_ALL,
+            Self::Webdings => WEBDINGS_ALL,
+            Self::Dingbats | Self::Symbol | Self::Icons | Self::Mixed => "",
+        }
+    }
+
     fn picture(self, code: u32) -> Option<char> {
         match self {
             Self::Dingbats => dingbat(code),
@@ -217,7 +186,15 @@ impl Set {
             }
             _ => {
                 let found = self.table().iter().find(|(from, _)| *from == code);
-                found.map(|(_, to)| *to)
+                let other = || {
+                    self.pictures()
+                        .chars()
+                        .nth(code.checked_sub(0x21)? as usize)
+                };
+                found
+                    .map(|(_, to)| *to)
+                    .or_else(other)
+                    .filter(|c| *c != ' ')
             }
         }
     }
@@ -231,7 +208,7 @@ impl Set {
                         .iter()
                         .any(|t| t.contains(c))
             }
-            _ => self.table().iter().any(|(_, to)| *to == c),
+            _ => self.pictures().contains(c) || self.table().iter().any(|(_, to)| *to == c),
         }
     }
 
@@ -283,12 +260,50 @@ fn adobe(c: char) -> Option<char> {
     }
 }
 
-/// Thai fonts of Windows keep their raised and shifted marks, and two letters without
-/// their foot, at private codes.
+/// The line of a fraction or of a root in the equation fonts of Hancom.
+pub(crate) const BAR: char = '\u{e06d}';
+
+/// The equation fonts of Hancom's word processor, which is the common one in Korea, have
+/// their letters and signs at private codes.
+pub(crate) fn equation(font: &str, c: char) -> Option<char> {
+    const RUNS: [(u32, &str); 13] = [
+        (0xe000, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+        (0xe01a, "abcdefghijklmnopqrstuvwxyz1234567890!"),
+        (0xe044, "()−=+[]{}|"),
+        (0xe04f, ":"),
+        (0xe052, ",./<>"),
+        (0xe05b, "∫√"),
+        (0xe067, "∑"),
+        (0xe078, "⎧⎨⎩⎪⎛⎜⎝⎞⎟⎠"),
+        (0xe085, "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψω"),
+        (0xe0bd, "εϑϖϱςφ"),
+        (0xe0c4, "∂"),
+        (0xe0e5, "abcdefghijklmnopqrstuvwxyz"),
+        (0xe100, "⎡⎢⎤⎣⎦⎥"),
+    ];
+    let code = u32::from(c);
+    if !(0xe000..=0xe105).contains(&code) {
+        return None;
+    }
+    let name = font.rsplit('+').next().unwrap_or(font).to_lowercase();
+    if !name.starts_with("hyhwpeq") && !name.starts_with("hancomeqn") {
+        return None;
+    }
+    let sign = RUNS.iter().rev().find(|(first, _)| *first <= code);
+    let sign = sign.and_then(|(first, signs)| signs.chars().nth((code - first) as usize));
+    sign.or((c == BAR).then_some(BAR))
+}
+
+/// Thai fonts keep their raised and shifted marks, and two letters without their foot,
+/// at private codes. Those of Windows and of the Macintosh have different ones.
 pub(crate) fn thai(c: char) -> Option<char> {
     const SHIFTED: &str = "\u{e10}\u{e34}\u{e35}\u{e36}\u{e37}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e0d}\u{e31}\u{e4d}\u{e47}\u{e48}\u{e49}\u{e4a}\u{e4b}\u{e4c}\u{e38}\u{e39}\u{e3a}";
-    let place = u32::from(c).checked_sub(0xf700)?;
-    SHIFTED.chars().nth(place as usize)
+    const APPLE: &str = "\u{e31}\u{e34}\u{e35}\u{e36}\u{e37}\u{e47}\u{e48}\u{e48}\u{e48}\u{e49}\u{e49}\u{e49}\u{e4a}\u{e4a}\u{e4a}\u{e4b}\u{e4b}\u{e4b}\u{e4c}\u{e4c}\u{e4c}\u{e4d}\u{e0d}\u{e38}\u{e39}\u{e3a}\u{e10}";
+    let read = |marks: &str, first: u32| {
+        let place = u32::from(c).checked_sub(first)?;
+        marks.chars().nth(place as usize)
+    };
+    read(APPLE, 0xf884).or_else(|| read(SHIFTED, 0xf700))
 }
 
 pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
@@ -323,8 +338,54 @@ pub(crate) fn letter_bullets(words: &mut [Word], fonts: &[Font]) {
     }
 }
 
+/// The sign for a series of sets or terms in place of the one between two of them. The
+/// fonts of large signs hold only the first kind, often under the code of the second.
+pub(crate) fn grown(c: char) -> char {
+    match c {
+        '∪' => '⋃',
+        '∩' => '⋂',
+        '∨' => '⋁',
+        '∧' => '⋀',
+        '⊕' => '⨁',
+        '⊗' => '⨂',
+        '⊙' => '⨀',
+        '⊎' => '⨄',
+        '⊔' => '⨆',
+        'Σ' => '∑',
+        'Π' => '∏',
+        c => c,
+    }
+}
+
+/// Whether a font has the signs of TeX that grow with a formula.
+pub(crate) fn large(font: &str) -> bool {
+    const FONTS: [&str; 7] = [
+        "cmex",
+        "mtex",
+        "lmmathextension",
+        "euex",
+        "txex",
+        "pxex",
+        "texcmmathsextension",
+    ];
+    let name = font.rsplit('+').next().unwrap_or(font);
+    let name = name.trim_start_matches('X').to_ascii_lowercase();
+    FONTS.iter().any(|own| name.starts_with(own))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_equation_fonts_of_hancom_are_read() {
+        let read = |c| super::equation("INPILL+HyhwpEQ", c);
+        let known = "xy2=\u{2212}0θπΔ∂⎦";
+        let codes = "\u{e0fc}\u{e0fd}\u{e035}\u{e047}\u{e046}\u{e03d}\u{e0a4}\u{e0ac}\u{e088}\u{e0c4}\u{e104}";
+        assert_eq!(codes.chars().filter_map(read).collect::<String>(), known);
+        assert_eq!(read(super::BAR), Some(super::BAR));
+        assert_eq!(read('\u{e043}'), None);
+        assert_eq!(super::equation("Batang", '\u{e0fc}'), None);
+    }
+
     #[test]
     fn the_private_codes_of_adobe_are_read() {
         for (code, c) in [('\u{f734}', '4'), ('\u{f8eb}', '⎛'), ('\u{f8fe}', '⎭')] {
@@ -335,6 +396,8 @@ mod tests {
         assert_eq!(super::thai('\u{f70a}'), Some('\u{e48}'));
         assert_eq!(super::thai('\u{f71a}'), Some('\u{e3a}'));
         assert_eq!(super::thai('\u{f71b}'), None);
+        assert_eq!(super::thai('\u{f88b}'), Some('\u{e48}'));
+        assert_eq!(super::thai('\u{f89e}'), Some('\u{e10}'));
     }
 
     use super::{Font, SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, Word, decoded, letter_bullets};
@@ -423,7 +486,12 @@ mod tests {
             ("Wingdings", '\u{83}', Some('▪')),
             ("Wingdings", '✓', None),
             ("Wingdings", '•', None),
-            ("Wingdings", '!', Some('\u{f021}')),
+            ("Wingdings", '!', Some('🖉')),
+            ("Wingdings", '\u{f0ac}', Some('🟋')),
+            ("Wingdings 2", 'ù', Some('⁂')),
+            ("Wingdings 2", '\u{f07f}', None),
+            ("Wingdings 3", '\u{f0f0}', Some('🢗')),
+            ("Webdings", 'ÿ', Some('🕊')),
             ("Wingdings 2", 'P', Some('✓')),
             ("MonotypeSorts", 'l', Some('●')),
             ("ZapfDingbatsITCbyBT-Regular", 'r', Some('❒')),

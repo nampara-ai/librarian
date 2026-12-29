@@ -121,6 +121,8 @@ mod tests {
             start: 2,
             end: 5,
             lowered: true,
+            inner: None,
+            behind: false,
         }];
         let signs = |more: Word| document(vec![word("¼", 1), word("ðÞ", 1), raised.clone(), more]);
 

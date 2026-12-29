@@ -88,6 +88,162 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
 }
 
 #[test]
+fn a_sentence_that_runs_on_keeps_its_paragraph() {
+    let blocks = |upper: &[&str], lower: &[&str], x: f32, baseline: f32| {
+        let mut words = vec![];
+        for above in [60., 72., 84.] {
+            let row = ["The", "committee", "of", "the", "county", "met"];
+            line(&mut words, &row, 72., above, 10.);
+        }
+        line(&mut words, upper, 72., 120., 10.);
+        line(&mut words, lower, x, baseline, 10.);
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    let full = ["It", "decided", "to", "leave", "the", "whole"];
+    assert_eq!(blocks(&full, &["question", "open."], 72., 137.), 2);
+    assert_eq!(blocks(&full, &["Question", "open."], 72., 137.), 3);
+    assert_eq!(
+        blocks(&["It", "decided"], &["question", "open."], 72., 137.),
+        3
+    );
+    let short = ["It", "decided", "to", "leave"];
+    assert_eq!(blocks(&short, &["unquestionably."], 100., 132.), 2);
+    assert_eq!(blocks(&short, &["open."], 100., 132.), 3);
+}
+
+#[test]
+fn a_paragraph_parted_between_its_lines_is_joined() {
+    let paragraphs = |next: &str, gap: f32| {
+        let mut words = vec![];
+        let above = ["The", "committee", "of", "the", "county", "met"];
+        line(&mut words, &above, 72., 100., 10.);
+        line(&mut words, &above, 72., 112., 10.);
+        // A row of dots looks like an entry of a table of contents.
+        let dots = ["It", "decided", "....", "to", "leave", "the"];
+        line(&mut words, &dots, 72., 124., 10.);
+        line(&mut words, &[next, "open", "until"], 72., 124. + gap, 10.);
+        line(&mut words, &["the", "next", "day."], 72., 136. + gap, 10.);
+        let document = document(vec![page(1, words)]);
+        assert!(document.stats.accounted());
+        let texts = document.elements.iter().map(|e| e.text.clone());
+        texts.collect::<Vec<_>>()
+    };
+    let whole = paragraphs("question", 12.);
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    assert!(whole[0].ends_with("to leave the question open until the next day."));
+    assert_eq!(paragraphs("Question", 12.).len(), 2);
+    assert_eq!(paragraphs("question", 24.).len(), 2);
+}
+
+#[test]
+fn a_change_of_weight_does_not_part_a_sentence() {
+    let blocks = |next: &str| {
+        let mut words = vec![];
+        for (at, row) in [
+            ["The", "committee", "of", "the", "county", "met"],
+            ["It", "decided", "to", "leave", "the", "whole"],
+            [next, "open", "until", "the", "next", "day."],
+        ]
+        .iter()
+        .enumerate()
+        {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        words[12..].iter_mut().for_each(|word| word.font = 1);
+        let input = page(1, words);
+        let bold = Font {
+            bold: true,
+            ..Default::default()
+        };
+        let fonts = [Font::default(), bold];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    assert_eq!(blocks("question"), 1);
+    assert_eq!(blocks("Question"), 2);
+    assert_eq!(blocks("www.county.org"), 2);
+}
+
+#[test]
+fn a_line_with_room_for_the_next_word_ends_its_paragraph() {
+    let blocks = |rows: &[&[&str]]| {
+        let mut words = vec![];
+        for (at, row) in rows.iter().enumerate() {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        let found = blocks::flow_blocks(&ctx, &ids);
+        found.iter().map(|b| b.stacked).collect::<Vec<_>>()
+    };
+    let full: &[&str] = &["The", "committee", "of", "the", "county", "met", "on"];
+    let next: &[&str] = &["Nobody", "knew", "whether", "the", "road", "was", "open"];
+    assert_eq!(
+        blocks(&[full, &["the", "third", "day."], next]),
+        [false, false]
+    );
+    assert_eq!(blocks(&[&["Third", "day"], next, full]), [false, true]);
+    // Without room, or with a small letter, the line is a wrapped one.
+    assert_eq!(blocks(&[full, next, full]), [false]);
+    assert_eq!(
+        blocks(&[full, &["the", "third", "day"], &["of", "the", "month"]]),
+        [false]
+    );
+}
+
+#[test]
+fn a_number_inside_a_sentence_opens_no_list_item() {
+    let blocks = |rows: &[&[&str]]| {
+        let mut words = vec![];
+        for (at, row) in rows.iter().enumerate() {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    let open: &[&str] = &["Nende", "isikute", "karantiin", "kehtib", "taas", "alates"];
+    let full: &[&str] = &["Nende", "isikute", "karantiin", "kehtib", "taas", "alates,"];
+    let first: &[&str] = &["1.", "isikute", "karantiin", "kehtib", "taas", "seal"];
+    let date: &[&str] = &["1.", "oktoobrist", "kuni", "aasta", "lõpuni."];
+    let second: &[&str] = &["2.", "oktoobrist", "kuni", "aasta", "lõpuni."];
+    let case: &[&str] = &["v.", "Ciantar", "ja", "teised."];
+    assert_eq!(blocks(&[open, date]), 1);
+    assert_eq!(blocks(&[open, case]), 1);
+    assert_eq!(blocks(&[full, date]), 2);
+    assert_eq!(blocks(&[first, second]), 2);
+}
+
+#[test]
 fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     let mut words = Vec::new();
     line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);
@@ -1872,4 +2028,27 @@ fn numbers_of_a_list_belong_to_the_column_of_its_text() {
         .iter()
         .position(|text| text.contains("board met") && !text.contains("twice"));
     assert!(left < right, "{text:?}");
+}
+
+#[test]
+fn an_area_code_does_not_begin_a_list_item() {
+    assert_eq!(text::list_marker("(617) 983-6800 or toll free"), None);
+    assert_eq!(text::list_marker("(11) 5555-0199"), None);
+    assert_eq!(text::list_marker("(3) 100-200 pieces"), Some(4));
+    assert_eq!(text::list_marker("(1) 2018-2019 budget"), Some(4));
+    assert_eq!(text::list_marker("(617) The Commission"), Some(6));
+    assert_eq!(text::list_marker("⎯ as a system"), Some(4));
+    for (item, marker) in [
+        ("๑๒. นางอรุณ", "๑๒. "),
+        ("（２） 特許", "（２） "),
+        ("۳۔ متاثر", "۳۔ "),
+        ("β) Το σχέδιο", "β) "),
+        ("③ 고등부", "③ "),
+    ] {
+        assert_eq!(text::list_marker(item), Some(marker.len()), "{item}");
+    }
+    for prose in ["г. Москва", "（注） 特許", "๒๕๖๔ สถาบัน", "๒.๕ เมตร"]
+    {
+        assert_eq!(text::list_marker(prose), None, "{prose}");
+    }
 }

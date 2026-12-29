@@ -29,6 +29,8 @@ pub fn faces() -> impl Iterator<Item = Font> {
 struct Reach {
     up: f32,
     down: f32,
+    /// Only the tail of a comma or of a `Q` hangs below the line.
+    tail: bool,
 }
 
 fn reach(text: &str) -> Reach {
@@ -36,6 +38,7 @@ fn reach(text: &str) -> Reach {
         return Reach {
             up: 0.86,
             down: 0.08,
+            tail: false,
         };
     }
     let any = |set: &str| text.contains(|c| set.contains(c));
@@ -49,27 +52,52 @@ fn reach(text: &str) -> Reach {
     } else {
         0.48
     };
-    let down = if any("gjpqy()[]{}|$@") {
-        0.21
+    let (down, tail) = if any("gjpqy()[]{}|$@") {
+        (0.21, false)
     } else if any(",;Q") {
-        0.12
+        (0.12, true)
     } else {
-        0.0
+        (0.0, false)
     };
-    Reach { up, down }
+    Reach { up, down, tail }
 }
 
 pub fn settle(words: &mut [Word], first: u32) {
+    // Print that is worn has lost the tails of its commas, and a rule below an amount
+    // can look like one. The size comes from the other words, and the height of the
+    // line from the tops of the digits.
     let mut lines: BTreeMap<u32, Vec<f32>> = BTreeMap::new();
+    let mut sure: Vec<(Rect, f32)> = Vec::new();
+    let mut tails: BTreeMap<u32, Vec<(Rect, f32)>> = BTreeMap::new();
     for word in words.iter().filter(|word| fresh(word, first)) {
         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
-        if letters >= 2 && !word.rotated {
-            let reach = reach(&word.text);
-            lines
-                .entry(word.line)
-                .or_default()
-                .push(word.bbox.h / (reach.up + reach.down));
+        if letters < 2 || word.rotated {
+            continue;
         }
+        let reach = reach(&word.text);
+        let size = word.bbox.h / (reach.up + reach.down);
+        if reach.tail {
+            tails.entry(word.line).or_default().push((word.bbox, size));
+        } else {
+            sure.push((word.bbox, size));
+            lines.entry(word.line).or_default().push(size);
+        }
+    }
+    for (line, held) in tails {
+        lines.entry(line).or_insert_with(|| {
+            let at = held[0].0;
+            let mut near: Vec<(f32, f32)> = sure
+                .iter()
+                .filter(|(bbox, _)| (bbox.y - at.y).abs() < 6.0 * at.h)
+                .map(|(bbox, size)| ((bbox.x - at.x).abs() + 4.0 * (bbox.y - at.y).abs(), *size))
+                .collect();
+            if near.len() < 4 {
+                return held.iter().map(|(_, size)| *size).collect();
+            }
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            near.truncate(9);
+            near.into_iter().map(|(_, size)| size).collect()
+        });
     }
     for sizes in lines.values_mut() {
         sizes.sort_by(f32::total_cmp);
@@ -79,10 +107,15 @@ pub fn settle(words: &mut [Word], first: u32) {
             continue;
         };
         let size = sizes[sizes.len() / 2];
-        let own = word.bbox.h / (reach(&word.text).up + reach(&word.text).down);
+        let reach = reach(&word.text);
+        let own = word.bbox.h / (reach.up + reach.down);
         if (0.6..=1.7).contains(&(own / size)) {
             word.size = size;
-            word.baseline = word.bbox.bottom() - reach(&word.text).down * size;
+            word.baseline = if reach.tail {
+                (word.bbox.y + reach.up * size).min(word.bbox.bottom())
+            } else {
+                word.bbox.bottom() - reach.down * size
+            };
         }
     }
 }
@@ -196,16 +229,27 @@ fn dress(page: &mut PageInput, image: &DynamicImage, first: u32, layered: bool) 
     if !layered {
         raised::mark(page, &gray, sx, sy);
     }
-    let lines = super::raster::runs(&gray, false)
-        .into_iter()
-        .filter(|run| run.h <= (gray.height() as f32 / 250.0).max(5.0))
+    let mut runs = super::raster::runs(&gray, false);
+    runs.retain(|run| run.h <= (gray.height() as f32 / 250.0).max(5.0));
+    let lines = runs
+        .iter()
         .map(|run| Rect::new(run.x / sx, run.cy() / sy, run.w / sx, 0.0))
         .collect();
     let drawn = std::mem::replace(&mut page.rules, lines);
     let struck: Vec<bool> = page.words.iter().map(|w| w.marks.strikeout).collect();
     layout::mark_words(page, &[], &[]);
     for (word, before) in page.words.iter_mut().zip(struck) {
-        word.marks.strikeout &= before || !word.text.chars().any(barred);
+        let through = |run: &&Rect| {
+            let (y, bounds) = (run.cy() / sy, &word.bbox);
+            let shared = bounds.right().min(run.right() / sx) - bounds.x.max(run.x / sx);
+            (bounds.y..bounds.bottom()).contains(&y) && 2.0 * shared > bounds.w
+        };
+        word.marks.strikeout &= before
+            || !word.text.chars().any(barred)
+                && runs
+                    .iter()
+                    .filter(through)
+                    .any(|run| crosses(&gray, run, word.size * sy));
     }
     let sampled = std::mem::replace(&mut page.rules, drawn);
     // A scan can supply the same evidence through a fresh reading or an
@@ -213,6 +257,25 @@ fn dress(page: &mut PageInput, image: &DynamicImage, first: u32, layered: bool) 
     if page.rules.is_empty() && (layered || page.words.iter().all(|w| w.origin == Origin::Ocr)) {
         page.rules = transcript_rules(&page.words, &sampled);
     }
+}
+
+/// Whether a dark run through a word is a line of its own. A line also crosses the
+/// white gaps between the letters. The strokes of heavy type that have grown together
+/// do not.
+fn crosses(gray: &GrayImage, run: &Rect, size: f32) -> bool {
+    const GAPS: f32 = 0.12;
+    let reach = ((0.25 * size) as u32).max(3);
+    let (top, end) = (run.y as u32, run.bottom() as u32);
+    let inked = |x: u32, from: u32, to: u32| {
+        let mut rows = from..to.min(gray.height());
+        rows.any(|y| gray.get_pixel(x, y)[0] < 150)
+    };
+    let columns = run.x as u32..(run.right() as u32).min(gray.width());
+    let gaps = columns.filter(|&x| {
+        let above = inked(x, top.saturating_sub(reach), top.saturating_sub(1));
+        !above && !inked(x, end + 1, end + reach)
+    });
+    gaps.count() as f32 >= GAPS * run.w
 }
 
 // Three matching horizontal rules can bound a header and its records.
@@ -399,6 +462,34 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     #[test]
+    fn amounts_with_a_worn_or_an_underlined_comma_stand_on_the_line_of_their_digits() {
+        let word = |text: &str, line, x, h| Word {
+            text: text.into(),
+            line,
+            bbox: Rect::new(x, 100.0, 20.0, h),
+            origin: Origin::Ocr,
+            confidence: 0.9,
+            ..Default::default()
+        };
+        // The digits are 7.2 high. The comma of the second amount is lost, and the
+        // box of the third takes in the rule below it.
+        let mut words = vec![
+            word("Second", 0, 10.0, 7.2),
+            word("289", 1, 100.0, 7.2),
+            word("289", 2, 130.0, 7.2),
+            word("289", 3, 160.0, 7.2),
+            word("44,649", 4, 190.0, 8.4),
+            word("42,517", 5, 220.0, 7.2),
+            word("17,281", 6, 250.0, 10.0),
+        ];
+        settle(&mut words, 0);
+        for word in &words {
+            assert!((word.baseline - 107.2).abs() < 0.01, "{}", word.text);
+            assert!((word.size - 10.0).abs() < 0.01, "{}", word.text);
+        }
+    }
+
+    #[test]
     fn scanned_rules_need_aligned_records_inside_the_frame() {
         let rules = [20., 40., 120.].map(|y| Rect::new(10., y, 200., 0.));
         let mut words = Vec::new();
@@ -455,6 +546,29 @@ mod tests {
             word.bbox.x = 62.;
         }
         assert!(transcript_rules(&words, &rules).is_empty());
+    }
+
+    #[test]
+    fn letters_that_have_grown_together_are_not_struck_out() {
+        // Five letters as frames of 16 by 20 with a bar at half height.
+        let word = |gap: u32, line: bool| {
+            let mut image = GrayImage::from_pixel(120, 40, image::Luma([255]));
+            for at in 0..5 {
+                let left = 10 + at * (16 + gap);
+                for (x, y) in (0..16).flat_map(|x| (0..20).map(move |y| (x, y))) {
+                    if !(3..=12).contains(&x) || !(3..=16).contains(&y) || (9..11).contains(&y) {
+                        image.put_pixel(left + x, 10 + y, image::Luma([0]));
+                    }
+                }
+            }
+            let width = 5 * 16 + 4 * gap;
+            for x in 0..width * u32::from(line) {
+                image.put_pixel(10 + x, 19, image::Luma([0]));
+                image.put_pixel(10 + x, 20, image::Luma([0]));
+            }
+            crosses(&image, &Rect::new(10.0, 19.0, width as f32, 2.0), 28.0)
+        };
+        assert!(word(4, true) && !word(0, false));
     }
 
     #[test]

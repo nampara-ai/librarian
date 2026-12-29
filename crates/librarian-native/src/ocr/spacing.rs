@@ -1,8 +1,18 @@
-use super::paddle::{Reading, Run};
+use super::{
+    paddle::{Reading, Run},
+    spelling::HABITS,
+    strip::HEIGHT,
+};
 
 const LEAST_GAP: f32 = 6.0;
 const USUAL_GAP: f32 = 11.0;
 const WIDE_SET: f32 = 5.5;
+/// A blank of which the recognizer saw less than this is only a wide letter gap.
+const TRACE: f32 = 1e-3;
+/// A blank that costs so many bits more than none stands inside a word.
+const UNUSUAL: f32 = 10.0;
+/// How many letters around a gap are weighed.
+const AROUND: usize = 6;
 
 /// Recognize a single, already contiguous money token, including a decimal
 /// comma. A narrow digit next to a comma can leave a word-sized strip of
@@ -77,18 +87,14 @@ pub fn restore(reading: &mut Reading, blanks: &[(u32, u32)], letters: &[String])
         }
     }
     let inner = rank(&mut tight, 0.75).unwrap_or(0.0);
-    let money = spaced.is_empty()
-        && tight
+    let money = spaced.is_empty() && tight.iter().all(|gap| *gap < 0.45 * HEIGHT as f32) && {
+        let text: String = reading
+            .runs
             .iter()
-            .all(|gap| *gap < 0.45 * super::strip::HEIGHT as f32)
-        && {
-            let text: String = reading
-                .runs
-                .iter()
-                .map(|r| letters[r.letter].as_str())
-                .collect();
-            printed_amount(&text)
-        };
+            .map(|r| letters[r.letter].as_str())
+            .collect();
+        printed_amount(&text)
+    };
     let outer = if spaced.len() >= 2 {
         rank(&mut spaced, 0.5).unwrap_or(USUAL_GAP)
     } else {
@@ -116,6 +122,23 @@ pub fn restore(reading: &mut Reading, blanks: &[(u32, u32)], letters: &[String])
                 least + 2.0
             };
             *gap >= least && !joined(left) && !joined(right)
+        })
+        .filter(|(at, gap, left, right)| {
+            let (before, after) = (reading.runs[at - 1], reading.runs[*at]);
+            let seen = || reading.share(space, before.end - 1..after.start + 1) >= TRACE;
+            let text = |from: usize, to: usize| {
+                let runs = reading.runs[from..to.min(reading.runs.len())].iter();
+                runs.map(|run| letters[run.letter].as_str())
+                    .collect::<String>()
+            };
+            let inside = || {
+                let (from, to) = (at.saturating_sub(AROUND), at + AROUND);
+                word(left)
+                    && word(right)
+                    && *gap < 1.5 * outer.max(USUAL_GAP)
+                    && HABITS.parted(&text(from, *at), &text(*at, to)) > UNUSUAL
+            };
+            *gap >= HEIGHT as f32 || seen() && !inside()
         })
         .map(|(at, ..)| at)
         .collect();
@@ -154,6 +177,7 @@ mod tests {
                         reread: false,
                     })
                     .collect(),
+                steps: vec![vec![(0, 0.9), (letters.len(), 0.1)]; letters.len() * 32],
                 ..Reading::default()
             };
             restore(&mut reading, &[(34, 34 + gap)], &letters);

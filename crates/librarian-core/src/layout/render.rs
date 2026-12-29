@@ -203,27 +203,69 @@ fn marked(span: &Span, mut piece: String, setting: Setting, html: bool, script: 
     piece
 }
 
-/// How many spans are one marked phrase with raised or lowered parts inside.
-fn same_marks(text: &str, spans: &[Span]) -> usize {
-    let script = |span: &Span| span.superscript || span.subscript;
-    let marks = |span: &Span| {
-        let plain = span.link.is_none() && span.change.is_none() && !span.code;
-        let line = (span.underline, span.strikeout, span.highlight);
-        plain.then_some((span.bold, span.italic, line))
-    };
-    let whole = marks(&spans[0]).filter(|marks| *marks != Default::default());
-    if whole.is_none() || script(&spans[0]) {
-        return 1;
+type Marks = [bool; 5];
+
+fn marks(span: &Span) -> Marks {
+    let line = (span.underline, span.strikeout, span.highlight);
+    [span.bold, span.italic, line.0, line.1, line.2]
+}
+
+/// Whether Markdown takes the signs around a piece for marks. It wants a blank or
+/// a sign outside of marks that touch a sign, and a printed asterisk or tilde
+/// inside them can be taken for the end.
+fn recognized_marks(piece: &str, core: &str, before: Option<char>, after: Option<char>) -> bool {
+    let signs = ['*', '~'];
+    let (opens, closes) = (piece.starts_with(signs), piece.ends_with(signs));
+    let letter = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace() && !sign(c));
+    let inner = piece.trim_matches(signs);
+    let outside = |edge: Option<char>, next: Option<char>| !edge.is_some_and(sign) || !letter(next);
+    !(opens || closes)
+        || !core.contains(signs)
+            && (!opens || outside(inner.chars().next(), before))
+            && (!closes || outside(inner.chars().next_back(), after))
+}
+
+fn sign(c: char) -> bool {
+    !c.is_alphanumeric() && !c.is_whitespace()
+}
+
+/// The span with those of its marks that are chosen.
+fn with_marks(span: &Span, chosen: impl Fn(usize) -> bool) -> Span {
+    let own = marks(span);
+    let on = |mark: usize| own[mark] && chosen(mark);
+    Span {
+        bold: on(0),
+        italic: on(1),
+        underline: on(2),
+        strikeout: on(3),
+        highlight: on(4),
+        ..span.clone()
     }
-    let run = spans.windows(2).take_while(|pair| {
-        let gap = text.get(pair[0].end as usize..pair[1].start as usize);
-        marks(&pair[1]) == whole && gap.is_some_and(|gap| gap.trim().is_empty())
-    });
-    let run = 1 + run.count();
-    1 + spans[..run]
-        .iter()
-        .rposition(|span| !script(span))
-        .unwrap_or(0)
+}
+
+/// How many spans are one phrase, and the marks that all of them have. Parts with
+/// further marks and raised or lowered parts stand inside. A phrase ends with its line
+/// where the line break is kept.
+fn same_marks(text: &str, spans: &[Span]) -> (usize, Marks) {
+    let script = |span: &Span| span.superscript || span.subscript;
+    let plain = |span: &Span| span.link.is_none() && span.change.is_none() && !span.code;
+    let own = marks(&spans[0]);
+    if !plain(&spans[0]) || script(&spans[0]) {
+        return (1, own);
+    }
+    let run = |mark: usize| {
+        let run = spans.windows(2).take_while(|pair| {
+            let gap = text.get(pair[0].end as usize..pair[1].start as usize);
+            let blank = gap.is_some_and(|gap| gap.trim().is_empty() && !gap.contains('\n'));
+            blank && plain(&pair[1]) && marks(&pair[1])[mark]
+        });
+        1 + run.count()
+    };
+    let longest = (0..own.len()).filter(|mark| own[*mark]).map(run).max();
+    let phrase = &spans[..longest.unwrap_or(1)];
+    let end = phrase.iter().rposition(|span| !script(span)).unwrap_or(0);
+    let shared = |mark: usize| phrase[..=end].iter().all(|span| marks(span)[mark]);
+    (end + 1, std::array::from_fn(shared))
 }
 
 fn same_link(text: &str, spans: &[Span]) -> usize {
@@ -313,7 +355,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
             }
             continue;
         }
-        let marks = same_marks(text, &spans[at..]);
+        let (marks, shared) = same_marks(text, &spans[at..]);
         let joined = same_link(text, &spans[at..]).max(marks);
         let last = &spans[at + joined - 1];
         at += joined;
@@ -357,22 +399,23 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         }
                         let inner: Vec<Span> = spans[at - marks..at]
                             .iter()
-                            .map(|span| Span {
-                                start: span.start,
-                                end: span.end,
-                                superscript: span.superscript,
-                                subscript: span.subscript,
-                                ..Span::default()
-                            })
+                            .map(|span| with_marks(span, |mark| !shared[mark]))
                             .collect();
                         let from = start + lead;
                         let inner = dressed(&text[..from + core.len()], &inner, from, setting);
-                        marked(span, inner, setting, html, false)
+                        let outer = with_marks(span, |mark| shared[mark]);
+                        marked(&outer, inner, setting, setting.html() || html, false)
                     };
                     let piece = whole(false);
-                    let clash = piece.starts_with(['*', '~', '`'])
-                        && piece.chars().next() == out.chars().last();
-                    if clash { whole(true) } else { piece }
+                    let before = out.chars().last();
+                    let after = text[start + lead + core.len()..].chars().next();
+                    let clash =
+                        piece.starts_with(['*', '~', '`']) && piece.chars().next() == before;
+                    if clash || !recognized_marks(&piece, core, before, after) {
+                        whole(true)
+                    } else {
+                        piece
+                    }
                 }
             };
             out.push_str(&piece);
@@ -942,7 +985,8 @@ pub fn markdown_with_locations(
             Role::ListItem => {
                 // Keep labels and checkboxes in the styled run. A
                 // replacement Markdown bullet consumes only a printed bullet.
-                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
+                let from = if text
+                    .starts_with(|c: char| c.is_alphanumeric() || "(（☐☑☒".contains(c))
                 {
                     0
                 } else {
@@ -961,6 +1005,10 @@ pub fn markdown_with_locations(
                 }
             }
             Role::Code => format!("```\n{text}\n```"),
+            Role::Formula => match &element.formula {
+                Some(formula) => super::math::format_markdown(formula, !options.styles),
+                None => body(0),
+            },
             Role::Table => table(element, options, |row, column, cell_index| {
                 if tables.is_some() {
                     let first = sequence[index];
@@ -1271,6 +1319,39 @@ mod tests {
             ),
             "*word*<sup>1</sup> plain"
         );
+        let lines = dressed(
+            "one\ntwo",
+            &[span(0, 3, false), span(4, 7, false)],
+            0,
+            Setting::Prose,
+        );
+        assert!(lines.starts_with("*one*") && lines.ends_with("*two*"));
+        let mut parts = [span(0, 3, false), span(4, 7, false), span(8, 13, false)];
+        parts[1].bold = true;
+        assert_eq!(
+            dressed("one two three", &parts, 0, Setting::Prose),
+            "*one **two** three*"
+        );
+        assert_eq!(
+            dressed("one two three", &parts, 0, Setting::Html),
+            "<i>one <b>two</b> three</i>"
+        );
+    }
+
+    #[test]
+    fn marks_that_markdown_would_not_recognize_become_tags() {
+        let bold = |text: &str, end: u32| {
+            let span = Span {
+                end,
+                bold: true,
+                ..Span::default()
+            };
+            dressed(text, &[span], 0, Setting::Prose)
+        };
+        assert_eq!(bold("費用：每位", 9), "<b>費用：</b>每位");
+        assert_eq!(bold("Fee: 5 EUR", 4), "**Fee:** 5 EUR");
+        assert_eq!(bold("Fees 5 EUR", 3), "**Fee**s 5 EUR");
+        assert_eq!(bold("* A note", 8), "<b>* A note</b>");
     }
 
     #[test]

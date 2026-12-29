@@ -279,7 +279,7 @@ impl Program {
         let mut glyphs = Vec::new();
         for place in 0..font.len().min(MOST_GLYPHS) {
             let mut extent = Extent::new();
-            let whole = font.draw(place, &mut extent);
+            let whole = font.draw(place, &mut extent).is_some();
             if let Some(cage) = extent.cage(em) {
                 let own = font.name(place).and_then(|name| signs::read(name, title));
                 let number = known.then(|| cambria::read(place)).flatten();
@@ -341,7 +341,8 @@ pub fn sketches(data: &[u8], places: &[u16]) -> Vec<Option<Sketch>> {
     };
     let draw = |place: &u16| {
         let mut sketch = Sketch::new(font.em());
-        font.draw(*place, &mut sketch).then_some(sketch)
+        sketch.advance = font.draw(*place, &mut sketch)? / font.em();
+        Some(sketch)
     };
     places.iter().map(draw).collect()
 }
@@ -385,7 +386,7 @@ const ALIKE: [&str; 15] = [
 const FOREIGN: &str = "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧοναρυхАВЕКМНОРСТХаеорсухЅѕІіЈј";
 const NATIVE: &str = "ABEZHIKMNOPTYXovapuxABEKMHOPCTXaeopcyxSsIiJj";
 
-fn plain(c: char) -> char {
+pub fn plain(c: char) -> char {
     let at = FOREIGN.chars().position(|foreign| foreign == c);
     at.and_then(|at| NATIVE.chars().nth(at)).unwrap_or(c)
 }

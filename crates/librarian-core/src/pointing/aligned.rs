@@ -325,6 +325,7 @@ pub fn tables(sheet: &Sheet, origin: Origin) -> Vec<Element> {
             .fold(upper, f32::max);
         let (x, end) = (columns[0].0, columns[columns.len() - 1].1);
         out.push(Element {
+            formula: None,
             chart: None,
             image_asset: None,
             id: format!("p{}-aligned{}", sheet.number, out.len() + 1),

@@ -198,6 +198,8 @@ pub fn mark(page: &mut PageInput, gray: &GrayImage, sx: f32, sy: f32) {
             start: start as u32,
             end: end as u32,
             lowered: false,
+            inner: None,
+            behind: false,
         };
         let place = area(word, gray, sx, sy);
         if place[0] >= place[2] || place[1] >= place[3] {

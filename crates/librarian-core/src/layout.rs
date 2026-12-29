@@ -24,6 +24,7 @@ mod labels;
 mod lattice;
 mod margin;
 mod marks;
+pub mod math;
 mod numbering;
 mod outline;
 mod panes;
@@ -31,6 +32,7 @@ mod reconstruct;
 pub mod references;
 mod regions;
 pub(crate) mod render;
+mod resumed;
 pub mod sums;
 pub mod tables;
 pub mod tags;
@@ -48,6 +50,7 @@ pub use guide::table_extent;
 pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative};
 pub use judge::{FACE, bold, italic};
 pub use marks::mark_words;
+pub use math::{EquationLabel, Expr, Formula};
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, guarded, observe, plans, reconstruct, survey};
 pub use references::{CrossReference, ReferenceKind, ReferenceStatus, ReferenceTarget};
@@ -78,6 +81,10 @@ pub struct Font {
 pub enum Restoration {
     /// The glyph names and the character table inside the font.
     Names,
+    /// The shapes of the letters, the letter pairs of the language and the order of the glyphs.
+    Shapes,
+    /// Another code page, under which the words fit a language.
+    CodePage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -114,9 +121,14 @@ pub enum Exclusion {
     UnanchoredOcr,
     /// Visible pixels do not support the underlying text in a filled box.
     Covered,
+    /// The lower one of two copies of a word in one place.
     Repeated,
     Undecodable,
     Filled,
+    /// A single character of East Asia on a page in an alphabet, read without certainty.
+    Doubtful,
+    /// A sign of musical notation.
+    Notation,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -191,6 +203,14 @@ pub struct ScriptRun {
     pub end: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lowered: bool,
+    /// Set where the run belongs to the one before it, and whether it is raised against
+    /// that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<bool>,
+    /// Whether the run stands behind the one before it, which points the other way, and
+    /// not over or under it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub behind: bool,
 }
 
 #[derive(
@@ -533,6 +553,12 @@ pub struct PageInput {
     /// Hidden words whose letters are drawn once more as shapes.
     #[serde(skip)]
     pub overdrawn: u32,
+    /// How many words stand in a font that spells no language.
+    #[serde(skip)]
+    pub doubtful: u32,
+    /// How many lines in images local OCR could not read.
+    #[serde(skip)]
+    pub missed: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
@@ -739,6 +765,7 @@ pub enum Role {
     Paragraph,
     ListItem,
     Table,
+    Formula,
     Code,
     Caption,
     Footnote,
@@ -766,6 +793,7 @@ impl Role {
             Role::Paragraph => "paragraph",
             Role::ListItem => "list_item",
             Role::Table => "table",
+            Role::Formula => "formula",
             Role::Code => "code",
             Role::Caption => "caption",
             Role::Footnote => "footnote",
@@ -890,6 +918,8 @@ pub struct Element {
     pub spans: Vec<Span>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Formula>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rows: u32,
     #[serde(default, skip_serializing_if = "is_zero")]

@@ -262,7 +262,7 @@ async fn process(
     };
     let layout_profile = |reader: &str| {
         format!(
-            "layout-v14/{}/{}/{}",
+            "layout-v15/{}/{}/{}",
             config.processing.ocr, config.processing.ocr_language, reader
         )
     };
