@@ -4,6 +4,7 @@
 use super::super::Rect;
 use super::super::geom::union_all;
 use super::super::text::{Ctx, lines_from};
+use super::refine::lettered;
 use super::{TableCell, TableNode, open};
 use std::collections::HashMap;
 
@@ -54,7 +55,7 @@ fn records(ctx: &Ctx, table: &TableNode, start: u32, end: u32) -> Option<(u32, V
             .filter(|c| c.row <= row && c.row + c.rowspan > row && !c.words.is_empty());
         filled.clone().count() >= 3 && filled.all(tall)
     };
-    if !(start..end).any(packed) {
+    if !(start..end).any(packed) || !listed(ctx, table, &drawn, start, end) {
         return None;
     }
     let mut held = table.clone();
@@ -67,7 +68,7 @@ fn records(ctx: &Ctx, table: &TableNode, start: u32, end: u32) -> Option<(u32, V
         .iter()
         .flat_map(|c| c.words.iter().map(|id| (*id, c.row)))
         .collect();
-    if !held.words().all(|id| line_of.contains_key(&id)) {
+    if !held.words().all(|id| line_of.contains_key(&id)) || wrapped(ctx, &drawn, &line_of) {
         return None;
     }
     // Drawn cells that each line of the text fills, and the drawn row it is in.
@@ -151,6 +152,53 @@ fn records(ctx: &Ctx, table: &TableNode, start: u32, end: u32) -> Option<(u32, V
         }
     }
     Some((count as u32, cells))
+}
+
+/// Whether a column of the drawn rows lists numbers, or they hold most of the
+/// lines of the table. A heading does so only when it is the whole table.
+fn listed(ctx: &Ctx, table: &TableNode, drawn: &[TableCell], start: u32, end: u32) -> bool {
+    let counted = drawn.iter().any(|cell| {
+        let lines = lines_from(ctx, &cell.words);
+        let numbers = lines.iter().filter(|line| !lettered(ctx, &line.words));
+        let numbers = numbers.count();
+        numbers >= RECORDS && numbers * 2 > lines.len()
+    });
+    let heading = end < table.rows && drawn.iter().all(|c| c.header || c.words.is_empty());
+    let height = |rows: std::ops::Range<u32>| -> usize {
+        rows.map(|row| {
+            let own = table.cells.iter().filter(|c| c.row == row);
+            let lines = own.map(|c| lines_from(ctx, &c.words).len() / c.rowspan.max(1) as usize);
+            lines.max().unwrap_or(0)
+        })
+        .sum()
+    };
+    counted || !heading && height(start..end) * 2 > height(0..table.rows)
+}
+
+/// Whether text runs on from row to row: the first word of the next line had no
+/// room behind the line above it. Lines of numbers tell nothing.
+fn wrapped(ctx: &Ctx, drawn: &[TableCell], line_of: &HashMap<u32, u32>) -> bool {
+    let (mut breaks, mut forced) = (0, 0);
+    for cell in drawn {
+        let lines = lines_from(ctx, &cell.words);
+        let margins = lines.iter().map(|line| {
+            let left = line.bbox.x - cell.rect.x;
+            left.min(cell.rect.right() - line.bbox.right())
+        });
+        let room = cell.rect.w - 2.0 * margins.fold(f32::MAX, f32::min).max(0.0);
+        for pair in lines.windows(2) {
+            let (line, next) = (&pair[0], &pair[1]);
+            if line_of[&line.words[0]] == line_of[&next.words[0]]
+                || !lettered(ctx, &line.words) && !lettered(ctx, &next.words)
+            {
+                continue;
+            }
+            let word = ctx.word(next.words[0]).bbox.w;
+            breaks += 1;
+            forced += usize::from(line.bbox.w + 0.25 * line.size + word > room);
+        }
+    }
+    forced * 3 > breaks
 }
 
 /// A cell under every column, cut at the borders of the cells above or below.

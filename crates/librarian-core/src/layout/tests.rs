@@ -2086,6 +2086,54 @@ fn records_in_one_drawn_row_come_apart() {
     assert_eq!(cells.iter().filter(|c| c.header).count(), 3);
 }
 
+/// Paragraphs side by side share their baselines, but their lines are full.
+#[test]
+fn paragraphs_in_one_drawn_row_stay_together() {
+    let rows = [
+        ["Need", "Rule", "Action"],
+        [
+            "The practice will",
+            "Dentists have to",
+            "A copy of the text",
+        ],
+        [
+            "bring its website",
+            "speak clearly with",
+            "went to the office",
+        ],
+        [
+            "up to date before",
+            "patients and staff",
+            "and was approved by",
+        ],
+        [
+            "the next meeting",
+            "in every surgery",
+            "all of the partners",
+        ],
+    ];
+    let columns = [72.0, 152.0, 232.0, 320.0];
+    let mut words = Vec::new();
+    for (index, texts) in rows.iter().enumerate() {
+        let y = 112.0 + 10.0 * index as f32 + if index > 0 { 8.0 } else { 0.0 };
+        for (x, text) in columns.iter().zip(texts) {
+            let parts: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &parts, x + 2.0, y, 8.0);
+        }
+    }
+    let mut page = page(1, words);
+    for y in [100.0, 118.0, 164.0] {
+        page.rules.push(Rect::new(72.0, y, 248.0, 0.5));
+    }
+    for x in columns {
+        page.rules.push(Rect::new(x, 100.0, 0.5, 64.0));
+    }
+    let document = document(vec![page]);
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    assert_eq!(cells.iter().map(|c| c.row).max(), Some(1));
+}
+
 /// Three cells in every row, but the borders below the headings are elsewhere.
 #[test]
 fn borders_that_do_not_meet_add_no_column() {
