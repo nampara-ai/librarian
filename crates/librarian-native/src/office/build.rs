@@ -639,6 +639,7 @@ impl Builder {
             hierarchy: None,
             references: Vec::new(),
             sums: Vec::new(),
+            invoice: None,
             routing,
         };
         librarian_core::layout::sums::prove(&mut document);

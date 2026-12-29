@@ -435,6 +435,17 @@ A printed list of contents was read as a table on 16 of 35 pages, as paragraphs 
 * Hypothesis: the list can stand in for bookmarks that a file lacks. Tested on 12 files that have both, with the bookmarks hidden. The headings found rise from 0.697 to 0.704 of the bookmarks. If the level is taken from the list too, the order of levels agrees with the bookmarks in 0.808 of the pairs instead of 0.914. So the list names headings, and their type gives the level.
 * The larger gain is on the pages themselves: headings broken over two lines are joined, and lines of the list are no longer headings.
 
+## Electronic invoices, 2026-12-29
+
+Factur-X and ZUGFeRD files hold the same invoice twice: as a page for people and as XML for programs. Nothing forces the two to agree, and a reader of one does not see the other. The parser now reads the XML, finds each value on the page and reports differences. It also reads the pure XML invoices (XRechnung, Peppol), which nobody can read without a viewer. Section 3.6 of `docs/PARSING_FOUNDATION.md` has the rules.
+
+* **The reader, against an outside set.** The crate `factur-x` 0.3.1 has 250 invoices, each in both forms of the standard. Read from the two forms, 10,333 of 10,376 values are the same. The other 43 are due dates that the UBL credit notes do not state.
+* **First version of the comparison.** It asked whether each value of the data is on a page. No false finding on 250 made pages, but it missed 165 of 250 changed values: a total is usually printed twice, and the right one hid the wrong one.
+* **The other direction** closes the gap: an amount printed in the column of the amounts that the data do not have. With it 233 of 250 were found, and 249 after amounts in the row of a line were included.
+* **Fresh check.** `tools/bench/invoices.py`, written afterwards, with its own reader, other formats and other changes: 250 of 250 changed values reported, no finding on 500 right pages. Half of these also print amounts with tax, a rebate, a telephone number and a reference.
+* **Limits.** The pages are made ones, with five national notations and three layouts, and none has a bank account. The one real sample at hand, of the French forum FNFE-MPE, is reported as in agreement. Discounts printed in the column of the amounts and absent from the data would be reported.
+* In the XML files the letter count found one fault of the reader, a name of a tax scheme that was read and not written. It is repaired; all 500 files are accounted for.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
@@ -447,7 +458,6 @@ A printed list of contents was read as a table on 16 of 35 pages, as paragraphs 
 
 ## Ideas not started
 
-* **Embedded invoices.** Factur-X and ZUGFeRD invoices carry their data as XML inside the PDF. Read it, and compare it with the page.
 * **Descriptions of figures** from the tags of tagged PDFs.
 * **Text objects as evidence.** Words drawn by one text command usually share a cell. A feature for the table network.
 * **Heading levels** from the whole document at once, instead of page by page.

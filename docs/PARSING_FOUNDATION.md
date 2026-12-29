@@ -205,6 +205,7 @@ The parser accepts files with these extensions, in any letter case.
 | Web and books | `html` `htm` `xhtml` `epub` |
 | Mail | `eml` `msg` |
 | Data and text | `csv` `tsv` `txt` |
+| Electronic invoices | `xml`, if it is an invoice of the kind described in section 3.6 |
 | Images | `png` `jpg` `jpeg` `tif` `tiff` `bmp` `webp` `gif` |
 | Collections | `zip` `mbox`, with the attachments option of section 3.1 |
 
@@ -329,7 +330,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 
 | Member | Meaning |
 | --- | --- |
-| `schema`, `format` | `librarian-layout-v2`, and the kind of file read: `pdf`, `docx`, `doc`, `rtf`, `pptx`, `ppt`, `xlsx`, `xlsb`, `xls`, `odt`, `ods`, `odp`, `odg`, `html`, `epub`, `eml`, `msg`, `csv`, `tsv`, `txt` or the extension of an image |
+| `schema`, `format` | `librarian-layout-v2`, and the kind of file read: `pdf`, `docx`, `doc`, `rtf`, `pptx`, `ppt`, `xlsx`, `xlsb`, `xls`, `odt`, `ods`, `odp`, `odg`, `html`, `epub`, `eml`, `msg`, `csv`, `tsv`, `txt`, `xml` or the extension of an image |
 | `pages` | For each page: `number`, `width`, `height`, `words`, `tier` |
 | `elements` | The elements, in reading order |
 | `routing` | For each page: `page`, `tier`, `reasons`, and `regions` where the tier applies to part of the page |
@@ -337,6 +338,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 | `hierarchy` | Optional whole-document heading tree (`title_order` and `nodes`). Each node records `order`, `element_id`, `page`, `title`, uncapped `depth`, `parent_order`, `parent_id`, `ancestor_orders`, `parent_distance_pages`, governed passage span (`start_order`, `end_order`, `start_page`, `end_page`), primary `source`, `confidence`, `reason`, and, when close parents compete, `uncertain` and `alternatives`. Omitted when empty |
 | `references` | Optional cross-references resolved against `hierarchy` and printed folios. Each entry records `source_order`, `source_id`, `source_page`, `governing_order`, byte `span`, `mention`, `kind`, `status` (`resolved`, `ambiguous` or `missing`) and `targets`. Omitted when empty |
 | `sums` | For each table with six or more amounts: `table`, the `id` of the element, `amounts`, their count, `proved`, the row and column of each amount that a sum proves, and `broken`, the sums that do not come out. Each of these has `total`, `terms` (`cell`, and `less` for an amount that is taken away), `off`, the printed total less the sum of its terms, and, if there is only one, `likely`, the `cell` and the `value` that would put it right. See section 6.1. Omitted when empty |
+| `invoice` | The data of an electronic invoice. See section 3.6. Omitted when the file has none |
 
 Each element:
 
@@ -498,6 +500,37 @@ Each entry of `fields` has these members. A member without a value is left out.
 A checkbox counts as an answer when a mark is printed or read in it. A pair of printed answers without a mark gives none. An empty list is `null` where the schema allows it.
 
 A layout of a file without positions, such as a Word document or a workbook, is read through its elements, which are set out in lines and columns for this purpose. A PDF layout must have been written with `parse --words`.
+
+### 3.6 Electronic invoices
+
+An electronic invoice states its values as XML. The parser reads the two forms of the European standard EN 16931: CII, which Factur-X, ZUGFeRD and a part of the XRechnung files use, and UBL invoices and credit notes, which Peppol and the other XRechnung files use. ZUGFeRD 1.0 is read as well.
+
+**In a PDF file.** Factur-X and ZUGFeRD files carry the XML as an embedded file. Its values go to the member `invoice` of the JSON. The Markdown is that of the pages and does not change. Each value is looked for on the pages, and `page` and `bbox` say where it stands. The route of the first page is at least `review` in three cases, and `differences` states each finding:
+
+1. **A value of the data is on no page.** This is checked for the number of the invoice, the amounts of the lines, the total without tax, the tax, the total, the amount to pay and the bank accounts. Amounts are compared in every notation of thousands and decimals, without their sign. A party or a date that is on no page is not reported.
+2. **A page shows an amount that the data do not have.** This is checked for amounts with two decimals that end at the same place as two or more amounts of the data, above or below them. Sums of the first lines and amounts of the data with tax added are known.
+3. **The sums of the data do not come out.** The lines must give their sum, the sum less allowances plus charges the total without tax, this and the tax the total, and the total less the prepaid amount the amount to pay.
+
+Where the pages have no text to compare, only the third is checked. The comparison finds differences of value. It does not say which side is right.
+
+Measured on 2026-12-29 with `tools/bench/invoices.py`: 250 invoices were printed in the notations of five countries, once right, once right with further amounts, and once with one value changed. All 250 changes were reported, and none of the 500 right pages had a finding. The pages are made ones. Of real invoices with embedded data only the sample of the French e-invoicing forum was at hand; its data and its page agree, and the parser reports no difference.
+
+**As an XML file.** A file with the extension `xml` is read if it is such an invoice. Other XML files are not. The Markdown has the parties, the lines, the taxes, the totals and the accounts as tables and lists with English names. Each remaining value follows under "Other values" with the names of its elements, so that no value of the file is left out. Files packed into the invoice are treated like other embedded files.
+
+`invoice`:
+
+| Member | Meaning |
+| --- | --- |
+| `file`, `syntax`, `profile` | The name of the XML file, `cii` or `ubl`, and the identifier of the rules it follows |
+| `kind`, `number`, `issued`, `due`, `currency` | The code of the kind, for example 380 for an invoice and 381 for a credit note, and the values of the head. Dates have the form `2026-01-31` |
+| `seller`, `buyer` | `name`, `vat`, `address` and `country` |
+| `accounts` | The bank accounts to pay to |
+| `lines` | For each line `number`, `name`, `quantity`, `unit`, `price`, `tax_rate` and `amount`. `uncounted` is true for a heading or a remark among the lines |
+| `taxes` | For each rate `category`, `rate`, `basis` and `amount` |
+| `totals` | `lines`, `allowances`, `charges`, `net`, `tax`, `gross`, `prepaid`, `rounding` and `payable` |
+| `differences` | The findings named above |
+
+A value that is looked for on the pages is an object with `value`, as the data write it, and, where it was found, `page` and `bbox`. The others are text. Members without a value are omitted.
 
 ## 4. Method
 
@@ -837,7 +870,9 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `review` | Words lie under a box that is painted over them | "N word(s) lie under a box painted over them and were left out of the text; the file still contains them" |
 | `review` | A hidden text is drawn once more as shapes, and no word was read there | "N hidden word(s) are drawn once more as shapes and were left in the text; compare them with the page" |
 | `review` | Letters or digits are printed on different ones, and no box hides the first text | "N letter(s) are printed on other letters; a word or number there may be a mixture of two" |
-| `review` | The PDF holds embedded or attached files that were not saved. The first page carries the reason | "the file holds N other file(s), which are not read" |
+| `review` | The PDF holds embedded or attached files that were not saved. Electronic invoice data, which are read, do not count. The first page carries the reason | "the file holds N other file(s), which are not read" |
+| `review` | The pages and the invoice data of the file differ (section 3.6). The first page carries the reason | "the pages do not agree with the invoice data in FILE: ..." |
+| `review` | The sums in an XML invoice do not come out (section 3.6) | "the sums of the invoice do not come out in FILE: ..." |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
 | `review` | The program failed while it laid out the page (section 6) | "the layout program failed on this page; it was laid out from its words alone" |
 | `review` | A word was lost or doubled in the first layout of the page (section 6) | "the word accounting failed with the lines and shading of this page; it was laid out from its words alone" |

@@ -13,6 +13,7 @@ mod escher;
 mod flat;
 mod format;
 mod html;
+mod invoice;
 mod mail;
 mod markup;
 mod math;
@@ -33,6 +34,7 @@ mod xlsx;
 
 use crate::parse::Attach;
 use anyhow::{Result, bail};
+pub use build::letters;
 use compound::Compound;
 use librarian_core::layout::Document;
 use package::Package;
@@ -90,6 +92,7 @@ pub fn parse(path: &Path, attach: Option<Attach<'_>>, marked: bool) -> Result<Do
         "csv" => delimited::read(&std::fs::read(path)?, b',', "csv"),
         "tsv" => delimited::read(&std::fs::read(path)?, b'\t', "tsv"),
         "txt" => Ok(delimited::text(&std::fs::read(path)?)),
+        "xml" => invoice::read(path, attach),
         "doc" | "xls" | "xlt" | "ppt" if html::is(&head) => web(path),
         _ => bail!("it is damaged or not a document of the kind its name says"),
     }

@@ -760,6 +760,7 @@ fn list_labels_keep_their_printed_styles() {
         hierarchy: None,
         references: vec![],
         sums: vec![],
+        invoice: None,
         routing: vec![],
         stats: Stats::default(),
     };
@@ -1190,6 +1191,7 @@ mod tests {
                 hierarchy: None,
                 references: Vec::new(),
                 sums: Vec::new(),
+                invoice: None,
             };
             markdown(&document, RenderOptions::default())
         };

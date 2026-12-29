@@ -342,8 +342,8 @@ enum Command {
     },
     /// Parse a document, or a folder of documents, locally into typed layout
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
-    /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
-    /// is sent to a provider.
+    /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files, and
+    /// electronic invoices in XML. Nothing is sent to a provider.
     ///
     /// A file is degraded when text in it was not read: the reader was stopped
     /// with OCR, models or saved pictures and the file was read without them,
