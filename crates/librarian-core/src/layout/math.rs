@@ -3214,9 +3214,10 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
                         bbox: Rect::default(),
                     },
                 );
-                // A mark of a mark is smaller than a mark of the letter.
+                // A mark of a mark is smaller than a mark of the letter: TeX sets it at 5
+                // points beside 9, the editors of Word set the first mark at 7 beside 12.
                 let level = if raised { -0.38 } else { 0.18 };
-                let nested = (taken && !tall_prev && cur.size < 0.6 * prev.size)
+                let nested = (taken && !tall_prev && cur.size < 0.57 * prev.size)
                     .then_some(cur.baseline < prev.baseline + level * prev.size);
                 prev.expr = join_script(prev_expr, script_expr, raised, nested);
                 prev.bbox = new_bbox;
