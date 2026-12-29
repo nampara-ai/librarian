@@ -317,6 +317,9 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         return from_row_bands(ctx, grid, &inside);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
+    if let Some(records) = painted_rows::dated(ctx, &table) {
+        return Some(records);
+    }
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
@@ -356,6 +359,9 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
         return series::read(ctx, grid, &bands);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
+    if let Some(records) = painted_rows::dated(ctx, &table) {
+        return Some(records);
+    }
     if let Some(grouped) = siblings::read(ctx, grid, &table) {
         return Some(grouped);
     }

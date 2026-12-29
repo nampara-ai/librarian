@@ -85,10 +85,114 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize]) -> bool 
     populated * 2 >= body.len() / cols && supported
 }
 
+// A date can sit across several measures, with the year and day over
+// different columns. Recover the span from the original closed header
+// before any text or numeric splitter has assigned individual words.
+fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<()> {
+    let (titles, labels) = head.split_at(head.len().checked_sub(cols)?);
+    if labels
+        .iter()
+        .enumerate()
+        .any(|(i, c)| c.row != 1 || c.rowspan != 1 || c.colspan != 1 || c.col as usize != i)
+    {
+        return None;
+    }
+    if titles.iter().any(|c| c.row != 0 || c.rowspan != 1)
+        || titles.iter().map(|c| c.colspan as usize).sum::<usize>() != cols
+    {
+        return None;
+    }
+    let mut groups = titles.iter().filter(|c| c.colspan > 1);
+    let first = groups.next()?;
+    if first.col == 0 || first.col + first.colspan >= cols as u32 {
+        return None;
+    }
+    let mut years = std::collections::HashSet::new();
+    let mut next = first.col;
+    let mut pattern = None;
+    for c in std::iter::once(first).chain(groups) {
+        if c.col != next || c.colspan != first.colspan {
+            return None;
+        }
+        let mut dates = c
+            .words
+            .iter()
+            .map(|&w| ctx.word(w).text.as_str())
+            .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()));
+        let date = dates.next()?;
+        if dates.next().is_some()
+            || !years.insert(date)
+            || !(1000..=2999).contains(&date.parse::<u32>().ok()?)
+        {
+            return None;
+        }
+        next += c.colspan;
+        let fields = labels.get(c.col as usize..next as usize)?;
+        if fields.iter().any(|leaf| leaf.words.is_empty()) {
+            return None;
+        }
+        let names: Vec<Vec<_>> = fields
+            .iter()
+            .map(|leaf| {
+                leaf.words
+                    .iter()
+                    .map(|&id| ctx.word(id).text.as_str())
+                    .collect()
+            })
+            .collect();
+        if names.windows(2).all(|w| w[0] == w[1])
+            || pattern.as_ref().is_some_and(|same| same != &names)
+        {
+            return None;
+        }
+        pattern = Some(names);
+    }
+    (years.len() >= 2 && next as usize == cols).then_some(())
+}
+
+fn contains(ctx: &Ctx, cell: &TableCell) -> bool {
+    let area = cell.rect.grow(EDGE);
+    cell.words.iter().all(|&w| {
+        let word = ctx.word(w);
+        let b = word.bbox;
+        !word.rotated
+            && b.finite()
+            && b.w > 0.0
+            && b.h > 0.0
+            && b.x >= area.x
+            && b.y >= area.y
+            && b.right() <= area.right()
+            && b.bottom() <= area.bottom()
+    })
+}
+
+// Preserve both levels of the original header before generic column
+// or row splitters can remove blank cells or divide period captions.
+pub(super) fn dated(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
+    if table.cols < 5 || table.rows < 3 || !table.cells.iter().any(|c| c.row == 0 && c.colspan > 1)
+    {
+        return None;
+    }
+    let mut out = split(ctx, table, 2)?;
+    let n = out.cells.partition_point(|c| c.row < 2);
+    periods(ctx, &out.cells[..n], out.cols as usize)?;
+    if !out.cells.iter().all(|c| contains(ctx, c)) {
+        return None;
+    }
+    for c in &mut out.cells[..n] {
+        c.header = true;
+    }
+    Some(out)
+}
+
 /// Preserve every original column and the leading, unpainted header.
 /// Reject any ambiguous, missing or overlapping destination before making
 /// a change. Numbers are only a check on the boundaries, never a sort key.
 pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
+    split(ctx, table, 1)
+}
+
+fn split(ctx: &Ctx, table: &TableNode, header: u32) -> Option<TableNode> {
     let rows = bands(ctx, table)?;
     let cols = table.cols as usize;
     let slots = rows.len() * cols;
@@ -105,13 +209,16 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
             return None;
         }
         if rect.bottom() <= rows[0].y + EDGE {
-            if c.row != 0 || c.rowspan != 1 || (rect.bottom() - rows[0].y).abs() > EDGE {
+            if c.row >= header
+                || c.rowspan != 1
+                || (c.row + 1 == header && (rect.bottom() - rows[0].y).abs() > EDGE)
+            {
                 return None;
             }
             head.push(c.clone());
             continue;
         }
-        if c.colspan != 1 || c.col >= table.cols || c.row == 0 {
+        if c.colspan != 1 || c.col >= table.cols || c.row < header {
             return None;
         }
         let start = edge(&rows, rect.y)?;
@@ -128,7 +235,7 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
                 return None;
             }
             *dest = Some(TableCell {
-                row: 1 + r as u32,
+                row: header + r as u32,
                 col: c.col,
                 rowspan: 1,
                 colspan: 1,
@@ -157,7 +264,7 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
     }
     head.extend(body);
     Some(TableNode {
-        rows: 1 + rows.len() as u32,
+        rows: header + rows.len() as u32,
         cells: head,
         bbox: table.bbox,
         cols: table.cols,
