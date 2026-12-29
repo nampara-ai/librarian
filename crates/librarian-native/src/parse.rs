@@ -1265,6 +1265,12 @@ impl Pending {
     }
 }
 
+/// The form of a phi of this height in a font of formulas. The fonts of TeX call the
+/// upright letter "phi" and the round one "phi1"; to Unicode the names mean the opposite.
+fn phi(height: f32) -> char {
+    if height >= 0.78 { 'ϕ' } else { 'φ' }
+}
+
 // Only remeasure tokens ending in a size drop. Require two stable runs in
 // contiguous PDFium order; neither the ink bottom nor a fallback size is evidence.
 fn raised_digits(p: &Pending, chars: &PdfPageTextChars<'_>, display: Display) -> Option<u32> {
@@ -2569,6 +2575,7 @@ fn mine_with(
             if !bbox.finite() {
                 continue;
             }
+            let height = bbox.h;
             let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
             let hidden = unpainted(&character);
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
@@ -2648,7 +2655,13 @@ fn mine_with(
                 }
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
-            let glyph = if soft || marker { '-' } else { c };
+            let glyph = match c {
+                _ if soft || marker => '-',
+                'φ' | 'ϕ' if layout::math::formula_font(&character.font_name()) => {
+                    phi(height / size.max(1.0))
+                }
+                _ => c,
+            };
             let foot = match character.origin() {
                 Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
                 _ => bbox.bottom(),
