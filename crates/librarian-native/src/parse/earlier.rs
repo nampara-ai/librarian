@@ -17,12 +17,8 @@ const WORDS: usize = 200;
 
 /// Where the file ended before something was added.
 fn ends(data: &[u8]) -> Vec<usize> {
-    let mut ends: Vec<usize> = data
-        .windows(5)
-        .enumerate()
-        .filter(|(_, word)| *word == b"%%EOF")
-        .map(|(at, _)| at + 5)
-        .collect();
+    let ends = memchr::memmem::find_iter(data, b"%%EOF");
+    let mut ends: Vec<usize> = ends.map(|at| at + 5).collect();
     // The first part of a file made for the web ends in the same way.
     let web = &data[..data.len().min(2048)];
     if ends.len() > 1 && web.windows(11).any(|word| word == b"/Linearized") {

@@ -2020,6 +2020,7 @@ dependencies = [
  "librarian-charts",
  "librarian-core",
  "librarian-tags",
+ "memchr",
  "ndarray",
  "ort",
  "pdfium-render",

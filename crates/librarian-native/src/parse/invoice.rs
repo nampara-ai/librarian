@@ -127,7 +127,12 @@ pub fn read(name: &str, data: &[u8]) -> Option<Found> {
         let Some(value) = content(node) else {
             continue;
         };
-        if value.bytes().any(|b| b.is_ascii_digit())
+        // A code or a number of something can look like an amount.
+        let named = ["Code", "ID", "Date", "DateTimeString", "Zone", "Number"];
+        if !named
+            .iter()
+            .any(|end| node.tag_name().name().ends_with(end))
+            && value.bytes().any(|b| b.is_ascii_digit())
             && (value.bytes()).all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+'))
         {
             invoice.numbers.push(value.clone());
@@ -458,6 +463,23 @@ mod tests {
             reason.contains("the total in the data come to 1469.13"),
             "{reason}"
         );
+        // Tax and total have changed places, and only the period has the date.
+        let swapped = page(&[
+            &["Muster", "GmbH", "Rechnung", "RE-2026/17"],
+            &["Leistung", "31.01.2026", "bis", "28.02.2026"],
+            &["Pumpe & Motor", "2", "617,28", "1.234,56"],
+            &["Netto", "1.234,56"],
+            &["USt.", "1.469,13"],
+            &["Gesamtbetrag", "234,57"],
+        ]);
+        let mut invoice = read("factur-x.xml", CII.as_bytes()).unwrap().invoice;
+        invoice.compare(&[swapped]).unwrap();
+        let expected = [
+            "page 1 shows 1.469,13 for the tax, the data have 234.57",
+            "page 1 shows 234,57 for the total, the data have 1469.13",
+        ];
+        assert_eq!(invoice.differences, expected);
+        assert_eq!(invoice.issued.unwrap().page, None);
         assert!(read("other.xml", b"<Invoice><ID>1</ID></Invoice>").is_none());
     }
 }

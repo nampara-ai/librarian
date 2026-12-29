@@ -207,6 +207,12 @@ impl Place {
         self.page == other.page
             && self.bbox.overlap_y(&other.bbox) > 0.4 * self.bbox.h.min(other.bbox.h)
     }
+
+    fn holds(&self, other: &Place) -> bool {
+        self.beside(other)
+            && self.bbox.x <= other.bbox.x + 1.0
+            && self.bbox.right() >= other.bbox.right() - 1.0
+    }
 }
 
 /// A number as printed, and the sizes that it can mean.
@@ -214,6 +220,140 @@ struct Number {
     text: String,
     sizes: Vec<Exact>,
     place: Place,
+    /// The words before it on its row.
+    label: Vec<String>,
+    /// What they say that it is.
+    role: Option<Role>,
+    /// Two decimals or a sign of a currency.
+    amount: bool,
+}
+
+/// A total of an invoice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Role {
+    Net,
+    Tax,
+    Gross,
+    Payable,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        [NET, TAX, GROSS, PAYABLE][self as usize]
+    }
+
+    /// The total that a label names, in the languages of `MONTHS`. A label that
+    /// can be read in two ways names none.
+    fn named(label: &[String]) -> Option<Self> {
+        let is = |words: &str| {
+            (label.iter()).any(|word| words.split(' ').any(|known| known == word.as_str()))
+        };
+        let has = |part: &str| label.iter().any(|word| word.contains(part));
+        if is(
+            "discount remise rabatt skonto descuento sconto korting desconto rabat shipping \
+              versand port paid prepaid gezahlt bezahlt verse paye pagado pagato betaald \
+              anzahlung vorauszahlung acompte anticipo acconto rounding rundung arrondi",
+        ) {
+            return None;
+        }
+        if is("payer pagar pagare payable due zahlbetrag zahlen bezahlen betalen zaplaty")
+            || has("zahlend")
+        {
+            return Some(Role::Payable);
+        }
+        let tax = is("vat tva mwst ust iva btw tax taxes moms") || has("steuer");
+        let total = is(
+            "total totale totaal gesamt gesamtbetrag gesamtsumme summe betrag montant \
+                        importe amount razem suma",
+        ) || has("rechnungsbetrag");
+        let with = is(
+            "incl inkl included including inclusive inclusief inklusive ttc incluido incluida inclusa \
+                       compresa comprise",
+        );
+        let without = is("excl exkl excluding exclusive exclusief ht hors ohne sin esclusa");
+        let net = is(
+            "net neto subtotal subtotale subtotaal imponibile imponible zwischensumme \
+                      zwischentotal taxable basis base bemessungsgrundlage",
+        ) || has("netto");
+        match (net || without, tax, with || has("brutto")) {
+            (true, false, false) => Some(Role::Net),
+            (true, true, false) if without || is("taxable basis base") => Some(Role::Net),
+            (false, true, false) => Some(Role::Tax),
+            (false, false, true) => Some(Role::Gross),
+            (false, true, true) if total => Some(Role::Gross),
+            (false, false, false)
+                if is("grand gesamtbetrag endbetrag") || has("rechnungsbetrag") =>
+            {
+                Some(Role::Gross)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Lower-case words of letters, without accents.
+fn plain(text: &str) -> impl Iterator<Item = String> {
+    let words = text.split(|c: char| !c.is_alphabetic());
+    words.filter(|word| !word.is_empty()).map(|word| {
+        let letters = word.chars().flat_map(char::to_lowercase);
+        let bare = letters.map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'ą' => 'a',
+            'ç' | 'ć' => 'c',
+            'è' | 'é' | 'ê' | 'ë' | 'ę' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ł' => 'l',
+            'ñ' | 'ń' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ź' | 'ż' => 'z',
+            other => other,
+        });
+        bare.collect()
+    })
+}
+
+const CURRENCIES: &str = "eur usd gbp chf pln sek nok dkk czk huf ron";
+
+fn currency(text: &str) -> bool {
+    text.contains(['€', '$', '£'])
+        || plain(text).any(|word| CURRENCIES.split(' ').any(|known| known == word))
+}
+
+/// Two decimals after a point or a comma.
+fn has_cents(text: &str) -> bool {
+    let digits = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let cents = digits
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .count();
+    cents == 2 && matches!(digits.chars().rev().nth(2), Some('.' | ','))
+}
+
+/// The words before an amount on its row, up to a gap between two columns or
+/// to another amount.
+fn label(words: &[&Word], area: &Rect) -> Vec<String> {
+    let mut row: Vec<&&Word> = (words.iter())
+        .filter(|word| {
+            word.bbox.right() <= area.x + 1.0
+                && word.bbox.overlap_y(area) > 0.4 * area.h.min(word.bbox.h)
+        })
+        .collect();
+    row.sort_by(|a, b| b.bbox.x.total_cmp(&a.bbox.x));
+    let mut found: Vec<String> = Vec::new();
+    let mut edge = area.x;
+    for word in row {
+        let gap = edge - word.bbox.right();
+        let wide = !found.is_empty() && gap > 1.5 * word.size;
+        if wide || has_cents(&word.text) || dated(&word.text) {
+            break;
+        }
+        edge = word.bbox.x;
+        if !currency(&word.text) {
+            found.extend(plain(&word.text));
+        }
+    }
+    found
 }
 
 /// The letters and digits of a page, the place of the word of each, and whether
@@ -226,19 +366,27 @@ struct Text {
 }
 
 /// What the pages show, ready to be searched.
-struct Shown {
+struct Shown<'a> {
+    words: Vec<(u32, Vec<&'a Word>)>,
     numbers: Vec<Number>,
     texts: Vec<Text>,
+    /// Two dates with a word such as "to" between them.
+    periods: Vec<Place>,
+    /// Dates in digits that the page calls the date of the invoice.
+    dated: Vec<(String, Place)>,
 }
 
-impl Shown {
-    fn of(pages: &[PageInput]) -> Self {
-        let mut numbers = Vec::new();
+impl<'a> Shown<'a> {
+    fn of(pages: &'a [PageInput]) -> Self {
+        let mut all = Vec::new();
+        let (mut periods, mut printed_dates) = (Vec::new(), Vec::new());
+        let mut numbers: Vec<Number> = Vec::new();
         let mut texts = Vec::new();
         for page in pages {
-            let words: Vec<&Word> = (page.words.iter())
+            let words: Vec<&'a Word> = (page.words.iter())
                 .filter(|word| !word.hidden && word.excluded.is_none())
                 .collect();
+            let before = numbers.len();
             for (at, word) in words.iter().enumerate() {
                 // French and other invoices write 1 234,56 with blanks.
                 let mut text = word.text.trim().to_owned();
@@ -246,17 +394,31 @@ impl Shown {
                 let mut end = at;
                 loop {
                     let sizes = printed(&text);
-                    if !sizes.is_empty() {
+                    let next = words.get(end + 1);
+                    let near = next.filter(|next| {
+                        (-0.1 * word.size..=1.5 * word.size).contains(&(next.bbox.x - area.right()))
+                            && next.bbox.overlap_y(&area) > 0.5 * area.h
+                    });
+                    let share =
+                        text.contains('%') || near.is_some_and(|next| next.text.starts_with('%'));
+                    if !sizes.is_empty() && !share {
+                        let before = at.checked_sub(1).map(|at| words[at]);
+                        let marked = [before, near.copied()].into_iter().flatten();
+                        let marked = marked.chain([*word]).any(|word| currency(&word.text));
+                        let label = label(&words, &area);
                         numbers.push(Number {
-                            text: text.clone(),
                             sizes,
                             place: Place {
                                 page: page.number,
                                 bbox: area,
                             },
+                            role: Role::named(&label),
+                            label,
+                            amount: has_cents(&text) || marked,
+                            text: text.clone(),
                         });
                     }
-                    let Some(next) = words.get(end + 1).filter(|_| end < at + 4) else {
+                    let Some(next) = next.filter(|_| end < at + 4) else {
                         break;
                     };
                     let gap = next.bbox.x - area.right();
@@ -271,6 +433,20 @@ impl Shown {
                     text = format!("{text}\u{a0}{}", next.text.trim());
                     area = area.union(&next.bbox);
                     end += 1;
+                }
+            }
+            // In "VAT 100.00 20.00" the label belongs to the last amount.
+            let bare: Vec<Rect> = (numbers[before..].iter())
+                .filter(|number| number.amount && number.label.is_empty())
+                .map(|number| number.place.bbox)
+                .collect();
+            for number in &mut numbers[before..] {
+                let own = number.place.bbox;
+                let follows = |other: &Rect| {
+                    other.x >= own.right() && other.overlap_y(&own) > 0.4 * own.h.min(other.h)
+                };
+                if bare.iter().any(follows) {
+                    number.role = None;
                 }
             }
             let mut text = Text {
@@ -294,8 +470,76 @@ impl Shown {
                 }
             }
             texts.push(text);
+            let on = |bbox: Rect| Place {
+                page: page.number,
+                bbox,
+            };
+            let shown = dates(&words);
+            let whole = |range: std::ops::Range<usize>| {
+                let area = words[range].iter().map(|word| word.bbox);
+                on(area.reduce(|a, b| a.union(&b)).unwrap_or_default())
+            };
+            for (index, range) in shown.iter().enumerate() {
+                let text = words[range.clone()].iter().map(|word| word.text.as_str());
+                let text = text.collect::<Vec<_>>().join(" ");
+                printed_dates.push((text, whole(range.clone())));
+                let Some(at) = range.start.checked_sub(1) else {
+                    continue;
+                };
+                let between = words[at].text.trim_matches(['.', ',']).to_lowercase();
+                if !BETWEEN.split(' ').any(|known| known == between) {
+                    continue;
+                }
+                // The first date can lack its year or its month.
+                let near = words[at.saturating_sub(3)..at].iter().rev();
+                let near = near.take_while(|word| day(&word.text) || month(&word.text));
+                let first = match index.checked_sub(1).map(|index| &shown[index]) {
+                    Some(first) if first.end == at => first.start,
+                    _ => at - near.count(),
+                };
+                if first < at {
+                    periods.push(whole(first..range.end));
+                }
+            }
+            all.push((page.number, words));
         }
-        Shown { numbers, texts }
+        let mut shown = Shown {
+            words: all,
+            numbers,
+            texts,
+            periods,
+            dated: Vec::new(),
+        };
+        shown.dated = (printed_dates.into_iter())
+            .filter(|(_, place)| shown.of_issue(place) == Some(true))
+            .collect();
+        shown
+    }
+
+    /// Whether the words before a date call it the date of the invoice, or that
+    /// of something else.
+    fn of_issue(&self, place: &Place) -> Option<bool> {
+        if self.periods.iter().any(|period| period.holds(place)) {
+            return Some(false);
+        }
+        let (_, words) = self.words.iter().find(|(page, _)| *page == place.page)?;
+        let label: Vec<String> = (label(words, &place.bbox).into_iter())
+            .take_while(|word| !month(word))
+            .collect();
+        let is = |words: &str| {
+            (label.iter()).any(|word| words.split(' ').any(|known| known == word.as_str()))
+        };
+        let part = |part: &&str| label.iter().any(|word| word.contains(part));
+        let other = is(OTHER_DATES) || ["liefer", "leistung", "bestell", "zahl"].iter().any(part);
+        let before = label.first().map(String::as_str);
+        match other {
+            _ if is(DATES_OF_ISSUE) => Some(true),
+            true => Some(false),
+            false if is("date datum fecha data dated") || matches!(before, Some("le" | "vom")) => {
+                Some(true)
+            }
+            false => None,
+        }
     }
 
     fn readable(&self) -> bool {
@@ -304,26 +548,100 @@ impl Shown {
 
     /// Whole tokens with the same letters and digits, whatever stands between them.
     fn text(&self, wanted: &str) -> Option<Place> {
+        self.all(wanted).into_iter().next()
+    }
+
+    fn all(&self, wanted: &str) -> Vec<Place> {
         let wanted: Vec<char> = (wanted.chars())
             .filter(|c| c.is_alphanumeric())
             .flat_map(char::to_lowercase)
             .collect();
         if wanted.is_empty() {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for text in &self.texts {
+            for (at, seen) in text.signs.windows(wanted.len()).enumerate() {
+                if seen == wanted && text.whole(at) && text.whole(at + wanted.len()) {
+                    found.push(text.place(at..at + wanted.len()));
+                }
+            }
+        }
+        found
+    }
+
+    /// The longest part of a name that a page shows, if it is at least half of
+    /// it. Data and page differ in titles and legal forms.
+    fn name(&self, name: &str) -> Option<Place> {
+        let signs = |word: &&str| word.chars().filter(|c| c.is_alphanumeric()).count();
+        let words: Vec<&str> = name.split_whitespace().filter(|w| signs(w) > 0).collect();
+        let whole: usize = words.iter().map(signs).sum();
+        (1..=words.len()).rev().find_map(|count| {
+            words.windows(count).find_map(|part| {
+                let long = part.iter().map(signs).sum::<usize>();
+                (2 * long >= whole && (long >= 4 || long == whole))
+                    .then(|| self.text(&part.join(" ")))?
+            })
+        })
+    }
+
+    /// Whether a page shows one of the longer words of a name.
+    fn hints(&self, name: &str) -> bool {
+        let mut words = plain(name)
+            .filter(|word| word.chars().count() >= 4)
+            .peekable();
+        words.peek().is_none()
+            || words.any(|word| {
+                self.texts.iter().any(|text| {
+                    let bare = |sign: &char| plain(&sign.to_string()).next();
+                    let letters: Vec<char> = word.chars().collect();
+                    text.signs.windows(letters.len()).any(|seen| {
+                        (seen.iter().zip(&letters))
+                            .all(|(a, b)| a == b || bare(a).is_some_and(|a| a.starts_with(*b)))
+                    })
+                })
+            })
+    }
+
+    /// Another number for value-added tax of the same country and form.
+    fn other_vat(&self, wanted: &str, known: &[&str]) -> Option<(u32, String)> {
+        let folded = |text: &str| -> Vec<char> {
+            let signs = text.chars().filter(|c| c.is_alphanumeric());
+            signs.flat_map(char::to_lowercase).collect()
+        };
+        let (wanted, known) = (folded(wanted), known.iter().map(|vat| folded(vat)));
+        let known: Vec<Vec<char>> = known.collect();
+        if wanted.len() < 8 || !wanted[..2].iter().all(|c| c.is_alphabetic()) {
             return None;
         }
         self.texts.iter().find_map(|text| {
             let mut windows = text.signs.windows(wanted.len()).enumerate();
-            let whole = |at: usize| text.starts.get(at).copied().unwrap_or(true);
-            let (at, _) = windows
-                .find(|(at, seen)| *seen == wanted && whole(*at) && whole(at + wanted.len()))?;
-            let mut covered = text.places[at..at + wanted.len()].iter().copied();
-            let first = covered.next()?;
-            Some(Place {
-                page: text.page,
-                // A long name can run over two lines.
-                bbox: covered.fold(first, |a, b| a.union(&b)),
-            })
+            let (at, _) = windows.find(|(at, seen)| {
+                seen[..2] == wanted[..2]
+                    && (seen.iter().zip(&wanted)).all(|(a, b)| a.is_numeric() == b.is_numeric())
+                    && text.whole(*at)
+                    && text.whole(at + wanted.len())
+                    && !known.iter().any(|known| known == seen)
+            })?;
+            let shown = text.signs[at..at + wanted.len()].iter();
+            Some((text.page, shown.flat_map(|c| c.to_uppercase()).collect()))
         })
+    }
+
+    /// The last place that shows a total and does not call it something else.
+    fn total(&self, field: &Field, role: Role, totals: &Totals) -> Option<Place> {
+        let wanted = size(field)?.abs();
+        let rank = |number: &&Number| match number.role {
+            None => 1,
+            Some(shown) if shown == role => 3,
+            Some(Role::Gross | Role::Payable) if matches!(role, Role::Gross | Role::Payable) => 2,
+            Some(shown) => {
+                usize::from(size(totals.of(shown)).is_some_and(|size| size.abs() == wanted))
+            }
+        };
+        let equal = (self.numbers.iter()).filter(|number| number.sizes.contains(&wanted));
+        let best = equal.filter(|number| rank(number) > 0).max_by_key(rank)?;
+        Some(best.place)
     }
 
     fn sizes(&self, wanted: &str) -> Vec<Place> {
@@ -334,7 +652,17 @@ impl Shown {
         equal.map(|number| number.place).collect()
     }
 
-    fn date(&self, value: &str) -> Option<Place> {
+    /// The places of a date. The two dates of a period are left out.
+    fn date(&self, value: &str) -> Vec<Place> {
+        Self::forms(value)
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|form| self.all(form))
+            .filter(|place| !self.periods.iter().any(|period| period.holds(place)))
+            .collect()
+    }
+
+    fn forms(value: &str) -> Option<Vec<String>> {
         let mut parts = value.split('-');
         let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
         let short = |part: &str| part.trim_start_matches('0').to_owned();
@@ -356,9 +684,34 @@ impl Shown {
                 forms.push(format!("{name}{day}{year}"));
             }
         }
-        forms.iter().find_map(|form| self.text(form))
+        Some(forms)
     }
 }
+
+impl Text {
+    fn whole(&self, at: usize) -> bool {
+        self.starts.get(at).copied().unwrap_or(true)
+    }
+
+    fn place(&self, range: std::ops::Range<usize>) -> Place {
+        // A long name can run over two lines.
+        let area = self.places[range].iter().copied();
+        Place {
+            page: self.page,
+            bbox: area.reduce(|a, b| a.union(&b)).unwrap_or_default(),
+        }
+    }
+}
+
+/// Words between the two dates of a period.
+const BETWEEN: &str = "to until till bis au al a hasta tot t/m do ate até - – —";
+const DATES_OF_ISSUE: &str = "rechnungsdatum belegdatum ausstellungsdatum factuurdatum \
+                              fakturadatum issued issue emission emision emissione";
+const OTHER_DATES: &str = "due echeance fallig faellig livraison delivery delivered shipping \
+                           shipped vencimiento entrega scadenza consegna vervaldatum \
+                           vervaldag leverdatum order ordered commande pedido ordine paiement \
+                           payment pago pagamento service period periode periodo print printed \
+                           contract contrat vertrag birth naissance";
 
 /// Months in English, German, French, Spanish, Italian, Dutch, Portuguese and Polish.
 const MONTHS: [&str; 12] = [
@@ -391,6 +744,81 @@ fn size(field: &Field) -> Option<Exact> {
     value(field).and_then(exact)
 }
 
+const NET: &str = "total without tax";
+const TAX: &str = "tax";
+const GROSS: &str = "total";
+const PAYABLE: &str = "amount to pay";
+
+impl Totals {
+    fn of(&self, role: Role) -> &Field {
+        match role {
+            Role::Net => &self.net,
+            Role::Tax => &self.tax,
+            Role::Gross => &self.gross,
+            Role::Payable => &self.payable,
+        }
+    }
+}
+
+/// Whether a word is a date in digits.
+fn dated(text: &str) -> bool {
+    let text = text.trim_matches(|c: char| !c.is_ascii_digit());
+    let parts: Vec<&str> = text.split(['.', '/', '-']).collect();
+    let [a, b, c] = parts[..] else {
+        return false;
+    };
+    let short = |part: &str| part.len() == 2 && part.parse::<u8>().is_ok();
+    day(b) && (day(a) && (year(c) || short(c)) || year(a) && day(c))
+}
+
+fn day(text: &str) -> bool {
+    let digits = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let after = &text[digits.len()..];
+    (1..=2).contains(&digits.len())
+        && matches!(
+            after,
+            "" | "." | "," | "er" | "º" | "st" | "nd" | "rd" | "th" | "st," | "nd," | "rd," | "th,"
+        )
+        && digits.parse().is_ok_and(|day: u8| (1..=31).contains(&day))
+}
+
+fn month(text: &str) -> bool {
+    let text = text.trim_end_matches(['.', ',']);
+    text.starts_with(char::is_alphabetic) && {
+        let known = |name: &str| name == text.to_lowercase() || plain(name).eq(plain(text));
+        MONTHS.iter().any(|names| names.split(' ').any(known))
+    }
+}
+
+fn year(text: &str) -> bool {
+    let text = text.trim_end_matches(['.', ',']);
+    text.len() == 4 && text.starts_with("20") && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The dates among the words, in digits or with the name of the month.
+fn dates(words: &[&Word]) -> Vec<std::ops::Range<usize>> {
+    let text = |at: usize| words.get(at).map_or("", |word| word.text.as_str());
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        let of = usize::from(text(at + 1) == "de");
+        let long = if dated(text(at)) {
+            1
+        } else if day(text(at)) && month(text(at + 1 + of)) && year(text(at + 2 + 2 * of)) {
+            3 + 2 * of
+        } else if month(text(at)) && day(text(at + 1)) && year(text(at + 2)) {
+            3
+        } else {
+            0
+        };
+        if long > 0 {
+            found.push(at..at + long);
+        }
+        at += long.max(1);
+    }
+    found
+}
+
 impl Invoice {
     /// Finds each value on the pages and notes the differences. Returns them as
     /// the reason for a review.
@@ -401,8 +829,32 @@ impl Invoice {
         if shown.readable() {
             rows = self.place(&shown, &mut missing);
         }
-        let foreign = self.foreign(&shown, &rows);
-        let differences = missing.into_iter().chain(foreign).chain(self.sums());
+        let mislabelled = self.mislabelled(&shown, &rows);
+        // What the page shows in place of a value says more than that it is missing.
+        // The total and the amount to pay are often the same.
+        let told: Vec<String> = (mislabelled.iter())
+            .filter_map(|(number, _)| {
+                let role = number.role?;
+                let stated = value(self.totals.of(role))?;
+                let both = [Role::Gross, Role::Payable];
+                let alike = (both.into_iter()).filter(|other| {
+                    both.contains(&role) && value(self.totals.of(*other)) == Some(stated)
+                });
+                let names = alike.chain([role]).map(|role| role.name());
+                Some(
+                    names
+                        .map(|name| format!("no page shows the {name} {stated}"))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .flatten()
+            .collect();
+        missing.retain(|entry| !told.contains(entry));
+        let named: Vec<Place> = mislabelled.iter().map(|(number, _)| number.place).collect();
+        let mislabelled = mislabelled.into_iter().map(|(_, entry)| entry);
+        let foreign = self.foreign(&shown, &rows, &named);
+        let differences = missing.into_iter().chain(mislabelled).chain(foreign);
+        let differences = differences.chain(self.sums());
         let differences: Vec<String> = differences.collect();
         self.differences.clone_from(&differences);
         let more = differences.len().saturating_sub(3);
@@ -430,16 +882,6 @@ impl Invoice {
                 missing.push(format!("no page shows the {what} {}", field.value));
             }
         };
-        for party in [&mut self.seller, &mut self.buyer] {
-            for field in [&mut party.name, &mut party.vat] {
-                let place = value(field).and_then(|value| shown.text(value));
-                put(field, place);
-            }
-        }
-        for field in [&mut self.issued, &mut self.due] {
-            let place = value(field).and_then(|value| shown.date(value));
-            put(field, place);
-        }
         let place = value(&self.number).and_then(|value| shown.text(value));
         put(&mut self.number, place);
         lacks("number", &self.number);
@@ -500,25 +942,27 @@ impl Invoice {
                 put(field, place);
             }
         }
+        let stated = self.totals.clone();
         let totals = &mut self.totals;
-        for (what, field) in [
-            ("sum of the lines", &mut totals.lines),
-            ("allowances", &mut totals.allowances),
-            ("charges", &mut totals.charges),
-            ("total without tax", &mut totals.net),
-            ("tax", &mut totals.tax),
-            ("total", &mut totals.gross),
-            ("prepaid amount", &mut totals.prepaid),
-            ("rounding", &mut totals.rounding),
-            ("amount to pay", &mut totals.payable),
+        for field in [
+            &mut totals.allowances,
+            &mut totals.charges,
+            &mut totals.prepaid,
+            &mut totals.rounding,
         ] {
             let place = value(field).and_then(|v| shown.sizes(v).pop());
             put(field, place);
-            if matches!(
-                what,
-                "total without tax" | "tax" | "total" | "amount to pay"
-            ) && size(field) != Some(0)
-            {
+        }
+        for (what, role, field) in [
+            ("", Role::Net, &mut totals.lines),
+            (NET, Role::Net, &mut totals.net),
+            (TAX, Role::Tax, &mut totals.tax),
+            (GROSS, Role::Gross, &mut totals.gross),
+            (PAYABLE, Role::Payable, &mut totals.payable),
+        ] {
+            let place = shown.total(field, role, &stated);
+            put(field, place);
+            if !what.is_empty() && size(field) != Some(0) {
                 lacks(what, field);
             }
         }
@@ -529,13 +973,166 @@ impl Invoice {
             lacks("bank account", &field);
             *account = field.unwrap_or_default();
         }
+        self.head(shown, missing);
         rows
+    }
+
+    /// The parties and the dates.
+    fn head(&mut self, shown: &Shown, missing: &mut Vec<String>) {
+        let known: Vec<String> = [&self.seller.vat, &self.buyer.vat]
+            .into_iter()
+            .filter_map(|vat| value(vat).map(str::to_owned))
+            .collect();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        for (who, party) in [("seller", &mut self.seller), ("buyer", &mut self.buyer)] {
+            let place = value(&party.name).and_then(|name| shown.name(name));
+            put(&mut party.name, place);
+            if let Some(name) = value(&party.name)
+                && place.is_none()
+                && !shown.hints(name)
+            {
+                missing.push(format!("no page names the {who} {name}"));
+            }
+            let place = value(&party.vat).and_then(|vat| shown.text(vat));
+            put(&mut party.vat, place);
+            if let Some(vat) = value(&party.vat).filter(|_| place.is_none())
+                && let Some((page, other)) = shown.other_vat(vat, &known)
+            {
+                missing.push(format!(
+                    "page {page} shows the tax number {other}, the data have {vat} for the {who}"
+                ));
+            }
+            let mut lines = party
+                .address
+                .iter()
+                .filter(|line| line.chars().count() >= 4);
+            let some = lines.clone().next().is_some();
+            if some && !lines.any(|line| shown.text(line).is_some()) {
+                let address = party.address.join(", ");
+                missing.push(format!("no page shows the address of the {who}, {address}"));
+            }
+        }
+        let first = |places: Vec<Place>, rank: &dyn Fn(&Place) -> usize| {
+            // The first of the best.
+            let mut best: Option<Place> = None;
+            for place in places {
+                if best.is_none_or(|best| rank(&place) > rank(&best)) {
+                    best = Some(place);
+                }
+            }
+            best
+        };
+        if let Some(issued) = value(&self.issued).map(str::to_owned) {
+            let mut places = shown.date(&issued);
+            places.retain(|place| shown.of_issue(place) != Some(false));
+            let named = |place: &Place| usize::from(shown.of_issue(place) == Some(true));
+            let mut place = first(places, &named);
+            if place.is_none_or(|place| named(&place) == 0)
+                && let Some((other, on)) = shown.dated.first()
+            {
+                let other = other.trim_matches([',', '.', ':', ';', '(', ')']);
+                missing.push(format!(
+                    "page {} shows the date {other} for the invoice, the data have {issued}",
+                    on.page
+                ));
+                place = None;
+            }
+            put(&mut self.issued, place);
+        }
+        let due = value(&self.due).map(|due| shown.date(due));
+        let later = |place: &Place| usize::from(shown.of_issue(place) == Some(false));
+        let place = first(due.unwrap_or_default(), &later);
+        put(&mut self.due, place);
+    }
+
+    /// Amounts that the page calls one of the totals, with another value than
+    /// the data have for it.
+    fn mislabelled<'s>(&self, shown: &'s Shown, rows: &[Place]) -> Vec<(&'s Number, String)> {
+        let totals = &self.totals;
+        let mut accepted = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        accepted[Role::Net as usize].extend([size(&totals.net), size(&totals.lines)]);
+        accepted[Role::Tax as usize].push(size(&totals.tax));
+        for role in [Role::Gross, Role::Payable] {
+            accepted[role as usize].extend([size(&totals.gross), size(&totals.payable)]);
+        }
+        for tax in &self.taxes {
+            let (basis, amount) = (size(&tax.basis), size(&tax.amount));
+            accepted[Role::Net as usize].push(basis);
+            accepted[Role::Tax as usize].push(amount);
+            accepted[Role::Gross as usize].push(basis.zip(amount).map(|(a, b)| a + b));
+        }
+        // Sums of some lines, which a page or a section can end with.
+        let lines: Vec<Exact> = (self.lines.iter().filter(|line| !line.uncounted))
+            .filter_map(|line| size(&line.amount))
+            .collect();
+        for from in 0..lines.len().min(200) {
+            let sums = lines[from..].iter().take(200).scan(0, |sum, line| {
+                *sum += line;
+                Some(Some(*sum))
+            });
+            accepted[Role::Net as usize].extend(sums);
+        }
+        let own: Vec<Exact> = [&totals.net, &totals.tax, &totals.gross, &totals.payable]
+            .into_iter()
+            .filter_map(|field| Some(size(field)?.abs()))
+            .collect();
+        let all: Vec<Exact> = (self.numbers.iter())
+            .filter_map(|number| Some(exact(number)?.abs()))
+            .collect();
+        let of_line = |place: &Place| {
+            let amounts = self.lines.iter().filter_map(|line| line.amount.as_ref());
+            let mut amounts = amounts.filter_map(|amount| {
+                Some(Place {
+                    page: amount.page?,
+                    bbox: amount.bbox?,
+                })
+            });
+            rows.iter().any(|row| row.beside(place)) || amounts.any(|line| line.beside(place))
+        };
+        let ends =
+            |a: &Place, b: &Place| a.beside(b) && (a.bbox.right() - b.bbox.right()).abs() < 0.5;
+        let mut found: Vec<(&Number, String)> = Vec::new();
+        for number in shown.numbers.iter().filter(|number| number.amount) {
+            let Some(role) = number.role else {
+                continue;
+            };
+            let Some(stated) = value(totals.of(role)) else {
+                continue;
+            };
+            // 1 234,56 ends like 234,56.
+            let fits = shown.numbers.iter().any(|other| {
+                ends(&other.place, &number.place)
+                    && other.sizes.iter().any(|size| {
+                        let mut same = accepted[role as usize].iter().flatten();
+                        same.any(|own| own.abs() == *size)
+                            || all.contains(size) && !own.contains(size)
+                    })
+            });
+            if fits || of_line(&number.place) {
+                continue;
+            }
+            let what = role.name();
+            let text = number.text.trim_matches(|c: char| !c.is_ascii_digit());
+            let entry = format!(
+                "page {} shows {text} for the {what}, the data have {stated}",
+                number.place.page
+            );
+            match found
+                .iter_mut()
+                .find(|(known, _)| ends(&known.place, &number.place))
+            {
+                Some((known, _)) if known.text.len() >= number.text.len() => {}
+                Some(known) => *known = (number, entry),
+                None => found.push((number, entry)),
+            }
+        }
+        found
     }
 
     /// Amounts that the data do not have, printed under or above amounts of the
     /// data or in the row of a line. A total can be right in one place and wrong
     /// in another.
-    fn foreign(&self, shown: &Shown, rows: &[Place]) -> Vec<String> {
+    fn foreign(&self, shown: &Shown, rows: &[Place], named: &[Place]) -> Vec<String> {
         const BESIDE: f32 = 1.5;
         let totals = &self.totals;
         let own = [
@@ -576,11 +1173,7 @@ impl Invoice {
         let mut found: Vec<(&Number, String)> = Vec::new();
         for number in &shown.numbers {
             let (page, bbox) = (number.place.page, number.place.bbox);
-            let digits = number.text.trim_end_matches(|c: char| !c.is_ascii_digit());
-            let mut last = digits.chars().rev();
-            let cents = last.by_ref().take_while(char::is_ascii_digit).count() == 2;
-            let mark = digits.chars().rev().nth(2);
-            if !cents || !matches!(mark, Some('.' | ',')) || is_known(&number) {
+            if !has_cents(&number.text) || is_known(&number) {
                 continue;
             }
             let same = |other: &Rect| {
@@ -600,7 +1193,10 @@ impl Invoice {
             let part = (shown.numbers.iter())
                 .any(|n| n.place.page == page && same(&n.place.bbox) && is_known(&n));
             let of_line = rows.iter().any(|row| row.beside(&number.place));
-            if column.len() < 2 && !of_line || part {
+            let known = named
+                .iter()
+                .any(|named| named.page == page && same(&named.bbox));
+            if column.len() < 2 && !of_line || part || known {
                 continue;
             }
             let text = number.text.trim_matches(|c: char| !c.is_ascii_digit());
@@ -677,4 +1273,53 @@ fn a_printed_number_keeps_every_meaning_that_its_marks_allow() {
     is("1.23.4", &[]);
     assert_eq!(exact("60.0000"), exact("60"));
     assert_eq!(exact("1e3"), None);
+}
+
+#[test]
+fn a_label_says_which_total_an_amount_is() {
+    let is = |label: &str, role: Option<Role>| {
+        let label: Vec<String> = plain(label).collect();
+        assert_eq!(Role::named(&label), role, "{label:?}");
+    };
+    for label in [
+        "Total net HT",
+        "Summe netto",
+        "Net amount",
+        "Subtotal (excl. VAT)",
+        "Base imponible",
+        "Taxable amount VAT 21%",
+        "Zwischensumme ohne MwSt.",
+    ] {
+        is(label, Some(Role::Net));
+    }
+    for label in [
+        "TVA 20%",
+        "zzgl. 19% MwSt.",
+        "Umsatzsteuer",
+        "VAT",
+        "IVA 21 %",
+    ] {
+        is(label, Some(Role::Tax));
+    }
+    for label in [
+        "Total TTC :",
+        "Gesamtbetrag",
+        "Total incl. VAT",
+        "Totaal inclusief btw",
+    ] {
+        is(label, Some(Role::Gross));
+    }
+    for label in ["Net à payer", "Amount due", "Zu bezahlen", "Total a pagar"] {
+        is(label, Some(Role::Payable));
+    }
+    // Words that leave more than one meaning name none.
+    for label in [
+        "Total",
+        "Montant",
+        "Rabatt netto",
+        "Bereits gezahlt",
+        "VAT included",
+    ] {
+        is(label, None);
+    }
 }

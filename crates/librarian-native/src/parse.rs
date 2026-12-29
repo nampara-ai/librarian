@@ -21,6 +21,7 @@ mod ink;
 pub mod invoice;
 mod leftward;
 mod level;
+mod linked;
 mod operators;
 mod outlines;
 mod pictures;
@@ -957,7 +958,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if let Some(keep) = keep {
         pictures::export(&pdf, &input, &mut document, &tilts, &mut progress, keep)?;
     }
-    let (left, invoice) = enclosed(&pdf, &input, attach)?;
+    let (left, invoice) = enclosed(&pdf, whole.as_ref(), &input, attach)?;
     let mut reasons = Vec::new();
     if let Some(mut invoice) = invoice {
         reasons.extend(invoice.compare(&input.pages));
@@ -1013,16 +1014,16 @@ pub fn unread(count: usize) -> String {
 
 fn enclosed(
     pdf: &PdfDocument<'_>,
+    whole: Option<&std::fs::File>,
     input: &DocumentInput,
     mut attach: Option<Attach<'_>>,
 ) -> Result<(usize, Option<layout::invoice::Invoice>)> {
+    use std::io::{Read, Seek};
     let mut unread = input.pages.iter().map(|page| page.enclosed as usize).sum();
     let mut stated = None;
-    for file in pdf.attachments().iter() {
-        let name = file.name();
+    let keep = attach.is_some();
+    let mut take = |name: String, data: Option<Vec<u8>>| -> Result<()> {
         let xml = stated.is_none() && name.to_lowercase().ends_with(".xml");
-        let data = (xml || attach.is_some()).then(|| file.save_to_bytes().ok());
-        let data = data.flatten();
         let read = data.as_ref().filter(|_| xml);
         let read = read
             .and_then(|data| invoice::read(&name, data))
@@ -1031,7 +1032,28 @@ fn enclosed(
             (Some(attach), Some(data)) => drop(attach(&name, &data)?),
             _ => unread += usize::from(read.is_none()),
         }
-        stated = stated.or(read);
+        stated = stated.take().or(read);
+        Ok(())
+    };
+    let mut bytes = Vec::new();
+    if let Some(mut file) = whole {
+        file.rewind()?;
+        file.read_to_end(&mut bytes)?;
+    }
+    let mut linked = linked::files(&bytes);
+    let listed = pdf.attachments();
+    for file in listed.iter() {
+        let name = file.name();
+        let wanted = keep || !linked.is_empty() || name.to_lowercase().ends_with(".xml");
+        let data = wanted.then(|| file.save_to_bytes().ok()).flatten();
+        linked.retain(|(title, content)| match (content, &data) {
+            (Some(content), Some(data)) => content != data,
+            _ => *title != name,
+        });
+        take(name, data)?;
+    }
+    for (name, data) in linked {
+        take(name, data)?;
     }
     Ok((unread, stated))
 }

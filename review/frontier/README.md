@@ -450,6 +450,29 @@ Factur-X and ZUGFeRD files hold the same invoice twice: as a page for people and
 
 Three trained files are finished and not part of the program: the table reader and the reading judge, which learned from tagged PDF files of the open web, and the sorter of documents, which learned from the file names of such files. Whether weights made from them may be shipped is a question for the owner. Until it is answered they stay local, and each push is checked for them. An earlier state of the table reader is in the public history, inside two patch files of the archive (commit 84e4e6d). It was decided to leave that history alone. In their place we make files of a known origin. The trees for bold and italic type are done (`tools/train/faces`). The table reader is being built again from FinTabNet and made pages.
 
+## Electronic invoices: an examination from outside, 2026-12-29
+
+A colleague examined the invoice reader on a real municipal invoice that it had never seen (`review/independent-invoice-examination/REPORT.md` on the branch `codex/independent-invoice-examination-20261228`, commit 9bd3e67). The report finds six faults, each shown by an experiment that can be repeated. All six are right. They explain why "250 of 250 changes found" said less than it seemed to: the made changes were changes of digits, and the faults lay in names, dates and labels, which nobody had changed.
+
+* **The program looked for values and not for what the page calls them.** Tax and total could change places without a finding, and the date of issue was placed on the first day of the service period, three days from the date that the page prints. The words before an amount on its row now say which total it is, and those before a date whether it is the date of the invoice. The two ends of a period are no longer taken for a date of issue.
+* **Codes counted as amounts.** A changed total of 380.00 passed because 380 is the code for "invoice". Elements whose names end in Code, ID, Date or Number are no longer amounts.
+* **Whole numbers, and amounts a little to the side,** were not compared. An amount with a label no longer needs a neighbour above or below it, nor two decimals if it has a sign of a currency.
+* **Names, tax numbers and addresses** were placed and not compared. Now a party is reported if none of the longer words of its name is on a page, an address if none of its lines is, and a tax number if the page has another one of the same form.
+* **Files that only the catalog names** (`/AF`, allowed in PDF/A-3) were not found, because PDFium lists the name tree only. They are read from the bytes of the file.
+* **The totals of the page as a table** were split at the blank of `1 234,00`. That belongs to the reader of tables and is worked on there.
+
+`tools/bench/invoices.py tamper` makes these experiments on the 250 outside invoices, with one fault for each and once with harmless differences: a service period three days after the date of issue, a name in capitals, a charge for late payment and an order date. The faults were written after the repair had been designed, so this is a check of the repair and no blind test.
+
+| | Before | Now |
+| --- | --- | --- |
+| 250 pages with one fault: the fault is named | 25 | 247 |
+| 250 pages with harmless differences: a finding | 0 | 0 |
+| 250 right pages, and 250 with further amounts: a finding | 0 | 0 |
+| 250 pages with one changed value: reported | 250 | 250 |
+| A second made set (500 right, 250 changed, own generator): finding, reported | 0, 250 | 0, 250 |
+
+The three faults that were missed moved the seller to another street of another city, but the data name the same city for seller and buyer, so one line of the address was still on the page. The 25 that were named before are totals of 380.00 on credit notes and corrections, whose codes are 381 and 384. On the five invoices with the code 380 the same total passed, as the report says.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
