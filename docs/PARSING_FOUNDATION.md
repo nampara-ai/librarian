@@ -556,6 +556,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Contents grids.** Some indexes have separate cells for an entry number, its title and a page number. Studio can keep those columns and the section headings that span them when repeated cell backgrounds agree with the printed alignments, a ruled page label and ascending page numbers. A short wrapped title stays in its original row. Row shading alone leaves the index as a list.
 
+**Section spacing.** Separate headings can share one detected section. A blank line and a change of margin let the reader keep their individual positions. Wrapped headings with ordinary leading stay together.
+
 **Highlighted code.** A bold keyword inside fixed-width text need not start a new block. In a detected code area, the reader can retain indentation across font changes when the characters share a measured advance and each deeper level follows a visible opening delimiter.
 
 **Conflicting spellings.** On a noisy hidden text layer, a local reading and the embedded text can agree at one position and disagree at another. A weak, nearly matching alternative can leave the repeated spelling in place when the two boxes match one to one and no other local fragment crosses that word. The original spelling follows the detected line without gaining an agreement flag. Its alternative remains a conflict and cannot move the line. Numbers and punctuation stay outside this decision.
