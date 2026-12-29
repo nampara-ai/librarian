@@ -878,6 +878,8 @@ On macOS or Linux, run `studio verify-kit KIT --sha256 HASH` from a trusted inst
 
 **Reader memory.** `librarian parse folder -o results --jobs 1 --worker-memory-mib 768` lowers the automatic threshold for each reader to at most 768 MiB, including on retry. This sampled threshold can miss brief peaks and excludes other processes such as a separate vision server. With this option the supervisor aims to check every 250 ms using native resident bytes on macOS, anonymous RSS on Linux or PagefileUsage on Windows. It checks that each reader can be measured before assigning work. If two consecutive checks on a running job fail, the supervisor stops the batch and reports the missing measurements. It stops a reader above the threshold, finishes ordinary jobs and retries the affected file alone in a fresh process with one inference thread and one reading lane. A further failure with OCR or structure enabled can produce a limited reading without those models. Inspect the file’s `attempts` and `note` in the JSON report. Rerun with more room to complete a limited reading. A low threshold can also prevent the limited reading from finishing. If a limited retry finds an earlier complete pair with matching source, settings and file digests, it reports a failure and preserves that pair even with `--replace`.
 
+**Reader reuse.** The parser checks for finished pages before it starts another page reader. When no crop is requested, the legacy PDF pass can record image regions without sending an unrendered page to OCR. An unsuccessful requested render still appears in the unread page list.
+
 **Parallel files.** Use `--jobs` to set the maximum number of concurrent files. The coordinator can lower it to fit the estimated free memory and a shared vision server. Without a memory estimate it starts one worker with one page reader. A worker keeps its first structure model warm and releases one spare copy for each extra OCR reader it needs. As files finish, the remaining workers and any ordinary replacements receive the same revised allowance. The estimates help schedule work. They cannot guarantee that a large page will fit.
 
 **Reduced reads.** When a sampled memory or progress limit forces a reduced read, the saved layout summary and the command report include that limit. Review `degradation` and `unread_pages` before using the result. Retry the same output folder with enough memory and the required engines. A completed, unchanged output pair takes precedence over a partial retry.
@@ -1125,6 +1127,26 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 **Numbered sections.** A numbered list label can continue a section sequence on the same page. Two consecutive labels must have similar type, position and indentation. Each must introduce its own longer paragraph. One must already be a heading. A list of short consecutive entries does not qualify.
 
 **Section weight.** Heading rank accounts for bold, italic or underlined type across the title after a plain section marker. The marker and the original emphasis ranges stay in the block. A short unnumbered heading in capitals that ends with a colon keeps its capital-letter rank when the next two headings on that page use the same numbering style.
+
+**Facing table borders.** The parser checks whether two grids share a divider or simply repeat the same row heights. Matching drawn ends above and below a gap keep inferred dividers inside their own grid, including when the side borders stop just short of a heading. A printed line across the gap takes precedence. Upgrading refreshes saved folder results.
+
+**Tiled table borders.** Some grids mix thin lines with heavier dividers built from narrow filled rectangles. The reader follows the heavier dividers when small painted junctions meet their ends along both axes. It checks for thinner corners where rows meet a section title. The original line and fill objects remain separate in the page map. Earlier folder results are refreshed.
+
+**Stacked column labels.** If a row of narrow cells below group headings carries tall stacks of short labels above compact records, the column paths include that last tier. The text and the order of the source words stay intact, including spaces between stacked characters.
+
+**Cropped numeric schedules.** A table model can miss the left side of a schedule. The reader checks the printed column titles, right edges and baselines through every row, including gaps in the sequence, before extending a table over a missing amount and its row label. A second table or a dividing rule limits the search. Older folder results are refreshed.
+
+**Labelled amounts.** A block of short labels ending in colons with aligned amounts on the same lines can share the page with a title or a schedule. In a separate band with clear space above and below, the reader keeps each value with its own label. The written amounts and their positions stay intact.
+
+**Illustrated columns.** A single OCR word can represent a full line of Chinese, Japanese or Korean text. When paragraphs on opposite sides have been mixed, the reader can use line length and source regions to restore the columns. An isolated title above a fresh pair keeps stacked sections apart. Pages with predicted tables, indexes and forms skip this extra pass.
+
+**Carried column headings.** A sheet can begin with column labels from a previous schedule and then start a different schedule. When both sets have separate underlines and a caption between them, keep the earlier labels in their own table and place the caption before the second table. A word above a tall label needs support from the same column in the earlier heading. Ambiguous groupings retain the original reading.
+
+**Schedule titles.** A bold label below a rule across a schedule can sit inside a cell. The parser can separate it when each indented column has an underlined label, or when two or more ruled sections each contain complete pairs of names and numeric values. It leaves uncertain titles in their original cells.
+
+**Paired schedule totals.** A predicted grid can stop just before a block of printed totals. To extend it, the parser requires a second schedule on the page with the same column labels and matching row names. Each new name and amount must be present below the short grid in the corresponding column. It borrows no text or values from the other schedule.
+
+**Printed asterisks in table cells.** Markdown escapes asterisks in bold and italic text in pipe tables. This keeps a printed footnote mark distinct from an emphasis delimiter. The source text, character spans and HTML tables are unchanged.
 
 **Section regions.** When text and section regions overlap, an isolated bold line wrapping into two or three rows can keep its heading role. Full sentences also need printed underlining. A single bold row of capital letters with a leading bullet can serve as a heading when the selected region labels it as one.
 

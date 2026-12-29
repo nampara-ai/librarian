@@ -3,6 +3,7 @@
 pub(super) mod annotated;
 pub(super) mod bounds;
 pub(super) mod columns;
+pub(super) mod continuation;
 pub(super) mod framed;
 pub(super) mod grouped;
 pub(super) mod ledger;
@@ -14,7 +15,9 @@ pub(super) mod periods;
 pub(super) mod printed_groups;
 pub(crate) mod refine;
 pub(super) mod schedules;
+pub(super) mod sections;
 mod series;
+pub(in crate::layout) use series::field as numeric_field;
 pub(super) mod shaped;
 mod siblings;
 mod tracks;
