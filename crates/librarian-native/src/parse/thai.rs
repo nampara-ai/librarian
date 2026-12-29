@@ -45,9 +45,30 @@ fn am(c: char) -> Option<char> {
     long.then(|| char::from_u32(u32::from(c) + 1))?
 }
 
+/// The long a in place of the vowel am, when the glyph has no ring over its stroke.
+/// Word sets that vowel as two glyphs, and some of its files give the second, which is
+/// the long a, the code of the whole vowel wherever it stands.
+fn stroke(glyphs: &[Glyph], at: usize) -> Option<char> {
+    let glyph = &glyphs[at];
+    let own = glyph.bounds.filter(|_| place(glyph.text) == Some(0x33))?;
+    let near = &glyphs[at.saturating_sub(REACH)..glyphs.len().min(at + REACH + 1)];
+    let beside = near.iter().filter(|other| consonant(other.text));
+    let beside = beside.filter(|other| (other.level - glyph.level).abs() < 0.5 * own.h);
+    // Some consonants have a tail that rises as high as the ring.
+    let top = beside.filter_map(|other| other.bounds).map(|r| r.y);
+    let top = top.max_by(f32::total_cmp)?;
+    (own.y > top - 0.15 * own.h).then(|| char::from_u32(u32::from(glyph.text) - 1))?
+}
+
 /// The glyphs of a page that read otherwise when every mark follows its letter.
 pub fn spoken(glyphs: impl Iterator<Item = Glyph>) -> HashMap<usize, String> {
-    let glyphs: Vec<Glyph> = glyphs.collect();
+    let mut glyphs: Vec<Glyph> = glyphs.collect();
+    let stored: Vec<char> = glyphs.iter().map(|glyph| glyph.text).collect();
+    for at in 0..glyphs.len() {
+        if let Some(long) = stroke(&glyphs, at) {
+            glyphs[at].text = long;
+        }
+    }
     let blank = |at: usize| glyphs[at].text.is_whitespace();
     let ink = |at: usize| glyphs[at].bounds.filter(|r| r.w > 0.0 && r.h > 0.0);
     let letter = |at: usize| !blank(at) && !mark(glyphs[at].text);
@@ -131,9 +152,11 @@ pub fn spoken(glyphs: impl Iterator<Item = Glyph>) -> HashMap<usize, String> {
             texts[at].clear();
         }
     }
-    let changed = glyphs.iter().zip(texts);
-    let changed = changed.filter(|(glyph, text)| !text.chars().eq([glyph.text]));
-    changed.map(|(glyph, text)| (glyph.index, text)).collect()
+    let read = glyphs.iter().zip(stored).zip(texts);
+    let changed = read.filter(|((_, stored), text)| !text.chars().eq([*stored]));
+    changed
+        .map(|((glyph, _), text)| (glyph.index, text))
+        .collect()
 }
 
 #[test]
@@ -148,6 +171,7 @@ fn a_mark_follows_the_letter_that_it_stands_over() {
                     _ if mark(text) => Rect::new(10.0 * at + 2.0, -5.0, 6.0, 4.0),
                     ' ' if at < 0.0 => Rect::new(10.0 * -at + 7.0, -4.0, 3.0, 3.0),
                     ' ' => Rect::new(10.0 * at, 0.0, 0.0, 0.0),
+                    'ำ' if at < 0.0 => Rect::new(-10.0 * at, -5.0, 9.0, 15.0),
                     _ => Rect::new(10.0 * at, 0.0, 9.0, 10.0),
                 }),
                 level: 10.0,
@@ -169,6 +193,16 @@ fn a_mark_follows_the_letter_that_it_stands_over() {
     assert_eq!(read(&water), "น้ำ");
     let word = [('ค', 0.0), (' ', -0.1), ('า', 1.0)];
     assert_eq!(read(&word), "คำ");
+    let stroke = [
+        ('ก', 0.0),
+        ('ำ', 1.0),
+        ('ร', 2.0),
+        ('ค', 3.0),
+        (' ', -3.1),
+        ('ำ', 4.0),
+    ];
+    assert_eq!(read(&stroke), "การคำ");
+    assert_eq!(read(&[('ค', 0.0), ('ำ', -1.0)]), "คำ");
     let lao = [('ກ', 0.0), ('ນ', 1.0), ('ິ', 0.0)];
     assert_eq!(read(&lao), "ກິນ");
     let sound = [('ท', 0.0), ('ี', 0.0), ('่', 0.0), ('น', 1.0)];
