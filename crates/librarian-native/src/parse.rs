@@ -13,6 +13,7 @@ mod illustrations;
 mod indic;
 mod ink;
 mod leftward;
+mod letters;
 mod level;
 mod operators;
 mod outlines;
@@ -53,6 +54,7 @@ pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::LazyCell,
     collections::HashMap,
     path::{Path, PathBuf},
     time::Instant,
@@ -2392,7 +2394,11 @@ fn mine_with(
                     let bounds = c.tight_bounds().ok().map(&to_rect);
                     let read = match cipher.at(c.index()) {
                         Some(better) => better.text.chars().next(),
-                        None => c.unicode_char(),
+                        None => {
+                            let own = c.unicode_char();
+                            let drawn = own.and_then(|own| letters::drawn(&c.font_name(), own));
+                            drawn.or(own)
+                        }
                     };
                     let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
                     (c.index(), read.unwrap_or('\0'), bounds)
@@ -2435,6 +2441,7 @@ fn mine_with(
             } else {
                 '\0'
             };
+            let font_name = LazyCell::new(|| character.font_name());
             let mut tail = "";
             let mut mend = cipher::Mend::default();
             if let Some(better) = cipher.at(character.index()) {
@@ -2446,6 +2453,8 @@ fn mine_with(
                 c = ' ';
             } else if !studio && c.is_whitespace() && cipher.hides(character.index()) {
                 c = char::REPLACEMENT_CHARACTER;
+            } else if c.is_ascii_alphanumeric() {
+                c = letters::drawn(&font_name, c).unwrap_or(c);
             }
             if let Some(text) = spoken.get(&character.index()) {
                 let mut text = text.chars();
@@ -2524,7 +2533,7 @@ fn mine_with(
                 }
             }
             if ('\u{e000}'..='\u{f8ff}').contains(&c)
-                && let Some(known) = symbols::decoded(&character.font_name(), c)
+                && let Some(known) = symbols::decoded(&font_name, c)
             {
                 c = known;
             }
@@ -2582,7 +2591,7 @@ fn mine_with(
                 flush(&mut current, &mut words, line);
             }
             // A sign that grows with its formula belongs to no word.
-            let large = c == '√' || symbols::large(&character.font_name());
+            let large = c == '√' || symbols::large(&font_name);
             if large || current.as_ref().is_some_and(|p| p.large) {
                 flush(&mut current, &mut words, line);
             }
@@ -2657,7 +2666,7 @@ fn mine_with(
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = match c {
                 _ if soft || marker => '-',
-                'φ' | 'ϕ' if layout::math::formula_font(&character.font_name()) => {
+                'φ' | 'ϕ' if layout::math::formula_font(&font_name) => {
                     phi(height / size.max(1.0))
                 }
                 _ => c,

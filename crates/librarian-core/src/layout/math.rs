@@ -3319,6 +3319,59 @@ fn accented(c: char) -> Option<(char, char)> {
     })
 }
 
+/// The plain letter of a letter from one of the alphabets of mathematics, and the
+/// commands that set it in that alphabet, the outer one first. Letters are italic in a
+/// formula without one.
+fn alphabet(c: char) -> Option<(char, &'static [&'static str])> {
+    const KINDS: [&[&str]; 13] = [
+        &["mathbf"],
+        &[],
+        &["boldsymbol"],
+        &["mathcal"],
+        &["boldsymbol", "mathcal"],
+        &["mathfrak"],
+        &["mathbb"],
+        &["boldsymbol", "mathfrak"],
+        &["mathsf"],
+        &["boldsymbol", "mathsf"],
+        &["mathsf"],
+        &["boldsymbol", "mathsf"],
+        &["mathtt"],
+    ];
+    const GREEK: &str = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΘΣΤΥΦΧΨΩ∇αβγδεζηθικλμνξοπρςστυφχψω∂ϵϑϰϕϱϖ";
+    let letter = |at: u32| match at {
+        0..=25 => char::from_u32(0x41 + at),
+        _ => char::from_u32(0x61 + at - 26),
+    };
+    // Those that Unicode had before the others.
+    let known = "ℎℬℰℱℋℐℒℳℛℯℊℴℭℌℜℨℂℍℕℙℚℝℤ".chars().position(|own| own == c);
+    if let Some(at) = known {
+        let plain = "hBEFHILMRegoCHRZCHNPQRZ".chars().nth(at)?;
+        let kind = [1, 3, 5, 6][usize::from(at > 0) + usize::from(at > 11) + usize::from(at > 15)];
+        return Some((plain, KINDS[kind]));
+    }
+    let code = u32::from(c);
+    match code {
+        0x1d400..=0x1d6a3 => {
+            let at = code - 0x1d400;
+            Some((letter(at % 52)?, KINDS[(at / 52) as usize]))
+        }
+        0x1d6a8..=0x1d7cb => {
+            let at = code - 0x1d6a8;
+            let kind = [0, 1, 2, 9, 11][(at / 58) as usize];
+            // The letters of \\mathbf have no Greek ones.
+            let commands = if kind == 0 { KINDS[2] } else { KINDS[kind] };
+            Some((GREEK.chars().nth((at % 58) as usize)?, commands))
+        }
+        0x1d7ce..=0x1d7ff => {
+            let at = code - 0x1d7ce;
+            let kind = [0, 6, 8, 9, 12][(at / 10) as usize];
+            Some((char::from_u32(0x30 + at % 10)?, KINDS[kind]))
+        }
+        _ => None,
+    }
+}
+
 fn encode_atom(text: &str) -> String {
     let mut clean = clean_symbol(text);
     if clean.chars().any(|c| accented(c).is_some()) && !is_prose_word(&clean) {
@@ -3371,10 +3424,31 @@ fn encode_atom(text: &str) -> String {
             out.push_str(&format!("\\{accent}{{{}}}", encode_atom(&c.to_string())));
             continue;
         }
+        if let Some((letter, commands)) = alphabet(c) {
+            let own = encode_atom(&letter.to_string());
+            let own = commands
+                .iter()
+                .rev()
+                .fold(own, |own, command| format!("\\{command}{{{own}}}"));
+            out.push_str(&own);
+            let next = chars
+                .get(i + 1)
+                .map(|next| alphabet(*next).map_or(*next, |own| own.0));
+            if own.starts_with('\\')
+                && !own.ends_with('}')
+                && next.is_some_and(|n| n.is_ascii_alphabetic())
+            {
+                out.push(' ');
+            }
+            continue;
+        }
         if let Some((_, name)) = SYMBOLS.iter().find(|(s, _)| *s == c) {
             out.push('\\');
             out.push_str(name);
-            if chars.get(i + 1).is_some_and(|n| n.is_ascii_alphabetic()) {
+            let next = chars
+                .get(i + 1)
+                .map(|next| alphabet(*next).map_or(*next, |own| own.0));
+            if next.is_some_and(|n| n.is_ascii_alphabetic()) {
                 out.push(' ');
             }
             continue;
