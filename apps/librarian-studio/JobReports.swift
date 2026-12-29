@@ -225,6 +225,9 @@ enum JobReports {
         guard let raw, raw["schema"] as? String == "librarian.failure.v1",
               raw["ok"] as? Bool == false, let code = raw["error_code"] as? String else { return nil }
         switch code {
+        case "cover_budget":
+            guard let value = raw["page"], let page = OCRRequest.indices([value], through: Int(UInt32.max))?.first else { return nil }
+            return "Studio reached its inspection limit on page \(page). Text may be hidden under a drawing. Inspect the original PDF privately before sharing."
         case "protected_continuation", "refinement_check":
             guard let value = raw["page"], let page = OCRRequest.indices([value], through: Int(UInt32.max))?.first else { return nil }
             if code == "protected_continuation" {

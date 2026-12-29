@@ -2013,6 +2013,7 @@ fn pdf_overlays(
 /// cannot establish that a document is redacted or suitable for disclosure.
 fn covered_slots(
     page: &PdfPage<'_>,
+    number: u32,
     width: f32,
     height: f32,
     words: &[Word],
@@ -2041,7 +2042,7 @@ fn covered_slots(
     if words.len().saturating_mul(boxes.len()) > 16_000_000 {
         anyhow::ensure!(
             readings.clone().count().saturating_mul(boxes.len()) <= 16_000_000,
-            "Cover check exceeded the geometry budget"
+            crate::studio::JobIssue::CoverBudget(number)
         );
     }
     let covered: Vec<_> = readings
@@ -2087,7 +2088,7 @@ fn covered_slots(
         }
         budget = budget
             .checked_sub(u64::from(right - x) * u64::from(bottom - y))
-            .context("Cover check exceeded the pixel budget")?;
+            .with_context(|| crate::studio::JobIssue::CoverBudget(number))?;
         let sample = preview.get_pixel(x, y).0;
         let uniform = (y..bottom).all(|v| {
             (x..right).all(|u| {
@@ -2135,7 +2136,7 @@ pub(crate) fn overpaint_candidates(
         &mut drawn,
         0,
     );
-    let direct = paint::inspect(page, display, check)?;
+    let direct = paint::inspect(page, display, input.number, check)?;
     if drawn.overpaint.is_empty() && direct.is_empty() {
         return Ok(drawn.overpaint);
     }
@@ -2152,6 +2153,7 @@ pub(crate) fn overpaint_candidates(
     }
     let hidden = covered_slots(
         page,
+        input.number,
         width,
         height,
         &input.words,
@@ -2498,7 +2500,7 @@ fn mine_with(
         crate::used::mark(crate::used::PDFIUM);
         if !studio {
             let sound;
-            (buried, sound) = paint::hidden(&page, display, check)?;
+            (buried, sound) = paint::hidden(&page, display, number, check)?;
             if !sound {
                 drop(page);
                 page = pdf.pages().get(index)?;
@@ -3158,8 +3160,9 @@ fn mine_with(
         let mut overlays = studio.then(|| pdf_overlays(&page, display, width, OverlayScope::All));
         if let Some(survey) = &mut overlays {
             let mut remaining = 2_000_000;
-            for run in paint::inspect(&page, display, check)? {
-                let evidence = run.exclude(&page, &chars, &mut words, &ranges, &mut remaining)?;
+            for run in paint::inspect(&page, display, number, check)? {
+                let evidence =
+                    run.exclude(&page, number, &chars, &mut words, &ranges, &mut remaining)?;
                 survey.complete &= !evidence.slots.is_empty();
                 covered_text.push(evidence);
             }
@@ -3182,7 +3185,7 @@ fn mine_with(
                     })
                     .filter_map(|a| a.bbox),
             );
-            for i in covered_slots(&page, width, height, &words, &covers, |_, w| {
+            for i in covered_slots(&page, number, width, height, &words, &covers, |_, w| {
                 w.excluded.is_none()
             })? {
                 words[i].excluded = Some(Exclusion::Covered);

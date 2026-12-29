@@ -100,6 +100,119 @@ fn directory(blocks: &[Block]) -> BTreeMap<String, ByPage<Entry>> {
     entries
 }
 
+// Only ask a reader to inspect the ink. This inferred folio never supplies
+// replacement text. Even an apparently unique title can be a second heading
+// with an OCR blemish on the first occurrence.
+pub(super) fn backward_rows(blocks: &[Block]) -> Vec<(usize, u32)> {
+    // A nearby line of the same contents page on either side must
+    // bracket this row. Don't infer across pages or a numbering reset.
+    let candidates: Vec<_> = blocks
+        .windows(3)
+        .enumerate()
+        .filter_map(|(i, group)| {
+            let [a, b, c] = group else {
+                return None;
+            };
+            if !group.iter().all(|t| {
+                t.element.text.len() <= 512
+                    && t.layer == Layer::Contents
+                    && t.element.role == Role::ListItem
+                    && !t.edited
+                    && t.visible()
+                    && t.element.page == b.element.page
+            }) {
+                return None;
+            }
+            let (before, low) = destination(&a.element.text)?;
+            let (label, seen) = destination(&b.element.text)?;
+            let (after, high) = destination(&c.element.text)?;
+            if seen == 0 || seen >= low || low > high || high > 99_999 {
+                return None;
+            }
+            Some((
+                i + 1,
+                b.element.page,
+                [(before, low), (label, seen), (after, high)],
+            ))
+        })
+        .take(96)
+        .collect();
+    if candidates.is_empty() {
+        return vec![];
+    }
+    let entries = directory(blocks);
+    let mut wanted = BTreeMap::new();
+    for (_, _, pairs) in &candidates {
+        for (label, _) in pairs {
+            wanted.insert(key(label), None);
+        }
+        // One part of a split page number can be on the label side.
+        if let Some((label, _)) = destination(pairs[1].0) {
+            wanted.insert(key(label), None);
+        }
+    }
+    for b in blocks {
+        let e = &b.element;
+        if b.layer != Layer::Content
+            || !b.visible()
+            || e.text.len() > 512
+            || !matches!(
+                e.role,
+                Role::Paragraph | Role::Heading | Role::Title | Role::ListItem
+            )
+        {
+            continue;
+        }
+        if let Some(page) = wanted.get_mut(&key(&e.text)) {
+            // Any other occurrence, even as an ordinary line, vetoes the title.
+            *page = Some(
+                if page.is_none() && !b.edited && e.role == Role::Heading && !e.words.is_empty() {
+                    e.page
+                } else {
+                    0
+                },
+            );
+        }
+    }
+    candidates
+        .into_iter()
+        .filter_map(|(row, source, pairs)| {
+            for (i, (name, n)) in pairs.iter().enumerate() {
+                let rows = entries.get(&key(name))?;
+                if rows.len() != 1 || rows.get(n)?.as_ref()?.row != row - 1 + i {
+                    return None;
+                }
+            }
+            let page = |name: &str| {
+                let k = key(name);
+                let p = (*wanted.get(&k)?)?;
+                (p > source && plausible(name, &k)).then_some(p)
+            };
+            let [(before, low), (label, seen), (after, high)] = pairs;
+            let offset = i64::from(page(before)?) - i64::from(low);
+            if i64::from(page(after)?) - i64::from(high) != offset {
+                return None;
+            }
+            let (title, part) = if let Some((title, head)) = destination(label) {
+                (title, Some(head))
+            } else {
+                (label, None)
+            };
+            let number = u32::try_from(i64::from(page(title)?) - offset).ok()?;
+            let text = number.to_string();
+            let tail = seen.to_string();
+            let preserved = match part {
+                Some(head) => format!("{head}{tail}") == text,
+                None => text.starts_with(&tail) || text.ends_with(&tail),
+            };
+            if !(low..=high).contains(&number) || text.len() != tail.len() + 1 || !preserved {
+                return None;
+            }
+            Some((row, number))
+        })
+        .collect()
+}
+
 fn plausible(text: &str, name: &str) -> bool {
     let Some(first) = text.chars().next() else {
         return false;

@@ -234,7 +234,9 @@ fn capture_plan(
                 .collect()
         };
         for studio::targets::Check { bbox, probe } in focus.remove(&n).unwrap_or_default() {
-            if probe.is_some_and(|p| p.raised() || p.subject()) && super::render::sensitive(page) {
+            if probe.is_some_and(|p| p.raised() || p.subject() || p.locator().is_some())
+                && super::render::sensitive(page)
+            {
                 continue;
             }
             if !regions.iter().any(|r| r.bbox.contains_center(&bbox)) {

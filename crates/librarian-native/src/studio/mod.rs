@@ -50,6 +50,10 @@ pub enum JobIssue {
         "Cannot rule out covered text on page {0}. Inspect source.pdf and reimport it into a new project before refining."
     )]
     RefinementCheck(u32),
+    #[error(
+        "The cover check on page {0} exceeded the inspection budget. Inspect the original PDF privately."
+    )]
+    CoverBudget(u32),
 }
 
 /// A final check can fail after publication. Installing a PNG alone does

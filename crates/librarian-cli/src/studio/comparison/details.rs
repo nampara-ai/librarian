@@ -331,7 +331,7 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
                 }
                 _ => "Page sizes differ. Full page bounds".into(),
             };
-            format!(
+            let mut details = format!(
                 "{}Original pages · max edge {} px\n{why}\nA p{} · {}\nB p{} · {}\nPDF points from top left. Excludes project edits.",
                 check(v.uncertain),
                 r.appearance.max_edge_pixels,
@@ -339,7 +339,40 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
                 bbox(v.left_bbox),
                 v.right,
                 bbox(v.right_bbox)
-            )
+            );
+            if let Some([w, h]) = v.raster_dimensions {
+                let _ = write!(
+                    details,
+                    "\n\nChanged areas · {w} × {h} raster\nLocations on both pages. Includes form and annotation ink."
+                );
+                for (i, area) in v.locations.iter().enumerate() {
+                    let _ = write!(
+                        details,
+                        "\n{:>2}   {} px · {}",
+                        i + 1,
+                        area.changed_pixels,
+                        bbox(area.bbox)
+                    );
+                }
+            }
+            if !v.changed_crops.is_empty() {
+                details.push_str("\n\nDifferences inside paired source crops\nOverlaid text or marks can also change these pixels.");
+                for crop in &v.changed_crops {
+                    let _ = write!(
+                        details,
+                        "\n{}A {} · B {}  {} px · {}",
+                        check(crop.uncertain),
+                        visible(&crop.left_block),
+                        visible(&crop.right_block),
+                        crop.changed_pixels,
+                        bbox(crop.source_bbox)
+                    );
+                }
+                if v.omitted_crops != 0 {
+                    let _ = write!(details, "\n{} more crop differences", v.omitted_crops);
+                }
+            }
+            details
         }
         Item::Overlay(v) => format!(
             "{}{}\n{}\nValue or widget state · {}\nGroup selection · {}\nAttributes · {}\nOriginal PDF indices start at 0. Boxes use points from top left. Values and note text stay in the source.",

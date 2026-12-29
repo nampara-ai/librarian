@@ -370,6 +370,32 @@ pub(super) struct Alignment {
     pub uncertain: Vec<bool>,
 }
 
+// Most extracted pictures have an empty text key. Align unique source
+// crops on linked pages before a repeated empty key can claim a neighbour.
+// This is evidence of position only. It is never a vote for a page link,
+// a witness of identical artwork or a reason to ignore edited placement.
+fn picture_sites(idx: &Index, page: usize) -> HashMap<[u32; 4], Option<usize>> {
+    let mut sites = HashMap::new();
+    for &i in &idx.pages[page] {
+        let b = idx.lines[i];
+        if b.element.role != Role::Picture {
+            continue;
+        }
+        let Some(r) = b.crop else {
+            continue;
+        };
+        if !r.finite() || r.w <= 0. || r.h <= 0. {
+            continue;
+        }
+        let key = [r.x, r.y, r.w, r.h].map(|v| if v == 0. { 0 } else { v.to_bits() });
+        sites
+            .entry(key)
+            .and_modify(|v| *v = None)
+            .or_insert(Some(i));
+    }
+    sites
+}
+
 pub(super) fn match_documents(a: &Index, b: &Index, same_map: bool) -> Alignment {
     let mut shared = BTreeMap::new();
     for (key, entry) in &a.unique {
@@ -393,6 +419,24 @@ pub(super) fn match_documents(a: &Index, b: &Index, same_map: bool) -> Alignment
             }
         }
     } else {
+        for (l, r) in pp.selected() {
+            let (left, right) = (&a.map.input.pages[l], &b.map.input.pages[r]);
+            if (left.width, left.height) != (right.width, right.height) {
+                continue;
+            }
+            let sites = picture_sites(a, l);
+            if sites.is_empty() {
+                continue;
+            }
+            for (k, entry) in picture_sites(b, r) {
+                if let (Some(&Some(i)), Some(j)) = (sites.get(&k), entry)
+                    && a.lines[i].element.text.is_empty()
+                    && b.lines[j].element.text.is_empty()
+                {
+                    pairs.bind(i, j);
+                }
+            }
+        }
         // First align paragraphs across page breaks. A repeated line cannot
         // cross a page boundary solely because it completed a longest chain.
         for (i, j) in sequence::anchors(&a.keys, &b.keys) {

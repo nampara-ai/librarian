@@ -442,7 +442,35 @@ fn read(
                 region.status = if let Policy::Corroborate(Some(probe)) = policy {
                     // An optional spelling check cannot reclassify a hidden
                     // source word or affect the confidence of a neighbor.
-                    if single_reading(page, probe, &readings) {
+                    let accepted = if let Some((anchor, expected)) = probe.locator() {
+                        // A directory can pick a crop. The alternative must come
+                        // from the actual pixels, with its label on this same line.
+                        if let [(token, Some(_))] = readings.as_slice()
+                            && let Some(label) = page.words.get(anchor)
+                            && token.text == expected.to_string()
+                            && matches!(token.text.len(), 2..=5)
+                            && (0.6..=1.).contains(&token.confidence)
+                        {
+                            let supports = words.iter().filter(|w| {
+                                base.saturating_add(w.line) == token.line
+                                    && (0.6..=1.).contains(&w.score)
+                                    && w.text == label.text
+                                    && label.bbox.right() < token.bbox.x
+                                    && word_box(w).contains_center(&label.bbox)
+                                    && label.bbox.contains_center(&word_box(w))
+                            });
+                            supports.count() == 1
+                                && !words.iter().any(|w| {
+                                    base.saturating_add(w.line) == token.line
+                                        && word_box(w).cx() > token.bbox.right()
+                                })
+                        } else {
+                            false
+                        }
+                    } else {
+                        single_reading(page, probe, &readings)
+                    };
+                    if accepted {
                         let (token, _) = readings.remove(0);
                         record_conflict(page, probe.slot(), token);
                     }

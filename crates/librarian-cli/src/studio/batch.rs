@@ -120,9 +120,11 @@ impl Batch {
 
 #[derive(Serialize)]
 pub(super) struct Failure {
-    /// Retain only the classification for the bounded single-job report.
+    /// Never copy file names or free-form diagnostics to the single-job channel.
     #[serde(skip)]
     pub code: &'static str,
+    #[serde(skip)]
+    pub page: Option<u32>,
     #[serde(serialize_with = "librarian_native::studio::serialize_report_path")]
     pub source: PathBuf,
     pub message: String,
@@ -438,6 +440,11 @@ impl Settings<'_> {
                     }
                     item.index = Some(batch.failed.len());
                     batch.failed.push(Failure {
+                        page: if item.status == Status::ExistingUnverified {
+                            None
+                        } else {
+                            super::job::page(&error)
+                        },
                         code: if item.status == Status::ExistingUnverified {
                             "destination"
                         } else {

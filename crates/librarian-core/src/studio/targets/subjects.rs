@@ -107,7 +107,7 @@ pub(super) fn append(
     selected: &impl Fn(u32) -> bool,
     out: &mut BTreeMap<u32, Vec<Check>>,
     mut spare: usize,
-) {
+) -> usize {
     // Existing word, locator, margin and raised-mark checks go first.
     let mut remaining = 96;
     for b in &map.blocks {
@@ -162,6 +162,7 @@ pub(super) fn append(
             spare -= 1;
         }
     }
+    spare
 }
 
 /// A candidate must already occur elsewhere as a whole alphabetic word.

@@ -121,6 +121,8 @@ Show a local message keyed by the code. The failure object contains no path, sou
 | `model_file`, `model_runtime`, `model_service`, `invalid_replies` | Check the local model, runtime or service and inspect the result before retrying |
 | `unsupported_reading` | Check the project and reader version |
 | `unsupported_job` | Use ordinary JSON for folders and other commands |
+| `cover_budget` | The inspection limit was reached. Check the one-based `page` privately before sharing the original |
+| `refinement_check`, `protected_continuation` | Inspect `page` in the original. Reimport before refining an uncertain page or select pages away from the protected join |
 | `cancelled`, `progress_failed` | Check the destination before retrying. An interrupted import returns 130. A failed progress write returns 1 |
 | `failed` or unknown | Treat the job as failed and check the output |
 
@@ -197,6 +199,8 @@ In a scanned book a printed contents page can help resolve heading levels. Studi
 On born-digital pages Studio preserves the parser's calibrated heading levels (including directory headings and decimal subsections shifted beneath a document title or part) and keeps fallback paragraph promotions below existing top-level headings. The `studio::hierarchy` and `studio::references` projections recompute the section tree, governed extents and cross-references directly from the visible editable blocks after manual edits, level changes, splits or deletions.
 
 When a reference is missing or looks like `6l`, use a focused reread on the affected pages. For example, `studio reread "$p" --pages 5,7,11 --plan-only` shows the work before loading a reader. Run again with `--output` in place of `--plan-only` and review the new project. A number recovered next to the title or over damaged digits needs your approval. Compare the printed number with the crop before accepting. Studio can also join a wrapped figure title to the line that carries its page number.
+
+In a scanned table of contents, a page number that jumps backwards can prompt a focused reread. The two neighboring entries and matching headings must locate a unique destination. Studio checks the last printed number and its adjacent label in the scan. A matching optical reading can offer a missing digit or a page number split into two pieces for manual review. The predicted destination alone supplies no text. The check uses only remaining crop capacity and leaves the rest of that line untouched.
 
 On contents and illustration lists, letters and numbers establish the row height even when OCR has boxed every dot individually. Reading Markdown can shorten long dotted leaders to a single ellipsis. An ellipsis without a number still means that the locator is missing. Check the scan before adding one. The transcript and block map keep the original punctuation.
 
@@ -491,9 +495,17 @@ Read `librarian.comparison.v1` in four parts.
 3. **Appearance.** When both verified PDF digests, page numbers and page dimensions match, `identical_source_pages` counts the pair without rendering it. The comparison still checks the saved readings, fields and annotations. The renderer checks every other pair, including text-rich pages, with a maximum edge of 1,280 pixels. `exact_raster_matches` counts only pairs whose rendered pixels matched. The box encloses changed pixels on a shared grid. Different page sizes require a whole-page check. A matching render can miss fine detail and hidden text. Project edits never alter the source raster.
 4. **Fields and annotations.** Compare field values, individual button states, shared selections and attributes. Distinguish a changed group from a changed mark. Check unreadable values, incomplete pages, unverified pairs and omitted detail even when no differences appear. Field names can change between editions. A widget comparison does not validate XFA datasets, scripts or signatures. The report counts document attachments visible to PDFium as `unverified_attachments` on each side. It leaves file and media annotations unverified even when their captions match. Inspect embedded files separately. A zero count does not rule out other embedded content.
 
+Review `appearance.differences` on the original grid. For a pair of equal size, `raster_dimensions` gives width and height in pixels. Each of up to 12 entries in `locations` gives a rectangle in page points, a half-open `pixels` rectangle `[left, top, right, bottom]` and a count of changed samples. The origin is the top left. The entries are disjoint and their counts sum to `changed_pixels`. They retain changes along page edges. A resized pair has no common grid.
+
+A picture with no text can match by a unique identical crop on linked pages of equal size. `changed_crops` lists up to 24 paired blocks with different page pixels inside the same crop. `omitted_crops` counts additional matches with changes. The counts can overlap. A change can come from a stamp, field, label or other mark over the picture. Zoom in before deciding what changed. Two unchanged source images can still have different printed surroundings.
+
 To highlight a passage, use its page, block ID and optional zero-based cell coordinates. Byte offsets are half-open UTF-8 ranges in that block or cell. `words` points into the original page word array. Prefer its boxes for exact ink, especially for repeated amounts. `source_bbox` can cover a whole cell or crop. `placement` is the editable block position. Coordinates use the top-left page origin. An edit or empty span can have no corresponding original word. Never guess its position by searching for the excerpt.
 
 Counts include changes beyond the 4,096 detail limit. Later wording or value changes can replace earlier layout entries and evidence about matching text. A table whose grid could not be paired keeps its own review priority. Each excerpt holds up to 320 characters and 48 word references. Check `omitted`, `clipped` and `more_words` before using a short report as a review checklist. For the full text and geometry use `studio inspect PROJECT --page N --words`.
+
+## Check a transferred kit
+
+From a trusted installation on macOS or Linux, run `librarian studio verify-kit KIT --sha256 HASH`. For a standalone kit use the directory with `SHA256SUMS`. For a Mac app use `Librarian Studio.app/Contents/Resources/Runtime`. Supply the approved SHA-256 of `SHA256SUMS` from an independent record. A digest obtained from the incoming folder only describes that folder. The verifier reads the files without running the copied CLI. Check the full app signature, publisher, external models and licenses separately.
 
 ## Verify optional standalone inference locally
 
