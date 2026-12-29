@@ -141,7 +141,7 @@ pub struct Reading {
     pub stride: f32,
     pub score: f32,
     /// What was seen in every step.
-    steps: Vec<Vec<Choice>>,
+    pub steps: Vec<Vec<Choice>>,
     /// Whether the larger model has read all of it.
     careful: bool,
 }

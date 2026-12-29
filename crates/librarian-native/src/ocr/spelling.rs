@@ -280,6 +280,24 @@ impl Habits {
     }
 }
 
+impl Habits {
+    /// How many bits more the letters of `after` cost behind a blank than right behind
+    /// those of `before`.
+    pub fn parted(&self, before: &str, after: &str) -> f32 {
+        let grown = |past: u64, c: char| past << 8 | u64::from(self.known(c));
+        let past = before.chars().fold(u64::from(EDGE), grown);
+        let spent = |blank: &str| {
+            let (mut past, mut bits) = (past, 0.0);
+            for c in blank.chars().chain(after.chars()) {
+                bits += self.cost(past, self.known(c));
+                past = grown(past, c);
+            }
+            bits
+        };
+        spent(" ") - spent("")
+    }
+}
+
 /// What a recognizer saw in every step of a line, the likeliest letter first. A
 /// step that is clear has one choice.
 pub fn heard(values: &[f32], classes: usize) -> Vec<Vec<Choice>> {
