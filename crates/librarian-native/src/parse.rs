@@ -2592,7 +2592,9 @@ fn mine_with(
                 flush(&mut current, &mut words, line);
             }
             // A sign that grows with its formula belongs to no word.
-            let large = c == '√' || symbols::large(&font_name);
+            let grows = symbols::large(&font_name);
+            let c = if grows { symbols::grown(c) } else { c };
+            let large = c == '√' || grows;
             if large || current.as_ref().is_some_and(|p| p.large) {
                 flush(&mut current, &mut words, line);
             }

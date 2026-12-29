@@ -323,6 +323,25 @@ pub(crate) fn letter_bullets(words: &mut [Word], fonts: &[Font]) {
     }
 }
 
+/// The sign for a series of sets or terms in place of the one between two of them. The
+/// fonts of large signs hold only the first kind, often under the code of the second.
+pub(crate) fn grown(c: char) -> char {
+    match c {
+        '∪' => '⋃',
+        '∩' => '⋂',
+        '∨' => '⋁',
+        '∧' => '⋀',
+        '⊕' => '⨁',
+        '⊗' => '⨂',
+        '⊙' => '⨀',
+        '⊎' => '⨄',
+        '⊔' => '⨆',
+        'Σ' => '∑',
+        'Π' => '∏',
+        c => c,
+    }
+}
+
 /// Whether a font has the signs of TeX that grow with a formula.
 pub(crate) fn large(font: &str) -> bool {
     const FONTS: [&str; 7] = [

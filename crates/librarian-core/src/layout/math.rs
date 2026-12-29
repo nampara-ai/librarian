@@ -6,7 +6,7 @@
 //! separate record and preserving one-to-one native word ownership.
 
 use super::geom::union_all;
-use super::text::{Ctx, set_baseline, word_size};
+use super::text::{Ctx, set_baseline, word_baseline, word_size};
 use super::{Rect, ScriptRun, Word};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
@@ -393,6 +393,17 @@ const MATH_FUNCTIONS: &[&str] = &[
 
 fn is_prose_word(text: &str) -> bool {
     prose_words(text) > 0
+}
+
+/// The text of a word without its raised and lowered parts. A name such as the "max" of
+/// a variable is no word of a sentence.
+fn spoken(word: &Word) -> String {
+    let own = |at: usize| {
+        let run = |run: &ScriptRun| (run.start as usize..run.end as usize).contains(&at);
+        !word.scripts.iter().any(run)
+    };
+    let letters = word.text.char_indices().filter(|(at, _)| own(*at));
+    letters.map(|(_, c)| c).collect()
 }
 
 /// How many words of a language, in any script, a word of the page holds.
@@ -1287,7 +1298,7 @@ pub(crate) fn extract_display_formulas(
                     .x
                     .total_cmp(&page.words[*b as usize].bbox.x)
             });
-            let (label, expr_words) = extract_marginal_label(page, &line_words, body, f32::MAX);
+            let (label, expr_words) = extract_marginal_label(page, &line_words, body, None);
             if label.is_none() || expr_words.len() < 2 {
                 continue;
             }
@@ -1417,7 +1428,8 @@ pub(crate) fn extract_display_formulas(
         let several = rows.len() > 1;
         for (row_words, band_rules) in rows {
             // Separate marginal equation label (right-margin or left-margin) if present.
-            let (label, expr_words) = extract_marginal_label(page, &row_words, body, col_x1);
+            let (label, expr_words) =
+                extract_marginal_label(page, &row_words, body, Some((col_x0, col_x1)));
             if expr_words.is_empty() || expr_words.len() < 2 && band_rules.is_empty() {
                 continue;
             }
@@ -1425,7 +1437,7 @@ pub(crate) fn extract_display_formulas(
             // Distinguish a displayed equation from an inline fraction embedded in prose.
             let prose_count: usize = expr_words
                 .iter()
-                .map(|&id| prose_words(&page.words[id as usize].text))
+                .map(|&id| prose_words(&spoken(&page.words[id as usize])))
                 .sum();
             let currency_count = expr_words
                 .iter()
@@ -1448,7 +1460,9 @@ pub(crate) fn extract_display_formulas(
             if several && !anchored && !(relation && prose_count == 0 && symbolic(ctx, &own)) {
                 continue;
             }
-            if !has_label && sentence(&own, &band_rules) {
+            if !has_label
+                && (sentence(&own, &band_rules) || prose_count > 0 && runs_on(ctx, &own, body))
+            {
                 continue;
             }
             let is_display = if has_label {
@@ -1491,7 +1505,7 @@ pub(crate) fn extract_display_formulas(
                 }
                 continue;
             };
-            let latex = expr_to_latex(&tree);
+            let latex = long_arrows(expr_to_latex(&tree));
 
             // Build literal source transcription from the owned words in canonical
             // order so exact character accounting (chars_in == chars_out) holds.
@@ -1540,7 +1554,49 @@ pub(crate) fn extract_display_formulas(
             });
         }
     }
-    (nodes, refused)
+    // A bracket that a printed formula leaves open is closed in the next one, or a part
+    // of the formula is missing.
+    nodes.sort_by(|a: &FormulaNode, b| {
+        let place = |node: &FormulaNode| (col_for_rect(&node.bbox), node.bbox.y);
+        let ((a, y), (b, z)) = (place(a), place(b));
+        a.cmp(&b).then(y.total_cmp(&z))
+    });
+    let open = |node: &FormulaNode| -> i32 {
+        let label = node.formula.label.as_ref();
+        let own = |id: &&u32| label.is_none_or(|label| !label.words.contains(*id));
+        let text = node
+            .words
+            .iter()
+            .filter(own)
+            .map(|id| &page.words[*id as usize].text);
+        let sign = |c: char| i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+        text.flat_map(|text| text.chars()).map(sign).sum()
+    };
+    let mut kept: Vec<FormulaNode> = Vec::new();
+    let mut rows = nodes.into_iter().peekable();
+    while let Some(first) = rows.next() {
+        let mut group = vec![first];
+        while let Some(next) = rows.next_if(|next| {
+            let last = &group[group.len() - 1].bbox;
+            let near = next.bbox.y - last.bottom() <= 1.5 * body;
+            near && col_for_rect(last) == col_for_rect(&next.bbox)
+        }) {
+            group.push(next);
+        }
+        let whole = group.iter().map(&open).sum::<i32>() == 0;
+        for node in group {
+            if whole || open(&node) == 0 {
+                kept.push(node);
+                continue;
+            }
+            for &id in &node.words {
+                available[id as usize] = true;
+                taken[id as usize] = false;
+            }
+            refused.push(node.bbox);
+        }
+    }
+    (kept, refused)
 }
 
 /// Whether words from left to right are a line of text with a formula in it: it begins
@@ -1554,12 +1610,61 @@ fn sentence(words: &[(u32, &Word)], bars: &[MathRule]) -> bool {
         !bars.iter().any(under)
     };
     let line: Vec<&Word> = words.iter().map(|(_, w)| *w).filter(apart).collect();
-    let prose = |w: Option<&&Word>| w.is_some_and(|w| is_prose_word(&w.text));
+    let prose = |w: Option<&&Word>| w.is_some_and(|w| is_prose_word(&spoken(w)));
     let begins = |w: &Word| w.text.starts_with(char::is_uppercase) && is_prose_word(&w.text);
-    line.len() > 1 && prose(line.first()) && prose(line.last())
+    let opens = line.first().is_some_and(|w| {
+        w.text.ends_with(',')
+            && w.text
+                .trim_end_matches(',')
+                .chars()
+                .all(char::is_alphabetic)
+    });
+    // Words up to a colon stand before the formula.
+    let named = |w: &&Word| w.text.ends_with(':') && is_prose_word(&spoken(w));
+    let before = line.iter().position(|w| named(&w));
+    let before = before.is_some_and(|end| {
+        let plain = |w: &&Word| w.text.chars().any(relates);
+        !line[..end].iter().any(|w| plain(&w))
+    });
+    line.len() > 1 && prose(line.first()) && (opens || prose(line.last()))
+        || before
         || line
             .windows(2)
             .any(|pair| pair[0].text.ends_with('.') && begins(pair[1]))
+}
+
+/// Whether words from left to right are a line of a paragraph: the line over or under
+/// them begins at the same place and is as near as lines of text are.
+fn runs_on(ctx: &Ctx, words: &[(u32, &Word)], body: f32) -> bool {
+    let Some((_, first)) = words.iter().find(|(_, w)| word_size(w) > 0.88 * body) else {
+        return false;
+    };
+    let begins = |other: &Word| {
+        let pitch = (word_baseline(other) - word_baseline(first)).abs();
+        !other.rotated
+            && !other.hidden
+            && (other.bbox.x - first.bbox.x).abs() <= 0.3 * body
+            && (0.9 * body..=1.45 * body).contains(&pitch)
+            && word_size(other) > 0.88 * body
+    };
+    // The words of the paragraph go on at the right of the first one.
+    let text = |other: &Word| {
+        let level = |w: &&Word| {
+            (set_baseline(w) - set_baseline(other)).abs() <= 0.1 * body
+                && (0.0..=12.0 * body).contains(&(w.bbox.x - other.bbox.x))
+        };
+        ctx.page
+            .words
+            .iter()
+            .filter(level)
+            .filter(|w| is_prose_word(&w.text))
+            .count()
+            > 1
+    };
+    ctx.page
+        .words
+        .iter()
+        .any(|other| begins(other) && text(other))
 }
 
 /// Whether a sign is higher than the text beside it. The large signs of TeX hang from
@@ -1781,8 +1886,20 @@ fn complete(
         .map(|id| word(*id))
         .filter(|w| word_size(w) <= 0.88 * body && !towers(w, body))
         .collect();
+    // A mark over or under a large sign that is not known to have limits.
+    let signs = words.iter().map(|id| word(*id));
+    let grown: Vec<&Word> = signs
+        .filter(|w| word_size(w) > 0.88 * body && w.text.chars().count() == 1)
+        .filter(|w| towers(w, body) && is_big_op(&w.text).is_none())
+        .filter(|w| !w.text.contains(|c: char| "√()[]{}|‖/\\⌊⌋⌈⌉⟨⟩".contains(c)))
+        .filter(|w| !w.text.contains(|c: char| matches!(c, '⎛'..='⎳' | '⏐')))
+        .collect();
     let lost = |id: u32| {
         let own = word(id);
+        let limit = |sign: &&Word| {
+            let near = limit_gap(&own.bbox, sign, body).is_some_and(|gap| gap <= 0.6 * body);
+            near && word_size(own) <= 0.88 * body && !towers(own, body)
+        };
         let second = |limit: &&Word| {
             let gap = (own.bbox.y - limit.bbox.bottom()).max(limit.bbox.y - own.bbox.bottom());
             word_size(own) <= 0.88 * body
@@ -1790,7 +1907,8 @@ fn complete(
                 && own.bbox.overlap_x(&limit.bbox) > 0.0
                 && gap <= 0.35 * body
         };
-        !own.hidden && !all.contains(&id) && (within(&own.bbox) || limits.iter().any(second))
+        let part = within(&own.bbox) || limits.iter().any(second) || grown.iter().any(limit);
+        !own.hidden && !all.contains(&id) && part
     };
     // Brackets that a program has drawn as shapes.
     let reach = area.grow(0.3 * body);
@@ -1825,7 +1943,17 @@ fn complete(
         !marked && word_size(w) > 0.88 * body && w.text.ends_with(relates)
     });
     let count = page.words.len() as u32;
+    // Without a letter of the size of the text it is the exponent of something.
+    let loose = words.iter().all(|id| word_size(word(*id)) <= 0.76 * body);
+    // A fraction bar that is typed as a row of dashes.
+    let typed = |w: &Word| {
+        let dash = |c: char| matches!(c, '-' | '_' | '=' | '\u{2010}'..='\u{2015}' | '−' | '─');
+        let text: Vec<char> = w.text.chars().collect();
+        text.windows(3).any(|run| run.iter().all(|c| dash(*c)))
+    };
     if open
+        || loose
+        || words.iter().any(|id| typed(word(*id)))
         || tangled
         || page.drawings.iter().any(drawn)
         || (0..count).any(lost)
@@ -1891,11 +2019,21 @@ fn extract_marginal_label(
     page: &super::PageInput,
     sorted_words: &[u32],
     body: f32,
-    edge: f32,
+    edges: Option<(f32, f32)>,
 ) -> (Option<EquationLabel>, Vec<u32>) {
     if sorted_words.len() < 2 {
         return (None, sorted_words.to_vec());
     }
+    // The numbers of the formulas of a page stand one under the other.
+    let column = |own: u32, edge: fn(&Rect) -> f32| {
+        let place = edge(&page.words[own as usize].bbox);
+        let other = |(id, w): (usize, &Word)| {
+            id != own as usize
+                && (edge(&w.bbox) - place).abs() <= 0.1 * body
+                && parse_equation_label(&w.text).is_some()
+        };
+        page.words.iter().enumerate().any(other)
+    };
     // Try right-margin label (most common: reqno).
     let last_id = *sorted_words.last().unwrap();
     let last = &page.words[last_id as usize];
@@ -1905,7 +2043,8 @@ fn extract_marginal_label(
             .map(|&id| page.words[id as usize].bbox.right())
             .fold(f32::MIN, f32::max);
         let gap = last.bbox.x - rest_right;
-        let flush = (last.bbox.right() - edge).abs() <= 0.5 * body;
+        let flush = edges.is_some_and(|(_, edge)| (last.bbox.right() - edge).abs() <= 0.5 * body)
+            || column(last_id, |r| r.right());
         if gap >= 2.0 * body || (flush && gap >= 0.9 * body) {
             let label = EquationLabel {
                 text: last.text.clone(),
@@ -1925,7 +2064,9 @@ fn extract_marginal_label(
             .map(|&id| page.words[id as usize].bbox.x)
             .fold(f32::MAX, f32::min);
         let gap = rest_left - first.bbox.right();
-        if gap >= 2.0 * body {
+        let flush = edges.is_some_and(|(edge, _)| (first.bbox.x - edge).abs() <= 0.5 * body)
+            || column(first_id, |r| r.x);
+        if gap >= 2.0 * body || (flush && gap >= 0.9 * body) {
             let label = EquationLabel {
                 text: first.text.clone(),
                 key,
@@ -2551,7 +2692,12 @@ fn build_expr(
 /// The two parts of a word that goes on behind the place `end`, where the line of its
 /// root ends. The places of its characters come from their usual widths.
 fn cut(word: &Word, end: f32, body: f32) -> Option<(Word, Word)> {
-    if word.bbox.right() <= end + 0.2 * body {
+    let slack = if word.text.ends_with([',', '.', ';', ')']) {
+        0.08
+    } else {
+        0.2
+    };
+    if word.bbox.right() <= end + slack * body {
         return None;
     }
     let raised = |at: usize| {
@@ -3047,6 +3193,14 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
                         break;
                     }
                 }
+                // What stands under the next sign belongs to that sign.
+                let part = union_all(script_items.iter().map(|it| it.bbox));
+                if let Some(sign) = items.get(next).filter(|it| it.size > 0.88 * body) {
+                    let width = part.w.min(sign.bbox.w).max(0.1);
+                    if part.overlap_x(&sign.bbox) > 0.5 * width {
+                        level.set(false);
+                    }
+                }
                 let script_expr = if script_items.len() == 1 {
                     script_items.pop().unwrap().expr
                 } else {
@@ -3110,7 +3264,11 @@ fn even(row: &[Item]) -> bool {
     let heights: Vec<f32> = full.map(|it| it.baseline).collect();
     // A small part beside the line that no letter took has an unknown meaning.
     let line = heights.first().copied().unwrap_or(0.0);
-    let loose = |it: &&Item| it.size <= 0.86 * size && (it.baseline - line).abs() > 0.12 * size;
+    // A mark of a mark can stand at the height of the line.
+    let loose = |it: &&Item| {
+        let off = (it.baseline - line).abs() > 0.12 * size;
+        it.size <= 0.86 * size && off || it.size <= 0.76 * size
+    };
     if !heights.is_empty() && row.iter().filter(written).any(|it| loose(&it)) {
         return false;
     }
@@ -3481,6 +3639,22 @@ fn fence_cmd(s: &str) -> String {
     }
 }
 
+/// TeX draws a long arrow as a minus or an equals sign with an arrow at its end.
+fn long_arrows(latex: String) -> String {
+    let mut out = latex;
+    for (parts, name) in [
+        (["-", "\\rightarrow"], "\\longrightarrow"),
+        (["=", "\\Rightarrow"], "\\Longrightarrow"),
+        (["\\leftarrow", "-"], "\\longleftarrow"),
+        (["\\Leftarrow", "="], "\\Longleftarrow"),
+    ] {
+        for between in ["", " "] {
+            out = out.replace(&parts.join(between), name);
+        }
+    }
+    out
+}
+
 /// Serialize a recovered `Expr` tree into clean, literal LaTeX without
 /// algebraic simplification.
 pub fn expr_to_latex(expr: &Expr) -> String {
@@ -3525,10 +3699,13 @@ pub fn expr_to_latex(expr: &Expr) -> String {
         Expr::Fenced {
             open, close, body, ..
         } => {
+            let (open, body) = (fence_cmd(open), expr_to_latex(body));
+            // A letter would go on with the name of the bracket.
+            let named = open.ends_with(|c: char| c.is_ascii_alphabetic());
+            let gap = named && body.starts_with(|c: char| c.is_ascii_alphabetic());
             format!(
-                "\\left{}{}\\right{}",
-                fence_cmd(open),
-                expr_to_latex(body),
+                "\\left{open}{}{body}\\right{}",
+                if gap { " " } else { "" },
                 fence_cmd(close)
             )
         }
