@@ -311,7 +311,7 @@ fn a_sum_ties_a_total_to_rows_that_its_name_does_not() {
         ["Assets", "2024", "2025"],
         ["Listed", "2,706", "3,401"],
         ["Cleared", "1,746", "67,815"],
-        ["Total rates", "4,452", "71,216"],
+        ["Total equity", "4,452", "71,216"],
         ["Cleared", "1,787", "1,271"],
         ["Bilateral", "9,650", "11,554"],
         ["Total credit", "11,437", "12,825"],
