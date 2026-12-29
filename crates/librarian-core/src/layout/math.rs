@@ -1499,9 +1499,11 @@ pub(crate) fn extract_display_formulas(
                 .filter(|_| !rule_doubts.iter().any(near))
                 .filter(|_| complete(page, &all_words, &expr_words, &band_rules, body));
             let Some(tree) = tree else {
+                // An unread sign may be the relation of the formula.
+                let sign = |c: char| relates(c) || c == char::REPLACEMENT_CHARACTER;
                 let signs = own
                     .iter()
-                    .any(|(_, w)| is_big_op(&w.text).is_some() || w.text.chars().any(relates));
+                    .any(|(_, w)| is_big_op(&w.text).is_some() || w.text.chars().any(sign));
                 if anchored && signs {
                     refused.push(expr_bbox);
                 }
