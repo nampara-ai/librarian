@@ -93,10 +93,12 @@ fn bare(piece: &str, uri: &str) -> bool {
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }
 
-fn linked(piece: &str, uri: &str, setting: Setting) -> String {
+// Test the printed address before adding markup. Applying a mark to a
+// printed URL must not introduce a second copy of its destination.
+fn linked(piece: &str, label: &str, uri: &str, setting: Setting) -> String {
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
-    } else if setting == Setting::Heading || bare(piece, uri) {
+    } else if setting == Setting::Heading || bare(label, uri) {
         piece.to_owned()
     } else {
         format!("[{piece}]({uri})")
@@ -153,7 +155,9 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
             piece = enclose(piece, "b", "**");
         }
     }
-    if span.underline && span.link.is_none() {
+    // A URI by itself supplies no underline. Preserve marks established
+    // separately from the link annotation, including on a partial label.
+    if span.underline {
         piece = format!("<u>{piece}</u>");
     }
     if span.highlight {
@@ -161,7 +165,7 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     }
     match span.link.as_ref() {
         Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
-        Some(uri) => linked(&piece, uri, setting),
+        Some(uri) => linked(&piece, core_text, uri, setting),
         None => piece,
     }
 }
@@ -227,13 +231,12 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         .iter()
                         .map(|span| Span {
                             link: None,
-                            underline: false,
                             ..span.clone()
                         })
                         .collect();
                     let from = start + lead;
                     let whole = &text[..from + core.len()];
-                    linked(&dressed(whole, &inner, from, setting), uri, setting)
+                    linked(&dressed(whole, &inner, from, setting), core, uri, setting)
                 }
                 None => {
                     let piece = wrapped(span, core, setting, false);
@@ -268,7 +271,7 @@ fn projected(
         let mut labels = spans.to_vec();
         for span in &mut labels {
             if span.link.take().is_some() {
-                // Link underlines are suppressed in the ordinary projection too.
+                // Search and speech use only the label and its text emphasis.
                 span.underline = false;
             }
         }
