@@ -1547,6 +1547,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
+    let strange = |w: &&Word| w.excluded == Some(Exclusion::Doubtful);
+    let strange = page.words.iter().filter(strange).count();
+    if strange > 0 {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "{strange} single character(s) of another script were read with doubt and are not in the text"
+        ));
+    }
     if page.doubtful > 0 && tier < Tier::Ocr {
         let read = page.words.iter().filter(|w| in_flow(w));
         let most = page.doubtful as usize * 2 > read.count();

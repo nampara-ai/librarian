@@ -10,6 +10,7 @@ pub(crate) mod recovery;
 mod section;
 mod spacing;
 mod spelling;
+pub(crate) mod stray;
 mod strip;
 mod support;
 mod vision;

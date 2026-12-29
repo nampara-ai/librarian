@@ -5,6 +5,7 @@ use super::{
     matching::{self, Link, Printed},
     section, spacing,
     spelling::{self, Choice},
+    stray,
     strip::{self, HEIGHT, Mask, Strip, Turn},
     support::{self, Support},
     vision::Vision,
@@ -143,7 +144,7 @@ pub struct Reading {
     /// What was seen in every step.
     pub steps: Vec<Vec<Choice>>,
     /// Whether the larger model has read all of it.
-    careful: bool,
+    pub careful: bool,
 }
 
 type Read = (Reading, Vec<String>);
@@ -188,6 +189,7 @@ struct Headings {
 struct Hope {
     misses: u8,
     lost: bool,
+    page: stray::Page,
 }
 
 enum Course {
@@ -219,7 +221,7 @@ impl Line {
 
 impl Reading {
     /// The likeliest letter of every step.
-    fn of(steps: Vec<Vec<Choice>>, stride: f32) -> Self {
+    pub fn of(steps: Vec<Vec<Choice>>, stride: f32) -> Self {
         let mut runs: Vec<Run> = Vec::new();
         let mut previous = 0;
         for (step, choices) in steps.iter().enumerate() {
@@ -1086,6 +1088,7 @@ impl Paddle {
             let below = if tried.is_empty() { SURE } else { DOUBTED };
             self.improve(&strips, &mut readings, below, None)?;
             self.revise(&strips, &mut readings)?;
+            hope.page.clear(&mut readings, &self.careful.letters);
         }
         let readings = self.spelled(&strips, readings, Reading::settle)?;
         lost |= senseless(&strips, &readings);

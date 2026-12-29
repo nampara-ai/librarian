@@ -1,6 +1,6 @@
 //! Read displayed raster placements, retaining the source crop before OCR preprocessing.
 use super::*;
-use crate::ocr::OcrWord;
+use crate::ocr::{OcrWord, stray};
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
 use librarian_core::studio::targets::PhraseProbe;
@@ -432,6 +432,7 @@ fn read(
                 page.raster_regions.push(region);
                 return Ok(());
             }
+            let doubtful = stray::doubtful(&words);
             for (index, word) in words.iter().enumerate() {
                 let bbox = word.ink.filter(|_| word.turn == 0).map_or_else(
                     || word_box(word),
@@ -498,6 +499,7 @@ fn read(
                     continue;
                 }
                 page.words.push(Word {
+                    excluded: doubtful[index].then_some(Exclusion::Doubtful),
                     hyphen: words
                         .get(index + 1)
                         .is_none_or(|next| next.line != word.line)

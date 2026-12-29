@@ -111,6 +111,8 @@ pub enum Exclusion {
     Covered,
     Undecodable,
     Filled,
+    /// A single character of East Asia on a page in an alphabet, read without certainty.
+    Doubtful,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
