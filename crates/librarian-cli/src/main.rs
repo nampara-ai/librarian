@@ -55,6 +55,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
+    ///
+    /// Use --json for per-project wall times in stages_ms, from setup to publication.
     Rip(studio::Rip),
     /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
@@ -71,8 +73,13 @@ enum Command {
         /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
+        /// Compare native PDF columns with printed heading rules. Requires --words at parse time.
+        /// Supply the receipt digest with --expect-layout and the original PDF with --source.
+        /// Keep these tentative readings separate and compare signs and headings with the source.
+        #[arg(long, requires_all = ["layout", "expect_layout", "source"])]
+        check_schedules: bool,
         /// Print the JSON Schema of the records report.
-        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands"])]
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands", "check_schedules"])]
         schema: bool,
     },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
@@ -101,6 +108,10 @@ enum Command {
         action: ConfigCommand,
     },
     /// Choose source/destination, queue files, and process them sequentially.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Clean {
         /// Source file or folder. Omit on a terminal to choose it in the browser.
         source: Option<PathBuf>,
@@ -132,6 +143,10 @@ enum Command {
         queue_only: bool,
     },
     /// Process queued files, resuming committed work after an interruption.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Run {
         /// Show no progress display and print no per-job result lines.
         #[arg(long)]
@@ -249,6 +264,10 @@ enum Command {
         id: i64,
     },
     /// Render the source and run local OCR only; no paid calls or document export.
+    ///
+    /// The worker checks retained PDFs before processing, including on resume.
+    /// A redaction annotation or an incomplete check stops the job. Inspect the
+    /// original in a private Studio project. Painted covers can escape this check.
     Prepare {
         /// Source file, or a folder whose files are each prepared.
         source: PathBuf,
@@ -374,13 +393,14 @@ enum Command {
         /// Read pictures of text with local OCR: the bundled engine when it is
         /// installed, otherwise Tesseract. Pages without text of their own are
         /// routed `review`. Verify amounts and language changes against the original.
-        /// `auto` is what happens without this option: scans and large regions
-        /// without text are read when an engine is installed, with the installed
+        /// `auto` is what happens without this option: scans, large regions
+        /// without text and images with the shape of a line of text are read
+        /// when an engine is installed, with the installed
         /// page structure models on pages that come from OCR. The engine starts
         /// only for a file that needs it. `off` reads no picture. `--ocr` alone
         /// is `standard`, which also reads small illustrations.
-        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
-        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans, large regions and images with the shape
+        /// of a line of text, skipping other small illustrations on text pages. `multilingual` adds script checks on uncertain scans
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
         /// doubtful lines with a local vision model, which is much slower.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard", default_value = "auto", hide_default_value = true)]
@@ -393,7 +413,7 @@ enum Command {
         /// Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
-        /// Parse this many files at the same time. The default follows the processor and the free memory
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Stop reading a file after this many seconds without progress
@@ -439,7 +459,7 @@ enum Command {
         /// cells with less than half of it.
         #[arg(long, default_value_t = librarian_core::pointing::CERTAIN)]
         certain: f32,
-        /// Parse this many files at the same time. The default follows the processor and the free memory.
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Stop reading a file after this many seconds without progress.
@@ -596,6 +616,7 @@ async fn run(cli: Cli) -> Result<u8> {
             expect_layout,
             source,
             check_bands,
+            check_schedules,
             schema,
         }) => {
             use librarian_core::records;
@@ -617,26 +638,31 @@ async fn run(cli: Cli) -> Result<u8> {
                     bytes.len() as u64 == len,
                     "Layout size changed while reading"
                 );
-                let read = if *check_bands {
-                    records::check_bands
+                let original = source
+                    .as_ref()
+                    .map(|path| records_input(path).context("Cannot open original source"))
+                    .transpose()?;
+                let report = if *check_schedules {
+                    let (file, len) = original.context("Schedule checks require --source")?;
+                    let digest = expect_layout
+                        .as_deref()
+                        .context("Schedule checks require --expect-layout")?;
+                    records::check_schedules(&bytes, digest, file, len, *check_bands)
+                        .map_err(anyhow::Error::msg)?
                 } else {
-                    records::project
+                    let read = if *check_bands {
+                        records::check_bands
+                    } else {
+                        records::project
+                    };
+                    let mut report =
+                        read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
+                    if let Some((file, len)) = original {
+                        records::verify_source(&mut report, file, len)
+                            .map_err(anyhow::Error::msg)?;
+                    }
+                    report
                 };
-                let mut report =
-                    read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
-                if let Some(path) = source {
-                    let (file, len) = records_input(path).context("Cannot open original source")?;
-                    let mut hash = blake3::Hasher::new();
-                    let size = io::copy(&mut file.take(len.saturating_add(1)), &mut hash)?;
-                    anyhow::ensure!(size == len, "Source size changed while reading");
-                    anyhow::ensure!(
-                        hash.finalize()
-                            .to_hex()
-                            .eq_ignore_ascii_case(&report.source_blake3),
-                        "Source digest differs from the declaration in the parse layout"
-                    );
-                    report.source_verified = true;
-                }
                 report.serialize(&mut serde_json::Serializer::with_formatter(
                     &mut out,
                     parse_cmd::Coordinates,

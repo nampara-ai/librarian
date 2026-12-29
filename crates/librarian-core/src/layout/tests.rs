@@ -503,6 +503,32 @@ fn a_page_header_becomes_a_heading_unless_it_runs_over_the_pages() {
     assert_eq!(headers("Art"), 2);
 }
 
+/// On a page set in columns the caption of a photograph is the text that lies
+/// across. Beside the picture it is text, inside it belongs to the picture.
+#[test]
+fn a_caption_across_the_columns_is_no_label_of_the_picture() {
+    let caption = |y: f32| {
+        let mut words: Vec<Word> = (0..10)
+            .map(|k| Word {
+                text: "東京の空は青く晴れて人が多い".repeat(4),
+                bbox: Rect::new(500.0 - 20.0 * k as f32, 60.0, 10.0, 560.0),
+                size: 10.0,
+                quarter_turns: 1,
+                rotated: true,
+                ..Default::default()
+            })
+            .collect();
+        words.push(word("駅前に集まる人々", 120.0, y, 10.0));
+        let mut sheet = page(1, words);
+        sheet.images.push(Rect::new(100.0, 300.0, 200.0, 150.0));
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        markdown(&document, Default::default()).contains("駅前に集まる人々")
+    };
+    assert!(caption(455.0));
+    assert!(!caption(380.0));
+}
+
 /// The grid of a chart is no table. Its words, turned ones included, return to
 /// the page and are placed once.
 #[test]
@@ -569,6 +595,7 @@ fn a_chart_that_was_read_takes_the_place_of_the_picture() {
         categories: Vec::new(),
         series: Vec::new(),
         confidence: 0.9,
+        proven: true,
         words: vec![4, 5, 6],
         notes: Vec::new(),
     }];
@@ -1447,6 +1474,35 @@ fn a_doubled_word_costs_one_page_its_lines_and_not_the_file() {
     assert_eq!(document.routing[0].tier, Tier::Review);
     let second = document.elements.iter().find(|e| e.page == 2).unwrap();
     assert_eq!(second.evidence, Evidence::Ruling);
+}
+
+#[test]
+fn a_page_without_a_layout_keeps_every_word_line_by_line() {
+    let mut words = vec![];
+    line(&mut words, &["Rent", "is", "due"], 72., 80., 12.);
+    line(&mut words, &["on", "the", "first"], 72., 95., 12.);
+    words.push(Word {
+        hidden: true,
+        ..word("draft", 72., 95., 12.)
+    });
+    line(&mut words, &["day."], 72., 110., 12.);
+    let input = page(1, words);
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &[Font::default()],
+        stats: &stats,
+    };
+    let lines = super::reconstruct::page_lines(&ctx);
+    let ids: Vec<u32> = lines.iter().flat_map(|e| e.words.clone()).collect();
+    assert_eq!(ids, (0..input.words.len() as u32).collect::<Vec<_>>());
+    let texts: Vec<(Role, &str)> = lines.iter().map(|e| (e.role, e.text.as_str())).collect();
+    let line = |text| (Role::Paragraph, text);
+    let (first, last) = (line("Rent is due"), line("day."));
+    assert_eq!(
+        texts,
+        [first, line("on the first"), (Role::Hidden, "draft"), last]
+    );
 }
 
 #[test]

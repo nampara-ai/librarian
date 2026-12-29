@@ -1,7 +1,7 @@
 use super::{Careful, Cause, Parsed, Report, memory, plan, ranges};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
+use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs, used};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -188,6 +188,10 @@ pub fn serve_if_requested() -> Option<ExitCode> {
         return None;
     }
     std::panic::set_hook(Box::new(|info| {
+        // The page is laid out in a simpler way, and the report names it.
+        if librarian_core::layout::guarded() {
+            return;
+        }
         reply(&Reply::Broken(info.to_string().replace('\n', " ")));
         leave_worker(101);
     }));
@@ -324,6 +328,7 @@ impl Bench {
 
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
         let started = Instant::now();
+        used::begin();
         inference::slim(job.lean);
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
@@ -386,6 +391,7 @@ impl Bench {
                 Ok(())
             },
         )?;
+        let engines = used::engines(&self.root.join("engines"), explicit.as_deref());
         let engine = matches!(self.reader, Some(Some(_))) && !job.reduced;
         let unread = if self.settings.ocr.is_some() && parse::drawn(source) && !engine {
             parse::wanting(&parsed.input, self.settings.selective)
@@ -400,6 +406,15 @@ impl Bench {
                 ranges(&unread)
             )
         });
+        let bare = engine && self.settings.automatic && self.modelled.is_none();
+        let note = note.or_else(|| {
+            (bare && !parsed.ocr_pages.is_empty()).then(|| {
+                format!(
+                    "page(s) {} were read by local OCR and laid out without the page structure models, because these are not installed. Run `librarian engines install --structure`",
+                    ranges(&parsed.ocr_pages)
+                )
+            })
+        });
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
@@ -408,7 +423,16 @@ impl Bench {
             pages: stats.pages,
             ocr_pages: parsed.ocr_pages.len() as u32,
             structure_pages: parsed.structure_pages.len() as u32,
+            engines,
             simplified_pages: parsed.document.stats.simplified_pages.clone(),
+            amounts: parsed.document.sums.iter().map(|sums| sums.amounts).sum(),
+            proved_amounts: parsed
+                .document
+                .sums
+                .iter()
+                .map(|sums| sums.proved.len() as u32)
+                .sum(),
+            broken_sum_pages: parsed.document.broken_sum_pages(),
             words: stats.words,
             elements: stats.elements,
             roles: stats.roles.clone(),

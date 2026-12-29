@@ -1,7 +1,7 @@
 use super::{
     build::letters,
     package::Package,
-    styles::{Look, Shape},
+    styles::{Ground, Look, Shade, Shape},
 };
 use librarian_core::layout::Placed;
 use std::{collections::HashMap, fmt::Write};
@@ -44,7 +44,19 @@ pub fn look(look: &Look, style: Option<&str>) -> String {
     flag(&mut out, "strike", look.strike);
     flag(&mut out, "vanish", look.hidden);
     flag(&mut out, "u", look.underline);
-    flag(&mut out, "highlight", look.highlight);
+    match look.ground {
+        Some(Ground::Highlighted) => out.push_str("<highlight val=\"black\"/>"),
+        _ => flag(&mut out, "highlight", look.highlight),
+    }
+    if look.ground == Some(Ground::Shaded) {
+        out.push_str("<shd fill=\"000000\"/>");
+    }
+    match look.ink {
+        Some(Shade::Dark) => out.push_str("<color val=\"000000\"/>"),
+        Some(Shade::Light) => out.push_str("<color val=\"FFFFFF\"/>"),
+        Some(Shade::Automatic) => out.push_str("<color val=\"auto\"/>"),
+        None => {}
+    }
     if let Some(raised) = look.raised {
         let kind = match raised {
             0 => "baseline",

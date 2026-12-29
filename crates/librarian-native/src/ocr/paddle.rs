@@ -91,6 +91,7 @@ impl Script {
 }
 
 struct Recognizer {
+    folder: String,
     path: PathBuf,
     sessions: Vec<Session>,
     letters: Vec<String>,
@@ -342,6 +343,7 @@ impl Recognizer {
             .collect::<Result<Vec<_>>>()?;
         letters.push(" ".into());
         let mut reader = Self {
+            folder: folder.to_owned(),
             path,
             sessions: Vec::new(),
             letters,
@@ -402,6 +404,7 @@ impl Recognizer {
         if strips.is_empty() {
             return Ok(Vec::new());
         }
+        crate::used::mark(&self.folder);
         // The CLI budgets one thread per worker on a fully occupied CPU.
         // A helper per batch would repeatedly migrate the same ONNX session
         // to a fresh stack and allocator. The work is independent per strip.
@@ -907,6 +910,10 @@ impl Paddle {
             .filter(|(index, _)| among.contains(index))
             .map(|(_, script)| script)
             .collect();
+        // They may run on threads of their own, which know no page.
+        for script in &chosen {
+            crate::used::mark(script.folder);
+        }
         let mut scores = Vec::with_capacity(chosen.len());
         for group in chosen.chunks_mut(self.workers) {
             if let [script] = group {
@@ -1031,6 +1038,7 @@ impl Paddle {
                 width as usize,
             ),
         ))?;
+        crate::used::mark("det");
         let options = crate::inference::run_options()?;
         let output = self
             .detector

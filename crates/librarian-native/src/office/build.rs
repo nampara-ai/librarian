@@ -1,5 +1,5 @@
 use librarian_core::layout::{
-    Cell, Change, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route,
+    BAR, Cell, Change, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route,
     Span, Stats, Tier, apparent_headings,
 };
 use std::collections::BTreeMap;
@@ -25,6 +25,12 @@ pub struct Rich {
     pub made: u64,
 }
 
+pub fn blackened(count: u64) -> String {
+    format!(
+        "{count} characters of dark text on a black background were left out; the file still contains them"
+    )
+}
+
 impl Rich {
     pub fn plain(text: impl Into<String>) -> Self {
         Self {
@@ -45,6 +51,21 @@ impl Rich {
     pub fn mark(&mut self, text: &str, style: &Style) {
         self.made += letters(text);
         self.push(text, style);
+    }
+
+    pub fn black_out(&mut self, text: &str) {
+        let inner = text.trim();
+        let lead = &text[..text.len() - text.trim_start().len()];
+        if self.text.trim_end().ends_with(BAR) {
+            self.text.truncate(self.text.trim_end().len());
+        } else {
+            self.text.push_str(lead);
+            if !inner.is_empty() {
+                self.text.push_str(BAR);
+                self.made += letters(BAR);
+            }
+        }
+        self.text.push_str(&text[lead.len() + inner.len()..]);
     }
 
     pub fn push(&mut self, text: &str, style: &Style) {
@@ -384,6 +405,7 @@ impl Builder {
             continues: false,
             tight: false,
             stacked: false,
+            contents: false,
             origin: Origin::Native,
             evidence: Evidence::Declared,
             confidence: 1.0,
@@ -526,6 +548,7 @@ impl Builder {
                 continues: false,
                 tight: false,
                 stacked: false,
+                contents: false,
                 origin: Origin::Native,
                 evidence: Evidence::Declared,
                 confidence: 1.0,
@@ -597,7 +620,7 @@ impl Builder {
                 regions: Vec::new(),
             });
         }
-        Document {
+        let mut document = Document {
             schema: librarian_core::layout::SCHEMA.to_owned(),
             format: format.to_owned(),
             pages: summaries,
@@ -615,7 +638,27 @@ impl Builder {
             reading_figures: Vec::new(),
             hierarchy: None,
             references: Vec::new(),
+            sums: Vec::new(),
             routing,
+        };
+        librarian_core::layout::sums::prove(&mut document);
+        document
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blackened_runs_become_one_bar_and_are_counted_once() {
+        let mut rich = Rich::default();
+        rich.push("by ", &Style::default());
+        for text in ["Mary ", "R", " Example "] {
+            rich.black_out(text);
         }
+        rich.push("of Springfield", &Style::default());
+        assert_eq!(rich.text, "by █████ of Springfield");
+        assert_eq!(rich.made, letters(BAR));
     }
 }

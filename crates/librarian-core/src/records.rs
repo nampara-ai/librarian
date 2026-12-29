@@ -4,6 +4,8 @@ mod amounts;
 mod bands;
 mod continuation;
 mod roles;
+mod schedules;
+pub use schedules::{PrintedColumn, PrintedRow, PrintedSlot, PrintedText, Schedule, ScheduleCheck};
 mod trace;
 pub use trace::{Anchor, CellTrace, Relation, trace_cell};
 
@@ -44,6 +46,7 @@ struct WordPage {
 struct SavedWord {
     #[serde(rename = "text")]
     _text: String,
+    origin: Option<serde::de::IgnoredAny>,
     bbox: layout::Rect,
 }
 
@@ -51,6 +54,7 @@ struct SavedWord {
 #[serde(from = "SavedWord")]
 struct WordSlot {
     valid_box: bool,
+    explicit_origin: bool,
     claimed: bool,
 }
 
@@ -58,6 +62,7 @@ impl From<SavedWord> for WordSlot {
     fn from(word: SavedWord) -> Self {
         Self {
             valid_box: valid_box(word.bbox),
+            explicit_origin: word.origin.is_some(),
             claimed: false,
         }
     }
@@ -74,6 +79,9 @@ pub struct Report {
     pub source_verified: bool,
     pub format: String,
     pub tables: Vec<Table>,
+    /// Optional, independent review of printed financial schedules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule_checks: Option<Vec<ScheduleCheck>>,
     pub cells: usize,
     pub pages: Vec<layout::PageSummary>,
 }
@@ -234,6 +242,14 @@ fn reported_character_mismatch(doc: &Document) -> bool {
 /// source digest is a declaration from that artifact. Pin the layout digest
 /// to the successful parse receipt when a caller needs an integrity check.
 pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static str> {
+    read_layout(bytes, expected, false)
+}
+
+fn read_layout(
+    bytes: &[u8],
+    expected: Option<&str>,
+    require_origin: bool,
+) -> Result<Report, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("Parse layout exceeds 128 MiB");
     }
@@ -247,6 +263,17 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
         pages: positioned,
     } = serde_json::from_slice(bytes).map_err(|_| "Expected a parse layout JSON file")?;
     let positioned = positioned.unwrap_or_default();
+    if require_origin
+        && (positioned.is_empty()
+            || positioned
+                .iter()
+                .flat_map(|p| &p.words)
+                .any(|word| !word.explicit_origin))
+    {
+        return Err(
+            "Schedule checks require a positioned PDF layout with explicit word origins from parse --words",
+        );
+    }
     let stats = &doc.stats;
     let character_mismatch = stats
         .chars_out
@@ -298,6 +325,7 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
         source_verified: false,
         format: doc.format,
         tables: result,
+        schedule_checks: None,
         cells,
         pages: doc.pages,
     })
@@ -318,6 +346,50 @@ pub(crate) fn of(element: &Element) -> Option<Table> {
 pub fn check_bands(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static str> {
     let mut report = project(bytes, expected)?;
     bands::attach(&mut report, bytes)?;
+    Ok(report)
+}
+
+/// Match the exact file associated with a layout. A matching digest says
+/// nothing about the accuracy or authorship of the projected cells.
+pub fn verify_source(
+    report: &mut Report,
+    source: impl std::io::Read,
+    len: u64,
+) -> Result<(), &'static str> {
+    report.source_verified = false;
+    let mut hash = blake3::Hasher::new();
+    let size = std::io::copy(&mut source.take(len.saturating_add(1)), &mut hash)
+        .map_err(|_| "Cannot read original source")?;
+    if size != len {
+        return Err("Source size changed while reading");
+    }
+    if !hash
+        .finalize()
+        .to_hex()
+        .eq_ignore_ascii_case(&report.source_blake3)
+    {
+        return Err("Source digest differs from the declaration in the parse layout");
+    }
+    report.source_verified = true;
+    Ok(())
+}
+
+/// Reconstruct the ordinary report from a pinned layout, compare the
+/// original bytes and then attach separate candidates. Never trust an
+/// externally supplied report or a caller's source_verified flag.
+pub fn check_schedules(
+    bytes: &[u8],
+    receipt: &str,
+    source: impl std::io::Read,
+    len: u64,
+    bands: bool,
+) -> Result<Report, &'static str> {
+    let mut report = read_layout(bytes, Some(receipt), true)?;
+    verify_source(&mut report, source, len)?;
+    if bands {
+        bands::attach(&mut report, bytes)?;
+    }
+    schedules::attach(&mut report, bytes)?;
     Ok(report)
 }
 

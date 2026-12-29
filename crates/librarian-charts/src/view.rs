@@ -8,6 +8,7 @@ use crate::{
     scene::{Frame, Ink, Scene},
     text::Phrase,
 };
+use std::collections::BTreeMap;
 
 pub struct View<'a> {
     pub scene: &'a Scene,
@@ -31,6 +32,8 @@ pub struct Number {
     pub size: f32,
     pub ink: Option<Ink>,
     pub nums: Vec<Num>,
+    /// Runs upwards or downwards, as in a narrow bar.
+    pub turned: bool,
 }
 
 impl<'a> View<'a> {
@@ -44,7 +47,8 @@ impl<'a> View<'a> {
         let turn = |f: &Frame| if flip { f.flip() } else { *f };
         let mut numbers = Vec::new();
         for (index, phrase) in phrases.iter().enumerate() {
-            if !phrase.upright() {
+            let turned = !phrase.upright();
+            if turned && (phrase.angle.rem_euclid(180.0) - 90.0).abs() > 1.0 {
                 continue;
             }
             let at = |frame: &Frame, mid: f32| if flip { frame.cx() } else { mid };
@@ -59,8 +63,9 @@ impl<'a> View<'a> {
                     size: phrase.size,
                     ink: phrase.ink,
                     nums,
+                    turned,
                 });
-            } else if phrase.words.len() > 1 {
+            } else if phrase.words.len() > 1 && !turned {
                 for &w in &phrase.words {
                     let word = &scene.words[w];
                     let nums = scale::number(&word.text);
@@ -74,6 +79,7 @@ impl<'a> View<'a> {
                             size: word.size,
                             ink: word.ink,
                             nums,
+                            turned,
                         });
                     }
                 }
@@ -97,9 +103,18 @@ impl<'a> View<'a> {
             }
         }
         let samples = samples(entries);
+        let mut legends: BTreeMap<usize, Frame> = BTreeMap::new();
+        for entry in entries.iter().filter(|e| !e.inner) {
+            let around = legends.entry(entry.block).or_insert(entry.frame);
+            *around = around.union(&entry.frame);
+        }
         for (bar, ground) in marks.bars.iter().zip(&mut grounds) {
             let f = turn(&bar.frame);
+            // The box around a legend holds all its entries and little else.
+            let boxed =
+                |a: &Frame| f.contains(a) && (1.2..5.0).contains(&(f.area() / a.area().max(1.0)));
             *ground |= samples.contains(&f)
+                || legends.values().any(boxed)
                 || keys.iter().any(|k| {
                     (f.y0 - k.y0).abs() < 0.5
                         && (f.y1 - k.y1).abs() < 0.5
@@ -144,7 +159,7 @@ impl<'a> View<'a> {
             .enumerate()
             .filter(|(_, n)| {
                 let (x, y) = (n.frame.cx(), n.frame.cy());
-                !painted.iter().any(|f| f.holds(x, y))
+                !n.turned && !painted.iter().any(|f| f.holds(x, y))
             })
             .map(|(i, n)| Token {
                 phrase: i,

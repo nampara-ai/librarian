@@ -78,6 +78,29 @@ pub struct Titles {
     pub phrases: Vec<usize>,
 }
 
+fn alike(a: &Line, b: &Line) -> bool {
+    (a.size - b.size).abs() < 0.04 * a.size && a.bold == b.bold && a.ink == b.ink
+}
+
+/// A line in the type of the running text, where the page has such a text.
+fn body(lines: &[Line]) -> Option<&Line> {
+    let long: Vec<&Line> = lines.iter().filter(|l| l.chars > 24).collect();
+    let weight = |l: &Line| {
+        let same = long.iter().filter(|o| alike(o, l));
+        same.map(|o| o.chars).sum::<usize>()
+    };
+    let best = long.iter().take(200).max_by_key(|l| weight(l))?;
+    (weight(best) > 400).then_some(best)
+}
+
+/// "Figure 3", "Abb. 2:", "2. ..." begin a caption.
+fn numbered(text: &str) -> bool {
+    text.split_whitespace().take(2).any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        w.starts_with(|c: char| c.is_ascii_digit()) && w.chars().count() < 4
+    })
+}
+
 /// The title above a chart. `others` are the frames of the other charts.
 pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]) -> Titles {
     let lines = lines(phrases, taken);
@@ -101,6 +124,34 @@ pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]
         if line.frame.cy() > top || !fits(line) {
             continue;
         }
+        // The first line of a note that goes on inside the chart.
+        let note = blocks.is_empty()
+            && lines.iter().any(|o| {
+                !o.taken
+                    && o.frame.cy() > frame.y0
+                    && (0.8 * line.size..1.7 * line.size).contains(&(o.mid - line.mid))
+                    && alike(o, line)
+                    && (o.frame.x0 - line.frame.x0).abs() < 0.5 * line.size
+            });
+        if note {
+            continue;
+        }
+        // Headings beside each other each belong to a part of the chart.
+        let narrow = line.frame.w() < 0.5 * frame.w();
+        let beside = lines.iter().any(|o| {
+            !o.taken
+                && (narrow || o.frame.w() > 0.4 * line.frame.w())
+                && o.frame.gap(&line.frame).0 > 1.6 * line.size
+                && (o.mid - line.mid).abs() < 0.25 * line.size
+                && (o.size - line.size).abs() < 0.05 * line.size
+                && o.ink == line.ink
+                && o.bold == line.bold
+                && o.frame.cx() > frame.x0
+                && o.frame.cx() < frame.x1
+        });
+        if beside {
+            break;
+        }
         let gap = top - line.frame.y1;
         if gap > reach * line.size {
             break;
@@ -110,6 +161,7 @@ pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]
                 && l.bold == line.bold
                 && l.ink == line.ink
                 && l.mid - line.mid < 1.7 * line.size
+                && l.frame.gap(&line.frame).0 <= 0.0
         });
         if same {
             if let Some(block) = blocks.last_mut() {
@@ -127,6 +179,21 @@ pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]
     for block in &mut blocks {
         block.reverse();
     }
+    // The last line of a paragraph may differ in its shade of black.
+    if let [low, high] = &blocks[..]
+        && let (Some(next), Some(line)) = (low.first(), high.last())
+        && (next.size - line.size).abs() < 0.06 * line.size
+        && next.bold == line.bold
+        && next.mid - line.mid < 1.7 * line.size
+        && next.frame.gap(&line.frame).0 <= 0.0
+        && next
+            .phrases
+            .first()
+            .is_some_and(|&p| phrases[p].text.starts_with(char::is_lowercase))
+    {
+        let whole = [high.clone(), low.clone()].concat();
+        blocks = vec![whole];
+    }
     // A running text ends the search.
     let prose = |b: &Vec<&Line>| {
         let chars: usize = b.iter().map(|l| l.chars).sum();
@@ -136,7 +203,33 @@ pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]
             .is_some_and(|&p| phrases[p].text.trim_end().ends_with(['.', ':', ';']));
         b.len() > 4 || chars > 260 || last && (chars > 90 || b.len() > 1)
     };
-    if let Some(at) = blocks.iter().position(prose) {
+    let body = body(&lines);
+    let running = |b: &Vec<&Line>| {
+        let text = |l: &Line, last: bool| {
+            let p = if last {
+                l.phrases.last()
+            } else {
+                l.phrases.first()
+            };
+            p.map_or("", |&p| phrases[p].text.trim())
+        };
+        let (Some(first), Some(last)) = (b.first(), b.last()) else {
+            return false;
+        };
+        let cut = text(first, false).starts_with(char::is_lowercase)
+            || text(last, true).ends_with(['-', '\u{2010}', '\u{ad}', ',']);
+        body.is_some_and(|o| {
+            let dark = |l: &Line| l.ink.is_none_or(|ink| ink.iter().all(|c| *c < 90));
+            alike(o, first)
+                || (o.size - first.size).abs() < 0.04 * o.size
+                    && o.bold == first.bold
+                    && dark(o)
+                    && dark(first)
+        }) && !first.bold
+            && (b.len() > 2 || cut)
+            && !numbered(text(first, false))
+    };
+    if let Some(at) = blocks.iter().position(|b| prose(b) || running(b)) {
         blocks.truncate(at);
     }
     // A text that spans the charts beside this one belongs to all of them.
@@ -234,12 +327,22 @@ pub fn axis(
         .iter()
         .filter(|p| lane.touches(&p.frame) && num::read(&p.text).is_some())
         .any(|p| p.bold);
+    // The last line of a paragraph.
+    let ends = |p: &Phrase| {
+        phrases.iter().any(|q| {
+            q.text.chars().count() >= 40
+                && (q.size - p.size).abs() < 0.04 * p.size
+                && (q.frame.x0 - p.frame.x0).abs() < 0.5 * p.size
+                && (0.8 * p.size..1.7 * p.size).contains(&(p.mid - q.mid))
+        })
+    };
     phrases
         .iter()
         .enumerate()
         .filter(|(i, p)| {
             !taken[*i]
                 && p.upright()
+                && !ends(p)
                 && (bold || !p.bold)
                 && num::read(&p.text).is_none()
                 && p.text.chars().count() < 45

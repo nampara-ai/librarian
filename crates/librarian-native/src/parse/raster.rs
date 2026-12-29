@@ -53,6 +53,9 @@ fn outlined_text(page: &PageInput) -> bool {
 // queue. A substantial pre-existing OCR layer can supply the words.
 pub(super) fn select(page: &PageInput, region: Rect) -> bool {
     let substantial = region.area() >= 0.15 * page.width * page.height;
+    if !substantial && strip(&region) {
+        return page.needs_reading(region);
+    }
     let sparse = || {
         page.words
             .iter()
@@ -110,8 +113,36 @@ pub(crate) fn select_for_studio(
         .filter_map(move |(slot, (bbox, selected))| (selected || suspect).then_some((slot, bbox)))
 }
 
-fn sizable(page: &PageInput, region: &Rect) -> bool {
+pub(super) fn sizable(page: &PageInput, region: &Rect) -> bool {
     region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
+}
+
+/// An image with the shape of a line of text, or of a few. Word prints the
+/// lines set in a font that may not be embedded as one image each.
+fn strip(region: &Rect) -> bool {
+    (5.0..=60.0).contains(&region.h) && region.w >= 2. * region.h
+}
+
+/// The strips that stand under or beside each other as the lines and words of
+/// one text do, joined. A line read alone has less to be judged by.
+fn paragraphs(mut strips: Vec<Rect>) -> Vec<Rect> {
+    strips.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let mut out: Vec<(Rect, f32)> = Vec::new();
+    for strip in strips {
+        let mut joined = (strip, strip.h);
+        while let Some(at) = out.iter().position(|(other, line)| {
+            let line = line.min(joined.1);
+            let gap = |a: f32, b: f32, c: f32, d: f32| a.max(b) - c.min(d);
+            let down = gap(other.y, joined.0.y, other.bottom(), joined.0.bottom());
+            let across = gap(other.x, joined.0.x, other.right(), joined.0.right());
+            down < 0. && across < 2. * line || across < 0. && down < line
+        }) {
+            let (other, line) = out.swap_remove(at);
+            joined = (joined.0.union(&other), joined.1.min(line));
+        }
+        out.push(joined);
+    }
+    out.into_iter().map(|(region, _)| region).collect()
 }
 
 const SLICES: usize = 5000;
@@ -147,7 +178,9 @@ pub(super) fn placements(page: &PageInput, studio: bool, lettering: bool) -> Vec
         }
         regions.push(rect);
     }
-    regions.retain(|region| sizable(page, region));
+    let (mut regions, mut small): (Vec<Rect>, Vec<Rect>) = regions
+        .into_iter()
+        .partition(|region| sizable(page, region));
     if regions.is_empty() && !studio {
         let left = page.residue.iter().flatten().map(|area| {
             let around = area.grow(6.0);
@@ -159,6 +192,10 @@ pub(super) fn placements(page: &PageInput, studio: bool, lettering: bool) -> Vec
             )
         });
         regions.extend(left.filter(|region| sizable(page, region)));
+    }
+    if !studio {
+        small.retain(strip);
+        regions.extend(paragraphs(small));
     }
     regions
 }
@@ -315,7 +352,7 @@ fn read(
                     .images
                     .iter()
                     .copied()
-                    .filter(|r| sizable(page, r))
+                    .filter(|r| sizable(page, r) && !strip(r))
                     .collect();
                 let backing: Vec<Rect> = page
                     .words
@@ -466,6 +503,11 @@ fn read(
                         }
                     }
                 }
+                // An omitted duplicate never gets a slot. A link to the
+                // next free slot would silently identify a different word.
+                if matched.is_none() && repeated.get(index) == Some(&true) {
+                    continue;
+                }
                 if matched.is_none_or(|i| page.words[i].text == text) {
                     let slot = matched.unwrap_or(page.words.len()) as u32;
                     for i in conflicts {
@@ -485,9 +527,6 @@ fn read(
                         existing.quarter_turns = word.turn;
                         existing.line = base + word.line;
                     }
-                    continue;
-                }
-                if repeated.get(index) == Some(&true) {
                     continue;
                 }
                 page.words.push(Word {
@@ -1167,5 +1206,28 @@ mod selection {
             w.text = "\u{fffd}".into();
         }
         assert!(select(&page, full));
+    }
+
+    #[test]
+    fn lines_printed_as_small_images_are_read_together() {
+        let page = PageInput {
+            width: 595.,
+            height: 842.,
+            images: vec![
+                Rect::new(42., 669., 339., 12.),
+                Rect::new(380., 669., 135., 12.),
+                Rect::new(42., 687., 508., 12.),
+                Rect::new(42., 705., 478., 12.),
+                Rect::new(37., 823., 528., 12.),
+                Rect::new(60., 100., 10., 10.),
+                Rect::new(40., 640., 500., 1.),
+            ],
+            ..Default::default()
+        };
+        let mut found = placements(&page, false, false);
+        found.sort_by(|a, b| a.y.total_cmp(&b.y));
+        let text = Rect::from_edges(42., 669., 550., 717.);
+        assert_eq!(found, [text, Rect::new(37., 823., 528., 12.)]);
+        assert!(found.iter().all(|region| select(&page, *region)));
     }
 }

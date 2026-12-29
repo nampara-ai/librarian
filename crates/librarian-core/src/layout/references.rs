@@ -1043,6 +1043,7 @@ mod tests {
             continues: false,
             tight: false,
             stacked: false,
+            contents: false,
             origin: Origin::Native,
             evidence: crate::layout::Evidence::Layout,
             confidence: 1.0,

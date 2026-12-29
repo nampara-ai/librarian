@@ -12,10 +12,16 @@ pub(super) fn direction(p: &PageInput) -> u32 {
     }
     let mut counts = [0usize; 4];
     let mut glyphs = [0usize; 4];
+    let (mut downward, mut written) = (0usize, 0usize);
     let layer = p.has_hidden_ocr_layer();
     for w in &p.words {
         if !p.readable(w, layer) {
             continue;
+        }
+        let letters = w.text.chars().filter(|c| c.is_alphanumeric()).count();
+        written += letters;
+        if w.quarter_turns == 1 && w.text.chars().any(ideographic) {
+            downward += letters;
         }
         let i = match w.quarter_turns {
             1..=3 => w.quarter_turns as usize,
@@ -31,6 +37,9 @@ pub(super) fn direction(p: &PageInput) -> u32 {
     }
     let n = counts.iter().sum::<usize>();
     let total = glyphs.iter().sum::<usize>();
+    if downward * 2 > written {
+        return 1;
+    }
     (1..=3)
         .find(|&i| {
             counts[i] >= 5
@@ -39,6 +48,10 @@ pub(super) fn direction(p: &PageInput) -> u32 {
                 && glyphs[i] * 4 >= 3 * total
         })
         .unwrap_or(0) as u32
+}
+
+pub(super) fn ideographic(c: char) -> bool {
+    matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
 }
 
 /// Both dimensions belong to the source of this transformation.

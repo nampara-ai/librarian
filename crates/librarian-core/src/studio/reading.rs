@@ -811,6 +811,7 @@ struct Plan<'a> {
     joins: std::collections::BTreeMap<usize, Element>,
     deferred: std::collections::BTreeMap<usize, &'a Block>,
     moved: std::collections::BTreeSet<usize>,
+    list_tails: std::collections::BTreeMap<usize, usize>,
     changes: Vec<HyphenChange<'a>>,
 }
 
@@ -846,6 +847,9 @@ fn plan(map: &SourceMap, edition: Edition, include: impl Fn(&Block) -> bool) -> 
         }
     }
     hyphens::apply(map, edition, &mut plan);
+    // Both original blocks participate in the reading range. Only the
+    // separate emission of the continuation has to be suppressed.
+    plan.moved.extend(plan.list_tails.values().copied());
     plan
 }
 
@@ -1060,6 +1064,7 @@ fn project_linked(
         joins,
         deferred,
         moved,
+        list_tails,
         ..
     } = plan;
     let mut blocks = map.blocks.iter().enumerate().peekable();
@@ -1169,11 +1174,18 @@ fn project_linked(
                     columns.truncate(depth);
                     let start = columns.last().copied().unwrap_or(0);
                     columns.push(start + label.len() + 1);
-                    format!(
-                        "{}{label} {}{}",
-                        " ".repeat(start),
-                        shape.map_or_else(String::new, |v| format!("{v} ")),
+                    let content = if let Some(&j) = list_tails.get(&index) {
+                        let tail = &map.blocks[j];
+                        paragraph.push((e, b));
+                        paragraph.push((joins.get(&j).unwrap_or(&tail.element), tail));
+                        render(&paragraph)
+                    } else {
                         render(&[(e, b)])
+                    };
+                    format!(
+                        "{}{label} {}{content}",
+                        " ".repeat(start),
+                        shape.map_or_else(String::new, |v| format!("{v} "))
                     )
                 }
                 Role::Paragraph => {

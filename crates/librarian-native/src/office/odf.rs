@@ -1,5 +1,5 @@
 use super::{
-    build::{Builder, Grid, GridCell, Rich, Style, letters},
+    build::{Builder, Grid, GridCell, Rich, Style, blackened, letters},
     drawing,
     format::general,
     markup::Markup,
@@ -7,7 +7,7 @@ use super::{
     order::{Area, reading},
     package::{Package, Reading, Xml, joined, parsed},
     sheet::{COLUMNS, Entry, ROWS, Reach, Sheet, unnamed},
-    styles::{Look, heading},
+    styles::{self, Ground, Look, Shade, heading},
 };
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{Document, Placed, Role};
@@ -104,6 +104,7 @@ struct Reader<'a> {
     boxed: bool,
     tabled: bool,
     hidden: u64,
+    blackened: u64,
     folded: u64,
     embedded: usize,
 }
@@ -192,6 +193,19 @@ fn look(node: Xml<'_>) -> Look {
         size: length(node.value("font-size").filter(|size| !size.ends_with('%')))
             .map(|size| (size * 2.0).round() as u32),
         font: node.value("font-name").map(str::to_owned),
+        ink: match (node.value("use-window-font-color"), node.value("color")) {
+            (Some("true"), _) => Some(Shade::Automatic),
+            (_, Some(color)) if styles::dark(color.trim_start_matches('#')) => Some(Shade::Dark),
+            (_, Some(_)) => Some(Shade::Light),
+            _ => None,
+        },
+        ground: node.value("background-color").map(|color| {
+            if styles::dark(color.trim_start_matches('#')) {
+                Ground::Shaded
+            } else {
+                Ground::Light
+            }
+        }),
     }
 }
 
@@ -778,6 +792,11 @@ impl<'a> Reader<'a> {
                 let count = letters(text);
                 if on(look.hidden) {
                     self.hidden += count;
+                    continue;
+                }
+                if look.blackened() {
+                    self.blackened += count;
+                    into.rich.black_out(text);
                     continue;
                 }
                 if count > 0 {
@@ -1388,6 +1407,9 @@ impl<'a> Reader<'a> {
             self.out
                 .finding(format!("{comments} comment(s) are not part of the text"));
         }
+        if self.blackened > 0 {
+            self.out.finding(blackened(self.blackened));
+        }
         if self.hidden > 0 {
             self.out.finding(format!(
                 "{} characters of hidden text left out",
@@ -1657,6 +1679,7 @@ fn built<'a>(package: Option<Package>, content: Xml<'a>, other: Xml<'a>) -> Resu
         boxed: false,
         tabled: false,
         hidden: 0,
+        blackened: 0,
         folded: 0,
         embedded: 0,
     };
@@ -1703,7 +1726,8 @@ fn built<'a>(package: Option<Package>, content: Xml<'a>, other: Xml<'a>) -> Resu
     };
     reader.annotations()?;
     reader.report(body, matches!(format, "odp" | "odg"));
-    reader.out.source = Some(source.saturating_sub(reader.hidden + reader.folded));
+    reader.out.source =
+        Some(source.saturating_sub(reader.hidden + reader.blackened + reader.folded));
     Ok(reader.out.finish(format))
 }
 

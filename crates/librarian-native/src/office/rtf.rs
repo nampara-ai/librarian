@@ -2,7 +2,7 @@ use super::{
     build::letters,
     charset, docx,
     draft::{self, Draft, Merge, Revision, Row, Story, escaped},
-    styles::{Look, Shape},
+    styles::{self, Ground, Look, Shade, Shape},
 };
 use anyhow::Result;
 use encoding_rs::Encoding;
@@ -17,6 +17,7 @@ enum Place {
     Code,
     Skip,
     Fonts,
+    Colors,
     Styles,
     Lists,
     LevelText,
@@ -40,6 +41,9 @@ struct Ink {
     caps: bool,
     hidden: bool,
     highlight: bool,
+    marker: i32,
+    backing: i32,
+    color: i32,
     raised: i8,
     size: Option<u32>,
     font: Option<i32>,
@@ -154,6 +158,8 @@ struct Reader<'a> {
     opened: bool,
     usual: &'static Encoding,
     fonts: HashMap<i32, (String, i32)>,
+    colors: Vec<Option<[i32; 3]>>,
+    paint: Option<[i32; 3]>,
     font: i32,
     styles: String,
     style: (char, i32, Option<i32>),
@@ -258,6 +264,8 @@ pub fn read(data: &[u8], marked: bool) -> Result<Document> {
         opened: false,
         usual,
         fonts: HashMap::new(),
+        colors: Vec::new(),
+        paint: None,
         font: 0,
         styles: String::new(),
         style: ('s', 0, None),
@@ -709,6 +717,11 @@ impl Reader<'_> {
                     let _ = write!(self.formula, "<t>{}</t>", escaped(text));
                 }
             }
+            Place::Colors => {
+                for _ in text.matches(';') {
+                    self.colors.push(self.paint.take());
+                }
+            }
             Place::Fonts | Place::Styles | Place::Label | Place::LevelText | Place::Gather => {
                 self.buffer.push_str(text);
             }
@@ -722,6 +735,11 @@ impl Reader<'_> {
             return;
         }
         let ink = self.sheet.ink;
+        let dark = |at: i32| {
+            let at = usize::try_from(at).ok().filter(|at| *at > 0)?;
+            let parts = self.colors.get(at).copied().flatten()?;
+            Some(parts.iter().all(|part| *part <= styles::DARK))
+        };
         let look = Look {
             bold: ink.bold.then_some(true),
             italic: ink.italic.then_some(true),
@@ -736,6 +754,14 @@ impl Reader<'_> {
                 .font
                 .and_then(|font| self.fonts.get(&font))
                 .map(|font| font.0.clone()),
+            ink: dark(ink.color).map(|dark| if dark { Shade::Dark } else { Shade::Light }),
+            ground: if dark(ink.marker) == Some(true) {
+                Some(Ground::Highlighted)
+            } else if ink.marker == 0 && dark(ink.backing) == Some(true) {
+                Some(Ground::Shaded)
+            } else {
+                None
+            },
         };
         let style = ink.style.map(|id| format!("c{id}"));
         let properties = draft::look(&look, style.as_deref());
@@ -944,6 +970,14 @@ impl Reader<'_> {
         }
         match self.now.place {
             Place::Fonts => self.font_word(name, number),
+            Place::Colors => {
+                let part = ["red", "green", "blue"]
+                    .iter()
+                    .position(|part| *part == name);
+                if let Some(part) = part {
+                    self.paint.get_or_insert_default()[part] = number.unwrap_or(0);
+                }
+            }
             Place::Styles => self.style_word(name, number),
             Place::Lists | Place::Uses => self.list_word(name, number),
             Place::Picture => match name {
@@ -1021,6 +1055,7 @@ impl Reader<'_> {
     fn destination(&mut self, name: &str, starred: bool) -> bool {
         match name {
             "fonttbl" => self.now.place = Place::Fonts,
+            "colortbl" => self.now.place = Place::Colors,
             "stylesheet" => self.now.place = Place::Styles,
             "listtable" => self.now.place = Place::Lists,
             "listoverridetable" => self.now.place = Place::Uses,
@@ -1051,13 +1086,11 @@ impl Reader<'_> {
                 let depth = self.using.1.len();
                 self.using.1.push((depth, None));
             }
-            "colortbl" | "info" | "filetbl" | "nonshppict" | "nonesttables" | "objdata"
-            | "shprslt" | "levelnumbers" | "listname" | "liststylename" | "panose" | "falt"
-            | "datafield" | "bkmkstart" | "bkmkend" | "xe" | "tc" | "rxe" | "txe"
-            | "listpicture" | "atnid" | "atnparent" | "atntime" | "pn" | "ftnsep" | "ftnsepc"
-            | "ftncn" | "aftnsep" | "aftnsepc" | "aftncn" | "mmathPict" | "generator" => {
-                self.now.place = Place::Skip
-            }
+            "info" | "filetbl" | "nonshppict" | "nonesttables" | "objdata" | "shprslt"
+            | "levelnumbers" | "listname" | "liststylename" | "panose" | "falt" | "datafield"
+            | "bkmkstart" | "bkmkend" | "xe" | "tc" | "rxe" | "txe" | "listpicture" | "atnid"
+            | "atnparent" | "atntime" | "pn" | "ftnsep" | "ftnsepc" | "ftncn" | "aftnsep"
+            | "aftnsepc" | "aftncn" | "mmathPict" | "generator" => self.now.place = Place::Skip,
             "revtbl" => self.gather(End::Editors),
             "atnauthor" => self.gather(End::Author),
             "atndate" => self.gather(End::Date),
@@ -1218,7 +1251,12 @@ impl Reader<'_> {
             "striked" => ink.double = on,
             "caps" => ink.caps = on,
             "v" => ink.hidden = on,
-            "highlight" => ink.highlight = number.unwrap_or(0) != 0,
+            "highlight" => {
+                ink.marker = number.unwrap_or(0);
+                ink.highlight = ink.marker != 0;
+            }
+            "cf" => ink.color = number.unwrap_or(0),
+            "chcbpat" => ink.backing = number.unwrap_or(0),
             "super" => ink.raised = i8::from(on),
             "sub" => ink.raised = -i8::from(on),
             "nosupersub" => ink.raised = 0,

@@ -1,4 +1,4 @@
-use super::{RasterPass, ReadRaster, SaveCrop, decoding, ink, level, raster, rows};
+use super::{RasterPass, ReadRaster, SaveCrop, blackout, decoding, ink, level, raster, rows};
 use anyhow::Result;
 use image::DynamicImage;
 use librarian_core::layout::{self, PageInput, Rect};
@@ -36,6 +36,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         font,
         pass,
     } = sheet;
+    crate::used::page(page.number);
     let legacy = pass == RasterPass::Legacy;
     let mut done = Reading {
         index,
@@ -65,9 +66,10 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     let needs_ocr = regions.iter().any(|(_, selected)| *selected);
     let (first, drawn) = (page.next_line(), page.rules.len());
     let boxes: Vec<Rect> = regions.iter().map(|(rect, _)| *rect).collect();
+    let scanned = legacy && needs_ocr && level::scanned(page, &boxes);
     let straight = image
         .as_ref()
-        .filter(|_| legacy && needs_ocr && level::scanned(page, &boxes))
+        .filter(|_| scanned)
         .and_then(level::straighten);
     if let Some((_, degrees)) = &straight {
         done.tilt = Some(*degrees);
@@ -95,10 +97,23 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     };
     if legacy {
         ink::settle(&mut page.words, first);
+        let bars = if scanned {
+            blackout::find(&image.to_luma8(), page.width, page.height, &mut page.words)
+        } else {
+            Vec::new()
+        };
         ink::style(page, image, font);
         rows::level(page, first, drawn);
-        let left = page.residue.iter().flatten();
-        let shown: Vec<Rect> = page.images.iter().chain(left).copied().collect();
+        blackout::write(bars, &mut page.words);
+        let left = page.residue.iter().flatten().copied();
+        let large = |image: &&Rect| raster::sizable(page, image);
+        let shown: Vec<Rect> = page
+            .images
+            .iter()
+            .filter(large)
+            .copied()
+            .chain(left)
+            .collect();
         page.raster_regions.retain(|region| {
             region.status != layout::RasterStatus::NoText
                 || shown
@@ -117,24 +132,33 @@ fn whole<R: ReadRaster + ?Sized>(
     reader: &mut R,
     font: u32,
 ) -> Result<bool> {
+    // The reader can update existing invisible text, suppress conflicts and
+    // add rules before we know whether it recovered enough new words.
+    // Publish those changes together with the replacement, or none of them.
+    let mut trial = page.clone();
     let sheet = Rect::new(0., 0., page.width, page.height);
     let (before, rules) = (page.words.len(), page.rules.len());
     let first = page.next_line();
-    decoding::exclude(page, unreadable);
-    raster::read_region(page, sheet, Some(image), Some(reader), font, false, |_| {
-        Ok(None)
-    })?;
-    page.raster_regions.pop();
+    decoding::exclude(&mut trial, unreadable);
+    raster::read_region(
+        &mut trial,
+        sheet,
+        Some(image),
+        Some(reader),
+        font,
+        false,
+        |_| Ok(None),
+    )?;
+    trial.raster_regions.truncate(page.raster_regions.len());
     if rules > 0 {
-        page.rules.truncate(rules);
+        trial.rules.truncate(rules);
     }
-    if (page.words.len() - before) * 3 >= unreadable.len() {
-        ink::settle(&mut page.words, first);
-        ink::style(page, image, font);
-        rows::level(page, first, rules);
+    if (trial.words.len() - before) * 3 >= unreadable.len() {
+        ink::settle(&mut trial.words, first);
+        ink::style(&mut trial, image, font);
+        rows::level(&mut trial, first, rules);
+        *page = trial;
         return Ok(true);
     }
-    page.words.truncate(before);
-    decoding::restore(page, unreadable);
     Ok(false)
 }

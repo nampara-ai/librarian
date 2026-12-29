@@ -15,6 +15,8 @@ pub(crate) enum Node {
     Figure(Rect, Vec<u32>),
     /// A chart that was read, by its place in the list of claims.
     Chart(Rect, usize),
+    /// A list of contents, by its place in the list of claims.
+    Contents(Rect, usize),
     /// A region of the page layout model, by its position in the list of panes.
     Pane(usize, Rect),
 }
@@ -24,7 +26,10 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
-            Node::Figure(rect, _) | Node::Chart(rect, _) | Node::Pane(_, rect) => *rect,
+            Node::Figure(rect, _)
+            | Node::Chart(rect, _)
+            | Node::Contents(rect, _)
+            | Node::Pane(_, rect) => *rect,
         }
     }
 }

@@ -406,7 +406,7 @@ fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
     let place = match node {
         Node::Pane(at, _) => return Some(panes[*at].rank),
         Node::Table(table) => table.bbox,
-        Node::Chart(rect, _) => *rect,
+        Node::Chart(rect, _) | Node::Contents(rect, _) => *rect,
         _ => return None,
     };
     let regions = ctx.page.regions.iter().flatten();
