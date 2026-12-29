@@ -1976,7 +1976,13 @@ fn complete(
     }
     let known = |rule: &Rect| {
         rules.iter().any(|own| match &own.kind {
-            RuleKind::Brace { ext_rules, .. } => ext_rules.contains(rule),
+            // The lines between the pieces of a narrow brace are short.
+            RuleKind::Brace { .. } => {
+                let brace = own.rect.grow(1.0);
+                rule.x >= brace.x
+                    && rule.right() <= brace.right()
+                    && (brace.y..=brace.bottom()).contains(&rule.cy())
+            }
             _ => {
                 let level = (own.rect.cy() - rule.cy()).abs() <= 1.0;
                 level && own.rect.overlap_x(rule) > 0.5 * rule.w
@@ -4460,7 +4466,7 @@ mod tests {
         let formula = f.formula.as_ref().unwrap();
         assert_eq!(
             formula.latex,
-            "\\underbrace{\\frac{x + 1}{y}}_{ratio} + \\underbrace{a + b}_{k copies}"
+            "\\underbrace{\\frac{x + 1}{y}}_{ratio} + \\underbrace{a + b}_{k \\text{ copies}}"
         );
     }
 
