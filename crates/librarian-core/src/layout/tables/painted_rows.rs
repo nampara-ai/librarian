@@ -52,9 +52,47 @@ fn edge(rows: &[Rect], y: f32) -> Option<usize> {
     ((edge - y).abs() <= EDGE).then_some(i)
 }
 
+// A wide label can continue across the boundary between two fills.
+// Only consider fragments from one original cell. A new heading followed
+// by indented siblings is independent evidence for separate records.
+fn wraps(ctx: &Ctx, first: &TableCell, second: &TableCell, after: Option<&TableCell>) -> bool {
+    let left = lines_from(ctx, &first.words);
+    let right = lines_from(ctx, &second.words);
+    let (Some(a), Some(b)) = (left.last(), right.first()) else {
+        return false;
+    };
+    let (Some(&u), Some(&v)) = (a.words.first(), b.words.first()) else {
+        return false;
+    };
+    let x = ctx.word(u);
+    let y = ctx.word(v);
+    let em = a.size;
+    if a.words.len() < 2
+        || x.font != y.font
+        || ctx.font(u).is_none()
+        || !y.text.starts_with(char::is_lowercase)
+        || b.baseline - a.baseline > 1.45 * em
+        || a.bbox.w < 8.0 * em
+        || a.bbox.w < 0.55 * (first.rect.right() - x.bbox.x)
+        || !(-0.15 * em..=1.6 * em).contains(&(y.bbox.x - x.bbox.x))
+    {
+        return false;
+    }
+    let sibling = after.is_some_and(|c| {
+        (c.words
+            .iter()
+            .map(|&w| ctx.word(w).bbox.x)
+            .fold(f32::INFINITY, f32::min)
+            - y.bbox.x)
+            .abs()
+            <= 0.25 * em
+    });
+    !sibling || (x.bbox.x - y.bbox.x).abs() < 0.3 * em
+}
+
 /// A split must separate at least two records with a label and an amount
 /// in the same column. Never split a wrapped number, even inside one fill.
-fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize]) -> bool {
+fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize], measure: usize) -> bool {
     let mut previous = vec![None; cols];
     let mut supported = false;
     let mut populated = 0;
@@ -62,7 +100,18 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize]) -> bool 
         if row[0].words.is_empty() {
             return false;
         }
-        for (i, c) in row.iter().enumerate().skip(1) {
+        let next = (r + 1) * cols;
+        if next < body.len()
+            && spans[r * cols] == spans[next]
+            && (row[measure..].iter().all(|c| c.words.is_empty())
+                || body[next + measure..next + cols]
+                    .iter()
+                    .all(|c| c.words.is_empty()))
+            && wraps(ctx, &row[0], &body[next], body.get(next + cols))
+        {
+            return false;
+        }
+        for (i, c) in row.iter().enumerate().skip(measure) {
             if !c
                 .words
                 .iter()
@@ -73,14 +122,26 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize]) -> bool 
             {
                 continue;
             }
-            if lines_from(ctx, &c.words).len() != 1 {
+            let lines = lines_from(ctx, &c.words);
+            if lines.len() != 1
+                || (c.words.len() > 1
+                    && super::split_line(ctx, &lines[0], 1.0)
+                        .iter()
+                        .filter(|part| {
+                            part.words
+                                .iter()
+                                .any(|&id| ctx.word(id).text.chars().any(char::is_numeric))
+                        })
+                        .nth(1)
+                        .is_some())
+            {
                 return false;
             }
             let first = spans[r * cols + i];
             supported |= previous[i] == Some(first);
             previous[i] = Some(first);
         }
-        populated += usize::from(row.iter().skip(1).any(|c| !c.words.is_empty()));
+        populated += usize::from(row.iter().skip(measure).any(|c| !c.words.is_empty()));
     }
     populated * 2 >= body.len() / cols && supported
 }
@@ -88,7 +149,7 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize]) -> bool 
 // A date can sit across several measures, with the year and day over
 // different columns. Recover the span from the original closed header
 // before any text or numeric splitter has assigned individual words.
-fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<()> {
+fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<usize> {
     let (titles, labels) = head.split_at(head.len().checked_sub(cols)?);
     if labels
         .iter()
@@ -147,7 +208,7 @@ fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<()> {
         }
         pattern = Some(names);
     }
-    (years.len() >= 2 && next as usize == cols).then_some(())
+    (years.len() >= 2 && next as usize == cols).then_some(first.col as usize)
 }
 
 fn contains(ctx: &Ctx, cell: &TableCell) -> bool {
@@ -175,7 +236,6 @@ pub(super) fn dated(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
     }
     let mut out = split(ctx, table, 2)?;
     let n = out.cells.partition_point(|c| c.row < 2);
-    periods(ctx, &out.cells[..n], out.cols as usize)?;
     if !out.cells.iter().all(|c| contains(ctx, c)) {
         return None;
     }
@@ -259,7 +319,13 @@ fn split(ctx: &Ctx, table: &TableNode, header: u32) -> Option<TableNode> {
         }
     }
     let body = body.into_iter().collect::<Option<Vec<_>>>()?;
-    if head.is_empty() || !records(ctx, &body, cols, &spans) {
+    // A numeric stub or a level number cannot establish a dated measure.
+    let measure = if header == 2 {
+        periods(ctx, &head, cols)?
+    } else {
+        1
+    };
+    if head.is_empty() || !records(ctx, &body, cols, &spans, measure) {
         return None;
     }
     head.extend(body);
