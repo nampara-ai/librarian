@@ -93,6 +93,16 @@ impl Row {
             )
     }
 
+    /// Brackets are stored the way they are read. In a line without letters, a pair
+    /// that opens on the right shows the direction.
+    fn opens_leftward(&self) -> bool {
+        let mut brackets = self.letters.iter().filter_map(|letter| {
+            let sign = letter.text.chars().next()?;
+            paired(sign).map(|(open, _)| sign == open)
+        });
+        brackets.next() == Some(false) && brackets.last() == Some(true)
+    }
+
     fn stretches(&self) -> Vec<(usize, usize)> {
         let mut found: Vec<(usize, usize)> = Vec::new();
         let (mut start, mut open) = (0, false);
@@ -989,7 +999,8 @@ pub fn rebuild(
         let near = rows.iter().filter(|other| row.beside(other));
         let near: i64 = near.map(|other| other.lean).sum();
         let plain = !row.letters.iter().any(|l| l.kind.right_to_left());
-        if plain && !(near > 0 && whole > 0 && row.ends_leftward()) {
+        let shown = || row.ends_leftward() || row.opens_leftward();
+        if plain && !(near > 0 && whole > 0 && shown()) {
             continue;
         }
         let leftward = near + 3 * whole.signum() > 0;
