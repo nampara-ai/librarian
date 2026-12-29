@@ -19,8 +19,6 @@ pub enum Ask {
     Day,
     /// The tax number, of the buyer or of the sender.
     Taxed(bool),
-    /// Where the sender has his premises.
-    Premises,
     /// The amount to pay.
     Total,
     /// The tax in it.
@@ -93,8 +91,6 @@ pub fn asks(field: &Field) -> Option<Ask> {
         | ["date", "issued"]
         | ["date", "of", "issue" | "purchase" | "sale" | "invoice"] => Some(Ask::Day),
         [w, "date"] if PAPERS.contains(&w) => Some(Ask::Day),
-        ["address"] => Some(Ask::Premises),
-        [w, "address"] if SENDERS.contains(&w) || w == "company" => Some(Ask::Premises),
         [w] | [w, "name"] if RECIPIENTS.contains(&w) => Some(Ask::Recipient),
         ["bill" | "billed" | "sold", "to"] | ["bill" | "billed" | "sold", "to", "name"] => {
             Some(Ask::Recipient)
@@ -819,6 +815,5 @@ pub fn read(
         Ask::Number => super::plain::number(sheets),
         Ask::Total => super::reckon::reckon(sheets, habits).map(|r| r.total),
         Ask::Tax => super::reckon::reckon(sheets, habits)?.tax,
-        Ask::Premises => super::plain::premises(sheets, &sender(sheets)?),
     }
 }

@@ -399,7 +399,6 @@ The optional `band` object stores same-baseline observations. Each link has `lab
 | Total and tax | Amounts with two decimals that agree with others: a net amount and a tax that is a printed rate of it, the money received without the change, or the lines above. The rows of several tax rates are added to find the printed total. Without an equation, a paper with a single amount beside a currency sign has it as its total. No amount is computed |
 | Tax number of the sender or the buyer | A number behind a word for a taxpayer in one of several languages. The check digits of 16 countries are known. Where the caption or a prefix names one of them and the check digit does not fit, the number is not given. A number above the title and the date, or in the last fifth of the page, belongs to the sender. One behind a word for a customer, or below the title when the sender has another, belongs to the buyer |
 | Number of the paper, such as `invoice_number` | A code behind the name of the paper, or a number with a stroke behind the capital letters of its series, such as `FT A/123`. A number behind a word such as `Refer` belongs to another paper |
-| Address of the sender | The first line below the name that has a postcode beside a town, and up to two lines above it |
 | Name of the customer | The name below a line such as `Bill To`, when a street or town follows |
 
 Each entry of `fields` has these members. A member without a value is left out.

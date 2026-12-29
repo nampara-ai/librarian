@@ -1,10 +1,10 @@
 //! What a paper says without a caption that a schema would know: its own date,
 //! beside the time on a receipt; the tax numbers of its two parties, which every
-//! country calls by a word of its own; and where the sender has his premises.
+//! country calls by a word of its own; and its number.
 use super::{
     check,
     letter::Said,
-    sheet::{Segment, Sheet, Word, right},
+    sheet::{Sheet, Word, right},
     text, value,
 };
 use std::ops::Range;
@@ -485,135 +485,6 @@ pub fn taxed(sheets: &[Sheet], buyer: bool) -> Option<Said> {
         words: found.words.clone(),
         meaning: glued.then(|| found.print.to_uppercase()),
         sure: found.sure * share,
-    })
-}
-
-/// Words of a line about the firm that is no address: its capital, its register.
-const FIRM: &[&str] = &[
-    "capital",
-    "kapital",
-    "cap",
-    "social",
-    "registada",
-    "registered",
-    "register",
-    "crc",
-    "hrb",
-    "hrg",
-    "rcs",
-    "nib",
-    "iban",
-    "bic",
-    "swift",
-];
-
-/// Whether a line has a postcode beside a town: 3030-327 Coimbra, 75011 Paris,
-/// 1016 AB Amsterdam, Austin, TX 78701, London SW1A 1AA.
-fn town(print: &[&str]) -> bool {
-    let word = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
-    let words: Vec<String> = print
-        .iter()
-        .map(|w| word(w))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let figures = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
-    let letters = |i: usize| {
-        words.get(i).is_some_and(|w| {
-            w.chars().filter(|c| c.is_alphabetic()).count() >= 2
-                && w.chars().filter(char::is_ascii_digit).count() <= 1
-        })
-    };
-    words.iter().enumerate().any(|(i, w)| {
-        let (front, back) = w.split_once(['-', '–']).unwrap_or((w, ""));
-        let parted = front.len() == 4 && back.len() == 3 || front.len() == 5 && back.len() == 4;
-        let whole = back.is_empty() && matches!(front.len(), 4 | 5);
-        let year = front.len() == 4
-            && back.is_empty()
-            && (front.starts_with("19") || front.starts_with("20"));
-        let coded = figures(front) && (parted && figures(back) || whole && !year);
-        // The two halves of a British code: SW1A 1AA.
-        let outward = w.len() <= 4
-            && w.starts_with(|c: char| c.is_ascii_uppercase())
-            && w.ends_with(|c: char| c.is_ascii_alphanumeric())
-            && w.bytes().any(|b| b.is_ascii_digit())
-            && words.get(i + 1).is_some_and(|n| {
-                let n = n.as_bytes();
-                n.len() == 3 && n[0].is_ascii_digit() && n[1..].iter().all(u8::is_ascii_uppercase)
-            });
-        let state = i > 0 && super::post::abbreviated(&words[i - 1]);
-        coded && (letters(i + 1) || state) || outward && i > 0 && letters(i - 1)
-    })
-}
-
-/// The address of the sender: the first line with a postcode and its town below the
-/// name, and the street above it.
-pub fn premises(sheets: &[Sheet], name: &Said) -> Option<Said> {
-    let sheet = sheets.get(name.sheet)?;
-    let own: &Segment = &sheet.segments[sheet.words[*name.words.first()?].segment];
-    let size = own.size.max(4.);
-    let print = |s: &Segment| -> Vec<&str> {
-        let words = sheet.words[s.words.clone()].iter();
-        words.map(|w| w.text.as_str()).collect()
-    };
-    let other = |s: &Segment| {
-        print(s).iter().any(|w| {
-            let own = clean(w);
-            let tokens = text::tokens(w);
-            w.contains('@')
-                || w.to_lowercase().starts_with("www.")
-                || clock(w)
-                || FIRM.contains(&own.as_str())
-                || taxpayers(w).is_some()
-                || tokens.iter().any(|t| {
-                    matches!(
-                        t.as_str(),
-                        "phone" | "fax" | "email" | "tax" | "invoice" | "date" | "receipt"
-                    )
-                })
-        })
-    };
-    let mut lines: Vec<&Segment> = Vec::new();
-    let mut below = own.bbox.y;
-    for line in sheet.lines.iter().skip(own.line + 1).take(8) {
-        // Aligned with the name at the left, in the middle or at the right.
-        let middle = |s: &Segment| s.bbox.x + s.bbox.w / 2.;
-        let near = sheet.segments[line.clone()].iter().find(|s| {
-            (s.bbox.x - own.bbox.x).abs() < 1.5 * size
-                || (middle(s) - middle(own)).abs() < 2. * size
-                || (right(&s.bbox) - right(&own.bbox)).abs() < 1.5 * size
-        });
-        let Some(s) = near else { continue };
-        if s.bbox.y - below > 4. * size {
-            break;
-        }
-        below = s.bbox.y;
-        lines.push(s);
-    }
-    let last = lines.iter().position(|s| town(&print(s)) && !other(s))?;
-    // The street has a number. A line of the postcode alone takes what stands above it.
-    let numbered = |s: &Segment| {
-        print(s)
-            .iter()
-            .any(|w| w.bytes().any(|b| b.is_ascii_digit()))
-    };
-    let alone = lines[last].words.len() <= 4;
-    let mut first = last;
-    while first > 0 && last - first < 2 {
-        let above = lines[first - 1];
-        let street = numbered(above) || first == last && alone;
-        if other(above) || !street {
-            break;
-        }
-        first -= 1;
-    }
-    Some(Said {
-        sheet: name.sheet,
-        words: lines[first..=last]
-            .iter()
-            .flat_map(|s| s.words.clone())
-            .collect(),
-        meaning: None,
-        sure: if last > first || !alone { 0.7 } else { 0.55 },
     })
 }
 

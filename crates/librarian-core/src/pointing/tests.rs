@@ -625,7 +625,7 @@ fn a_receipt_is_read_by_its_sums_and_its_check_digits() {
             ],
         )],
         r#"{"type": "object", "properties": {
-            "vendor_address": {"type": "string"}, "vendor_tax_id": {"type": "string"},
+            "vendor_tax_id": {"type": "string"},
             "customer_tax_id": {"type": "string"}, "invoice_number": {"type": "string"},
             "date": {"type": "string", "format": "date"}, "total": {"type": "number"}}}"#,
     );
@@ -634,6 +634,4 @@ fn a_receipt_is_read_by_its_sums_and_its_check_digits() {
     assert_eq!(report.data["vendor_tax_id"], "DE136695976");
     assert_eq!(report.data["customer_tax_id"], Value::Null);
     assert_eq!(report.data["invoice_number"], "R 26/1187");
-    let address = report.data["vendor_address"].as_str().unwrap();
-    assert!(address.contains("Am Anger 7") && address.contains("04177 Leipzig"));
 }
