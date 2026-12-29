@@ -1528,6 +1528,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    let [removed, kept] = super::resumed::join(ctx, &mut elements, &mut flows);
+    tally.hyphens_removed += removed;
+    tally.hyphens_kept += kept;
     // 4. Words outside the reading flow stay in the model, out of the text.
     if !numbering.is_empty() {
         let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));

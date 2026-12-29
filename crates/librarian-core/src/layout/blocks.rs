@@ -377,7 +377,7 @@ impl Steps {
 
 /// The sentence of a full line goes on below in the same type. Neither an inset, a
 /// centred line nor type that changes within the lines parts it.
-fn runs_on(ctx: &Ctx, upper: &Line, lower: &Line, right: f32) -> bool {
+pub(super) fn runs_on(ctx: &Ctx, upper: &Line, lower: &Line, right: f32) -> bool {
     let (Some(last), Some(first)) = (upper.words.last(), lower.words.first()) else {
         return false;
     };

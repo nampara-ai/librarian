@@ -121,6 +121,30 @@ fn a_sentence_that_runs_on_keeps_its_paragraph() {
 }
 
 #[test]
+fn a_paragraph_parted_between_its_lines_is_joined() {
+    let paragraphs = |next: &str, gap: f32| {
+        let mut words = vec![];
+        let above = ["The", "committee", "of", "the", "county", "met"];
+        line(&mut words, &above, 72., 100., 10.);
+        line(&mut words, &above, 72., 112., 10.);
+        // A row of dots looks like an entry of a table of contents.
+        let dots = ["It", "decided", "....", "to", "leave", "the"];
+        line(&mut words, &dots, 72., 124., 10.);
+        line(&mut words, &[next, "open", "until"], 72., 124. + gap, 10.);
+        line(&mut words, &["the", "next", "day."], 72., 136. + gap, 10.);
+        let document = document(vec![page(1, words)]);
+        assert!(document.stats.accounted());
+        let texts = document.elements.iter().map(|e| e.text.clone());
+        texts.collect::<Vec<_>>()
+    };
+    let whole = paragraphs("question", 12.);
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    assert!(whole[0].ends_with("to leave the question open until the next day."));
+    assert_eq!(paragraphs("Question", 12.).len(), 2);
+    assert_eq!(paragraphs("question", 24.).len(), 2);
+}
+
+#[test]
 fn a_change_of_weight_does_not_part_a_sentence() {
     let blocks = |next: &str| {
         let mut words = vec![];

@@ -29,6 +29,7 @@ mod reconstruct;
 pub mod references;
 mod regions;
 pub(crate) mod render;
+mod resumed;
 pub mod tables;
 pub mod tags;
 #[cfg(test)]
