@@ -442,13 +442,15 @@ struct Group {
 }
 
 /// A single line that stands inside the area of one larger field is part of
-/// it, as the upper half of a wrapped entry in the last row.
-fn absorbed(mut groups: Vec<Group>) -> Vec<Group> {
+/// it, as the upper half of a wrapped entry in the last row. A reference mark
+/// raised above a line of the field is no line.
+fn absorbed(mut groups: Vec<Group>, raised: impl Fn(&Group, &Group) -> bool) -> Vec<Group> {
     let mut at = 0;
     while at < groups.len() {
         let line = &groups[at];
         let around = |other: &Group| {
             other.bands.len() > 1
+                && !raised(line, other)
                 && line.bbox.x >= other.bbox.x - 1.0
                 && line.bbox.right() <= other.bbox.right() + 1.0
                 && line.bbox.cy() > other.bbox.y
@@ -1070,7 +1072,15 @@ impl Sheet {
                 bbox: band.bbox,
             });
         }
-        let groups = absorbed(self.reunite(page, grids, likely, &bands, groups, &mut same));
+        let size = |at: usize| self.lines[bands[at].line].size;
+        let raised = |line: &Group, field: &Group| {
+            field.bands.iter().any(|&at| {
+                size(line.bands[0]) <= 0.85 * size(at)
+                    && line.bbox.overlap_y(&bands[at].bbox) >= 0.5 * line.bbox.h
+            })
+        };
+        let groups = self.reunite(page, grids, likely, &bands, groups, &mut same);
+        let groups = absorbed(groups, raised);
         let mut held: Vec<Vec<usize>> = groups
             .iter()
             .map(|group| {
