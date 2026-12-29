@@ -423,7 +423,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 35;
+const PARSE_REVISION: u32 = 36;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.

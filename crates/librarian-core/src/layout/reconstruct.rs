@@ -1409,13 +1409,16 @@ fn page_elements(
         flows.push(u32::MAX);
     }
     let mut candidates = None;
-    let mut nodes = nodes.into_iter().enumerate().peekable();
-    while let Some((flow, mut node)) = nodes.next() {
+    let mut nodes = nodes
+        .into_iter()
+        .enumerate()
+        .collect::<std::collections::VecDeque<_>>();
+    while let Some((flow, mut node)) = nodes.pop_front() {
         if let Node::Table(head) = &mut node
-            && let Some((_, Node::Table(body))) = nodes.peek_mut()
+            && let Some((_, Node::Table(body))) = nodes.front_mut()
             && super::tables::grouped::join(ctx, head, body, false)
         {
-            nodes.next();
+            nodes.pop_front();
         }
         match node {
             Node::Flow(words) => {
@@ -1463,6 +1466,22 @@ fn page_elements(
                         emit(part);
                     }
                 } else {
+                    // Column segmentation can put a footer figure after the first
+                    // column. It stays in the stream, below both panels.
+                    let right = match (nodes.front(), nodes.get(1)) {
+                        (Some((_, Node::Figure(image, _))), Some((_, Node::Table(companion))))
+                            if image.y > table.bbox.bottom().max(companion.bbox.bottom()) =>
+                        {
+                            1
+                        }
+                        _ => 0,
+                    };
+                    if second.is_none()
+                        && let Some((_, Node::Table(panel))) = nodes.get(right)
+                        && super::tables::rates::join(ctx, &mut table, panel)
+                    {
+                        nodes.remove(right);
+                    }
                     emit(table);
                     if let Some(part) = second {
                         emit(part);

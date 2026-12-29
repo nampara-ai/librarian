@@ -15,6 +15,7 @@ pub(super) mod paired_rows;
 mod panels;
 pub(super) mod periods;
 pub(super) mod printed_groups;
+pub(super) mod rates;
 pub(crate) mod refine;
 pub(super) mod register;
 pub(super) mod schedules;
