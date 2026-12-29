@@ -1,7 +1,7 @@
 //! Open the requested reader only for a placement that needs recognition.
 //! Offline import, native-only PDFs and edits do not need an OCR installation.
 use crate::{
-    ocr::{OcrWord, Paddle},
+    ocr::{Observation, OcrWord, Paddle},
     parse::{ReadRaster, Reader},
 };
 use anyhow::{Context, Result};
@@ -170,8 +170,8 @@ impl<'a> Session<'a> {
 
 #[cfg(target_os = "macos")]
 impl ReadRaster for super::vision::Vision {
-    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
-        super::vision::Vision::read(self, image)
+    fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
+        super::vision::Vision::read(self, image).map(Into::into)
     }
 }
 
@@ -204,17 +204,15 @@ impl ReadRaster for Session<'_> {
         Ok(None)
     }
 
-    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+    fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
         if self.active.is_none() {
             self.active = Some(self.start()?);
         }
         match self.active.as_mut().context("OCR did not start")? {
-            Active::Standard(Reader::Paddle(engine)) => {
-                Ok(engine.recognize_with_words(image, || Ok(()))?.1)
-            }
-            Active::Standard(engine) => engine.read(image),
+            Active::Standard(Reader::Paddle(engine)) => Ok(engine.observe(image, || Ok(()))?.1),
+            Active::Standard(engine) => engine.observe(image),
             #[cfg(target_os = "macos")]
-            Active::Apple(engine) => engine.read(image),
+            Active::Apple(engine) => engine.observe(image),
         }
     }
 }
@@ -297,7 +295,7 @@ impl CachedReader<'_> {
             if self.mode != super::CacheMode::Off
                 && let Some(id) = self.identity.as_deref()
             {
-                self.store=Some(super::observations::Observations::open(self.project,self.source,id)
+                self.store=Some(super::observations::Observations::open(self.project,self.source,id,active==Engine::Paddle)
                     .context("Cannot open the project's private OCR cache. Check permissions or use --no-cache")?);
             }
         }
@@ -331,21 +329,21 @@ impl CachedReader<'_> {
 }
 
 impl ReadRaster for CachedReader<'_> {
-    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+    fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
         self.ensure_active()?;
         let entry = self.store.as_ref().map(|store| (store, store.key(image)));
         if self.mode == super::CacheMode::Reuse
             && let Some((store, key)) = &entry
-            && let Some(words) = store.get(key, image)?
+            && let Some(observation) = store.get(key, image)?
         {
             self.cached += 1;
-            return Ok(words);
+            return Ok(observation);
         }
-        let words = self.session.read(image)?;
+        let observation = self.session.observe(image)?;
         self.recognized += 1;
         if let Some((store, key)) = entry {
-            store.put(&key, image, &words)?;
+            store.put(&key, image, &observation)?;
         }
-        Ok(words)
+        Ok(observation)
     }
 }

@@ -143,6 +143,24 @@ impl OcrWord {
     }
 }
 
+/// Measurements from one selected reading, in the input crop's pixels.
+/// None means the reader supplied no rejection information.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Observation {
+    pub words: Vec<OcrWord>,
+    pub rejected: Option<Vec<[f32; 4]>>,
+}
+
+impl From<Vec<OcrWord>> for Observation {
+    fn from(words: Vec<OcrWord>) -> Self {
+        Self {
+            words,
+            rejected: None,
+        }
+    }
+}
+
 fn upright(turn: &u32) -> bool {
     *turn == 0
 }

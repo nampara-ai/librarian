@@ -292,6 +292,10 @@ pub fn place(quad: &Quad, width: u32, bounds: [u32; 4]) -> [f32; 4] {
             std::array::from_fn(|k| corners.iter().map(|c| c[k]).sum::<f32>() / 4.0);
         return [centre[0] - w / 2.0, centre[1] - h / 2.0, w, h];
     }
+    envelope(&corners)
+}
+
+pub(super) fn envelope(corners: &Quad) -> [f32; 4] {
     let edge = |k: usize, pick: fn(f32, f32) -> f32| {
         corners.iter().map(|c| c[k]).reduce(pick).unwrap_or(0.0)
     };

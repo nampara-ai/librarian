@@ -27,6 +27,37 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+    // Apply only when the layout reader also sees a section here.
+    fn display_label(&self, body: f32) -> bool {
+        if !self.bold || self.stacked || self.size < 0.95 * body || !(1..=3).contains(&self.lines) {
+            return false;
+        }
+        let text = &self.text;
+        let marked = || {
+            self.spans
+                .iter()
+                .filter(|s| s.underline)
+                .map(|s| (s.end - s.start) as usize)
+                .sum::<usize>()
+                * 10
+                >= text.len() * 8
+        };
+        let plausible = match self.role {
+            Role::Paragraph => {
+                self.lines >= 2
+                    && self.gap_above >= 1.3
+                    && !text.starts_with(char::is_lowercase)
+                    && !text.ends_with([':', ',', ';'])
+                    && (!sentence_end(text) || marked())
+            }
+            Role::ListItem => {
+                self.lines == 1 && text.starts_with(['■', '▪', '●', '◆', '•']) && all_caps(text)
+            }
+            _ => false,
+        };
+        plausible && !byline(text, &self.spans) && !identifier(text) && !leader(text)
+    }
+
     /// Append the text that comes next in the same block.
     pub fn join(&mut self, next: Draft) {
         let shift = self.text.len() as u32 + 1;
@@ -1384,7 +1415,15 @@ pub(super) fn flow_with_bookmarks(
             draft.role = Role::Paragraph;
         }
         if !super::panes::ordered(ctx.page) {
-            draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
+            let heading = !pictured && ctx.page.regions.is_some() && draft.display_label(body);
+            draft.role = super::guide::role(
+                ctx.page,
+                &draft.bbox,
+                draft.role,
+                &draft.text,
+                clause,
+                heading,
+            );
         }
     }
     for at in 1..drafts.len() {

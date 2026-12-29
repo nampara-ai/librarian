@@ -183,8 +183,8 @@ impl Reader {
 }
 
 impl ReadRaster for Box<dyn ReadRaster + Send> {
-    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
-        (**self).read(image)
+    fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
+        (**self).observe(image)
     }
 
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
@@ -227,7 +227,10 @@ pub(crate) trait ReadRaster {
         Ok(None)
     }
 
-    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>>;
+    fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation>;
+    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        Ok(self.observe(image)?.words)
+    }
 
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         self.read(image)
@@ -272,22 +275,23 @@ impl ReadRaster for Reader {
         Some((recruit, self))
     }
 
-    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+    fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
         match self {
             Reader::Paddle(engine) => {
-                let primary = engine.recognize_with_words(image, || Ok(()))?.1;
+                let primary = engine.observe(image, || Ok(()))?.1;
                 if engine.multilingual
-                    && let Some(words) = crate::ocr::recovery::read(image, &primary)
+                    && let Some(words) = crate::ocr::recovery::read(image, &primary.words)
                 {
+                    // The substitute reading did not use the same detector.
                     engine.missed();
-                    return Ok(words);
+                    return Ok(words.into());
                 }
                 Ok(primary)
             }
             Reader::Tesseract(language) => {
                 let file = tempfile::Builder::new().suffix(".png").tempfile()?;
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
-                crate::ocr::tesseract_words(file.path(), language)
+                crate::ocr::tesseract_words(file.path(), language).map(Into::into)
             }
         }
     }

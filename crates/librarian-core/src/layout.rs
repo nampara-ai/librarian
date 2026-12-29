@@ -160,8 +160,8 @@ pub struct Word {
     /// Baseline y (top-left origin). Zero when the miner cannot report it.
     #[serde(default)]
     pub baseline: f32,
-    /// The word was cut by a line break at a hyphen. Whether the hyphen is
-    /// part of the text is decided from the whole document.
+    /// A discretionary hyphen in native text, or a line-ending hyphen
+    /// observed by OCR. For OCR the mark may be part of an identifier.
     #[serde(default)]
     pub hyphen: bool,
     /// Drawn with an invisible render mode.
@@ -288,6 +288,10 @@ pub struct Link {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RasterRegion {
     pub bbox: Rect,
+    /// Rejected detector strips in page coordinates. Omitted when no
+    /// detector evidence is available. These can include non-text marks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_strips: Option<Vec<Rect>>,
     pub status: RasterStatus,
     pub ruled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

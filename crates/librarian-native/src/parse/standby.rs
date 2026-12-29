@@ -1,7 +1,7 @@
 //! The local OCR engine, started by the first picture that needs it. Most PDF
 //! files hold their own text, and loading the models takes longer than parsing.
 use super::{ReadRaster, Reader, Recruit};
-use crate::ocr::{OcrWord, Paddle, Vision};
+use crate::ocr::{Observation, OcrWord, Paddle, Vision};
 use anyhow::{Context, Result, ensure};
 use image::DynamicImage;
 use std::path::{Path, PathBuf};
@@ -116,8 +116,8 @@ impl ReadRaster for Standby {
         Some((recruit, self))
     }
 
-    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
-        self.reader()?.read(image)
+    fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
+        self.reader()?.observe(image)
     }
 
     fn glance(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {

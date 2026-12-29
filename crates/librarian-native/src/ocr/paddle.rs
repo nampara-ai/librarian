@@ -935,8 +935,17 @@ impl Paddle {
     pub fn recognize_with_words(
         &mut self,
         image: &DynamicImage,
-        mut checkpoint: impl FnMut() -> Result<()>,
+        checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<(OcrResult, Vec<OcrWord>)> {
+        self.observe(image, checkpoint)
+            .map(|(result, observation)| (result, observation.words))
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        image: &DynamicImage,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<(OcrResult, super::Observation)> {
         checkpoint()?;
         // A worker can receive unrelated documents in any order. Reuse the
         // script choice only among batches from the current raster.
@@ -952,6 +961,7 @@ impl Paddle {
         let mut lines = Vec::new();
         let mut words = Vec::new();
         let mut findings = Vec::new();
+        let mut rejected = Vec::new();
         // A failed script survey describes its batch. A bilingual document
         // can change scripts farther down the sheet. Limit unsuccessful
         // surveys to two per raster, even on thousands of noisy fragments.
@@ -983,6 +993,15 @@ impl Paddle {
             for line in found {
                 let text = written(&line.letters);
                 if text.trim().is_empty() || !line.legible() {
+                    // Save only the location. A rejected strip can be a mark
+                    // or illustration. Its decoding is never source text.
+                    let [left, top, w, h] = strip::envelope(&line.strip.quad);
+                    let (x, y) = (left.max(0.), top.max(0.));
+                    let right = (left + w).min(page.width() as f32);
+                    let bottom = (top + h).min(page.height() as f32);
+                    if right > x && bottom > y {
+                        rejected.push([x, y, right - x, bottom - y]);
+                    }
                     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
                     if line.lost || letters >= 2 {
                         self.missed.push(strip::around(&line.strip.quad));
@@ -1025,7 +1044,13 @@ impl Paddle {
             findings,
             engine: "PP-OCRv6/onnxruntime-1.22.0/cpu".into(),
         };
-        Ok((result, words))
+        Ok((
+            result,
+            super::Observation {
+                words,
+                rejected: Some(rejected),
+            },
+        ))
     }
 
     fn headings(&mut self, page: &RgbImage, quads: &[Quad]) -> Result<Headings> {

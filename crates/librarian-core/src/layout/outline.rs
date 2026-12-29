@@ -460,6 +460,58 @@ fn title_groups(elements: &mut [Element]) {
     }
 }
 
+// A numbered label can look like a list marker even when its peers
+// are section headings. Require two consecutive numbers, each followed
+// by its own longer paragraph, and a heading already in this sequence.
+fn numbered_series(elements: &mut [Element]) {
+    let mut last: Option<(usize, u16)> = None;
+    for i in 0..elements.len().saturating_sub(1) {
+        let line = &elements[i];
+        let Some(n) = numbered_line(&line.text) else {
+            if !matches!(line.role, Role::Paragraph | Role::ListItem) {
+                last = None;
+            }
+            continue;
+        };
+        let previous = last.take();
+        let next = &elements[i + 1];
+        let size = line.font_size;
+        if !matches!(line.role, Role::Heading | Role::ListItem)
+            || line.evidence != Evidence::Layout
+            || line.continues
+            || size <= 0.0
+            || line.bbox.h > 1.5 * size
+            || !super::text::section_number(&line.text)
+            || super::text::sentence_end(&line.text)
+            || super::text::leader(&line.text)
+            || next.role != Role::Paragraph
+            || next.page != line.page
+            || !(0.0..=3.0).contains(&((next.bbox.y - line.bbox.bottom()) / size))
+            || !(-0.5..=4.0).contains(&((next.bbox.x - line.bbox.x) / size))
+            || next.text.chars().count() <= line.text.chars().count()
+        {
+            continue;
+        }
+        last = Some((i, n));
+        let Some((j, m)) = previous else { continue };
+        let first = &elements[j];
+        if n == m + 1
+            && first.page == line.page
+            && first.origin == line.origin
+            && (first.bbox.x - line.bbox.x).abs() <= 0.5 * size
+            && (first.font_size - size).abs() <= 0.1 * size
+            && first.bbox.bottom() < line.bbox.y
+            && (covered(first, |s| s.underline) == covered(line, |s| s.underline))
+            && elements[j + 1].bbox.bottom() + 0.5 * size <= line.bbox.y
+            && (first.role == Role::Heading || line.role == Role::Heading)
+            && (elements[j + 1].bbox.x - first.bbox.x - (next.bbox.x - line.bbox.x)).abs() <= size
+        {
+            elements[i].role = Role::Heading;
+            elements[j].role = Role::Heading;
+        }
+    }
+}
+
 fn display_lines(elements: &mut [Element]) {
     for i in 1..elements.len().saturating_sub(1) {
         let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
@@ -579,6 +631,25 @@ pub(super) fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> 
     marked as usize * 10 >= element.text.trim().len() * 8
 }
 
+// A plain section number can take most of a short label's width.
+// Rank the type of the title itself, leaving the number's actual face intact.
+fn styled_title(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
+    let text = element.text.trim_end();
+    if !super::text::section_number(text) {
+        return false;
+    }
+    let Some((_, rest)) = text.split_once(char::is_whitespace) else {
+        return false;
+    };
+    let title = rest.trim_start();
+    let start = text.len() - title.len();
+    title.contains(char::is_alphabetic)
+        && element
+            .spans
+            .iter()
+            .any(|s| set(s) && (s.start as usize) <= start && (s.end as usize) >= text.len())
+}
+
 fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
     let mut sizes: Vec<(f32, bool)> = headings
         .iter()
@@ -669,6 +740,7 @@ pub(super) fn detect_headings(elements: &mut [Element], pages: usize) {
     }
     title_groups(elements);
     display_lines(elements);
+    numbered_series(elements);
 }
 
 pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
@@ -708,7 +780,8 @@ pub(super) fn rank(elements: &mut [Element], pages: usize, titled: bool) {
     let ranks: Vec<Rank> = headings
         .iter()
         .zip(&labels)
-        .map(|(&i, label)| {
+        .enumerate()
+        .map(|(slot, (&i, label))| {
             let element = &elements[i];
             let size = tops
                 .iter()
@@ -722,16 +795,28 @@ pub(super) fn rank(elements: &mut [Element], pages: usize, titled: bool) {
                 .counter
                 .and_then(|counter| counters.iter().position(|known| *known == counter));
             let letters = element.text.chars().filter(|c| c.is_alphabetic()).count();
-            let acronym = letters <= 6 && label.word.is_none();
+            // A short caption introducing a numbered group can look like an
+            // acronym. Keep its capital-letter rank when the next two headings
+            // on this page use the same counter.
+            let introduces = label.counter.is_none()
+                && element.text.trim_end().ends_with(':')
+                && labels
+                    .get(slot + 1)
+                    .and_then(|l| l.counter)
+                    .is_some_and(|c| {
+                        labels.get(slot + 2).is_some_and(|l| l.counter == Some(c))
+                            && elements[headings[slot + 2]].page == element.page
+                    });
+            let acronym = letters <= 6 && label.word.is_none() && !introduces;
             (
                 size,
                 name.unwrap_or(names.len()),
                 counter.unwrap_or(0),
                 label.depth,
                 acronym || !capitals(&element.text),
-                !element.bold,
-                covered(element, |span| span.italic),
-                !covered(element, |span| span.underline),
+                !(element.bold || styled_title(element, |s| s.bold)),
+                covered(element, |s| s.italic) || styled_title(element, |s| s.italic),
+                !(covered(element, |s| s.underline) || styled_title(element, |s| s.underline)),
             )
         })
         .collect();

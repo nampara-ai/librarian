@@ -884,6 +884,7 @@ fn lettering_stays_with_its_picture_and_a_pasted_passage_does_not() {
         sheet.images = vec![image];
         sheet.raster_regions = vec![RasterRegion {
             bbox: image,
+            rejected_strips: None,
             status: RasterStatus::Recognized,
             ruled: false,
             asset: None,

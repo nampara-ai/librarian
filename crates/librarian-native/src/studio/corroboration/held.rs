@@ -20,16 +20,16 @@ use std::{
 struct InkReader<'a>(&'a mut dyn ReadRaster);
 
 impl ReadRaster for InkReader<'_> {
-    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
-        let mut words = self.0.read(image)?;
-        for word in &mut words {
+    fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
+        let mut observation = self.0.observe(image)?;
+        for word in &mut observation.words {
             if word.turn == 0
                 && let Some(box_) = word.ink
             {
                 word.rect = box_;
             }
         }
-        Ok(words)
+        Ok(observation)
     }
 }
 
