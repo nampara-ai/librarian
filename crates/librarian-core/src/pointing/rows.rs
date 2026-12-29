@@ -366,16 +366,26 @@ pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Voca
         })
         .collect();
     let context = near.iter().flat_map(|s| ids(s)).collect();
-    let mut extent = vec![(f32::MAX, f32::MIN); table.cols as usize];
-    for c in table
-        .records
-        .iter()
-        .flat_map(|r| &r.cells)
-        .filter(|c| c.colspan == 1 && !c.text.trim().is_empty())
-    {
-        let e = &mut extent[c.col as usize];
-        *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
-    }
+    // A column stands where its figures stand. A label over several columns
+    // names a place only for a column that has nothing below it.
+    let printed = |under: bool| {
+        let mut extent = vec![(f32::MAX, f32::MIN); table.cols as usize];
+        let rows = table.records.iter();
+        let rows = rows.filter(|r| (r.row >= table.header_rows) == under);
+        for c in rows
+            .flat_map(|r| &r.cells)
+            .filter(|c| c.colspan == 1 && !c.text.trim().is_empty())
+        {
+            let e = &mut extent[c.col as usize];
+            *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
+        }
+        extent
+    };
+    let extent = printed(true)
+        .into_iter()
+        .zip(printed(false))
+        .map(|(below, label)| if below.0 <= below.1 { below } else { label })
+        .collect();
     let digits = (0..table.cols)
         .map(|c| digits(column(&table, c, 0)))
         .collect();

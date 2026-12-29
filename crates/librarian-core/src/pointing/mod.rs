@@ -367,10 +367,67 @@ pub fn review_below(place: Option<Place>) -> f32 {
     if place == Some(Place::Cell) { 0.7 } else { 0.8 }
 }
 
+/// The values on pages of a list where a field is empty in every row, although it
+/// was filled in at least half of the rows of an earlier page. A column that was
+/// read as its neighbour leaves such a gap, whatever led to it.
+fn gaps(found: &[Found]) -> BTreeSet<usize> {
+    /// Values of some rows, each with its index and the name of its field.
+    type Cells<'a> = Vec<(usize, &'a str)>;
+    let mut lists: BTreeMap<&str, BTreeMap<usize, Cells<'_>>> = BTreeMap::new();
+    for (i, f) in found.iter().enumerate() {
+        if f.status != Status::Found || f.place != Some(Place::Cell) {
+            continue;
+        }
+        let mut from = 0;
+        for part in f.path.split('/') {
+            let to = from + part.len();
+            if to < f.path.len()
+                && let Ok(row) = part.parse()
+            {
+                let rows = lists.entry(&f.path[..from]).or_default();
+                rows.entry(row).or_default().push((i, &f.path[to + 1..]));
+                break;
+            }
+            from = to + 1;
+        }
+    }
+    let mut out = BTreeSet::new();
+    for rows in lists.values() {
+        // The rows of every page, with their number.
+        let mut parts: Vec<(Option<u32>, usize, Cells<'_>)> = Vec::new();
+        for cells in rows.values() {
+            let page = found[cells[0].0].page;
+            if !parts.iter().any(|p| p.0 == page) {
+                parts.push((page, 0, Vec::new()));
+            }
+            for part in parts.iter_mut().filter(|p| p.0 == page) {
+                part.1 += 1;
+                part.2.extend(cells);
+            }
+        }
+        let mut before: BTreeSet<&str> = BTreeSet::new();
+        for (_, rows, cells) in &parts {
+            let mut filled: BTreeMap<&str, usize> = BTreeMap::new();
+            for c in cells {
+                *filled.entry(c.1).or_default() += 1;
+            }
+            if *rows >= 2 && before.iter().any(|name| !filled.contains_key(name)) {
+                out.extend(cells.iter().map(|c| c.0));
+            }
+            before.extend(filled.iter().filter(|f| *f.1 * 2 >= *rows).map(|f| *f.0));
+        }
+    }
+    out
+}
+
 /// Say which of the given values a person should look at. A printed total that its
-/// rows do not add up to lowers the confidence of these rows and changes nothing
-/// else.
+/// rows do not add up to, or a column that ends at a page, lowers the confidence of
+/// these rows and changes nothing else.
 fn review(found: &mut [Found], unread: &[u32]) {
+    for i in gaps(found) {
+        found[i].review.push("column_missing".into());
+        found[i].confidence *= 0.7;
+    }
     for f in found.iter_mut().filter(|f| f.status == Status::Found) {
         if f.page.is_some_and(|p| unread.contains(&p)) {
             f.review.push("unreliable_text".into());

@@ -16,7 +16,7 @@ These scripts fill the schemas of [ExtractBench](https://huggingface.co/datasets
 | `learn_dev.py` | The figures after learning from corrected documents |
 | `describe.py` | The share of the true values that the reading without a schema returns |
 | `figures.py` | The tables of section 7.17 on confidence and review marks, from a default run and a `--fast` run |
-| `by_doc.py` | The values won and lost between two runs, for each document |
+| `by_doc.py` | The values won and lost between two runs, for each document. Read it after every run, also when the totals rise: a document that got worse does not show in them |
 | `photos_get.py`, `photos.py` | Photographed receipts: the download, and the score of the reports that `extract` wrote with `photos_schema.json` |
 | `changed.py`, `missing.py`, `invented.py`, `singles.py`, `why.py` | Where two runs differ, and which values are missing or wrong |
 | `ieb.py` | The same for the Invoice Extraction Benchmark, with the schema in `ieb_schema.json` |

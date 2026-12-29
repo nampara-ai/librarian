@@ -388,7 +388,7 @@ The optional `band` object stores same-baseline observations. Each link has `lab
    `02/08/2026` is read day first or month first. A date in the document with a day above 12 decides. Without one, the tax words, the currency, the page size, and an address or a sales tax of the United States decide together.
 5. A logistic function of 26 measured features scores each candidate. The weights were fitted on synthetic pages.
 6. The candidates are assigned from the highest to the lowest score. A word serves one field only. When the schema has a subtotal, a tax and a total, and exactly one choice of printed amounts adds up, that choice is preferred. No amount is computed. A total that is not printed stays empty.
-7. A list of records is mapped to a table once: the headers of its columns are compared with the names of the fields, and the content of the columns with their types. Columns are also built from aligned lines where the parser found no table. A table that goes on over the next page is followed, also where the running head of the page was read as a header row above it. A table with fewer columns than the one before it holds the sums when one of the first two words of its first text is a word for a total or a subtotal, such as `Subtotal` or `Total amount`. It is not followed, and gives records only when its own headers fit the fields better than those of the table before it. When the schema has a field for what heads the columns, such as `year`, `period` or `rate_basis`, and one for the value, a table with a column for each year gives one record per cell. Blocks of captions that repeat are read as records too.
+7. A list of records is mapped to a table once: the headers of its columns are compared with the names of the fields, and the content of the columns with their types. Columns are also built from aligned lines where the parser found no table. A table that goes on over the next page is followed, also where the running head of the page was read as a header row above it. The columns of two such tables are matched by the places of the print below their headers, and by the place of the header only for a column with nothing below it. A table with fewer columns than the one before it holds the sums when one of the first two words of its first text is a word for a total or a subtotal, such as `Subtotal` or `Total amount`. It is not followed, and gives records only when its own headers fit the fields better than those of the table before it. When the schema has a field for what heads the columns, such as `year`, `period` or `rate_basis`, and one for the value, a table with a column for each year gives one record per cell. Blocks of captions that repeat are read as records too.
 8. A second logistic function gives each chosen value its confidence. It was fitted on synthetic pages, native and scanned, separately for single values and table cells. Two deductions for single values were set by hand on the development half of section 7.17: one for a value on a page in `needs_ocr`, whose text layer can lose letters without a trace, and one for a value that follows its caption without a gap.
 9. The value is then converted to the type of the schema. A currency is given as its code when the schema asks for a code or the document prints one, and as the printed sign otherwise. A sign that several countries use, such as `$`, `K` or `kr`, is resolved by the country that the document names. A value that does not read as that type is not given. The printed words are kept beside it.
 10. Some fields are read once more without a caption, because receipts and many invoices print these values without one that a schema would know. The reading applies to a field of the record itself, and not to one in a list, when its name is one of the usual names for the value. It fills a field without a value. It replaces a value found by a caption when the confidence of that value is below 0.7 and the reading has a higher one, and in every case when the reading has at least 0.85.
@@ -422,6 +422,7 @@ Each entry of `fields` has these members. A member without a value is left out.
 | `low_confidence` | The confidence is below 0.8, or below 0.7 for a table cell. Section 7.17 states how many of these values were right |
 | `unreliable_text` | The value stands on a page in `needs_ocr`. Its confidence is lower than that of the same value on a page with usable text |
 | `total_disagrees` | The rows of the column do not add up to its printed total. The confidence of the cells of this block is lowered. No value is changed or withheld for this reason |
+| `column_missing` | The value stands in a list over several pages. A field that was filled in at least half of the rows of an earlier page is empty in every row of this page, and the page has at least two rows. A column may have been read as its neighbour. All values from the table rows of the page carry the reason, and their confidence is lowered |
 | `check_digit` | The field is an IBAN, a vehicle number, an ISIN, a CUSIP, an LEI, an NPI, a GTIN or a routing number of the United States, and the check digit of the printed number does not fit. The confidence is lowered. The number is not changed |
 | `place_disagrees` | With `--learn`: the caption points to one value, and the place that corrected copies of the form use for this field holds another. Neither is given. `offers` holds both |
 
@@ -1132,23 +1133,23 @@ The table gives means over the types, so that a type with long tables does not o
 | Documents | Exact | Wrong | Empty | Right | Filled in | F1 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Development, default | 49.7 % | 9.2 % | 41.0 % | 74.2 % | 8.9 % | 0.621 |
-| Development, `--fast` | 29.3 % | 4.7 % | 66.0 % | 64.9 % | 12.2 % | 0.482 |
-| Held out, `--fast` | 29.6 % | 5.4 % | 65.0 % | 70.9 % | 13.3 % | 0.458 |
+| Development, `--fast` | 29.8 % | 4.4 % | 65.7 % | 65.4 % | 12.2 % | 0.486 |
+| Held out, `--fast` | 29.6 % | 5.4 % | 65.0 % | 71.1 % | 13.0 % | 0.459 |
 
 The default rows of this section rest on page readings of an earlier build with an earlier page layout model. Their tables were built again with the present code. One of the 71 documents was read without OCR, because its reader was stopped. 13 of the documents, of 4 types, were read again by the present program: 53.0 percent of their fields were exact and 8.0 percent wrong, against 53.4 and 8.0 percent with the earlier readings. The held-out half was measured with `--fast` only.
 
 A result with every field empty has an F1 of 0.195 on the development half and of 0.189 on the other, because fields without a true value count. Over all fields of the development half, without regard to types, 78.4 percent are exact, 3.8 percent are wrong and 92.5 percent of the values given are right. Most of these fields are cells of long tables.
 
-Every value given was a run of words of its document. Of the true values that were not given, 68 percent belong to lists by default and 76 percent with `--fast`.
+Every value given was a run of words of its document. Of the true values that were not given, 68 percent belong to lists by default and 75 percent with `--fast`.
 
 **Confidence.** The share of right values by the confidence they were given, over all values of the development half.
 
 | Confidence | Single values, default | Single values, `--fast` | Table cells, default | Table cells, `--fast` |
 | --- | --- | --- | --- | --- |
-| 0.9 to 1 | 88 % of 350 | 87 % of 15 | 97 % of 1,476 | 98 % of 1,183 |
-| 0.8 to 0.9 | 73 % of 314 | 93 % of 97 | 99 % of 8,680 | 94 % of 4,743 |
-| 0.7 to 0.8 | 61 % of 210 | 81 % of 94 | 68 % of 169 | 100 % of 1,943 |
-| 0.5 to 0.7 | 47 % of 319 | 67 % of 113 | 84 % of 485 | 89 % of 345 |
+| 0.9 to 1 | 88 % of 350 | 87 % of 15 | 97 % of 1,476 | 98 % of 1,653 |
+| 0.8 to 0.9 | 73 % of 314 | 93 % of 97 | 99 % of 8,680 | 100 % of 6,386 |
+| 0.7 to 0.8 | 61 % of 210 | 81 % of 94 | 68 % of 169 | 98 % of 65 |
+| 0.5 to 0.7 | 47 % of 319 | 67 % of 113 | 87 % of 462 | 89 % of 342 |
 
 A value of a page whose text layer could not be read reliably has a lower confidence, and so has a value that follows its caption without a gap. These two deductions and the weight of a whole record were set by hand on the development half, because the synthetic pages do not show what they correct. The confidence of a single value is still higher than the share that is right.
 
@@ -1159,11 +1160,13 @@ A value of a page whose text layer could not be read reliably has a lower confid
 | Single values, default | 664 | 80.6 % | 529 | 52.7 % |
 | Single values, `--fast` | 26 | 88.5 % | 293 | 79.2 % |
 | Table cells, default | 10,325 | 98.5 % | 793 | 74.1 % |
-| Table cells, `--fast` | 7,631 | 96.4 % | 835 | 83.2 % |
+| Table cells, `--fast` | 7,866 | 99.5 % | 835 | 83.2 % |
 
 A missing mark is no proof that a value is right.
 
-**Time.** Filling the schema takes 52 ms of processor time per page after OCR and 29 ms with `--fast`, including the reading of the layout file. The parse is additional.
+The reason `column_missing` was made after a column had been read as its neighbour on six pages of one document. On the development half with `--fast` it marks 4 of 13 documents with lists over several pages: 34 of the 65 values it marks are right, and 7,812 of the 7,857 other values in these lists. By default it marks 2 of 12 documents, where 27 of 79 marked values are right and 9,792 of 9,936 others. No list whose values are all right was marked there, and none of the 7 invoices below with a list over several pages. The held-out half does not confirm this. With `--fast` 264 of 313 marked values are right there and 5,183 of 6,325 others, and 3 of the 7 documents whose list values are all right carry the mark. On 2 of the 27 marked pages a column with values was shown to be missing. The mark is a reason to look at a page and no measure of its values.
+
+**Time.** Filling the schema takes 54 ms of processor time per page after OCR and 31 ms with `--fast`, including the reading of the layout file. The parse is additional.
 
 **Learning.** The 8 development types with 5 documents each were filled after learning from other documents of the same type.
 
@@ -1173,7 +1176,7 @@ A missing mark is no proof that a value is right.
 | 1 | 50.4 % | 10.1 % | 0.590 |
 | 2 | 51.2 % | 10.3 % | 0.597 |
 
-After learning, the corrected documents are read again, and a field keeps its learned captions only where they gave more right values there. The place of a value on a printed form fills only fields that would stay empty. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
+The row for 2 corrected documents was measured before the last change to lists over several pages. That change altered no value of these documents without learning, and left the other two rows as they were. After learning, the corrected documents are read again, and a field keeps its learned captions only where they gave more right values there. The place of a value on a printed form fills only fields that would stay empty. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
 
 **Invoices.** The [Invoice Extraction Benchmark](https://huggingface.co/datasets/drew-ipp/invoice-extraction-benchmark) (CC BY 4.0) has invoices that a maker of an invoice reader generated. 57 of its invoices and credit notes were used for development: their errors were read and the rules were changed. The figures say what the rules can do and not what they do on other papers. The papers were read from their files with the default settings, which use the page structure models. 50 of 57 papers were wholly right, with 487 of 487 line items. 0 of the 21 fields that the papers do not have were given a value.
 

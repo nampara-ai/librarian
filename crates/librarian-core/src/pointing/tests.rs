@@ -585,7 +585,7 @@ fn records_go_on_under_a_running_head_and_end_before_the_sums() {
         .unwrap()
     };
     let head: &[&str] = &["Description", "Qty", "Price", "Amount"];
-    let tables = [
+    let mut tables = [
         table(
             &[
                 head,
@@ -618,7 +618,21 @@ fn records_go_on_under_a_running_head_and_end_before_the_sums() {
             2,
         ),
     ];
-    let shape = read_shape(r#"{"lines": [{"description": "", "amount": 0.5}]}"#).unwrap();
+    // A label that reaches over the column to its left does not move its own.
+    for c in tables[0]
+        .cells
+        .iter_mut()
+        .filter(|c| c.col == 1 || c.col == 2)
+    {
+        (c.bbox.x, c.bbox.w) = match (c.row, c.col) {
+            (0, 1) => (220., 20.),
+            (0, _) => (241., 105.),
+            (_, 1) => (245., 10.),
+            _ => (330., 15.),
+        };
+    }
+    let shape =
+        read_shape(r#"{"lines": [{"description": "", "amount": 0.5, "price": 0.5}]}"#).unwrap();
     let Kind::List(item) = &shape.children()[0].kind else {
         panic!("a list")
     };
@@ -629,8 +643,46 @@ fn records_go_on_under_a_running_head_and_end_before_the_sums() {
     let habits = habits::Habits::default();
     let map = rows::map(&lens, &grids[0], 0, &habits, &vocabulary, false).unwrap();
     let next = |i: usize| rows::follow(&lens, &map, &grids[0], &grids[0], &grids[i], i, &habits);
-    assert_eq!(next(1).map(|m| m.from), Some(2));
+    let places = |m: &rows::Mapping| m.columns.iter().map(|c| c.map(|c| c.0)).collect::<Vec<_>>();
+    let second = next(1).unwrap();
+    assert_eq!((second.from, places(&second)), (2, places(&map)));
     assert!(next(2).is_none(), "sums are no records");
+}
+
+#[test]
+fn a_column_that_ends_at_a_page_marks_the_rows_of_that_page() {
+    // Page, row and filled fields of a list over four pages.
+    let rows = [
+        (1, "name sole shared put"),
+        (1, "name sole shared"),
+        (1, "name sole shared"),
+        // The same columns. The rare one is empty, which means nothing.
+        (2, "name sole shared"),
+        (2, "name sole shared"),
+        // One column was read as its neighbour.
+        (3, "name shared"),
+        (3, "name shared"),
+        // A single row says too little.
+        (4, "name shared"),
+    ];
+    let mut found = Vec::new();
+    for (row, (page, fields)) in rows.iter().enumerate() {
+        for field in fields.split(' ') {
+            let mut f = Found::empty(
+                format!("/fund/rows/{row}/votes/{field}"),
+                Status::Found,
+                0.9,
+            );
+            (f.page, f.place) = (Some(*page), Some(Place::Cell));
+            found.push(f);
+        }
+    }
+    review(&mut found, &[]);
+    for f in &found {
+        let marked = f.review.iter().any(|r| r == "column_missing");
+        assert_eq!(marked, f.page == Some(3), "{}", f.path);
+        assert_eq!(f.confidence < 0.9, marked);
+    }
 }
 
 #[test]
