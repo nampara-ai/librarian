@@ -6,12 +6,13 @@ use std::ops::Range;
 
 // Preserve the same thresholds as layout::mark_words. An underline alone
 // cannot establish a split, nor can a line through the middle of a glyph.
-fn boundary(w: &Word, rules: &[&Rect]) -> Option<f32> {
+fn boundary(w: &Word, rules: &[&Rect]) -> Option<(f32, bool)> {
     if w.origin != Origin::Native
         || w.hidden
         || w.rotated
         || w.leftward
         || w.excluded.is_some()
+        || !w.marks.is_empty()
         || w.hyphen
         || w.superscript_start.is_some()
         || !w.scripts.is_empty()
@@ -46,7 +47,7 @@ fn boundary(w: &Word, rules: &[&Rect]) -> Option<f32> {
     }
     let (end, a) = left?;
     let (start, b) = right?;
-    (a != b && (end - start).abs() <= (0.06 * w.size).min(0.6)).then_some((end + start) * 0.5)
+    (a != b && (end - start).abs() <= (0.06 * w.size).min(0.6)).then_some(((end + start) * 0.5, a))
 }
 
 fn measured(
@@ -96,14 +97,20 @@ fn measured(
     Some((split?, l, r))
 }
 
-pub(super) fn separate(
+pub(super) fn try_mark(
     page: &mut PageInput,
-    ranges: &[Range<usize>],
+    ranges: &mut Vec<Range<usize>>,
     chars: &PdfPageTextChars<'_>,
     to_rect: impl Fn(PdfRect) -> Rect,
-) {
-    if page.rules.len() < 2 || ranges.len() != page.words.len() {
-        return;
+    mark: impl FnOnce(&mut PageInput),
+) -> bool {
+    if page.clip_reading.is_some()
+        || !page.covered_text.is_empty()
+        || page.rules.len() < 2
+        || ranges.len() > 32768
+        || ranges.len() != page.words.len()
+    {
+        return false;
     }
     let lines: Vec<_> = page
         .rules
@@ -111,30 +118,64 @@ pub(super) fn separate(
         .filter(|r| r.h <= 1.5 && r.w >= 3.0 && r.finite())
         .collect();
     if lines.len() < 2 || lines.len().saturating_mul(ranges.len()) > 2_000_000 {
-        return;
+        return false;
     }
     let mut cuts = Vec::new();
-    for (i, (w, indices)) in page.words.iter().zip(ranges).enumerate() {
-        if let Some(x) = boundary(w, &lines)
+    for (i, (w, indices)) in page.words.iter().zip(ranges.iter()).enumerate() {
+        if let Some((x, underlined)) = boundary(w, &lines)
             && let Some(found) = measured(w, x, indices.clone(), chars, &to_rect)
         {
-            cuts.push((i, found));
+            cuts.push((i, found, underlined));
         }
     }
     if cuts.is_empty() {
-        return;
+        return false;
     }
+    // Do not invent a source space for a deletion and its replacement.
+    // Divide the matching PDFium slots as well as the UTF-8 text so later
+    // overprint checks on unrelated words still see the same glyphs.
     let mut next = Vec::with_capacity(page.words.len() + cuts.len());
+    let mut slots = Vec::with_capacity(next.capacity());
+    let mut expected = Vec::with_capacity(cuts.len());
     let mut cuts = cuts.into_iter().peekable();
-    for (i, mut w) in std::mem::take(&mut page.words).into_iter().enumerate() {
-        if let Some((_, (at, l, r))) = cuts.next_if(|(j, _)| *j == i) {
+    for (i, (mut w, mut indices)) in page
+        .words
+        .iter()
+        .cloned()
+        .zip(ranges.iter().cloned())
+        .enumerate()
+    {
+        if let Some((_, (at, l, r), underlined)) = cuts.next_if(|(j, _, _)| *j == i) {
             let tail = w.text.split_off(at);
+            let split = indices.start + w.text.chars().count();
+            slots.push(indices.start..split);
+            indices.start = split;
             w.bbox = l;
+            expected.push((next.len(), underlined));
             next.push(w.clone());
             w.text = tail;
             w.bbox = r;
         }
+        slots.push(indices);
         next.push(w);
     }
-    page.words = next;
+    // Rules can also be furniture or only partly cover the row. Require the
+    // ordinary full-line classifier to confirm BOTH opposite marks. On any
+    // disagreement the caller marks the intact words instead.
+    let original = std::mem::replace(&mut page.words, next);
+    mark(page);
+    let confirmed = |i: usize, underline: bool| {
+        let marks = page.words[i].marks;
+        marks.underline == underline && marks.strikeout != underline
+    };
+    if expected
+        .into_iter()
+        .all(|(i, u)| confirmed(i, u) && confirmed(i + 1, !u))
+    {
+        *ranges = slots;
+        true
+    } else {
+        page.words = original;
+        false
+    }
 }

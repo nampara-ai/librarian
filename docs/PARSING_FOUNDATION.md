@@ -542,6 +542,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Terminal block editor.** On macOS and Linux, entering Blocks checks that the selected folder and block map still match the open project. If an image action detects a changed revision, a replaced project or an incomplete publication check, Studio reports it and tries to reload without repeating the action. Edits change project history and leave the PDF untouched. After a successful save, undo or redo, the terminal block editor displays the committed revision directly. If another operator saves after you, your next change stops on a stale revision and the editor reopens the project. Check the reopened text before trying again.
 
+**Revision checks.** Librarian keeps a split only if its normal line reader confirms an underline on one side and a strike on the other in the expected order. If any pair is ambiguous, the page keeps the original word boundaries. Each accepted piece keeps its own range of original characters for subsequent checks.
+
 **Printed revisions.** During PDF parsing, when a deletion touches an insertion inside a word, Librarian can separate the two at a measured glyph boundary. It requires a meeting underline and strike, matching native characters and distinct ink on each side. Both printed strings stay in reading order. This does not accept the revision or change the original Studio map.
 
 **Native glyph measurements.** When a character needs more than one style check, the parser reuses its measured transform and paint mode. It checks the next character independently, including its clipping path.

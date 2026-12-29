@@ -2917,10 +2917,10 @@ fn mine_pdf(
             recognize_sparse_layer(&page, &mut input)?;
             input.screen_invisible();
         } else {
-            if input.clip_reading.is_none() {
-                redlines::separate(&mut input, &ranges, &chars, to_rect);
+            let mark = |p: &mut PageInput| layout::mark_words(p, &drawn.tints, &marked);
+            if !redlines::try_mark(&mut input, &mut ranges, &chars, to_rect, mark) {
+                mark(&mut input);
             }
-            layout::mark_words(&mut input, &drawn.tints, &marked);
         }
         tabular::apply(&mut input.words, &mut input.bad_chars);
         for word in &mut input.words {

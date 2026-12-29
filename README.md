@@ -489,6 +489,8 @@ For search or speech, use `librarian parse input.pdf --link-labels -o out --crea
 
 The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
 
+**Revision checks.** Librarian keeps a split only if its normal line reader confirms an underline on one side and a strike on the other in the expected order. If any pair is ambiguous, the page keeps the original word boundaries. Each accepted piece keeps its own range of original characters for subsequent checks.
+
 **Printed revisions.** During PDF parsing, when a deletion touches an insertion inside a word, Librarian can separate the two at a measured glyph boundary. It requires a meeting underline and strike, matching native characters and distinct ink on each side. Both printed strings stay in reading order. This does not accept the revision or change the original Studio map.
 
 **Native glyph measurements.** When a character needs more than one style check, the parser reuses its measured transform and paint mode. It checks the next character independently, including its clipping path.
