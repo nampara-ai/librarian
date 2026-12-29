@@ -353,10 +353,11 @@ impl Owners<'_> {
         let n = text.chars().len();
         let mut slots = vec![None; n];
         for index in 0..page.objects().len() {
-            let PdfPageObject::Text(obj) = page.objects().get(index)? else {
+            let object = page.objects().get(index)?;
+            let PdfPageObject::Text(obj) = &object else {
                 continue;
             };
-            if !obj.is_active()? {
+            if !object.is_active()? {
                 continue;
             }
             check()?;
@@ -364,7 +365,7 @@ impl Owners<'_> {
                 .remaining
                 .checked_sub(n)
                 .ok_or(JobIssue::CoverBudget(number))?;
-            for ch in text.chars_for_object(&obj)?.iter() {
+            for ch in text.chars_for_object(obj)?.iter() {
                 let slot = slots
                     .get_mut(ch.index())
                     .context("Invalid text object slot")?;
