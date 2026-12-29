@@ -1300,6 +1300,7 @@ fn unspaced(c: char) -> bool {
 /// Whether the letters around this one advance against its writing angle. A
 /// negative font size and a negative horizontal scale cancel out on the page,
 /// but not in the angle, which then says that upright text stands on its head.
+/// Letters read from right to left always advance against it and are no evidence.
 fn advances_against(
     angle: f32,
     character: &PdfPageTextChar<'_>,
@@ -1311,12 +1312,21 @@ fn advances_against(
         let (x, y) = c.origin().ok()?;
         Some(display.point(x.value, y.value))
     };
+    let sort = |c: &PdfPageTextChar<'_>| {
+        let c = c.unicode_char()?;
+        let leftward = librarian_core::layout::bidi::kind(c).right_to_left();
+        Some((c.is_alphanumeric(), leftward))
+    };
     let (sin, cos) = angle.to_radians().sin_cos();
-    let Some(here) = place(character) else {
+    let Some((here, own)) = place(character).zip(sort(character)) else {
         return false;
     };
     let step = |index: Option<usize>| {
-        let there = place(&chars.get(index?).ok()?)?;
+        let next = chars.get(index?).ok()?;
+        let (there, other) = place(&next).zip(sort(&next))?;
+        if own.1 || other.1 || !(own.0 || other.0) {
+            return None;
+        }
         let (dx, dy) = (there.0 - here.0, there.1 - here.1);
         let length = dx.hypot(dy);
         let along = (dx * cos + dy * sin) / length;
