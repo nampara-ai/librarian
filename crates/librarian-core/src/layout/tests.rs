@@ -121,6 +121,41 @@ fn a_sentence_that_runs_on_keeps_its_paragraph() {
 }
 
 #[test]
+fn a_change_of_weight_does_not_part_a_sentence() {
+    let blocks = |next: &str| {
+        let mut words = vec![];
+        for (at, row) in [
+            ["The", "committee", "of", "the", "county", "met"],
+            ["It", "decided", "to", "leave", "the", "whole"],
+            [next, "open", "until", "the", "next", "day."],
+        ]
+        .iter()
+        .enumerate()
+        {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        words[12..].iter_mut().for_each(|word| word.font = 1);
+        let input = page(1, words);
+        let bold = Font {
+            bold: true,
+            ..Default::default()
+        };
+        let fonts = [Font::default(), bold];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    assert_eq!(blocks("question"), 1);
+    assert_eq!(blocks("Question"), 2);
+    assert_eq!(blocks("www.county.org"), 2);
+}
+
+#[test]
 fn a_line_with_room_for_the_next_word_ends_its_paragraph() {
     let blocks = |rows: &[&[&str]]| {
         let mut words = vec![];

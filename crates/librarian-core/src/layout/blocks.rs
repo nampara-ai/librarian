@@ -985,6 +985,13 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 let carried =
                     tail.0 == head.0 && open && (lower || emphasized(tail.0, previous.bold));
                 let leaned = tail.1 == head.1 && open && emphasized(tail.1, previous.italic);
+                // Emphasis can begin or end where a line ends. An address that begins
+                // with a small letter stands on its own.
+                let plain = text.split_whitespace().next().is_some_and(|word| {
+                    let word = word.trim_end_matches(|c: char| c.is_ascii_punctuation());
+                    word.chars().all(char::is_alphabetic)
+                });
+                let within = open && lower && wrapped && plain && previous.chars >= 20;
                 // The initial of a name looks like the letter of a list item.
                 let capital = |text: &str| {
                     let mut text = text.chars();
@@ -1024,15 +1031,15 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
                 let runs_on = runs_on(ctx, previous, &line, right);
                 let prose = previous.chars >= 20 && !before.ends_with([',', ';', ':']);
-                let within = if runs_on && prose { 1.5 } else { 1.2 };
-                (step > within * steps.pitch(size) * size && !wrap)
+                let reach = if runs_on && prose { 1.5 } else { 1.2 };
+                (step > reach * steps.pitch(size) * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
                     || step < 0.4 * size
                     || (!scan_wrap && !caption_title && !runs_on
                         && (previous.size - line.size).abs() > 0.12 * size)
-                    || (previous.bold != line.bold && !carried)
+                    || (previous.bold != line.bold && !carried && !within)
                     // An italic lead that runs on into the sentence is emphasis,
                     // not a separate block.
                     || (previous.italic != line.italic
