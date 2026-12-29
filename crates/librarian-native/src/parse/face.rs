@@ -177,6 +177,18 @@ pub fn alike(one: &Option<Face>, two: &Option<Face>) -> bool {
         }
 }
 
+/// Printer drivers and converters give names such as `F3`, `TT287t00` or none at all.
+fn generated(name: &str) -> bool {
+    let name = name.rsplit('+').next().unwrap_or_default();
+    let digits = |rest: &str| rest.bytes().all(|b| b.is_ascii_digit());
+    digits(name.strip_prefix(['F', 'T', 'R', 'C']).unwrap_or(name))
+        || name.strip_prefix("TT").is_some_and(|rest| {
+            rest.rsplit_once('t').is_some_and(|(code, part)| {
+                digits(part) && code.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        })
+}
+
 pub fn judge(fonts: &mut [Font], faces: &[Option<Face>], usage: &[usize]) {
     let main = (0..fonts.len())
         .filter(|i| faces[*i].is_some() && !fonts[*i].mono)
@@ -196,10 +208,41 @@ pub fn judge(fonts: &mut [Font], faces: &[Option<Face>], usage: &[usize]) {
                 (Some(own), Some(body)) => own >= 1.25 * body && own >= body + 0.02,
                 _ => face.stroke >= 1.25 * main.stroke,
             };
-            shared.count() >= 5 && heavier
+            (generated(&font.name) || shared.count() >= 5) && heavier
         });
         let heavy = !font.mono && face.stem.is_some_and(|stem| stem >= 0.125);
         font.bold |= akin || heavy;
         font.italic |= face.leaning;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_weight_of_a_font_with_a_made_up_name_is_measured() {
+        let face = |stem| {
+            Some(Face {
+                stroke: stem,
+                stem: Some(stem),
+                leaning: false,
+            })
+        };
+        let bold = |names: [&str; 2]| {
+            let mut fonts = names.map(|name| Font {
+                name: name.into(),
+                ..Font::default()
+            });
+            judge(&mut fonts, &[face(0.074), face(0.111)], &[900, 40]);
+            [fonts[0].bold, fonts[1].bold]
+        };
+        for heavy in ["F3", "TT288t00", "TTE1D2A40t00", "CIDFont+F2", ""] {
+            assert_eq!(bold(["TT287t00", heavy]), [false, true], "{heavy}");
+        }
+        // A heavier typeface of its own is not the bold face of another.
+        for heavy in ["Futura-Medium", "CMR5", "TTNorms", "Trebuchet"] {
+            assert_eq!(bold(["Garamond", heavy]), [false, false], "{heavy}");
+        }
     }
 }
