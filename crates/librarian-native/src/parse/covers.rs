@@ -327,12 +327,26 @@ impl Covers {
         })
     }
 
-    pub fn survey(&mut self, page: &mut PdfPage<'_>, display: Display) {
+    /// `hidden` are the places of the texts that the order of paint shows to be hidden.
+    pub fn survey(&mut self, page: &mut PdfPage<'_>, display: Display, hidden: &[Rect]) {
         self.walk(page.objects().iter(), &mut Vec::new(), &display, 0);
-        if self.boxes.is_empty() {
+        if self.boxes.is_empty() && hidden.is_empty() {
             self.texts.clear();
         }
-        let replacing = self.replacing();
+        let mut replacing = self.replacing();
+        for old in hidden {
+            let at = self.texts.iter().position(|text| text.rect == *old);
+            let later = self
+                .texts
+                .iter()
+                .enumerate()
+                .skip(at.map_or(usize::MAX, |at| at + 1));
+            replacing.extend(
+                later
+                    .filter(|(_, text)| meets(old, &text.rect))
+                    .map(|(at, _)| at),
+            );
+        }
         if !replacing.is_empty() {
             // Otherwise PDFium writes the page anew after each move.
             page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
@@ -762,6 +776,29 @@ impl Covers {
     }
 }
 
+/// Of the words that the order of paint shows to be hidden, those to leave out, and
+/// the number of the others. A word stays where its letters are drawn once more as
+/// shapes, unless a word that was read stands in its place.
+pub fn left_out(words: &[Word], hidden: Vec<usize>, redrawn: &[Rect]) -> (Vec<usize>, u32) {
+    let visible: Vec<Rect> = (0..words.len())
+        .filter(|at| !hidden.contains(at))
+        .map(|at| &words[at])
+        .filter(|word| word.excluded.is_none() && !word.hidden)
+        .map(|word| word.bbox)
+        .collect();
+    let covers = |others: &[Rect], place: &Rect, least: f32| {
+        let over = others.iter().map(|b| b.intersection_area(place));
+        over.sum::<f32>() >= least * place.area()
+    };
+    let (stay, gone): (Vec<usize>, Vec<usize>) = (hidden.into_iter())
+        .filter(|at| words[*at].excluded.is_none())
+        .partition(|at| {
+            let place = &words[*at].bbox;
+            covers(redrawn, place, HELD) && !covers(&visible, place, REPLACED)
+        });
+    (gone, stay.len() as u32)
+}
+
 /// Visits the texts in the order of `Covers::walk`, with their number.
 fn texts<'a>(
     objects: impl Iterator<Item = PdfPageObject<'a>>,
@@ -955,6 +992,17 @@ mod tests {
         place.extend([black; 8]);
         assert!(!buried_by(&blue, &place, false));
         assert!(buried_by(&blue, &place, true));
+    }
+
+    #[test]
+    fn a_hidden_word_stays_where_its_letters_are_drawn_as_shapes() {
+        let hidden = word("85", 10.0, 20.0);
+        let place = hidden.bbox;
+        let mut words = vec![hidden, word("next", 60.0, 30.0)];
+        assert_eq!(left_out(&words, vec![0], &[place]), (vec![], 1));
+        assert_eq!(left_out(&words, vec![0], &[]), (vec![0], 0));
+        words.push(word("86", 12.0, 20.0));
+        assert_eq!(left_out(&words, vec![0], &[place]), (vec![0], 0));
     }
 
     #[test]

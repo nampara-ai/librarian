@@ -1737,27 +1737,10 @@ fn page_elements(
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
-    let covered = |w: &&Word| {
-        let letters = w.text.chars().filter(|c| c.is_alphanumeric()).count();
-        w.excluded == Some(Exclusion::Covered)
-            && w.origin != Origin::Ocr
-            && letters > usize::from(w.hidden)
-    };
-    match page.words.iter().filter(covered).count() {
-        0 => {}
-        count => {
-            raise(&mut tier, Tier::Review);
-            reasons.push(format!(
-                "{count} word(s) lie under a box painted over them and were left out of the text; the file still contains them"
-            ));
-        }
-    }
-    if page.mixed > 0 {
+    let covers = page.cover_notices();
+    if !covers.is_empty() {
         raise(&mut tier, Tier::Review);
-        reasons.push(format!(
-            "{} letter(s) are printed on other letters; a word or number there may be a mixture of two",
-            page.mixed
-        ));
+        reasons.extend(covers);
     }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {

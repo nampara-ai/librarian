@@ -13,6 +13,8 @@ pub(super) struct CoveredRun {
     object: usize,
     rect: Rect,
     fills: Vec<usize>,
+    /// The same letters are drawn once more, as shapes. Only `hidden` asks for this.
+    redrawn: bool,
 }
 
 // A failed render restarts with the same object states. Discard the
@@ -124,25 +126,29 @@ const MAX_PIXELS: usize = 24_000_000;
 
 // Render just the object and a small surrounding margin. No unbounded
 // page bitmap, no disk image, no dependency on fonts or OCR outside PDFium.
-fn confirmed(
-    page: &PdfPage<'_>,
-    run: &CoveredRun,
-    remaining: &mut usize,
-    check: &mut dyn FnMut() -> Result<()>,
-) -> Result<bool> {
-    let r = run.rect;
+fn window(r: Rect) -> Result<(PdfRenderConfig, i32, i32)> {
     let x = (r.x * 2.).floor() - 4.;
     let y = (r.y * 2.).floor() - 4.;
     let w = ((r.right() * 2.).ceil() + 4. - x) as i32;
     let h = ((r.bottom() * 2.).ceil() + 4. - y) as i32;
     ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), LIMIT);
-    let pixels = (w as usize) * (h as usize);
     let config = PdfRenderConfig::new()
         .set_fixed_size(w, h)
         .clip(0, 0, w, h)
         .render_form_data(false)
         .limit_render_image_cache_size(true)
         .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
+    Ok((config, w, h))
+}
+
+fn confirmed(
+    page: &PdfPage<'_>,
+    run: &CoveredRun,
+    remaining: &mut usize,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<bool> {
+    let (config, w, h) = window(run.rect)?;
+    let pixels = (w as usize) * (h as usize);
     let mut view = || -> Result<blake3::Hash> {
         check()?;
         *remaining = remaining.checked_sub(pixels).context(LIMIT)?;
@@ -174,7 +180,7 @@ fn confirmed(
 // Only direct page objects are paired here. Nested and partial covers
 // still need visual inspection. An ordinary background before text never
 // becomes its cover. Bound both rectangle comparisons and raster work.
-pub(super) fn inspect(
+fn candidates(
     page: &PdfPage<'_>,
     display: Display,
     check: &mut dyn FnMut() -> Result<()>,
@@ -184,8 +190,6 @@ pub(super) fn inspect(
     let mut text: Vec<CoveredRun> = Vec::new();
     let mut pairs = MAX_PAIRS;
     let mut windows = MAX_WINDOWS;
-    let mut pixels = MAX_PIXELS;
-    let mut hits = Vec::new();
     let mut saw_text = false;
     let mut cursor = 0;
     for i in 0..objects.len() {
@@ -219,6 +223,7 @@ pub(super) fn inspect(
                         object: j,
                         rect: ink,
                         fills: Vec::new(),
+                        redrawn: false,
                     });
                 }
             }
@@ -247,12 +252,187 @@ pub(super) fn inspect(
             }
         }
     }
-    for run in text {
-        if !run.fills.is_empty() && confirmed(page, &run, &mut pixels, check)? {
+    text.retain(|run| !run.fills.is_empty());
+    Ok(text)
+}
+
+pub(super) fn inspect(
+    page: &PdfPage<'_>,
+    display: Display,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Vec<CoveredRun>> {
+    let mut pixels = MAX_PIXELS;
+    let mut hits = Vec::new();
+    for run in candidates(page, display, check)? {
+        if confirmed(page, &run, &mut pixels, check)? {
             hits.push(run);
         }
     }
     Ok(hits)
+}
+
+/// Whether the page shows the letters of a hidden text all the same. Some programs
+/// draw them once more as shapes, with an outline or a shadow.
+fn redrawn(
+    page: &PdfPage<'_>,
+    run: &CoveredRun,
+    remaining: &mut usize,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<bool> {
+    let (config, w, h) = window(run.rect)?;
+    let (w, h) = (w as usize, h as usize);
+    let mut view = || -> Result<Vec<u8>> {
+        check()?;
+        *remaining = remaining.checked_sub(w * h).context(LIMIT)?;
+        Ok(page.render_with_config(&config)?.as_raw_bytes())
+    };
+    let seen = view()?;
+    let (with, alone) = without(page, &run.fills, || {
+        Ok((view()?, without(page, &[run.object], &mut view)?))
+    })?;
+    ensure!(
+        [&seen, &with, &alone].iter().all(|v| v.len() == 4 * w * h),
+        "Unexpected cover preview size"
+    );
+    Ok(traced(&seen, &with, &alone, w))
+}
+
+/// Whether most of the outline of the letters lies on an edge of the page as seen.
+/// The letters are where the two other views differ. Four bytes make a pixel.
+fn traced(seen: &[u8], with: &[u8], alone: &[u8], w: usize) -> bool {
+    const REACH: usize = 2;
+    let h = seen.len() / 4 / w.max(1);
+    let apart = |a: &[u8], b: &[u8]| a.iter().zip(b).take(3).any(|(a, b)| a.abs_diff(*b) > 48);
+    let pixel = |view: &'_ [u8], x: usize, y: usize| -> [u8; 4] {
+        let at = 4 * (y * w + x);
+        [view[at], view[at + 1], view[at + 2], view[at + 3]]
+    };
+    let letter = |x: usize, y: usize| apart(&pixel(with, x, y), &pixel(alone, x, y));
+    let edge = |x: usize, y: usize| {
+        let here = pixel(seen, x, y);
+        (x + 1 < w && apart(&here, &pixel(seen, x + 1, y)))
+            || (y + 1 < h && apart(&here, &pixel(seen, x, y + 1)))
+    };
+    let (mut outline, mut met) = (0, 0);
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let inner =
+                letter(x - 1, y) && letter(x + 1, y) && letter(x, y - 1) && letter(x, y + 1);
+            if inner || !letter(x, y) {
+                continue;
+            }
+            outline += 1;
+            let rows = y.saturating_sub(REACH)..=(y + REACH).min(h - 1);
+            let near = |y: usize| {
+                let mut columns = x.saturating_sub(REACH)..=(x + REACH).min(w - 1);
+                columns.any(|x| edge(x, y))
+            };
+            met += usize::from(rows.into_iter().any(near));
+        }
+    }
+    outline > 0 && met * 10 >= outline * 7
+}
+
+/// The hidden texts of a page that is read all the same. Studio stops at a text
+/// that it cannot judge. Here such a text is left to the check of the colours.
+/// The second value is false if that happened. The page must then be opened
+/// again, because its view may be out of order.
+pub(super) fn hidden(
+    page: &PdfPage<'_>,
+    display: Display,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<(Vec<CoveredRun>, bool)> {
+    let mut stopped = None;
+    let mut asked = || {
+        check().map_err(|error| {
+            stopped = Some(error);
+            anyhow::anyhow!("Stopped")
+        })
+    };
+    let mut pixels = MAX_PIXELS;
+    let mut sound = true;
+    let mut hits = Vec::new();
+    match candidates(page, display, &mut asked) {
+        Ok(runs) => {
+            for mut run in runs {
+                let found = confirmed(page, &run, &mut pixels, &mut asked).and_then(|found| {
+                    run.redrawn = found && redrawn(page, &run, &mut pixels, &mut asked)?;
+                    Ok(found)
+                });
+                match found {
+                    Ok(true) => hits.push(run),
+                    Ok(false) => {}
+                    Err(_) => sound = false,
+                }
+            }
+        }
+        Err(_) => sound = false,
+    }
+    match stopped {
+        Some(error) => Err(error),
+        None => Ok((hits, sound)),
+    }
+}
+
+/// The words that hold letters of the hidden texts: first those that hold no
+/// other letter, then those that do.
+pub(super) fn words_of(
+    runs: &[CoveredRun],
+    page: &PdfPage<'_>,
+    display: Display,
+    chars: &PdfPageTextChars<'_>,
+    words: &[Word],
+    ranges: &[std::ops::Range<usize>],
+) -> Result<(Vec<usize>, Vec<usize>)> {
+    let same = |run: &&CoveredRun| {
+        let object = page.objects().get(run.object).ok();
+        object.is_some_and(|o| {
+            // The text may have been moved and put back since it was measured.
+            let near = |r: Rect| {
+                let a = [r.x, r.y, r.right(), r.bottom()];
+                let b = [run.rect.x, run.rect.y, run.rect.right(), run.rect.bottom()];
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 0.1)
+            };
+            matches!(o, PdfPageObject::Text(_)) && bounds(&o, display).is_ok_and(near)
+        })
+    };
+    let runs: Vec<&CoveredRun> = runs.iter().filter(same).collect();
+    if runs.is_empty() || words.len() != ranges.len() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut letters = Vec::new();
+    for (at, (word, range)) in words.iter().zip(ranges).enumerate() {
+        if !runs.iter().any(|run| run.meets(&word.bbox)) {
+            continue;
+        }
+        for index in range.clone() {
+            let letter = chars.get(index)?;
+            if !letter.is_generated()? {
+                letters.push((at, letter));
+            }
+        }
+    }
+    // Every handle is bound before the texts are taken from the view.
+    let mut owners = Vec::with_capacity(letters.len());
+    for (at, letter) in &letters {
+        owners.push((*at, PdfPageObject::Text(letter.text_object()?)));
+    }
+    let objects: Vec<usize> = runs.iter().map(|run| run.object).collect();
+    without(page, &objects, || {
+        let (mut whole, mut parts) = (Vec::new(), Vec::new());
+        for letters in owners.chunk_by(|a, b| a.0 == b.0) {
+            let mut gone = 0;
+            for (_, owner) in letters {
+                gone += usize::from(!owner.is_active()?);
+            }
+            match gone {
+                0 => {}
+                all if all == letters.len() => whole.push(letters[0].0),
+                _ => parts.push(letters[0].0),
+            }
+        }
+        Ok((whole, parts))
+    })
 }
 
 pub(super) fn require_visible(
@@ -271,6 +451,18 @@ pub(super) fn require_visible(
 }
 
 impl CoveredRun {
+    pub(super) fn place(&self) -> Rect {
+        self.rect
+    }
+
+    pub(super) fn redrawn(&self) -> bool {
+        self.redrawn
+    }
+
+    pub(super) fn meets(&self, place: &Rect) -> bool {
+        self.rect.intersection_area(place) > 0.
+    }
+
     /// Match the source object, including the interior of words assembled
     /// from several PDF drawing operations. Two objects may share a box.
     pub(super) fn exclude(
@@ -354,5 +546,33 @@ impl CoveredRun {
                         || eligible(index, w)
                 })
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sheet of 40 by 40 pixels with the ink that `drawn` gives.
+    fn sheet(drawn: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+        let pixel = |at: usize| [if drawn(at % 40, at / 40) { 0 } else { 255 }; 4];
+        (0..1600).flat_map(pixel).collect()
+    }
+
+    #[test]
+    fn letters_drawn_again_as_an_outline_are_told_from_a_plain_cover() {
+        let ring = |x: usize, y: usize| {
+            let far = x.abs_diff(20).max(y.abs_diff(20));
+            (6..=10).contains(&far)
+        };
+        let (paper, text) = (sheet(|_, _| false), sheet(ring));
+        let outline = sheet(|x, y| {
+            let far = x.abs_diff(20).max(y.abs_diff(20));
+            far == 5 || far == 11
+        });
+        let halves = sheet(|x, _| x < 20);
+        assert!(traced(&outline, &text, &paper, 40));
+        assert!(!traced(&paper, &text, &paper, 40));
+        assert!(!traced(&halves, &text, &paper, 40));
     }
 }

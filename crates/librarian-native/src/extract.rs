@@ -554,8 +554,8 @@ fn persist_layout(
     if blocks.is_empty() {
         bail!("No content could be read from this document; the original is retained");
     }
-    // A skipped widget can occur on an otherwise clean page. Keep a single
-    // notice with its first block, independently of routine OCR reminders.
+    // A skipped widget or a covered word can occur on an otherwise clean page.
+    // Keep the notice with its first block, independently of routine OCR reminders.
     // If no block owns the page, retain its page number on the first block.
     let mut locations = BTreeMap::new();
     for (index, block) in blocks.iter().enumerate() {
@@ -576,10 +576,11 @@ fn persist_layout(
             blocks[0]
                 .findings
                 .push(format!("Page {}: {}", route.page, route.reasons.join(", ")));
-        } else if let Some(notice) = page.and_then(|p| p.widget_notice()) {
+        } else if let Some(page) = page {
+            let notices = page.widget_notice().into_iter().chain(page.cover_notices());
             blocks[first]
                 .findings
-                .push(format!("Page {}: {notice}", route.page));
+                .extend(notices.map(|notice| format!("Page {}: {notice}", route.page)));
         }
     }
     let raster_page = (input.format != "pdf").then(|| &input.pages[0]);

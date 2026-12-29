@@ -132,9 +132,12 @@ fn inspect(
 /// Older workflows can reuse observations or begin editing while the
 /// remaining pages are still being extracted. Check the entire retained
 /// input before either can start. A candidate cover may render a small
-/// comparison window. No stored field values enter the check.
+/// comparison window. No stored field values enter the check. `strict` also
+/// refuses a page with text under a later fill. The parser leaves that text out
+/// by itself, the older extraction and its stored observations do not.
 pub(crate) fn check_source_annotations(
     pdf: &PdfDocument<'_>,
+    strict: bool,
     mut checkpoint: impl FnMut() -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
@@ -146,22 +149,15 @@ pub(crate) fn check_source_annotations(
             format!("Incomplete annotation check on page {number}. Inspect this PDF in Studio.")
         })?;
         inspect(&page, number, |_, _| {})?;
-        super::paint::require_visible(
-            &page,
-            super::page_geometry(&page).2,
-            number,
-            &mut checkpoint,
-        )?;
+        if strict {
+            let display = super::page_geometry(&page).2;
+            super::paint::require_visible(&page, display, number, &mut checkpoint)?;
+        }
     }
     checkpoint()
 }
 
-pub fn survey(
-    page: &PdfPage<'_>,
-    display: Display,
-    number: u32,
-    check: &mut dyn FnMut() -> anyhow::Result<()>,
-) -> anyhow::Result<Form> {
+pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Result<Form> {
     use PdfPageAnnotationType as A;
     let mut form = Form::default();
     let notes = page.annotations();
@@ -173,8 +169,6 @@ pub fn survey(
             candidates.push(index);
         }
     })?;
-    // Check original draw order before any annotation mutation or flattening.
-    super::paint::require_visible(page, display, number, check)?;
     if !has_appearance {
         return Ok(form);
     }

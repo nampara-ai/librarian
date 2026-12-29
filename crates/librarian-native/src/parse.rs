@@ -2456,11 +2456,6 @@ fn mine_with(
     for index in 0..pdf.pages().len() {
         check()?;
         let Ok(mut page) = pdf.pages().get(index) else {
-            anyhow::ensure!(
-                studio,
-                "Cannot inspect annotations on page {}",
-                index as u32 + 1
-            );
             pages.push(unopened(pdf, index));
             continue;
         };
@@ -2479,11 +2474,18 @@ fn mine_with(
         }
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
+        let mut buried = Vec::new();
         let number = index as u32 + 1;
         crate::used::page(number);
         crate::used::mark(crate::used::PDFIUM);
         if !studio {
-            form = forms::survey(&page, display, number, check)?;
+            let sound;
+            (buried, sound) = paint::hidden(&page, display, check)?;
+            if !sound {
+                drop(page);
+                page = pdf.pages().get(index)?;
+            }
+            form = forms::survey(&page, display, number)?;
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2510,7 +2512,8 @@ fn mine_with(
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
         if !studio {
-            covers.survey(&mut page, display);
+            let hidden: Vec<Rect> = buried.iter().map(paint::CoveredRun::place).collect();
+            covers.survey(&mut page, display, &hidden);
         }
         let Ok(text) = page.text() else {
             pages.push(unopened(pdf, index));
@@ -2532,9 +2535,7 @@ fn mine_with(
         let mut gaps: Vec<(u32, f32)> = Vec::new();
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
-                if studio {
-                    ranges.push(p.first_index..p.end_index);
-                }
+                ranges.push(p.first_index..p.end_index);
                 cells.push(spacing::Cell {
                     bounds: p.cell,
                     first: p.first_index,
@@ -3044,7 +3045,25 @@ fn mine_with(
         flush(&mut current, &mut words, line);
 
         covers.settle(&page);
-        let mixed = painted.mixed + covers.confirm(&page, width, height, &mut words, &beneath);
+        let mut mixed = painted.mixed + covers.confirm(&page, width, height, &mut words, &beneath);
+        let mut overdrawn = 0;
+        if !buried.is_empty() {
+            let found = paint::words_of(&buried, &page, display, &chars, &words, &ranges);
+            // Without an answer the words in these places are reported, not dropped.
+            let (hidden, parts) = found.unwrap_or_else(|_| {
+                let near = |at: &usize| buried.iter().any(|run| run.meets(&words[*at].bbox));
+                (Vec::new(), (0..words.len()).filter(near).collect())
+            });
+            let whole;
+            let redrawn = buried.iter().filter(|run| run.redrawn());
+            let redrawn: Vec<Rect> = redrawn.map(paint::CoveredRun::place).collect();
+            (whole, overdrawn) = covers::left_out(&words, hidden, &redrawn);
+            for at in whole {
+                words[at].excluded = Some(Exclusion::Covered);
+            }
+            let left = parts.iter().filter(|at| words[**at].excluded.is_none());
+            mixed += left.count() as u32;
+        }
         covers::rejoin(&severed, &mut words, &mut cells, &mut marks, &mut pale);
         let vast = !studio && covers.doubtful(&page, &words, &mut pale);
         if vast {
@@ -3183,6 +3202,7 @@ fn mine_with(
             unopened: false,
             enclosed,
             mixed,
+            overdrawn,
             links,
             text_chars,
             bad_chars,

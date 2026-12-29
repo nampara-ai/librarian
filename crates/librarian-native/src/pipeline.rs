@@ -232,6 +232,8 @@ async fn process(
     )?;
     // Guard both fresh and retained work. Checking in the extractor alone
     // would miss completed extractions and the editorial observation replay.
+    // A job with stored work of another layout profile is refused below.
+    let positioned = extract::uses_layout(&config, &format);
     if format == "pdf" {
         library.progress(job, "checking PDF annotations and covers", 0, 0)?;
         let input = library.root.join("originals").join(&original);
@@ -243,11 +245,12 @@ async fn process(
         let pdf = engine
             .load_pdf_from_reader(reader, None)
             .context("Cannot open PDF (encrypted documents require an unencrypted copy)")?;
-        crate::parse::check_source_annotations(&pdf, || checkpoint(library, job, stop))?;
+        crate::parse::check_source_annotations(&pdf, !positioned, || {
+            checkpoint(library, job, stop)
+        })?;
         drop(pdf);
         inspection.finish()?;
     }
-    let positioned = extract::uses_layout(&config, &format);
     let mut local_reader = if positioned {
         crate::parse::Reader::find(
             library.engine_root(),
@@ -259,7 +262,7 @@ async fn process(
     };
     let layout_profile = |reader: &str| {
         format!(
-            "layout-v12/{}/{}/{}",
+            "layout-v13/{}/{}/{}",
             config.processing.ocr, config.processing.ocr_language, reader
         )
     };

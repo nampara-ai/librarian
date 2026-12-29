@@ -529,6 +529,9 @@ pub struct PageInput {
     /// Letters printed on different letters.
     #[serde(skip)]
     pub mixed: u32,
+    /// Hidden words whose letters are drawn once more as shapes.
+    #[serde(skip)]
+    pub overdrawn: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
@@ -543,6 +546,36 @@ impl PageInput {
         Some(format!(
             "Skipped {count} printable {noun}. Check the original PDF for text or graphics."
         ))
+    }
+
+    /// What to check where one thing is painted over another.
+    pub fn cover_notices(&self) -> Vec<String> {
+        let covered = |w: &&Word| {
+            let letters = w.text.chars().filter(|c| c.is_alphanumeric()).count();
+            w.excluded == Some(Exclusion::Covered)
+                && w.origin != Origin::Ocr
+                && letters > usize::from(w.hidden)
+        };
+        let mut notices = Vec::new();
+        match self.words.iter().filter(covered).count() {
+            0 => {}
+            count => notices.push(format!(
+                "{count} word(s) lie under a box painted over them and were left out of the text; the file still contains them"
+            )),
+        }
+        if self.mixed > 0 {
+            notices.push(format!(
+                "{} letter(s) are printed on other letters; a word or number there may be a mixture of two",
+                self.mixed
+            ));
+        }
+        if self.overdrawn > 0 {
+            notices.push(format!(
+                "{} hidden word(s) are drawn once more as shapes and were left in the text; compare them with the page",
+                self.overdrawn
+            ));
+        }
+        notices
     }
 
     pub fn next_line(&self) -> u32 {
