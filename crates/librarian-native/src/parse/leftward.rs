@@ -100,7 +100,7 @@ impl Row {
             let sign = letter.text.chars().next()?;
             paired(sign).map(|(open, _)| sign == open)
         });
-        brackets.next() == Some(false) && brackets.last() == Some(true)
+        brackets.next() == Some(false) && brackets.next_back() == Some(true)
     }
 
     fn stretches(&self) -> Vec<(usize, usize)> {

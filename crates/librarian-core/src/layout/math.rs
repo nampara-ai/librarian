@@ -1625,10 +1625,10 @@ fn sentence(words: &[(u32, &Word)], bars: &[MathRule]) -> bool {
     });
     // Words up to a colon stand before the formula.
     let named = |w: &&Word| w.text.ends_with(':') && is_prose_word(&spoken(w));
-    let before = line.iter().position(|w| named(&w));
+    let before = line.iter().position(named);
     let before = before.is_some_and(|end| {
         let plain = |w: &&Word| w.text.chars().any(relates);
-        !line[..end].iter().any(|w| plain(&w))
+        !line[..end].iter().any(plain)
     });
     line.len() > 1 && prose(line.first()) && (opens || prose(line.last()))
         || before
@@ -3845,7 +3845,7 @@ fn speech(items: &[Expr], at: usize) -> Option<&str> {
         })
     };
     // Such as the dxdy of an integral.
-    let steps = letters.len() % 2 == 0 && letters.iter().step_by(2).all(|c| *c == 'd');
+    let steps = letters.len().is_multiple_of(2) && letters.iter().step_by(2).all(|c| *c == 'd');
     let word = letters.iter().all(|c| c.is_alphabetic())
         && !steps
         && (is_prose_word(text) || short.contains(&text.as_str()));

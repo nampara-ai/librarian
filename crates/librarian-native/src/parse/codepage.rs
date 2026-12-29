@@ -243,7 +243,7 @@ fn alien(text: &str) -> bool {
 fn shared<'a>(words: impl Iterator<Item = &'a Word>, reading: (Source, Page)) -> bool {
     let (mut wrong, mut open) = (0, 0);
     for word in words {
-        if !read(&word.text, reading).is_some_and(|text| !split(&text)) {
+        if read(&word.text, reading).is_none_or(|text| split(&text)) {
             return false;
         }
         match alien(&word.text) {

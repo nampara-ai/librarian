@@ -543,7 +543,7 @@ mod tests {
             for at in 0..5 {
                 let left = 10 + at * (16 + gap);
                 for (x, y) in (0..16).flat_map(|x| (0..20).map(move |y| (x, y))) {
-                    if x < 3 || x > 12 || y < 3 || y > 16 || (9..11).contains(&y) {
+                    if !(3..=12).contains(&x) || !(3..=16).contains(&y) || (9..11).contains(&y) {
                         image.put_pixel(left + x, 10 + y, image::Luma([0]));
                     }
                 }
