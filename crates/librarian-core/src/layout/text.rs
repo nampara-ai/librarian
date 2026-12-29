@@ -904,7 +904,8 @@ fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
         // A blank inside a cell may mark a field boundary. Only collapse
         // touching ink if the document also contains the intact word.
         Join::Cell => {
-            (a.bbox.right() - b.bbox.x).abs() <= 0.01 * word_size(a).min(word_size(b))
+            a.text.len() >= 2
+                && (a.bbox.right() - b.bbox.x).abs() <= 0.01 * word_size(a).min(word_size(b))
                 && ctx
                     .stats
                     .vocab
@@ -915,8 +916,11 @@ fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
 }
 
 fn same_ocr_run(left: &Word, right: &Word) -> bool {
+    adjacent_ocr(left, right) && left.font == right.font
+}
+
+fn adjacent_ocr(left: &Word, right: &Word) -> bool {
     left.line == right.line
-        && left.font == right.font
         && left.ink_font == right.ink_font
         && [left, right].iter().all(|w| {
             w.origin == super::Origin::Ocr
@@ -969,28 +973,37 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
             continue;
         };
         let i = id as usize;
-        let Some([a, b]) = page
-            .words
-            .get(i..)
-            .and_then(|words| words.first_chunk::<2>())
-        else {
-            continue;
-        };
-        if claims[i] == 1
-            && claims[i + 1] == 0
-            && old.hidden
-            && matches!(old.origin, Origin::Native | Origin::OcrLayer)
-            && !old.rotated
-            && !old.leftward
-            && old.quarter_turns == 0
-            && old.scripts.is_empty()
-            && old.superscript_start.is_none()
-            && old.marks.is_empty()
-            && old.text.strip_prefix(a.text.as_str()) == Some(b.text.as_str())
-            && same_ocr_run(a, b)
-            && supports_one_word(a, b, old.bbox)
+        if claims.get(i) != Some(&1)
+            || !old.hidden
+            || !matches!(old.origin, Origin::Native | Origin::OcrLayer)
+            || old.rotated
+            || old.leftward
+            || old.quarter_turns != 0
+            || !old.scripts.is_empty()
+            || old.superscript_start.is_some()
+            || !old.marks.is_empty()
         {
-            boundaries.push(id);
+            continue;
+        }
+        // The conflict can point to either fragment. In particular
+        // the first letter can be its own box with an unreliable weight.
+        for start in [Some(i), i.checked_sub(1)].into_iter().flatten() {
+            let Some([a, b]) = page
+                .words
+                .get(start..)
+                .and_then(|words| words.first_chunk::<2>())
+            else {
+                continue;
+            };
+            if (claims[start] != 0 && claims[start + 1] != 0)
+                || old.text.strip_prefix(a.text.as_str()) != Some(b.text.as_str())
+                || !adjacent_ocr(a, b)
+                || (a.font != b.font && a.text.len() != 1)
+                || !supports_one_word(a, b, old.bbox)
+            {
+                continue;
+            }
+            boundaries.push(start as u32);
         }
     }
     boundaries.sort_unstable();
@@ -1000,7 +1013,7 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
 fn supports_one_word(left: &Word, right: &Word, prior: Rect) -> bool {
     let (a, b) = (left.text.as_str(), right.text.as_str());
     if !(4..=24).contains(&(a.len() + b.len()))
-        || a.len() < 2
+        || a.is_empty()
         || b.is_empty()
         || !a.as_bytes()[0].is_ascii_alphabetic()
         || !(a.as_bytes()[1..]
@@ -1034,6 +1047,11 @@ fn supports_one_word(left: &Word, right: &Word, prior: Rect) -> bool {
     }
 
     let (head, tail) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    if a.len() == 1 {
+        return !matches!(head.as_str(), "a" | "i")
+            && b.bytes().all(|c| c.is_ascii_lowercase())
+            && crate::lexicon::listed(&format!("{head}{tail}"));
+    }
     if (tail.len() == 1 && gap.abs() > 0.01)
         || matches!(tail.as_str(), "a" | "i")
         || recognized(&head) && recognized(&tail)
@@ -1160,6 +1178,30 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     .is_none_or(|next| style_of(*next) == *active)
             {
                 style = active.clone();
+            }
+            // A single OCR glyph is a weak sample of the type weight.
+            // Follow the rest of this independently confirmed word in prose.
+            // Keep the original boxes, font observations and source indices.
+            if join == Join::Flow
+                && word.text.len() == 1
+                && !line.mono
+                && !style.code
+                && style.link.is_none()
+                && style.script == Script::Level
+                && ctx.whole.binary_search(&id).is_ok()
+                && let Some(&next) = line.words.get(word_index + 1)
+                && id.checked_add(1) == Some(next)
+                && !ctx.divided(word.bbox, ctx.word(next).bbox)
+                && shifted(ctx, line, word_index + 1) == Script::Level
+            {
+                let rest = style_of(next);
+                if rest.link.is_none()
+                    && !rest.code
+                    && rest.italic == style.italic
+                    && rest.marks == style.marks
+                {
+                    style.bold = rest.bold;
+                }
             }
             // Separator before this word.
             let mut separator = "";
