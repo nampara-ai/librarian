@@ -145,9 +145,8 @@ fn joins(input: &DocumentInput, blocks: &[Block], pass: Pass) -> Vec<Join> {
             && !b.edited
             && e.role == Role::Footnote
             && !e.text.trim().is_empty()
-            && e.bbox.finite()
-            && e.bbox.w > 0.0
-            && e.bbox.h > 0.0
+            // A destination rectangle is not evidence of a printed note.
+            && b.source_bbox().is_some_and(|r| r.finite() && r.w > 0.0 && r.h > 0.0)
         {
             continue;
         }
@@ -431,13 +430,16 @@ fn repair(
         }
         if let Some(n) = note {
             let foot = &blocks[n].element;
+            let Some(area) = blocks[n].source_bbox() else {
+                continue;
+            };
             let last = lines[i - 1].area;
             if foot.role != Role::Footnote
                 || foot.page != left.page
                 || right.page == left.page
-                || foot.bbox.y < last.bottom()
-                || foot.bbox.x >= last.right()
-                || foot.bbox.right() <= last.x
+                || area.y < last.bottom()
+                || area.x >= last.right()
+                || area.right() <= last.x
                 || !(tight || tail.ends_with(char::is_alphabetic) || tail.ends_with(','))
                 || tail.split_whitespace().take(5).count() < 5
                 || head.split_whitespace().take(3).count() < 3
