@@ -7,6 +7,12 @@ static NAMES: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     let lines = include_str!("signs.txt").lines();
     lines.filter_map(|line| line.split_once(' ')).collect()
 });
+/// The two symbol fonts of the American Mathematical Society, `MSAM` and `MSBM`. Each
+/// name has the letter of its font before it, because some have two meanings.
+static SOCIETY: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+    let lines = include_str!("ams.txt").lines();
+    lines.filter_map(|line| line.split_once(' ')).collect()
+});
 /// TeX's codes for symbols, from 0 on.
 const SYMBOLS: &str = "−·×∗÷⋄±∓⊕⊖⊗⊘⊙○◦•≍≡⊆⊇≤≥≼≽∼≈⊂⊃≪≫≺≻←→↑↓↔↗↘≃⇐⇒⇑⇓⇔↖↙∝′∞∈∋△▽\u{338}↦∀∃¬∅ℜℑ⊤⊥ℵABCDEFGHIJKLMNOPQRSTUVWXYZ∪∩⊎∧∨⊢⊣⌊⌋⌈⌉{}⟨⟩|‖↕⇕\\≀√∐∇∫⊔⊓⊑⊒§†‡¶♣♦♥♠";
 /// TeX's codes for signs that grow with a formula, from 0 on.
@@ -61,6 +67,10 @@ fn numbered(name: &str) -> Option<char> {
 /// The character that some programs write into the text layer for such a name:
 /// `ϭ`, which has the number 1005, for the equals sign `H11005`.
 pub fn coined(name: &str) -> Option<char> {
+    // Ghostscript has written this for TeX's narrow epsilon.
+    if name == "epsilon1" {
+        return Some('ǫ');
+    }
     numbered(name)?;
     let number: u32 = name.strip_prefix('H')?.parse().ok()?;
     char::from_u32(number % 10_000)
@@ -94,6 +104,13 @@ pub fn read(name: &str, font: &str) -> Option<String> {
     if let Some(text) = coded(name, font).or_else(|| numbered(name).map(String::from)) {
         return Some(text);
     }
+    let society = ["MSAM", "MSBM"].iter().position(|own| font.contains(own));
+    if let Some(at) = society {
+        let name = format!("{}{name}", ["A", "B"][at]);
+        if let Some(text) = SOCIETY.get(name.as_str()) {
+            return Some((*text).to_owned());
+        }
+    }
     let known = |name: &str| NAMES.get(name).map(|text| (*text).to_owned());
     known(name).or_else(|| {
         let base = SIZES.iter().find_map(|size| name.strip_suffix(size))?;
@@ -124,5 +141,15 @@ fn names_outside_the_public_lists_are_read() {
         assert_eq!(read(name, font).as_deref(), text, "{font} {name}");
     }
     assert_eq!(coined("H11005"), Some('ϭ'));
+    assert_eq!(coined("epsilon1"), Some('ǫ'));
+    for (name, font, sign) in [
+        ("lessorsimilar", "VQSSNW+MSAM10", "≲"),
+        ("precedesorequal", "MSAM10", "≾"),
+        ("precedesorequal", "MSBM10", "⪷"),
+        ("epsilon1", "CMMI8", "ϵ"),
+    ] {
+        assert_eq!(read(name, font).as_deref(), Some(sign));
+    }
+    assert_eq!(read("lessorsimilar", "Times"), None);
     assert_eq!(coined("H9268"), Some('␴'));
 }

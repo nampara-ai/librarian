@@ -96,3 +96,6 @@ Sigma1 Σ
 Phi1 Φ
 Psi1 Ψ
 Omega1 Ω
+epsilon1 ϵ
+pi1 ϖ
+rho1 ϱ
