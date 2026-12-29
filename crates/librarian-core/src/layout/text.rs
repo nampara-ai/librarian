@@ -519,7 +519,10 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
 pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
     // Symbol and dingbat fonts map their bullets into the private-use area.
-    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}');
+    // The shapes and ornaments of Wingdings are bullets too.
+    let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}'
+        | '\u{2B08}'..='\u{2B4F}' | '\u{2B56}'..='\u{2BFF}' | '\u{1F650}'..='\u{1F67F}'
+        | '\u{1F780}'..='\u{1F8FF}' | '⚫' | '◼' | '◾' | '⧫' | '⦁' | '✶');
     let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒".contains(first)
     {
         first.len_utf8()

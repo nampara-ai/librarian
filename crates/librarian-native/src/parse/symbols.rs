@@ -5,31 +5,9 @@ const SYMBOL_HIGH: &str =
     "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪";
 const SYMBOL_TOP: &str = "⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭";
 const WINGDINGS: &[(u32, char)] = &[
-    (0x22, '✂'),
-    (0x23, '✁'),
     (0x28, '☎'),
-    (0x29, '✆'),
     (0x2a, '✉'),
-    (0x36, '⌛'),
-    (0x3e, '✇'),
-    (0x3f, '✍'),
-    (0x41, '✌'),
-    (0x45, '☜'),
-    (0x46, '☞'),
-    (0x47, '☝'),
-    (0x48, '☟'),
-    (0x4a, '☺'),
-    (0x4c, '☹'),
     (0x4e, '☠'),
-    (0x51, '✈'),
-    (0x52, '☼'),
-    (0x54, '❄'),
-    (0x56, '✞'),
-    (0x58, '✠'),
-    (0x59, '✡'),
-    (0x5a, '☪'),
-    (0x5b, '☯'),
-    (0x5d, '☸'),
     (0x6c, '●'),
     (0x6d, '○'),
     (0x6e, '■'),
@@ -39,11 +17,8 @@ const WINGDINGS: &[(u32, char)] = &[
     (0x72, '□'),
     (0x73, '◆'),
     (0x74, '◆'),
-    (0x75, '◆'),
-    (0x76, '❖'),
     (0x77, '◆'),
     (0x78, '☒'),
-    (0x7a, '⌘'),
     (0x80, '⓪'),
     (0x81, '①'),
     (0x82, '②'),
@@ -67,27 +42,18 @@ const WINGDINGS: &[(u32, char)] = &[
     (0x94, '❾'),
     (0x95, '❿'),
     (0x9e, '·'),
-    (0x9f, '•'),
     (0xa1, '○'),
     (0xa2, '○'),
     (0xa4, '●'),
-    (0xa7, '▪'),
     (0xa8, '□'),
     (0xaa, '✦'),
-    (0xab, '★'),
-    (0xb5, '✪'),
-    (0xb6, '✰'),
-    (0xd5, '⌫'),
-    (0xd6, '⌦'),
     (0xd8, '➢'),
     (0xdf, '←'),
     (0xe0, '→'),
     (0xe1, '↑'),
     (0xe2, '↓'),
     (0xe8, '➔'),
-    (0xf0, '⇨'),
     (0xfb, '✗'),
-    (0xfc, '✓'),
     (0xfd, '☒'),
     (0xfe, '☑'),
 ];
@@ -115,24 +81,17 @@ const WINGDINGS2: &[(u32, char)] = &[
     (0x4f, '✗'),
     (0x50, '✓'),
     (0x51, '☒'),
-    (0x52, '☑'),
     (0x53, '☒'),
-    (0x54, '☒'),
-    (0xa3, '□'),
     (0xcb, '✚'),
 ];
-const WINGDINGS3: &[(u32, char)] = &[
-    (0x70, '▲'),
-    (0x71, '▼'),
-    (0x72, '△'),
-    (0x73, '▽'),
-    (0x74, '◀'),
-    (0x75, '▶'),
-    (0x76, '◁'),
-    (0x77, '▷'),
-    (0x7d, '▶'),
-];
+const WINGDINGS3: &[(u32, char)] = &[(0x7d, '▶')];
 const WEBDINGS: &[(u32, char)] = &[(0x61, '✓'), (0x63, '□'), (0x67, '■'), (0x6e, '●')];
+/// The pictures at the codes from 0x21 on, after dingbat-to-unicode by Michael
+/// Williamson. The lists above go first and give a plainer sign for the same picture.
+const WINGDINGS_ALL: &str = "🖉✂✁👓🕭🕮🕯🕿✆🖂🖃📪📫📬📭🗀🗁🗎🗏🗐🗄⌛🖮🖰🖲🖳🖴🖫🖬✇✍🖎✌🖏👍👎☜☞☝☟🖐☺😐☹💣🕱🏳🏱✈☼🌢❄🕆✞🕈✠✡☪☯🕉☸♈♉♊♋♌♍♎♏♐♑♒♓🙰🙵⚫🔾◼🞏🞐❑❒🞟⧫◆❖⬩⌧⮹⌘🏵🏶🙶🙷▯🄋➀➁➂➃➄➅➆➇➈➉🄌➊➋➌➍➎➏➐➑➒➓🙢🙠🙡🙣🙞🙜🙝🙟∙•⬝⭘🞆🞈🞊🞋🔿▪🞎🟁🟅★🟋🟏🟓🟑⯐⌖⯎⯏⯑✪✰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛⮰⮱⮲⮳⮴⮵⮶⮷🙪🙫🙕🙔🙗🙖🙐🙑🙒🙓⌫⌦⮘⮚⮙⮛⮈⮊⮉⮋🡨🡪🡩🡫🡬🡭🡯🡮🡸🡺🡹🡻🡼🡽🡿🡾⇦⇨⇧⇩⬄⇳⬁⬀⬃⬂🢬🢭🗶✓🗷🗹";
+const WINGDINGS2_ALL: &str = "🖊🖋🖌🖍✄✀🕾🕽🗅🗆🗇🗈🗉🗊🗋🗌🗍📋🗑🗔🖵🖶🖷🖸🖭🖯🖱🖒🖓🖘🖙🖚🖛👈👉🖜🖝🖞🖟🖠🖡👆👇🖢🖣🖑🗴🗸🗵☑⮽☒⮾⮿🛇⦸🙱🙴🙲🙳‽🙹🙺🙻🙦🙤🙥🙧🙚🙘🙙🙛⓪①②③④⑤⑥⑦⑧⑨⑩⓿❶❷❸❹❺❻❼❽❾❿ ☉🌕☽☾⸿✝🕇🕜🕝🕞🕟🕠🕡🕢🕣🕤🕥🕦🕧🙨🙩⋅🞄⦁●○🞅🞇🞉⊙⦿🞌🞍◾■□🞑🞒🞓🞔▣🞕🞖🞗🞘⬩⬥◇🞚◈🞛🞜🞝🞞⬪⬧◊🞠◖◗⯊⯋⯀⯁⬟⯂⬣⬢⯃⯄🞡🞢🞣🞤🞥🞦🞧🞨🞩🞪🞫🞬🞭🞮🞯🞰🞱🞲🞳🞴🞵🞶🞷🞸🞹🞺🞻🞼🞽🞾🞿🟀🟂🟄🟆🟉🟊✶🟌🟎🟐🟒✹🟃🟇✯🟍🟔⯌⯍※⁂";
+const WINGDINGS3_ALL: &str = "⭠⭢⭡⭣⭦⭧⭩⭨⭰⭲⭱⭳⭶⭸⭻⭽⭤⭥⭪⭬⭫⭭⭍⮠⮡⮢⮣⮤⮥⮦⮧⮐⮑⮒⮓⮀⮃⭾⭿⮄⮆⮅⮇⮏⮍⮎⮌⭮⭯⎋⌤⌃⌥␣⍽⇪⮸🢠🢡🢢🢣🢤🢥🢦🢧🢨🢩🢪🢫🡐🡒🡑🡓🡔🡕🡗🡖🡘🡙▲▼△▽◀▶◁▷◣◢◤◥🞀🞂🞁 🞃⯅⯆⯇⯈⮜⮞⮝⮟🠐🠒🠑🠓🠔🠖🠕🠗🠘🠚🠙🠛🠜🠞🠝🠟🠀🠂🠁🠃🠄🠆🠅🠇🠈🠊🠉🠋🠠🠢🠤🠦🠨🠪🠬🢜🢝🢞🢟🠮🠰🠲🠴🠶🠸🠺🠹🠻🢘🢚🢙🢛🠼🠾🠽🠿🡀🡂🡁🡃🡄🡆🡅🡇⮨⮩⮪⮫⮬⮭⮮⮯🡠🡢🡡🡣🡤🡥🡧🡦🡰🡲🡱🡳🡴🡵🡷🡶🢀🢂🢁🢃🢄🢅🢇🢆🢐🢒🢑🢓🢔🢖🢕🢗";
+const WEBDINGS_ALL: &str = "🕷🕸🕲🕶🏆🎖🖇🗨🗩🗰🗱🌶🎗🙾🙼🗕🗖🗗⏴⏵⏶⏷⏪⏩⏮⏭⏸⏹⏺🗚🗳🛠🏗🏘🏙🏚🏜🏭🏛🏠🏖🏝🛣🔍🏔👁👂🏞🏕🛤🏟🛳🕬🕫🕨🔈🎔🎕🗬🙽🗭🗪🗫⮔✔🚲⬜🛡📦🛱⬛🚑🛈🛩🛰🟈🕴⬤🛥🚔🗘🗙❓🛲🚇🚍⛳⦸⊖🚭🗮⏐🗯🗲 🚹🚺🛉🛊🚼👽🏋⛷🏂🏌🏊🏄🏍🏎🚘🗠🛢💰🏷💳👪🗡🗢🗣✯🖄🖅🖃🖆🖹🖺🖻🕵🕰🖽🖾📋🗒🗓🕮📚🗞🗟🗃🗂🖼🎭🎜🎘🎙🎧💿🎞📷🎟🎬📽📹📾📻🎚🎛📺💻🖥🖦🖧🕹🎮🕻🕼📟🖁🖀🖨🖩🖿🖪🗜🔒🔓🗝📥📤🕳🌣🌤🌥🌦☁🌨🌧🌩🌪🌬🌫🌜🌡🛋🛏🍽🍸🛎🛍Ⓟ♿🛆🖈🎓🗤🗥🗦🗧🛪🐿🐦🐟🐕🐈🙬🙮🙭🙯🗺🌍🌏🌎🕊";
 /// The place of a picture among the glyphs of Wingdings, with its code. Some
 /// programs store the first for the second.
 const PLACES: &[(u32, u32)] = &[
@@ -203,6 +162,16 @@ impl Set {
         }
     }
 
+    fn pictures(self) -> &'static str {
+        match self {
+            Self::Wingdings => WINGDINGS_ALL,
+            Self::Wingdings2 => WINGDINGS2_ALL,
+            Self::Wingdings3 => WINGDINGS3_ALL,
+            Self::Webdings => WEBDINGS_ALL,
+            Self::Dingbats | Self::Symbol | Self::Icons | Self::Mixed => "",
+        }
+    }
+
     fn picture(self, code: u32) -> Option<char> {
         match self {
             Self::Dingbats => dingbat(code),
@@ -217,7 +186,15 @@ impl Set {
             }
             _ => {
                 let found = self.table().iter().find(|(from, _)| *from == code);
-                found.map(|(_, to)| *to)
+                let other = || {
+                    self.pictures()
+                        .chars()
+                        .nth(code.checked_sub(0x21)? as usize)
+                };
+                found
+                    .map(|(_, to)| *to)
+                    .or_else(other)
+                    .filter(|c| *c != ' ')
             }
         }
     }
@@ -231,7 +208,7 @@ impl Set {
                         .iter()
                         .any(|t| t.contains(c))
             }
-            _ => self.table().iter().any(|(_, to)| *to == c),
+            _ => self.pictures().contains(c) || self.table().iter().any(|(_, to)| *to == c),
         }
     }
 
@@ -464,7 +441,12 @@ mod tests {
             ("Wingdings", '\u{83}', Some('▪')),
             ("Wingdings", '✓', None),
             ("Wingdings", '•', None),
-            ("Wingdings", '!', Some('\u{f021}')),
+            ("Wingdings", '!', Some('🖉')),
+            ("Wingdings", '\u{f0ac}', Some('✶')),
+            ("Wingdings 2", 'ù', Some('⁂')),
+            ("Wingdings 2", '\u{f07f}', None),
+            ("Wingdings 3", '\u{f0f0}', Some('🢗')),
+            ("Webdings", 'ÿ', Some('🕊')),
             ("Wingdings 2", 'P', Some('✓')),
             ("MonotypeSorts", 'l', Some('●')),
             ("ZapfDingbatsITCbyBT-Regular", 'r', Some('❒')),
