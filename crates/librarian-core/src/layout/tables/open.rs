@@ -855,14 +855,17 @@ impl Course {
     }
 }
 
-/// Whether the entries of a line beside its label are amounts. Such a line is
-/// no part of a heading.
+/// Whether a line holds amounts and is no part of a heading. Other columns can
+/// hold words when the line has a label or a second amount.
 fn counted(ctx: &Ctx, line: &Course) -> bool {
+    let labelled = line.parts.iter().any(|p| p.from == 0);
     let beside = line.parts.iter().filter(|p| p.from > 0);
     let entries: Vec<String> = beside.map(|p| text_of(ctx, &p.words)).collect();
     let word = |part: &str| part.chars().nth(1).is_some();
-    let named = |text: &String| text.split(|c: char| !c.is_alphabetic()).any(word);
-    !entries.iter().any(named) && entries.iter().any(|text| amount(text))
+    let named = |text: &&String| text.split(|c: char| !c.is_alphabetic()).any(word);
+    let (words, others): (Vec<&String>, Vec<&String>) = entries.iter().partition(named);
+    let amounts = others.iter().filter(|text| amount(text)).count();
+    amounts > 0 && (labelled || words.is_empty() || amounts > 1)
 }
 
 /// "$ 4,466", "2,010" and "€12.5", but not "2012", "1.2" or "$000".
@@ -890,7 +893,17 @@ impl Plan {
             .collect();
         let head = depth(&crowns);
         let mut lines = self.courses[..head].iter();
-        lines.position(|line| counted(ctx, line)).unwrap_or(head)
+        let Some(mut body) = lines.position(|line| counted(ctx, line)) else {
+            return head;
+        };
+        // The lines of an entry centred beside the amounts stand closer than
+        // two rows can.
+        while body > 0
+            && self.courses[body].baseline - self.courses[body - 1].baseline < 0.9 * self.size
+        {
+            body -= 1;
+        }
+        body
     }
 
     fn stacked(self, ctx: &Ctx) -> Vec<Self> {
@@ -1716,18 +1729,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_title_begins_a_row_and_the_rest_of_an_entry_does_not() {
-        // Column, left edge, text; one line in each string of entries.
-        let lines: [&[(usize, f32, &str)]; 7] = [
-            &[(0, 10., "Assets:")],
-            &[(0, 10., "Land"), (1, 90., "including"), (2, 200., "12")],
-            &[(1, 90., "2028 and later")],
-            &[(1, 90., "Notes")],
-            &[(2, 200., "14")],
-            &[(0, 10., "Other")],
-            &[(0, 10., "Buildings"), (2, 200., "7")],
-        ];
+    /// Lines 12 apart, each a string of entries: column, left edge, text.
+    fn set(lines: &[&[(usize, f32, &str)]]) -> (PageInput, Vec<Course>) {
         let mut page = PageInput::default();
         let mut courses = Vec::new();
         for (at, line) in lines.iter().enumerate() {
@@ -1755,6 +1758,47 @@ mod tests {
                 baseline,
             });
         }
+        (page, courses)
+    }
+
+    #[test]
+    fn a_row_with_an_amount_is_no_part_of_a_heading() {
+        let (page, courses) = set(&[
+            &[
+                (0, 10., "Hathaway"),
+                (1, 90., "Class B"),
+                (2, 200., "63,866"),
+            ],
+            &[
+                (1, 90., "Class B"),
+                (2, 200., "63,866"),
+                (3, 250., "133,277"),
+            ],
+            &[(1, 90., "Money"), (2, 200., "$100,000"), (3, 250., "Other")],
+            &[(0, 10., "Issuer"), (1, 90., "Class"), (2, 200., "2025")],
+        ]);
+        let stats = DocStats::measure(std::iter::once(&page));
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let counted: Vec<bool> = courses.iter().map(|line| counted(&ctx, line)).collect();
+        assert_eq!(counted, [true, true, false, false]);
+    }
+
+    #[test]
+    fn a_title_begins_a_row_and_the_rest_of_an_entry_does_not() {
+        let lines: [&[(usize, f32, &str)]; 7] = [
+            &[(0, 10., "Assets:")],
+            &[(0, 10., "Land"), (1, 90., "including"), (2, 200., "12")],
+            &[(1, 90., "2028 and later")],
+            &[(1, 90., "Notes")],
+            &[(2, 200., "14")],
+            &[(0, 10., "Other")],
+            &[(0, 10., "Buildings"), (2, 200., "7")],
+        ];
+        let (page, courses) = set(&lines);
         let stats = DocStats::measure(std::iter::once(&page));
         let ctx = Ctx {
             page: &page,
