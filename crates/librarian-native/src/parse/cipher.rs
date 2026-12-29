@@ -137,6 +137,8 @@ struct Sighting {
 #[derive(Default)]
 struct Typeface {
     program: Option<Program>,
+    /// The name inside the font, where the file has a made-up one.
+    title: Option<String>,
     /// The font file, as long as it may be needed.
     data: Vec<u8>,
     glyphs: HashMap<Key, u32>,
@@ -1219,6 +1221,13 @@ impl Cipher {
         Some((*self.page.get(index)?)?.0)
     }
 
+    /// The name of the font of a character.
+    pub fn title(&self, character: &PdfPageTextChar<'_>) -> String {
+        let face = self.face_at(character.index());
+        let own = face.and_then(|face| self.faces[face].title.clone());
+        own.unwrap_or_else(|| character.font_name())
+    }
+
     /// The sign that the font has for a glyph, if it looks the other way in a line
     /// that runs from right to left. The character of the page may be the turned one.
     pub fn sign(&self, index: usize, c: char) -> Option<char> {
@@ -1352,10 +1361,14 @@ impl Cipher {
         };
         let face = known.unwrap_or_else(|| {
             mend(&mut data);
-            let program = Program::read(&data, &name);
+            let title = super::face::own_name(&name, &data);
+            let name = title.as_deref().unwrap_or(&name);
+            let program = Program::read(&data, name);
+            let pictures = Set::of(name);
             self.faces.push(Typeface {
                 program,
-                pictures: Set::of(&name),
+                pictures,
+                title,
                 data: if data.len() <= LARGEST {
                     data
                 } else {

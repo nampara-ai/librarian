@@ -177,13 +177,36 @@ pub fn alike(one: &Option<Face>, two: &Option<Face>) -> bool {
         }
 }
 
+/// The name that an embedded font has for itself, where the file has only a made-up one.
+pub fn own_name(name: &str, data: &[u8]) -> Option<String> {
+    const FULL: u16 = 4;
+    const POSTSCRIPT: u16 = 6;
+    if !generated(name) {
+        return None;
+    }
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let read = |id: u16| {
+        let mut names = face.names().into_iter().filter(|own| own.name_id == id);
+        names.find_map(|own| {
+            let plain = || String::from_utf8(own.name.to_vec()).ok();
+            let own = own.to_string().or_else(plain)?;
+            let letters = own.chars().filter(|c| c.is_alphabetic()).count();
+            (letters >= 3 && !generated(&own)).then_some(own)
+        })
+    };
+    read(POSTSCRIPT).or_else(|| read(FULL))
+}
+
 /// Printer drivers and converters give names such as `F3`, `TT287t00` or none at all.
 fn generated(name: &str) -> bool {
     let name = name.rsplit('+').next().unwrap_or_default();
     let digits = |rest: &str| rest.bytes().all(|b| b.is_ascii_digit());
     digits(name.strip_prefix(['F', 'T', 'R', 'C']).unwrap_or(name))
+        || name
+            .strip_prefix("DLF-")
+            .is_some_and(|rest| rest.split('-').all(digits))
         || name.strip_prefix("TT").is_some_and(|rest| {
-            rest.rsplit_once('t').is_some_and(|(code, part)| {
+            rest.rsplit_once(['t', 'o']).is_some_and(|(code, part)| {
                 digits(part) && code.bytes().all(|b| b.is_ascii_hexdigit())
             })
         })
@@ -237,7 +260,13 @@ mod tests {
             judge(&mut fonts, &[face(0.074), face(0.111)], &[900, 40]);
             [fonts[0].bold, fonts[1].bold]
         };
-        for heavy in ["F3", "TT288t00", "TTE1D2A40t00", "CIDFont+F2", ""] {
+        let drivers = [
+            "TT288t00",
+            "TTE1D2A40t00",
+            "TT1C718o00",
+            "DLF-1-0-1174145072",
+        ];
+        for heavy in drivers.into_iter().chain(["F3", "CIDFont+F2", ""]) {
             assert_eq!(bold(["TT287t00", heavy]), [false, true], "{heavy}");
         }
         // A heavier typeface of its own is not the bold face of another.

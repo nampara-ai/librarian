@@ -2624,7 +2624,7 @@ fn mine_with(
                 }),
                 |index| {
                     let letter = chars.get(index);
-                    letter.is_ok_and(|letter| layout::math::formula_font(&letter.font_name()))
+                    letter.is_ok_and(|letter| layout::math::formula_font(&cipher.title(&letter)))
                 },
             ),
             false => HashMap::new(),
@@ -2687,7 +2687,7 @@ fn mine_with(
             } else {
                 '\0'
             };
-            let font_name = LazyCell::new(|| character.font_name());
+            let font_name = LazyCell::new(|| cipher.title(&character));
             let mut tail = "";
             let mut mend = cipher::Mend::default();
             if let Some(better) = cipher.at(character.index()) {
@@ -3017,7 +3017,7 @@ fn mine_with(
                 });
                 // Different fonts of a file can share one name.
                 let own = cipher.face_at(character.index());
-                let key = ((character.font_name(), slanted, traced, look), own);
+                let key = ((cipher.title(character), slanted, traced, look), own);
                 match font_index.get(&key) {
                     Some(id) => *id,
                     None => {
