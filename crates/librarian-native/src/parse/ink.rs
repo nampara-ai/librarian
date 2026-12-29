@@ -29,6 +29,8 @@ pub fn faces() -> impl Iterator<Item = Font> {
 struct Reach {
     up: f32,
     down: f32,
+    /// Only the tail of a comma or of a `Q` hangs below the line.
+    tail: bool,
 }
 
 fn reach(text: &str) -> Reach {
@@ -36,6 +38,7 @@ fn reach(text: &str) -> Reach {
         return Reach {
             up: 0.86,
             down: 0.08,
+            tail: false,
         };
     }
     let any = |set: &str| text.contains(|c| set.contains(c));
@@ -49,27 +52,52 @@ fn reach(text: &str) -> Reach {
     } else {
         0.48
     };
-    let down = if any("gjpqy()[]{}|$@") {
-        0.21
+    let (down, tail) = if any("gjpqy()[]{}|$@") {
+        (0.21, false)
     } else if any(",;Q") {
-        0.12
+        (0.12, true)
     } else {
-        0.0
+        (0.0, false)
     };
-    Reach { up, down }
+    Reach { up, down, tail }
 }
 
 pub fn settle(words: &mut [Word], first: u32) {
+    // Print that is worn has lost the tails of its commas, and a rule below an amount
+    // can look like one. The size comes from the other words, and the height of the
+    // line from the tops of the digits.
     let mut lines: BTreeMap<u32, Vec<f32>> = BTreeMap::new();
+    let mut sure: Vec<(Rect, f32)> = Vec::new();
+    let mut tails: BTreeMap<u32, Vec<(Rect, f32)>> = BTreeMap::new();
     for word in words.iter().filter(|word| fresh(word, first)) {
         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
-        if letters >= 2 && !word.rotated {
-            let reach = reach(&word.text);
-            lines
-                .entry(word.line)
-                .or_default()
-                .push(word.bbox.h / (reach.up + reach.down));
+        if letters < 2 || word.rotated {
+            continue;
         }
+        let reach = reach(&word.text);
+        let size = word.bbox.h / (reach.up + reach.down);
+        if reach.tail {
+            tails.entry(word.line).or_default().push((word.bbox, size));
+        } else {
+            sure.push((word.bbox, size));
+            lines.entry(word.line).or_default().push(size);
+        }
+    }
+    for (line, held) in tails {
+        lines.entry(line).or_insert_with(|| {
+            let at = held[0].0;
+            let mut near: Vec<(f32, f32)> = sure
+                .iter()
+                .filter(|(bbox, _)| (bbox.y - at.y).abs() < 6.0 * at.h)
+                .map(|(bbox, size)| ((bbox.x - at.x).abs() + 4.0 * (bbox.y - at.y).abs(), *size))
+                .collect();
+            if near.len() < 4 {
+                return held.iter().map(|(_, size)| *size).collect();
+            }
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            near.truncate(9);
+            near.into_iter().map(|(_, size)| size).collect()
+        });
     }
     for sizes in lines.values_mut() {
         sizes.sort_by(f32::total_cmp);
@@ -79,10 +107,15 @@ pub fn settle(words: &mut [Word], first: u32) {
             continue;
         };
         let size = sizes[sizes.len() / 2];
-        let own = word.bbox.h / (reach(&word.text).up + reach(&word.text).down);
+        let reach = reach(&word.text);
+        let own = word.bbox.h / (reach.up + reach.down);
         if (0.6..=1.7).contains(&(own / size)) {
             word.size = size;
-            word.baseline = word.bbox.bottom() - reach(&word.text).down * size;
+            word.baseline = if reach.tail {
+                (word.bbox.y + reach.up * size).min(word.bbox.bottom())
+            } else {
+                word.bbox.bottom() - reach.down * size
+            };
         }
     }
 }
@@ -414,6 +447,34 @@ fn highlighted(image: &DynamicImage, [left, top, right, bottom]: [u32; 4]) -> bo
 mod tests {
     use super::*;
     use image::{Rgb, RgbImage};
+
+    #[test]
+    fn amounts_with_a_worn_or_an_underlined_comma_stand_on_the_line_of_their_digits() {
+        let word = |text: &str, line, x, h| Word {
+            text: text.into(),
+            line,
+            bbox: Rect::new(x, 100.0, 20.0, h),
+            origin: Origin::Ocr,
+            confidence: 0.9,
+            ..Default::default()
+        };
+        // The digits are 7.2 high. The comma of the second amount is lost, and the
+        // box of the third takes in the rule below it.
+        let mut words = vec![
+            word("Second", 0, 10.0, 7.2),
+            word("289", 1, 100.0, 7.2),
+            word("289", 2, 130.0, 7.2),
+            word("289", 3, 160.0, 7.2),
+            word("44,649", 4, 190.0, 8.4),
+            word("42,517", 5, 220.0, 7.2),
+            word("17,281", 6, 250.0, 10.0),
+        ];
+        settle(&mut words, 0);
+        for word in &words {
+            assert!((word.baseline - 107.2).abs() < 0.01, "{}", word.text);
+            assert!((word.size - 10.0).abs() < 0.01, "{}", word.text);
+        }
+    }
 
     #[test]
     fn scanned_rules_need_aligned_records_inside_the_frame() {
