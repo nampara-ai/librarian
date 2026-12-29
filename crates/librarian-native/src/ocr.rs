@@ -7,6 +7,7 @@ mod gather;
 mod matching;
 mod paddle;
 pub(crate) mod recovery;
+mod section;
 mod spacing;
 mod spelling;
 mod strip;

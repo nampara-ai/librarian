@@ -3,7 +3,7 @@ use super::{
     detect::{self, Limits, Quad},
     gather,
     matching::{self, Link, Printed},
-    spacing,
+    section, spacing,
     spelling::{self, Choice},
     strip::{self, HEIGHT, Mask, Strip, Turn},
     support::{self, Support},
@@ -282,11 +282,40 @@ impl Reading {
     /// Settle the letters that are left open by the habits of the languages. The
     /// score stays, for it tells how clear the line is.
     fn settle(&mut self, letters: &[String]) {
-        let steps = std::mem::take(&mut self.steps);
-        if steps.iter().all(|choices| choices.len() == 1) {
+        if self.steps.iter().all(|choices| choices.len() == 1) {
             return;
         }
-        let open = spelling::open(&steps, letters);
+        let steps = std::mem::take(&mut self.steps);
+        self.choose(&steps, letters);
+        self.steps = steps;
+        self.cite(letters);
+    }
+
+    /// The greatest share that a letter had in some of the steps.
+    pub fn share(&self, letter: usize, steps: Range<usize>) -> f32 {
+        let seen = self.steps[steps].iter().flatten();
+        let own = seen.filter(|choice| choice.0 == letter + 1);
+        own.fold(0.0, |most, choice| most.max(choice.1))
+    }
+
+    /// Write the sign of a section where a citation has it and the recognizer saw it
+    /// only as a lesser choice. Its score is the share that it had.
+    fn cite(&mut self, letters: &[String]) {
+        let Some(sign) = letters.iter().position(|letter| letter == "§") else {
+            return;
+        };
+        let read = |run: &Run| {
+            let letter = letters[run.letter].chars().next().unwrap_or(' ');
+            (letter, self.share(sign, run.start..run.end))
+        };
+        let line: Vec<_> = self.runs.iter().map(read).collect();
+        for at in section::signs(&line) {
+            (self.runs[at].letter, self.runs[at].score) = (sign, line[at].1);
+        }
+    }
+
+    fn choose(&mut self, steps: &[Vec<Choice>], letters: &[String]) {
+        let open = spelling::open(steps, letters);
         let (text, _) = spelling::HABITS.settle(&open, letters);
         let earlier = self.runs.iter().map(|run| run.letter + 1);
         if earlier.eq(text.iter().copied()) {
@@ -1527,6 +1556,7 @@ fn senseless(strips: &[Strip], readings: &[Read]) -> bool {
 
 fn finish(mut reading: Reading, strip: &Strip, letters: &[String]) -> (Reading, Vec<String>) {
     spacing::restore(&mut reading, &Mask::of(&strip.image).blanks(), letters);
+    reading.steps = Vec::new();
     let mut text: Vec<String> = reading
         .runs
         .iter()
