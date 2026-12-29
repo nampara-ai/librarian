@@ -46,7 +46,7 @@ fn candidates(output: &str) -> Option<&'static [&'static str]> {
     PACKS.iter().find(|(name, _)| *name == script).map(|x| x.1)
 }
 
-fn supports(pack: &str, c: char) -> bool {
+pub(crate) fn supports(pack: &str, c: char) -> bool {
     let n = c as u32;
     match pack {
         "ara" => (0x600..=0x6ff).contains(&n),
@@ -179,6 +179,40 @@ fn evidence(primary: &[OcrWord], words: &[OcrWord], pack: &str) -> Option<f32> {
         *count = count.checked_sub(1)?;
     }
     Some(score)
+}
+
+pub(crate) fn language(sample: &DynamicImage) -> Option<&'static str> {
+    let file = tempfile::Builder::new().suffix(".png").tempfile().ok()?;
+    sample
+        .save_with_format(file.path(), image::ImageFormat::Png)
+        .ok()?;
+    let osd = invoke(file.path(), &["stdout", "-l", "osd", "--psm", "0"], 15).ok()?;
+    let score = osd
+        .lines()
+        .find_map(|line| line.strip_prefix("Script confidence:"))?
+        .trim()
+        .parse::<f32>()
+        .ok()?;
+    if !score.is_finite() || score < 2.0 {
+        return None;
+    }
+    candidates(&osd)?.first().copied()
+}
+
+pub(crate) fn joint(image: &DynamicImage, packs: [&str; 2]) -> Result<Option<Vec<OcrWord>>> {
+    let pair = packs.join("+");
+    if resolved_tesseract_language(&pair).is_err() {
+        return Ok(None);
+    }
+    let language = if resolved_tesseract_language("eng").is_ok() {
+        format!("{pair}+eng")
+    } else {
+        pair
+    };
+    let file = tempfile::Builder::new().suffix(".png").tempfile()?;
+    image.save_with_format(file.path(), image::ImageFormat::Png)?;
+    let words = parse_tsv(&invoke(file.path(), &super::tsv_args(&language), 45)?)?;
+    Ok((mean(&words) >= 0.8).then_some(words))
 }
 
 pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrWord>> {

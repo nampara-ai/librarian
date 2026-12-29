@@ -13,6 +13,7 @@ mod illustrations;
 mod ink;
 mod leftward;
 mod level;
+mod mixed;
 mod operators;
 mod paint;
 mod pictures;
@@ -154,6 +155,10 @@ impl Reader {
 }
 
 impl ReadRaster for Box<dyn ReadRaster + Send> {
+    fn multilingual(&self) -> bool {
+        (**self).multilingual()
+    }
+
     fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
         (**self).observe(image)
     }
@@ -176,6 +181,10 @@ impl Hand<'_> {
 }
 
 pub(crate) trait ReadRaster {
+    fn multilingual(&self) -> bool {
+        false
+    }
+
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         None
     }
@@ -193,6 +202,10 @@ pub(crate) trait ReadRaster {
 }
 
 impl ReadRaster for Reader {
+    fn multilingual(&self) -> bool {
+        matches!(self, Reader::Paddle(engine) if engine.multilingual)
+    }
+
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         let recruit: Recruit = match self {
             Reader::Paddle(engine) => {
@@ -777,6 +790,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
+        let check_scripts = legacy && reader.as_deref().is_some_and(ReadRaster::multilingual);
         let DocumentInput {
             pages: sheets,
             fonts,
@@ -798,6 +812,11 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 && !cropping
                 && unreadable.is_empty()
                 && transcript::suspect(page, &regions);
+            let faces = if check_scripts && !retry {
+                mixed::nominate(page)
+            } else {
+                None
+            };
             // Workers disable optional drawing on retry. A bad appearance
             // stream must not prevent recovery of the original transcript.
             if legacy
@@ -825,11 +844,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     ink::layer(page, &image, first);
                 }
             }
-            if unreadable.is_empty() && regions.is_empty() {
+            if faces.is_none() && unreadable.is_empty() && regions.is_empty() {
                 return Ok(None);
             }
-            let read =
-                retry || !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+            let read = faces.is_some()
+                || retry
+                || !unreadable.is_empty()
+                || regions.iter().any(|(_, selected)| *selected);
             let image = if read || cropping {
                 let source = pdf.pages().get(index as i32);
                 let drawn = source
@@ -854,6 +875,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 0
             };
             let sheet = sheets::Sheet {
+                faces,
                 retry,
                 index,
                 page,
