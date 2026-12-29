@@ -34,11 +34,18 @@ pub(crate) fn boundary(page: &PageInput, before: &Rect, after: &Rect) -> Option<
     if first != second {
         return Some(true);
     }
-    matches!(
-        region.kind,
-        RegionKind::Title | RegionKind::SectionHeader | RegionKind::Caption
-    )
-    .then_some(false)
+    // A section proposal can enclose distinct headings. Keep ordinary
+    // wraps and aligned two-line letterheads together. A blank line
+    // plus a new margin gives each printed heading its own anchor.
+    if region.kind == RegionKind::SectionHeader {
+        let height = before.h.max(after.h).max(1.0);
+        let gap = after.y - before.bottom();
+        let inset = (before.x - after.x)
+            .abs()
+            .max((before.right() - after.right()).abs());
+        return Some(gap > 1.25 * height && inset > 2.5 * height);
+    }
+    matches!(region.kind, RegionKind::Title | RegionKind::Caption).then_some(false)
 }
 
 pub(crate) fn titled(page: &PageInput, bbox: &Rect) -> bool {

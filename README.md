@@ -507,6 +507,14 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Worker memory.** Keeping a PDF reader open saves model startup time. CPU sessions for layout, table structure and local Paddle OCR now release temporary tensors without an arena for each model. The reader still keeps the model weights open. Peak process memory depends on page size and the operating system.
 
+**Contents grids.** Some indexes have separate cells for an entry number, its title and a page number. Studio can keep those columns and the section headings that span them when repeated cell backgrounds agree with the printed alignments, a ruled page label and ascending page numbers. A short wrapped title stays in its original row. Row shading alone leaves the index as a list.
+
+**Section spacing.** Separate headings can share one detected section. A blank line and a change of margin let the reader keep their individual positions. Wrapped headings with ordinary leading stay together.
+
+**Side-by-side benefits.** A provider group can contain a centered cost share and a separate benefit amount. A repeated subheading beside it, printed dividers and independent alignment in several records can support that split. Each word stays in one field. The group label spans both fields. A short emphasized label gets its own row when matching peers, indentation and the baseline of the amounts support that reading.
+
+**Assumptions beside a projection.** A narrow box beside a financial schedule can give unlabeled rates for some of the years. The reader checks the frame, heading and positions of every value against the neighboring periods. When they match, the group title spans the rate columns and years without printed rates stay empty. A panel without that support stays separate.
+
 **Highlighted code.** A bold keyword inside fixed-width text need not start a new block. In a detected code area, the reader can retain indentation across font changes when the characters share a measured advance and each deeper level follows a visible opening delimiter.
 
 **Conflicting spellings.** On a noisy hidden text layer, a local reading and the embedded text can agree at one position and disagree at another. A weak, nearly matching alternative can leave the repeated spelling in place when the two boxes match one to one and no other local fragment crosses that word. The original spelling follows the detected line without gaining an agreement flag. Its alternative remains a conflict and cannot move the line. Numbers and punctuation stay outside this decision.
