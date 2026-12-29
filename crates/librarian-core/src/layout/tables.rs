@@ -6,6 +6,7 @@ pub(super) mod framed;
 pub(super) mod grouped;
 mod headings;
 pub mod open;
+pub(super) mod packed;
 pub(super) mod paint;
 mod panels;
 pub(crate) mod refine;
@@ -339,6 +340,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     if let Some(series) = panels::read(ctx, &table) {
         return Some(series);
     }
+    drop_unheld_columns(&mut table);
     mark_header(ctx, &mut table);
     Some(table)
 }
@@ -632,6 +634,37 @@ fn split_data_band(
 
 /// Remove rows and columns in which no cell starts with content, renumbering
 /// the rest. Drawn double borders and spacer tracks otherwise become empty cells.
+/// A column that no cell fills alone comes from borders that do not meet from one
+/// row to the next. Every cell over it covers a neighbour too, so it can go
+/// without two cells meeting. The narrowest goes first.
+fn drop_unheld_columns(table: &mut TableNode) {
+    while table.cols > 2 {
+        let edge = |at: u32| {
+            table.cells.iter().find_map(|c| {
+                (c.col == at)
+                    .then_some(c.rect.x)
+                    .or((c.col + c.colspan == at).then(|| c.rect.right()))
+            })
+        };
+        let width = |col: &u32| Some(edge(col + 1)? - edge(*col)?);
+        let held = |col: u32| table.cells.iter().any(|c| c.colspan == 1 && c.col == col);
+        let Some(col) = (0..table.cols).filter(|col| !held(*col)).min_by(|a, b| {
+            let width = |col| width(col).unwrap_or(f32::MAX);
+            width(a).total_cmp(&width(b))
+        }) else {
+            return;
+        };
+        for cell in &mut table.cells {
+            if cell.col > col {
+                cell.col -= 1;
+            } else if cell.col + cell.colspan > col {
+                cell.colspan -= 1;
+            }
+        }
+        table.cols -= 1;
+    }
+}
+
 fn drop_empty_tracks(table: &mut TableNode) {
     let (rows, cols) = (table.rows as usize, table.cols as usize);
     let mut row_used = vec![false; rows];

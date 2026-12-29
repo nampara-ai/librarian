@@ -1092,6 +1092,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if grid.stacked || finer(page, &table) {
                 split_rows(ctx, &mut table);
             }
+            super::tables::packed::unpack(ctx, &mut table);
             if let Some(mut body) = super::tables::paint::records(ctx, &table, &usable)
                 && !grids
                     .iter()

@@ -2045,3 +2045,82 @@ fn amounts_with_spaces_in_a_typewriter_face_stay_whole() {
     named.sort_unstable();
     assert_eq!(named, (0..count).collect::<Vec<_>>());
 }
+
+/// The lines around the headings and around the whole table, none between records.
+#[test]
+fn records_in_one_drawn_row_come_apart() {
+    let mut words = Vec::new();
+    let columns = [74.0, 254.0, 344.0];
+    let rows = [
+        (112.0, ["Type", "Measured", "Return to"]),
+        (130.0, ["Occupancy sensor", "Yes", "Presence"]),
+        (144.0, ["Schedule", "No", "Next period"]),
+        (158.0, ["Learned preference at", "No", "User input"]),
+        (167.0, ["different times", "", ""]),
+        (181.0, ["Fixed limit", "Yes", "Presence"]),
+    ];
+    for (y, texts) in rows {
+        for (x, text) in columns.iter().zip(texts) {
+            let mut at = *x;
+            for part in text.split_whitespace() {
+                words.push(word(part, at, y, 8.0));
+                at += part.len() as f32 * 4.0 + 2.0;
+            }
+        }
+    }
+    let mut page = page(1, words);
+    for y in [100.0, 118.0, 190.0] {
+        page.rules.push(Rect::new(70.0, y, 360.0, 0.5));
+    }
+    for x in [70.0, 250.0, 340.0, 430.0] {
+        page.rules.push(Rect::new(x, 100.0, 0.5, 90.0));
+    }
+    let document = document(vec![page]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let row = |text: &str| cells.iter().find(|c| c.text == text).map(|c| c.row);
+    assert_eq!(cells.iter().map(|c| c.row).max(), Some(4));
+    assert_eq!(row("Learned preference at different times"), Some(3));
+    assert_eq!(row("User input"), Some(3));
+    assert_eq!(cells.iter().filter(|c| c.header).count(), 3);
+}
+
+/// Three cells in every row, but the borders below the headings are elsewhere.
+#[test]
+fn borders_that_do_not_meet_add_no_column() {
+    let mut words = Vec::new();
+    let mut rules: Vec<Rect> = [100.0, 116.0, 132.0, 148.0]
+        .map(|y| Rect::new(70.0, y, 330.0, 0.5))
+        .into();
+    for (index, (borders, texts)) in [
+        ([110.0, 330.0], ["No", "Criteria", "Score"]),
+        ([110.0, 260.0], ["1", "Correct", "4"]),
+        ([110.0, 260.0], ["2", "Incorrect", "0"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let top = 100.0 + 16.0 * index as f32;
+        for x in [70.0, borders[0], borders[1], 400.0] {
+            rules.push(Rect::new(x, top, 0.5, 16.0));
+        }
+        for (x, text) in [70.0, borders[0], borders[1]].into_iter().zip(texts) {
+            words.push(word(text, x + 6.0, top + 11.0, 8.0));
+        }
+    }
+    let mut page = page(1, words);
+    page.rules = rules;
+    let document = document(vec![page]);
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let place = |text: &str| {
+        cells
+            .iter()
+            .find(|c| c.text == text)
+            .map(|c| (c.col, c.colspan))
+    };
+    assert_eq!(place("Score"), Some((2, 1)));
+    assert_eq!(place("4"), Some((2, 1)));
+    assert_eq!(place("Criteria"), Some((1, 1)));
+}
