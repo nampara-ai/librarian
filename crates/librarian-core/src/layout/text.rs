@@ -896,6 +896,44 @@ fn english_evidence(vocab: &HashSet<String>) -> usize {
     if known * 2 >= words { words } else { 0 }
 }
 
+// A stray lower-case letter in running prose can look like an
+// initial. Require two ordinary, materially wider spaces on the same
+// original line. A leading list label has no left neighbor.
+fn smaller_internal_gap(ctx: &Ctx, first: u32, second: u32, size: f32) -> bool {
+    if first.checked_add(1) != Some(second)
+        || first == 0
+        || second as usize + 1 >= ctx.page.words.len()
+    {
+        return false;
+    }
+    let (before, a, b, after) = (
+        ctx.source_word(first - 1),
+        ctx.source_word(first),
+        ctx.source_word(second),
+        ctx.source_word(second + 1),
+    );
+    let plain = |w: &Word| w.text.len() >= 2 && w.text.bytes().all(|c| c.is_ascii_lowercase());
+    if !a.text.bytes().all(|c| c.is_ascii_lowercase())
+        || !plain(before)
+        || !plain(after)
+        || !same_ocr_run(before, a)
+        || !same_ocr_run(b, after)
+        || !split_ocr_word(a, b)
+        || ctx.divided(before.bbox, a.bbox)
+        || ctx.divided(b.bbox, after.bbox)
+    {
+        return false;
+    }
+    let gap = b.bbox.x - a.bbox.right();
+    (0.0..=0.25 * size).contains(&gap)
+        && [
+            a.bbox.x - before.bbox.right(),
+            after.bbox.x - b.bbox.right(),
+        ]
+        .into_iter()
+        .all(|space| (0.2 * size..=0.6 * size).contains(&space) && 1.5 * gap <= space)
+}
+
 fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
     let a = ctx.source_word(first);
     let b = ctx.source_word(second);
@@ -933,14 +971,23 @@ fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
         // readable source words, never the hidden conflict witness.
         let tail = b.text.trim_end_matches(['.', ',', ';', ':', '!', '?']);
         let size = word_size(a).min(word_size(b));
-        if !(0.45 * size..=1.05 * size).contains(&a.bbox.h)
+        let prose = join == Join::Flow && ctx.stats.ocr_english;
+        let gap = b.bbox.x - a.bbox.right();
+        let seen = ctx
+            .stats
+            .vocab
+            .contains(&format!("{}{tail}", a.text).to_ascii_lowercase());
+        let min_height = if prose && seen && gap <= 0.25 * size && split_ocr_word(a, b) {
+            0.4
+        } else {
+            0.45
+        };
+        if !(min_height * size..=1.05 * size).contains(&a.bbox.h)
             || a.bbox.h > 1.2 * b.bbox.h
-            || (b.bbox.x - a.bbox.right() > 0.10 * size
+            || (gap > 0.10 * size
                 && recognized(tail)
-                && !ctx
-                    .stats
-                    .vocab
-                    .contains(&format!("{}{tail}", a.text).to_ascii_lowercase()))
+                && !seen
+                && !(prose && smaller_internal_gap(ctx, first, second, size)))
         {
             return false;
         }
