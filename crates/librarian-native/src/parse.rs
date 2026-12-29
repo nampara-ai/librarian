@@ -16,6 +16,7 @@ mod leftward;
 mod level;
 mod mixed;
 mod operators;
+mod overprint;
 mod paint;
 mod pictures;
 mod proof;
@@ -2395,9 +2396,7 @@ fn mine_pdf(
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
-                if studio {
-                    ranges.push(p.first_index..p.end_index);
-                }
+                ranges.push(p.first_index..p.end_index);
                 cells.push(spacing::Cell {
                     bounds: p.cell,
                     first: p.first_index,
@@ -2753,6 +2752,7 @@ fn mine_pdf(
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+                ranges.clear();
             }
             // Treat a cut between adjacent words as a hard boundary,
             // including any whitespace synthesized beside it.
@@ -2781,6 +2781,11 @@ fn mine_pdf(
                         && matches!(c.is_generated(), Ok(false))
                 })
             });
+        }
+        // Spacing may have joined adjacent slots. Do not bind pre-join
+        // ranges to different words if a form later adds new slots.
+        if !studio && words.len() != ranges.len() {
+            ranges.clear();
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {
@@ -2911,6 +2916,7 @@ fn mine_pdf(
                 word.superscript_start = None;
             }
         }
+        overprint::separate(&mut input, &chars, &ranges);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

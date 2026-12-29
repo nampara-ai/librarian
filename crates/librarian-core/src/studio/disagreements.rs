@@ -312,6 +312,7 @@ fn readings(
                 | Exclusion::UnanchoredOcr
                 | Exclusion::Covered
                 | Exclusion::Undecodable
+                | Exclusion::Coincident(_)
                 | Exclusion::Filled,
             ) => continue,
             Some(Exclusion::OcrConflict(slot)) => {

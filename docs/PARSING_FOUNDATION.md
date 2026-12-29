@@ -315,6 +315,8 @@ The plain option omits inline marks and picture comments.
 
 ### 3.3 JSON
 
+The optional word exclusion `{"coincident": n}` records a second painting of letters in native slot `n` of the same page (zero-based). Both original slots and their rectangles stay in the map. Only the full reading contributes to ordinary Markdown. The reader checks the positions, bounds, drawing modes and text of individual glyphs against a second adjacent word. It can recognize a stroke over a fill, or an identifier in which PDF-generated spaces coincide with printed hyphens. Disagreeing characters, uncertain slot assignments and links remain separate.
+
 The file `NAME.layout.json` has two top-level members, `summary` and `document`. With the words option it also has `pages`, `fonts` and `outline`. The schema name is `librarian-layout-v2`. Coordinates are in PDF points, with the origin at the top left of the page.
 
 `summary`:

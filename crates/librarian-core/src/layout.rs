@@ -70,6 +70,9 @@ pub enum Origin {
 #[serde(rename_all = "snake_case")]
 pub enum Exclusion {
     OcrConflict(u32),
+    /// Repeated drawing of glyphs in another native slot on this page.
+    /// The argument is the zero-based index of the full reading.
+    Coincident(u32),
     /// Nonprinting PDF words without a supported embedded OCR layer.
     Invisible,
     NoContrast,
