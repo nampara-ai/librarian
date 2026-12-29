@@ -14,6 +14,7 @@ mod panels;
 pub(super) mod periods;
 pub(super) mod printed_groups;
 pub(crate) mod refine;
+pub(super) mod register;
 pub(super) mod schedules;
 pub(super) mod sections;
 mod series;

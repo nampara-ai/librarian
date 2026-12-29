@@ -19,6 +19,8 @@ pub(crate) struct Draft {
     /// Distance from the previous block, in ordinary line steps.
     pub gap_above: f32,
     pub stacked: bool,
+    /// A printed index locator closes the entry even across a column break.
+    pub complete_entry: bool,
     pub hyphens_removed: u32,
     pub hyphens_kept: u32,
 }
@@ -677,7 +679,8 @@ pub(super) fn flow_with_bookmarks(
     if lines.is_empty() {
         return Vec::new();
     }
-    let index = super::regions::index_entries(ctx, &lines);
+    let references = super::regions::hanging_index(ctx, &lines);
+    let index = references || super::regions::index_entries(ctx, &lines);
     if ctx.page.pdf_to_view.is_some() && !index {
         // This repair belongs to the final text flow, after region, column
         // and table decisions. Never use it for preliminary layout probes.
@@ -774,6 +777,22 @@ pub(super) fn flow_with_bookmarks(
             .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
         let starts_new = match blocks.last() {
             None => true,
+            // A named symbol in an index may be set in monospace, its
+            // description in italics, and the folio on its own line.
+            Some(block) if references => {
+                let previous = block.last();
+                let section = |l: &Line| {
+                    l.chars == 1
+                        && l.size >= 1.12 * body
+                        && l.text(ctx).chars().all(char::is_alphabetic)
+                };
+                super::regions::reference_tail(ctx, previous)
+                    || section(previous)
+                    || section(&line)
+                    || (line.bbox.x + line.size < previous.bbox.x
+                        && !super::regions::reference_tail(ctx, &line))
+                    || line.baseline - previous.baseline > 1.7 * previous.size
+            }
             Some(_) if hard || line.drop_cap => true,
             Some(_) if guided.is_some() => guided == Some(true),
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
@@ -915,7 +934,7 @@ pub(super) fn flow_with_bookmarks(
             }
             None => f32::MAX,
         };
-        let mono = refs.iter().filter(|l| l.mono).count() * 10 >= refs.len() * 6;
+        let mono = !references && refs.iter().filter(|l| l.mono).count() * 10 >= refs.len() * 6;
         let Composed {
             text,
             spans,
@@ -1051,6 +1070,7 @@ pub(super) fn flow_with_bookmarks(
             lines: refs.len(),
             gap_above,
             stacked: block.stacked,
+            complete_entry: references && super::regions::reference_tail(ctx, block.last()),
             hyphens_removed,
             hyphens_kept,
         });

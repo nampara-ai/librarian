@@ -805,8 +805,39 @@ fn page_elements(
             }
         }
     }
+    let mut panel_labels = Vec::new();
     let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
+        // Resolve the preamble and record headings together, before
+        // either the ruling reader or free-text segmentation claims them.
+        if grids.len() == 1
+            && !learned
+            && proposed == 0
+            && let Some(found) = super::tables::register::read(ctx, grid, &available)
+            && figure_caption(&found.body.bbox) != Some(true)
+            && !figures
+                .iter()
+                .any(|r| r.intersection_area(&found.body.bbox) > 0.)
+        {
+            for id in found
+                .labels
+                .iter()
+                .flatten()
+                .copied()
+                .chain(found.body.words())
+            {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            let bbox = found.body.bbox;
+            panel_labels.extend(found.labels.into_iter().map(|v| (bbox, v)));
+            // The grid is still occupied. Otherwise the later artwork
+            // pass counts the letterhead frame and the logo a second time.
+            table_boxes.push(grid.bbox);
+            table_boxes.push(bbox);
+            atoms.push(Node::Table(found.body));
+            continue;
+        }
         if table_boxes[..proposed]
             .iter()
             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
@@ -1057,7 +1088,6 @@ fn page_elements(
     }
     // A full-panel prediction can conflate two independent schedules.
     // Try the painted rows after spelled cells and ruled tables have priority.
-    let mut panel_labels = Vec::new();
     for (panel, schedules) in super::tables::schedules::panels(ctx, &available) {
         if figure_caption(&panel) == Some(true)
             || figures
@@ -1387,8 +1417,14 @@ fn page_elements(
         match node {
             Node::Flow(words) => {
                 for draft in flow_with_bookmarks(ctx, &words, titles) {
+                    // The following column may open with a lowercase name. A
+                    // completed index entry cannot continue as prose there.
+                    flows.push(if draft.complete_entry {
+                        u32::MAX
+                    } else {
+                        flow as u32
+                    });
                     elements.push(from_draft(number, draft, tally));
-                    flows.push(flow as u32);
                 }
             }
             Node::Table(mut table) => {
