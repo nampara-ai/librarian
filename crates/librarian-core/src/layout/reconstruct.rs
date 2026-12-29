@@ -3123,6 +3123,7 @@ pub fn observe(
         hierarchy: (!hierarchy.nodes.is_empty()).then_some(hierarchy),
         references,
         sums: Vec::new(),
+        invoice: None,
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,

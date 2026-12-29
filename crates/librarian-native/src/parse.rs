@@ -17,6 +17,7 @@ mod halo;
 mod illustrations;
 mod indic;
 mod ink;
+pub mod invoice;
 mod leftward;
 mod level;
 mod operators;
@@ -527,7 +528,8 @@ pub fn drawn(path: &Path) -> bool {
 }
 
 pub fn readable(path: &Path) -> bool {
-    drawn(path) || crate::office::supported(&crate::extract::format(path))
+    let format = crate::extract::format(path);
+    drawn(path) || crate::office::supported(&format) || format == "xml" && invoice::begins(path)
 }
 
 /// Pages of a parse without an OCR engine on which an engine would have read
@@ -951,13 +953,19 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if let Some(keep) = keep {
         pictures::export(&pdf, &input, &mut document, &tilts, &mut progress, keep)?;
     }
-    let left = enclosed(&pdf, &input, attach)?;
-    if left > 0
-        && let Some(route) = document.routing.first_mut()
-    {
-        match route.tier {
-            layout::Tier::Ocr | layout::Tier::Vision => route.reasons.push(unread(left)),
-            _ => document.doubt(0, unread(left)),
+    let (left, invoice) = enclosed(&pdf, &input, attach)?;
+    let mut reasons = Vec::new();
+    if let Some(mut invoice) = invoice {
+        reasons.extend(invoice.compare(&input.pages));
+        document.invoice = Some(Box::new(invoice));
+    }
+    reasons.extend((left > 0).then(|| unread(left)));
+    for reason in reasons {
+        if let Some(route) = document.routing.first_mut() {
+            match route.tier {
+                layout::Tier::Ocr | layout::Tier::Vision => route.reasons.push(reason),
+                _ => document.doubt(0, reason),
+            }
         }
     }
     let finished = started.elapsed();
@@ -982,15 +990,25 @@ fn enclosed(
     pdf: &PdfDocument<'_>,
     input: &DocumentInput,
     mut attach: Option<Attach<'_>>,
-) -> Result<usize> {
+) -> Result<(usize, Option<layout::invoice::Invoice>)> {
     let mut unread = input.pages.iter().map(|page| page.enclosed as usize).sum();
+    let mut stated = None;
     for file in pdf.attachments().iter() {
-        match attach.as_mut().map(|attach| (attach, file.save_to_bytes())) {
-            Some((attach, Ok(data))) => drop(attach(&file.name(), &data)?),
-            _ => unread += 1,
+        let name = file.name();
+        let xml = stated.is_none() && name.to_lowercase().ends_with(".xml");
+        let data = (xml || attach.is_some()).then(|| file.save_to_bytes().ok());
+        let data = data.flatten();
+        let read = data.as_ref().filter(|_| xml);
+        let read = read
+            .and_then(|data| invoice::read(&name, data))
+            .map(|r| r.invoice);
+        match (attach.as_mut(), data) {
+            (Some(attach), Some(data)) => drop(attach(&name, &data)?),
+            _ => unread += usize::from(read.is_none()),
         }
+        stated = stated.or(read);
     }
-    Ok(unread)
+    Ok((unread, stated))
 }
 
 fn broken_fonts(

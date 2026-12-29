@@ -17,6 +17,7 @@ pub mod finder;
 mod geom;
 mod guide;
 pub mod hierarchy;
+pub mod invoice;
 mod judge;
 mod labels;
 mod lattice;
@@ -975,6 +976,9 @@ pub struct Document {
     /// The sums that the numbers of the tables obey.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sums: Vec<sums::TableSums>,
+    /// Invoice data that the file carries beside its pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoice: Option<Box<invoice::Invoice>>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }
