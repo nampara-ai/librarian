@@ -156,6 +156,9 @@ impl Reader {
 }
 
 impl ReadRaster for Box<dyn ReadRaster + Send> {
+    fn local_probe(&mut self) -> Option<&mut crate::ocr::Paddle> {
+        (**self).local_probe()
+    }
     fn multilingual(&self) -> bool {
         (**self).multilingual()
     }
@@ -803,12 +806,6 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
         let check_scripts = legacy && reader.as_deref().is_some_and(ReadRaster::multilingual);
         let mut gaps = Vec::new();
-        let probe = requested
-            && !cropping
-            && reader
-                .as_deref_mut()
-                .and_then(ReadRaster::local_probe)
-                .is_some();
         let DocumentInput {
             pages: sheets,
             fonts,
@@ -819,11 +816,23 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if index > 0 {
                 progress(index, pages)?;
             }
-            let unreadable = if legacy && reading {
+            let mut unreadable = if legacy && reading {
                 decoding::unreadable(page, &broken)
             } else {
                 Vec::new()
             };
+            if requested
+                && reading
+                && !cropping
+                && let Some(i) = glyphs::nominate(page, &broken)
+                && (unreadable.is_empty() || unreadable.as_slice() == [i])
+            {
+                // One lost glyph in a long word can trip the whole-page
+                // decoding threshold. Keep the native slot on a miss.
+                unreadable.clear();
+                let w = &page.words[i];
+                gaps.push((index, i, w.bbox, w.font, w.text.clone()));
+            }
             let regions = regions_for(page, pass, selective, reading);
             let retry = selective
                 && reading
@@ -835,15 +844,6 @@ pub(crate) fn parse_open<R: ReadRaster>(
             } else {
                 None
             };
-            if probe
-                && !retry
-                && faces.is_none()
-                && unreadable.is_empty()
-                && let Some(i) = glyphs::nominate(page, &broken)
-            {
-                let w = &page.words[i];
-                gaps.push((index, i, w.bbox, w.font, w.text.clone()));
-            }
             // Workers disable optional drawing on retry. A bad appearance
             // stream must not prevent recovery of the original transcript.
             if legacy
@@ -961,9 +961,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let mut seen: Vec<_> = done.iter().filter_map(|r| r.read).collect();
         // Return to the original page after workers release their handles.
         // Never read a transformed or superseded slot by its old coordinates.
-        if !gaps.is_empty()
-            && let Some(engine) = reader.as_deref_mut().and_then(ReadRaster::local_probe)
-        {
+        if !gaps.is_empty() {
+            let mut probe = reader.as_deref_mut().and_then(ReadRaster::local_probe);
             for (index, i, bounds, face, original) in gaps {
                 let page = &mut input.pages[index];
                 if tilts.contains_key(&index) || glyphs::nominate(page, &broken) != Some(i) {
@@ -973,7 +972,12 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 if w.text != original || w.bbox != bounds || w.font != face {
                     continue;
                 }
-                let source = pdf.pages().get(index as i32)?;
+                let (Some(engine), Ok(source)) =
+                    (probe.as_deref_mut(), pdf.pages().get(index as i32))
+                else {
+                    unread_pages.push(page.number);
+                    continue;
+                };
                 match usage.on_page(page.number, || glyphs::check(&source, page, i, engine))? {
                     glyphs::Outcome::NoPixels => unread_pages.push(page.number),
                     glyphs::Outcome::Observed => seen.push(page.number),

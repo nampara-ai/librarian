@@ -25,6 +25,17 @@ pub(super) fn nominate(page: &PageInput, broken: &[bool]) -> Option<usize> {
         .enumerate()
         .filter(|(_, w)| w.text.chars().any(decoding::lost));
     let (index, word) = gaps.next()?;
+    // An invisible overlay is not evidence of legible surrounding prose.
+    let visible = page
+        .words
+        .iter()
+        .filter(|w| w.origin == Origin::Native && !w.hidden && w.excluded.is_none())
+        .flat_map(|w| w.text.chars())
+        .take(24)
+        .count();
+    if visible < 24 {
+        return None;
+    }
     let r = word.bbox;
     let (left, right) = word.text.split_once(char::REPLACEMENT_CHARACTER)?;
     if gaps.next().is_some()
@@ -83,6 +94,13 @@ pub(super) fn check(
     index: usize,
     reader: &mut Paddle,
 ) -> Result<Outcome> {
+    let (width, height, display) = super::page_geometry(source);
+    if !display.verified_bounds
+        || (width, height) != (page.width, page.height)
+        || page.pdf_to_view != Some(display.matrix())
+    {
+        return Ok(Outcome::NoPixels);
+    }
     let w = &page.words[index];
     let r = w.bbox;
     let (dx, dy) = (0.24 * r.h, 0.19 * r.h);

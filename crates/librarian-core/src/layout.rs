@@ -396,6 +396,12 @@ impl LigatureReading {
         let a = w.bbox;
         let b = self.optical;
         let area = a.intersection_area(&b);
+        let within = |r: Rect| {
+            r.x >= self.window.x - 0.01
+                && r.y >= self.window.y - 0.01
+                && r.right() <= self.window.right() + 0.01
+                && r.bottom() <= self.window.bottom() + 0.01
+        };
         self.slot == slot
             && self.observed == w.text
             && self.confidence == w.confidence
@@ -420,7 +426,8 @@ impl LigatureReading {
             && b.area() > 0.
             && a.contains_center(&b)
             && b.contains_center(&a)
-            && self.window.contains_center(&a)
+            && within(a)
+            && within(b)
             && area >= 0.90 * a.area()
             && area * 3. >= 2. * b.area()
     }
@@ -648,11 +655,25 @@ impl PageInput {
 
     /// Older miners marked an embedded OCR layer only as invisible text.
     pub fn has_hidden_ocr_layer(&self) -> bool {
-        let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
-        let total = embedded.clone().count();
-        !self.images.is_empty()
-            && total >= 8
-            && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+        // A ligature observation occupies an original embedded slot.
+        // It must not change the fraction of invisible embedded text.
+        let mut hidden = 0usize;
+        let mut total = 0usize;
+        if self.images.is_empty() {
+            return false;
+        }
+        for (i, w) in self.words.iter().enumerate() {
+            if w.origin != Origin::Ocr
+                || self
+                    .ligature
+                    .as_ref()
+                    .is_some_and(|v| v.slot as usize == i && v.matches(v.slot, w))
+            {
+                total += 1;
+                hidden += usize::from(w.hidden);
+            }
+        }
+        total >= 8 && hidden * 5 >= total * 4
     }
 
     pub fn readable(&self, w: &Word, layer: bool) -> bool {
