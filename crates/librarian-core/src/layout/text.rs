@@ -515,6 +515,17 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     lines
 }
 
+/// The rest of a telephone number behind its area code, such as ` 983-6800`, and not
+/// a span of years.
+fn telephone(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let after = rest[digits..].strip_prefix(['-', '\u{2010}', '\u{2011}', '\u{2013}']);
+    let after = after.unwrap_or_default().bytes();
+    let years = digits == 4 && (rest.starts_with("19") || rest.starts_with("20"));
+    (3..=5).contains(&digits) && !years && after.take_while(u8::is_ascii_digit).count() == 4
+}
+
 /// Length in bytes of a leading list marker and its following whitespace.
 pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
@@ -523,7 +534,7 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let symbol = matches!(first, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}'
         | '\u{2B08}'..='\u{2B4F}' | '\u{2B56}'..='\u{2BFF}' | '\u{1F650}'..='\u{1F67F}'
         | '\u{1F780}'..='\u{1F8FF}' | '⚫' | '◼' | '◾' | '⧫' | '⦁' | '✶');
-    let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒".contains(first)
+    let marker_end = if symbol || "•◦▪▫‣⁃●○■□−‒–—-*·➢►▶▷✓✔✗✘❏❐❑❒❖◆◇➔➤☐☑☒⎯▸▹♦◉➙➜➣・".contains(first)
     {
         first.len_utf8()
     } else {
@@ -553,6 +564,7 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
             return None;
         }
         match bytes.get(i) {
+            Some(b')') if telephone(&text[i + 1..]) => return None,
             Some(b'.') | Some(b')') => i + 1,
             _ => return None,
         }

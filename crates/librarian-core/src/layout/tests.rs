@@ -1164,3 +1164,13 @@ fn numbers_of_a_list_belong_to_the_column_of_its_text() {
         .position(|text| text.contains("board met") && !text.contains("twice"));
     assert!(left < right, "{text:?}");
 }
+
+#[test]
+fn an_area_code_does_not_begin_a_list_item() {
+    assert_eq!(text::list_marker("(617) 983-6800 or toll free"), None);
+    assert_eq!(text::list_marker("(11) 5555-0199"), None);
+    assert_eq!(text::list_marker("(3) 100-200 pieces"), Some(4));
+    assert_eq!(text::list_marker("(1) 2018-2019 budget"), Some(4));
+    assert_eq!(text::list_marker("(617) The Commission"), Some(6));
+    assert_eq!(text::list_marker("⎯ as a system"), Some(4));
+}
