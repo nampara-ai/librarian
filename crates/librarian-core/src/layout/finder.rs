@@ -901,7 +901,75 @@ impl Sheet {
             |side| super::judge::side(&side.traits) > 0.5,
             |joint| super::judge::joint(&joint.traits) > 0.5,
         );
+        let fields = fields
+            .into_iter()
+            .filter_map(|field| self.uncaptioned(field, captions))
+            .collect();
         (likely, fields)
+    }
+
+    /// A numbered caption on the first lines of a field stands above the table.
+    /// Its words can have wide gaps between them when the line is justified.
+    fn uncaptioned(&self, mut field: Field, captions: &[(Rect, bool)]) -> Option<Field> {
+        let line = field.pieces.iter().map(|&at| self.pieces[at].line).min()?;
+        let em = self.lines[line].size.max(1.0);
+        let on = |line: usize| {
+            let mut row: Vec<usize> = field.pieces.clone();
+            row.retain(|&at| self.pieces[at].line == line);
+            row.sort_by(|&a, &b| self.pieces[a].bbox.x.total_cmp(&self.pieces[b].bbox.x));
+            row
+        };
+        let first = on(line);
+        let opens = first.iter().position(|&at| {
+            let piece = &self.pieces[at].bbox;
+            captions
+                .iter()
+                .any(|(label, _)| piece.contains_center(label) && label.x - piece.x < 0.5 * em)
+        });
+        let Some(opens) = opens else {
+            return Some(field);
+        };
+        let mut caption = vec![first[opens]];
+        for &next in &first[opens + 1..] {
+            let last = &self.pieces[caption[caption.len() - 1]].bbox;
+            if self.pieces[next].bbox.x - last.right() > 4.0 * em {
+                break;
+            }
+            caption.push(next);
+        }
+        let ink = union_all(caption.iter().map(|&at| self.pieces[at].bbox));
+        // A caption that fills its line runs on in the next one.
+        if ink.w >= 0.85 * field.bbox.w {
+            let below = field.pieces.iter().map(|&at| self.pieces[at].line);
+            let next = below
+                .filter(|&at| at > line)
+                .min()
+                .map(&on)
+                .unwrap_or_default();
+            if let [only] = next[..] {
+                let text = &self.pieces[only].bbox;
+                let near = text.y - ink.bottom() < 0.8 * em;
+                let level = (text.x - ink.x).abs() < 0.5 * em;
+                let centred = (text.cx() - ink.cx()).abs() < 0.5 * em;
+                if near
+                    && (level || centred)
+                    && (self.lines[self.pieces[only].line].size - em).abs() < 0.1 * em
+                {
+                    caption.push(only);
+                }
+            }
+        }
+        field.pieces.retain(|at| !caption.contains(at));
+        if field.pieces.is_empty() {
+            return None;
+        }
+        field.bbox = union_all(field.pieces.iter().map(|&at| self.pieces[at].bbox));
+        field.words = field
+            .pieces
+            .iter()
+            .map(|&at| self.pieces[at].words.len())
+            .sum();
+        Some(field)
     }
 
     fn gather(&self, groups: &[Group], held: &mut [Vec<usize>]) {

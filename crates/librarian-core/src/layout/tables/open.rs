@@ -1,7 +1,7 @@
 use super::super::Rect;
 use super::super::finder::{Field, Sheet};
 use super::super::geom::{median, merge_intervals, quantile, union_all};
-use super::super::text::{Ctx, Line, leader, word_baseline};
+use super::super::text::{Ctx, Line, leader, lines_from, word_baseline};
 use super::headings::{self, Names};
 use super::refine::{self, Piece, figure, lettered, pieces, sum};
 use super::{TableCell, TableNode, drop_empty_tracks};
@@ -842,7 +842,7 @@ type Label = (usize, usize, String);
 impl Course {
     /// The entries of the line: its columns, its place, and whether it is a
     /// number. Words set wide apart are parts of one entry in their column.
-    fn entries(&self) -> Vec<(usize, usize, Rect, bool)> {
+    fn entries(&self, ctx: &Ctx) -> Vec<(usize, usize, Rect, bool)> {
         let mut entries: Vec<(usize, usize, Rect, bool)> = Vec::new();
         for part in &self.parts {
             match entries
@@ -855,6 +855,13 @@ impl Course {
                 }
                 None => entries.push((part.from, part.to, part.bbox, part.figure)),
             }
+        }
+        // A range, or an amount with its share in brackets, is a number too.
+        for entry in entries.iter_mut().filter(|e| !e.3) {
+            let own = |p: &&Part| (p.from, p.to) == (entry.0, entry.1);
+            let mut parts = self.parts.iter().filter(own);
+            let bare = |p: &Part| !text_of(ctx, &p.words).contains(char::is_alphabetic);
+            entry.3 = parts.clone().any(|p| p.figure) && parts.all(bare);
         }
         entries
     }
@@ -1419,7 +1426,7 @@ fn titled(ctx: &Ctx, course: &Course, next: &Course, edge: f32, size: f32) -> bo
 /// above it: each stands under one, no line is drawn between, and the text
 /// begins with a small letter or a digit or is set closer than the rows.
 fn continued(ctx: &Ctx, above: &Course, line: &Course, step: Option<f32>, size: f32) -> bool {
-    let over = above.entries();
+    let over = above.entries(ctx);
     let under = |entry: &(usize, usize, Rect, bool)| {
         !entry.3
             && entry.0 > 0
@@ -1438,7 +1445,7 @@ fn continued(ctx: &Ctx, above: &Course, line: &Course, step: Option<f32>, size: 
     });
     let text = line.parts.first().map(|p| text_of(ctx, &p.words));
     let begins = |c: char| c.is_lowercase() || c.is_ascii_digit();
-    line.entries().iter().all(under)
+    line.entries(ctx).iter().all(under)
         && !parted
         && (text.is_some_and(|text| text.starts_with(begins))
             || step.is_some_and(|step| line.baseline - above.baseline < 0.9 * step))
@@ -1609,7 +1616,7 @@ fn assemble_bands(
     // The columns in which the row holds a whole number, or a dash, already.
     let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
-        let entries = course.entries();
+        let entries = course.entries(ctx);
         let number = |p: &&Part| entries.iter().any(|e| (e.0, e.1) == (p.from, p.to) && e.3);
         let numbers: Vec<&Part> = course
             .parts
@@ -1678,7 +1685,13 @@ fn assemble_bands(
                 words,
             });
         };
-        for (from, to, words) in held.drain(..) {
+        let single = |(from, to, words): (usize, usize, Vec<u32>)| {
+            if from == to {
+                return vec![(from, to, words)];
+            }
+            parted(ctx, from, to, &words, &plan.tracks, plan.size)
+        };
+        for (from, to, words) in held.drain(..).flat_map(single) {
             while col < from {
                 add(col, 1, Vec::new());
                 col += 1;
@@ -1703,6 +1716,52 @@ fn assemble_bands(
     drop_empty_tracks(&mut table);
     merge_stub(&mut table);
     Some(table)
+}
+
+/// An entry that covers several columns has no wide gap where two of them meet.
+/// Words with such a gap between them are entries of their own.
+fn parted(
+    ctx: &Ctx,
+    from: usize,
+    to: usize,
+    words: &[u32],
+    tracks: &[(f32, f32)],
+    size: f32,
+) -> Vec<(usize, usize, Vec<u32>)> {
+    let lines = lines_from(ctx, words);
+    let gaps: Vec<(f32, f32)> = lines
+        .iter()
+        .flat_map(|line| line.words.windows(2))
+        .map(|pair| (ctx.word(pair[0]).bbox.right(), ctx.word(pair[1]).bbox.x))
+        .filter(|(end, start)| start - end >= size)
+        .collect();
+    let mut parts = Vec::new();
+    let (mut first, mut rest) = (from, words.to_vec());
+    for col in from..to {
+        let (left, right) = (tracks[col].1, tracks[col + 1].0);
+        let (left, right) = (left.min(right) - 0.3 * size, left.max(right) + 0.3 * size);
+        let middle = gaps
+            .iter()
+            .map(|(end, start)| (end + start) / 2.0)
+            .find(|middle| (left..=right).contains(middle));
+        let Some(cut) = middle else { continue };
+        let crossed = |id: &u32| {
+            let ink = ctx.word(*id).bbox;
+            ink.x < cut && ink.right() > cut
+        };
+        if rest.iter().any(crossed) {
+            continue;
+        }
+        let (before, after): (Vec<u32>, Vec<u32>) =
+            rest.iter().partition(|id| ctx.word(**id).bbox.cx() < cut);
+        if before.is_empty() || after.is_empty() {
+            continue;
+        }
+        parts.push((first, col, before));
+        (first, rest) = (col + 1, after);
+    }
+    parts.push((first, to, rest));
+    parts
 }
 
 /// A single vertically centred stub label next to stacked group headings

@@ -2155,3 +2155,32 @@ fn figures_behind_dotted_labels_are_no_pages() {
     assert!(document.stats.accounted());
     assert_eq!(cells.iter().filter(|c| c.col == 3).count(), 6);
 }
+
+/// A justified caption has gaps as wide as those between two columns.
+#[test]
+fn a_numbered_caption_is_no_row_of_the_table() {
+    let columns = [74.0, 214.0, 304.0, 394.0];
+    let rows = [
+        ["TABLE 2:", "COMPOSITION OF", "THE FOUR", "MIXTURES"],
+        ["Mixture", "Lipid", "Water", "Yield"],
+        ["F1", "12.5", "80.1", "61.0"],
+        ["F2", "14.0", "78.4", "63.2"],
+        ["F3", "15.5", "77.7", "66.9"],
+        ["F4", "17.0", "75.2", "64.8"],
+    ];
+    let mut words = Vec::new();
+    for (index, texts) in rows.iter().enumerate() {
+        for (x, text) in columns.iter().zip(texts) {
+            let parts: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &parts, *x, 100.0 + 14.0 * index as f32, 9.0);
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let row = |text: &str| cells.iter().find(|c| c.text == text).map(|c| c.row);
+    assert_eq!(row("Mixture"), Some(0));
+    assert_eq!(row("F1"), Some(1));
+    assert!(cells.iter().all(|c| !c.text.contains("COMPOSITION")));
+}
