@@ -8,6 +8,7 @@ mod matching;
 mod paddle;
 pub(crate) mod recovery;
 mod spacing;
+mod spelling;
 mod strip;
 mod support;
 mod vision;

@@ -4,6 +4,7 @@ use super::{
     gather,
     matching::{self, Link, Printed},
     spacing,
+    spelling::{self, Choice},
     strip::{self, HEIGHT, Mask, Strip, Turn},
     support::{self, Support},
     vision::Vision,
@@ -30,6 +31,11 @@ const NARROWEST: usize = 64;
 const WORKERS: usize = 6;
 const BATCH: usize = 48;
 const LEAST_SCORE: f32 = 0.5;
+/// The lead of the best reading of a word over the second, as a logarithm, below
+/// which the larger model reads it as well.
+const CLOSE: f32 = 1.5;
+/// The least share for a blank that divides two words without a doubt.
+const PARTED: f32 = 0.6;
 const DOUBTED: f32 = 0.85;
 const PROBES: usize = 5;
 const LEAD: f32 = 0.06;
@@ -95,6 +101,8 @@ struct Recognizer {
     sessions: Vec<Session>,
     letters: Vec<String>,
     classes: OnceLock<HashMap<String, usize>>,
+    /// The classes of its letters in the alphabet of the larger model.
+    common: Option<Vec<usize>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -103,6 +111,10 @@ pub struct Reading {
     pub runs: Vec<Run>,
     pub stride: f32,
     pub score: f32,
+    /// What was seen in every step.
+    steps: Vec<Vec<Choice>>,
+    /// Whether the larger model has read all of it.
+    careful: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +136,101 @@ struct Line {
     strip: Strip,
     reading: Reading,
     letters: Vec<String>,
+}
+
+impl Reading {
+    /// The likeliest letter of every step.
+    fn of(steps: Vec<Vec<Choice>>, stride: f32) -> Self {
+        let mut runs: Vec<Run> = Vec::new();
+        let mut previous = 0;
+        for (step, choices) in steps.iter().enumerate() {
+            let (class, score) = choices[0];
+            if class != 0 {
+                match runs.last_mut().filter(|_| class == previous) {
+                    Some(run) => run.end = step + 1,
+                    None => runs.push(Run {
+                        letter: class - 1,
+                        start: step,
+                        end: step + 1,
+                        score,
+                        reread: false,
+                    }),
+                }
+            }
+            previous = class;
+        }
+        let score = runs.iter().map(|r| r.score).sum::<f32>() / runs.len().max(1) as f32;
+        Self {
+            script: None,
+            runs,
+            stride,
+            score,
+            steps,
+            careful: false,
+        }
+    }
+
+    /// The steps of the words that can be read in two ways.
+    fn doubts(&self, letters: &[String]) -> Vec<Range<usize>> {
+        let blank = |step: usize| {
+            let (class, share) = self.steps[step][0];
+            (class != 0 && letters[class - 1] == " ").then_some(share)
+        };
+        let parted = |step: usize| blank(step).is_some_and(|share| share >= PARTED);
+        let mut found: Vec<Range<usize>> = Vec::new();
+        let mut from = 0;
+        while from < self.steps.len() {
+            if parted(from) {
+                from += 1;
+                continue;
+            }
+            let ends = (from..self.steps.len()).find(|step| parted(*step));
+            let to = ends.unwrap_or(self.steps.len());
+            let word = &self.steps[from..to];
+            let lead = || spelling::HABITS.settle(word, letters).1;
+            if word.iter().any(|step| step.len() > 1) && lead() < CLOSE {
+                let word = from.saturating_sub(1)..(to + 1).min(self.steps.len());
+                match found.last_mut().filter(|last| last.end + 2 >= word.start) {
+                    Some(last) => last.end = word.end,
+                    None => found.push(word),
+                }
+            }
+            from = to;
+        }
+        found
+    }
+
+    /// Settle the letters that are left open by the habits of the languages. The
+    /// score stays, for it tells how clear the line is.
+    fn settle(&mut self, letters: &[String]) {
+        let steps = std::mem::take(&mut self.steps);
+        if steps.iter().all(|choices| choices.len() == 1) {
+            return;
+        }
+        let open = spelling::open(&steps, letters);
+        let (text, _) = spelling::HABITS.settle(&open, letters);
+        let earlier = self.runs.iter().map(|run| run.letter + 1);
+        if earlier.eq(text.iter().copied()) {
+            return;
+        }
+        let asked: Vec<_> = text.iter().map(|class| Some(*class)).collect();
+        let score = |step: usize, class: usize| {
+            let known = steps[step].iter().find(|choice| choice.0 == class);
+            known.map_or(0.0, |choice| choice.1)
+        };
+        if let Some(support) = support::align(steps.len(), score, &asked) {
+            let placed = support.places.iter().zip(text);
+            self.runs = placed
+                .map(|(place, class)| Run {
+                    letter: class - 1,
+                    start: place.start,
+                    end: place.end,
+                    score: place.score,
+                    reread: false,
+                })
+                .collect();
+        }
+    }
 }
 
 fn trust(evidence: f32) -> f32 {
@@ -306,23 +413,6 @@ fn normalized(image: &RgbImage, mean: [f32; 3], spread: [f32; 3], width: usize) 
     values
 }
 
-fn peak(row: &[f32]) -> (usize, f32) {
-    let mut best = (0, f32::MIN);
-    for (block, chunk) in row.chunks(64).enumerate() {
-        let top = chunk
-            .iter()
-            .fold(f32::MIN, |a, &b| if b > a { b } else { a });
-        if top > best.1 {
-            let at = chunk.iter().position(|&v| v == top).unwrap_or(0);
-            best = (block * 64 + at, top);
-            if top > 0.5 {
-                break;
-            }
-        }
-    }
-    best
-}
-
 impl Recognizer {
     fn open(
         environment: &Environment,
@@ -348,6 +438,7 @@ impl Recognizer {
             sessions: Vec::new(),
             letters,
             classes: OnceLock::new(),
+            common: None,
         };
         reader.staff(environment, workers)?;
         Ok(reader)
@@ -367,16 +458,39 @@ impl Recognizer {
 
     fn read(&mut self, strips: &[&Strip]) -> Result<Vec<Reading>> {
         let letters = self.letters.len();
-        self.each(strips, |session, _, strip| {
-            listen(session, &strip.image, letters, decode)
+        let common = self.common.take();
+        let read = self.each(strips, |session, _, strip| {
+            listen(session, &strip.image, letters, |values, classes, stride| {
+                let mut steps = spelling::heard(values, classes);
+                if let Some(common) = &common {
+                    for (class, _) in steps.iter_mut().flatten().filter(|c| c.0 != 0) {
+                        *class = common[*class - 1];
+                    }
+                }
+                Reading::of(steps, stride)
+            })
+        });
+        self.common = common;
+        read
+    }
+
+    /// Let its readings name the letters of another model, if that knows them all.
+    fn speaking(mut self, other: &Self) -> Option<Self> {
+        let known = self.letters.iter();
+        let common = known.map(|letter| other.classes().get(letter).copied());
+        self.common = Some(common.collect::<Option<_>>()?);
+        Some(self)
+    }
+
+    fn classes(&self) -> &HashMap<String, usize> {
+        self.classes.get_or_init(|| {
+            let known = self.letters.iter().enumerate();
+            known.map(|(at, letter)| (letter.clone(), at + 1)).collect()
         })
     }
 
     fn weigh(&mut self, strips: &[&Strip], texts: &[Vec<String>]) -> Result<Vec<Option<Support>>> {
-        let classes = self.classes.get_or_init(|| {
-            let known = self.letters.iter().enumerate();
-            known.map(|(at, letter)| (letter.clone(), at + 1)).collect()
-        });
+        let classes = self.classes();
         let asked: Vec<Vec<Option<usize>>> = texts
             .iter()
             .map(|text| {
@@ -485,34 +599,6 @@ fn listen<T>(
     Ok(hear(values, classes, width as f32 / steps as f32))
 }
 
-fn decode(values: &[f32], classes: usize, stride: f32) -> Reading {
-    let mut runs: Vec<Run> = Vec::new();
-    let mut previous = 0;
-    for (step, row) in values.chunks_exact(classes).enumerate() {
-        let (class, score) = peak(row);
-        if class != 0 {
-            match runs.last_mut().filter(|_| class == previous) {
-                Some(run) => run.end = step + 1,
-                None => runs.push(Run {
-                    letter: class - 1,
-                    start: step,
-                    end: step + 1,
-                    score,
-                    reread: false,
-                }),
-            }
-        }
-        previous = class;
-    }
-    let score = runs.iter().map(|r| r.score).sum::<f32>() / runs.len().max(1) as f32;
-    Reading {
-        script: None,
-        runs,
-        stride,
-        score,
-    }
-}
-
 impl Paddle {
     pub fn load(engines: &Path) -> Result<Self> {
         Self::staffed(engines, crate::inference::threads())
@@ -537,13 +623,15 @@ impl Paddle {
         };
         let environment = crate::inference::environment(engines)?;
         let workers = cores.clamp(1, WORKERS);
+        let careful = Recognizer::open(&environment, engines, "rec", workers)?;
         let quick = crate::assets::missing(engines, &["rec-quick"])
             .is_empty()
             .then(|| Recognizer::open(&environment, engines, "rec-quick", workers))
-            .transpose()?;
+            .transpose()?
+            .and_then(|quick| quick.speaking(&careful));
         Ok(Self {
             detector: session(&environment, &detector, cores.min(4))?,
-            careful: Recognizer::open(&environment, engines, "rec", workers)?,
+            careful,
             quick,
             limits,
             engines: engines.to_owned(),
@@ -767,14 +855,8 @@ impl Paddle {
         }
         let all: Vec<&Strip> = strips.iter().collect();
         let mut readings = match self.quick.as_mut() {
-            Some(quick) => {
-                let readings = quick.read(&all)?;
-                let paired: Vec<_> = readings.into_iter().zip(&strips).collect();
-                shared(&paired, |(reading, strip)| {
-                    finish(reading.clone(), strip, &quick.letters)
-                })?
-            }
-            None => vec![(Reading::default(), Vec::new()); strips.len()],
+            Some(quick) => quick.read(&all)?,
+            None => vec![Reading::default(); strips.len()],
         };
         let mut tried = Vec::new();
         while let Some(script) = self.foreign(&strips, &readings, &tried, misses)? {
@@ -787,6 +869,17 @@ impl Paddle {
             if tried.is_empty() { SURE } else { DOUBTED },
             None,
         )?;
+        self.revise(&strips, &mut readings)?;
+        let paired: Vec<_> = readings.into_iter().zip(&strips).collect();
+        let readings = shared(&paired, |(reading, strip)| {
+            let script = reading
+                .script
+                .and_then(|at| self.scripts[at].reader.as_ref());
+            let letters = &script.unwrap_or(&self.careful).letters;
+            let mut reading = reading.clone();
+            reading.settle(letters);
+            finish(reading, strip, letters)
+        })?;
         let mut lead: std::collections::HashMap<usize, (f32, Turn)> = Default::default();
         for (&(line, turn), (reading, _)) in origin.iter().zip(&readings) {
             let best = lead.entry(line).or_insert((f32::MIN, turn));
@@ -874,12 +967,12 @@ impl Paddle {
     fn improve(
         &mut self,
         strips: &[Strip],
-        readings: &mut [(Reading, Vec<String>)],
+        readings: &mut [Reading],
         below: f32,
         script: Option<usize>,
     ) -> Result<()> {
         let doubtful: Vec<usize> = (0..strips.len())
-            .filter(|&i| readings[i].0.score < below)
+            .filter(|&i| readings[i].score < below)
             .collect();
         let again: Vec<&Strip> = doubtful.iter().map(|&i| &strips[i]).collect();
         let reader = match script {
@@ -891,8 +984,46 @@ impl Paddle {
         };
         for (at, mut reading) in doubtful.into_iter().zip(reader.read(&again)?) {
             reading.script = script;
-            if reading.score >= readings[at].0.score {
-                readings[at] = finish(reading, &strips[at], &reader.letters);
+            reading.careful = script.is_none();
+            // Between two alphabets the score decides. In one alphabet the larger model
+            // is right more often, also where it is less sure.
+            let same = script.is_none() && readings[at].script.is_none();
+            if reading.score >= readings[at].score || same && !reading.runs.is_empty() {
+                readings[at] = reading;
+            }
+        }
+        Ok(())
+    }
+
+    /// Let the larger model read the words that the quick one leaves in doubt.
+    fn revise(&mut self, strips: &[Strip], readings: &mut [Reading]) -> Result<()> {
+        let letters = &self.careful.letters;
+        let doubts = shared(readings, |reading| match reading.script {
+            None if !reading.careful => reading.doubts(letters),
+            _ => Vec::new(),
+        })?;
+        let mut places = Vec::new();
+        let mut parts = Vec::new();
+        for (line, words) in doubts.into_iter().enumerate() {
+            let (strip, stride) = (&strips[line], readings[line].stride);
+            let column = |step: usize| ((step as f32 * stride) as u32).min(strip.image.width());
+            for word in words {
+                let (from, to) = (column(word.start), column(word.end));
+                if from < to {
+                    parts.push(strip.part(from, to));
+                    places.push((line, word));
+                }
+            }
+        }
+        let parts: Vec<&Strip> = parts.iter().collect();
+        for ((line, word), part) in places.into_iter().zip(self.careful.read(&parts)?) {
+            let line = &mut readings[line];
+            if part.stride == line.stride && !part.runs.is_empty() {
+                let mut steps = std::mem::take(&mut line.steps);
+                for (step, seen) in steps[word].iter_mut().zip(part.steps) {
+                    *step = seen;
+                }
+                *line = Reading::of(steps, line.stride);
             }
         }
         Ok(())
@@ -942,7 +1073,7 @@ impl Paddle {
     fn foreign(
         &mut self,
         strips: &[Strip],
-        readings: &[(Reading, Vec<String>)],
+        readings: &[Reading],
         tried: &[usize],
         misses: &mut u8,
     ) -> Result<Option<usize>> {
@@ -951,7 +1082,7 @@ impl Paddle {
         }
         let width = |i: &usize| strips[*i].image.width();
         let mut doubted: Vec<usize> = (0..strips.len())
-            .filter(|&i| readings[i].0.score < DOUBTED && strips[i].image.width() > 2 * HEIGHT)
+            .filter(|&i| readings[i].score < DOUBTED && strips[i].image.width() > 2 * HEIGHT)
             .collect();
         let share: u32 = doubted.iter().map(width).sum();
         let total: u32 = (0..strips.len()).map(|i| width(&i)).sum();
@@ -1229,6 +1360,8 @@ mod tests {
                 runs: runs.collect(),
                 stride: 320.0 / STEPS as f32,
                 score,
+                steps: Vec::new(),
+                careful: true,
             },
             letters: letters(text),
         }
