@@ -766,6 +766,13 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     }
 }
 
+/// Whether a lowered part of a word stands behind its letter, as the word
+/// `room` behind `T`. Its length then says nothing against it.
+fn index_of_a_letter(before: &str, part: &str) -> bool {
+    let base = |c: char| c.is_alphanumeric() || matches!(c, ')' | ']' | '}' | '|');
+    before.ends_with(base) && part.chars().nth(24).is_none()
+}
+
 /// Whether a word begins with the raised number of a note and goes on with the
 /// note itself. The mass number of an isotope stands before one or two letters.
 fn opens_a_note(text: &str, first: Script, end: usize) -> bool {
@@ -792,7 +799,9 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         }
         // Preserve the measured script, including raised ordinal suffixes.
         // A plain ordinal has no script run and stays on the baseline.
-        let script = if !mark_like(&word.text[from..to], run.lowered) {
+        let part = &word.text[from..to];
+        let index = run.lowered && index_of_a_letter(&word.text[..from], part);
+        let script = if !index && !mark_like(part, run.lowered) {
             Script::Level
         } else if run.lowered {
             Script::Lowered
@@ -823,6 +832,26 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
         behind: false,
     });
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
+}
+
+#[test]
+fn a_whole_word_can_be_the_index_of_a_letter() {
+    let lowered = |text: &str, start| {
+        let word = super::Word {
+            text: text.into(),
+            scripts: vec![super::ScriptRun {
+                start,
+                end: text.len() as u32,
+                lowered: true,
+                inner: None,
+                behind: false,
+            }],
+            ..Default::default()
+        };
+        segments(&word, Script::Level).last().map(|part| part.1) == Some(Script::Lowered)
+    };
+    assert!(lowered("Troom", 1) && lowered("max(j=0,...,n", 4));
+    assert!(!lowered("'ROOM", 1));
 }
 
 #[test]

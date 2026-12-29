@@ -385,7 +385,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         let from = start + lead;
                         let inner = dressed(&text[..from + core.len()], &inner, from, setting);
                         let outer = with_marks(span, |mark| shared[mark]);
-                        marked(&outer, inner, setting, html, false)
+                        marked(&outer, inner, setting, setting.html() || html, false)
                     };
                     let piece = whole(false);
                     let clash = piece.starts_with(['*', '~', '`'])
@@ -1287,6 +1287,10 @@ mod tests {
         assert_eq!(
             dressed("one two three", &parts, 0, Setting::Prose),
             "*one **two** three*"
+        );
+        assert_eq!(
+            dressed("one two three", &parts, 0, Setting::Html),
+            "<i>one <b>two</b> three</i>"
         );
     }
 
