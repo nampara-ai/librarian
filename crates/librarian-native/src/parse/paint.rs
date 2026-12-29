@@ -294,6 +294,12 @@ fn confirmed(
     Ok(true)
 }
 
+// The fill and stroke may have separate opacity. Keep unknown paths
+// in the inspection, including a transparent fill with an unknown stroke.
+pub(super) fn invisible_fill(object: &PdfPageObject<'_>, stroke: Option<bool>) -> bool {
+    stroke == Some(false) && object.fill_color().is_ok_and(|c| c.alpha() == 0)
+}
+
 // Only direct page objects are paired here. Nested and partial covers
 // still need visual inspection. An ordinary background before text never
 // becomes its cover. Bound both rectangle comparisons and raster work.
@@ -329,11 +335,7 @@ pub(super) fn inspect(
         if !saw_text || matches!(shape.fill_mode()?, PdfPathFillMode::None) {
             continue;
         }
-        // A page-sized path can specify a fill with no paint. A stroke
-        // has its own opacity. Leave stroked and unknown paths in the
-        // normal inspection, even when the fill is transparent.
-        if obj.fill_color().is_ok_and(|c| c.alpha() == 0) && matches!(shape.is_stroked(), Ok(false))
-        {
+        if invisible_fill(&obj, shape.is_stroked().ok()) {
             continue;
         }
         let rect = bounds(&obj, display)?;
