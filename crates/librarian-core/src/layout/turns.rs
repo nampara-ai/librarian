@@ -76,6 +76,7 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
         .chain(&mut view.fills)
         .chain(&mut view.images)
         .chain(&mut view.drawings)
+        .chain(view.recovery_rejected_strips.iter_mut().flatten())
     {
         *rect = unrotate(*rect);
     }

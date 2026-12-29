@@ -88,6 +88,12 @@ pub struct Parsed {
     pub format: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader: Option<String>,
+    /// Number of distinct pages passed to each engine on this attempt.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub engines: BTreeMap<String, u32>,
+    /// Runtime inputs already stamped by the coordinator for resumable work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub engine_files_blake3: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_blake3: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -221,6 +227,8 @@ impl Parsed {
             "source": self.source.display().to_string(),
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
+            "engines": self.engines,
+            "engine_files_blake3": self.engine_files_blake3,
             "structure_pages": self.structure_pages,
             "words": self.words,
             "elements": self.elements,
@@ -423,7 +431,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 36;
+const PARSE_REVISION: u32 = 39;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -511,8 +519,15 @@ fn work(
         settings.push("careful tables".into());
     }
     let resumable = request.output.is_some() && sources.iter().any(|path| parse::drawn(path));
+    let mut runtime_files = BTreeMap::new();
     if resumable {
-        settings.push(serde_json::to_value(visual_runtimes(request)?)?);
+        let available = visual_runtimes(request)?;
+        settings.push(serde_json::to_value(&available)?);
+        runtime_files.extend(
+            available
+                .into_iter()
+                .filter_map(|(key, pin)| pin.map(|digest| (key, digest))),
+        );
     }
     let mut selected_server = None;
     if request.careful.lines || request.careful.tables {
@@ -523,7 +538,9 @@ fn work(
                 .map(Path::to_path_buf)
                 .or_else(librarian_native::studio::standalone_binary);
             if let Some(binary) = selected_server.as_deref() {
-                settings.push(serde_json::json!({"server":runtime_digest(binary)?}));
+                let digest = runtime_digest(binary)?;
+                settings.push(serde_json::json!({"server":digest}));
+                runtime_files.insert("vision/server".into(), digest);
             }
         }
         settings.push("vision source checks v7".into());
@@ -595,6 +612,7 @@ fn work(
         workers,
         room,
     )
+    .using(runtime_files)
     .consulting(
         service
             .as_ref()

@@ -151,6 +151,7 @@ impl Vision {
     }
 
     pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<String>> {
+        crate::parse::usage::record(FOLDER);
         let request = question(image, "grounding", longest, true)?;
         self.persist(async || {
             let asked = self.ask(&request, FIRST_WORD * 2);
@@ -182,6 +183,7 @@ impl Vision {
 
     pub fn read(&self, image: &RgbImage, longest: usize) -> Result<Vec<String>> {
         (self.beat)();
+        crate::parse::usage::record(FOLDER);
         let request = question(image, "OCR:", longest, false)?;
         let reply = self.persist(async || {
             let mut reply = self.ask(&request, PATIENCE).await?;

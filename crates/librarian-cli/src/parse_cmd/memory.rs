@@ -36,7 +36,11 @@ fn reclaimable() -> Option<u64> {
             .parse::<u64>()
             .ok()
     };
+    // vm_stat subtracts the speculative cache from the Mach free count
+    // before printing "Pages free". Reassemble that count once. A system
+    // without the separate counter keeps the conservative estimate.
     pages("Pages free:")?
+        .checked_add(pages("Pages speculative:").unwrap_or(0))?
         .checked_add(pages("Pages inactive:")?)?
         .checked_mul(bytes)
 }
