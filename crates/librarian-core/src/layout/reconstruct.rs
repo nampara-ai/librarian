@@ -750,6 +750,10 @@ fn page_elements(
             .iter()
             .all(|t| !figures.iter().any(|b| b.intersection_area(&t.bbox) > 0.))
     {
+        // The two tables own parts of a single drawn grid. Keep the
+        // original grid out of subsequent proposal passes even when its
+        // blank lower span occupies most of the frame.
+        table_boxes.push(grid.bbox);
         for table in pair {
             for id in table.words() {
                 available[id as usize] = false;

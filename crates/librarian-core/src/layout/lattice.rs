@@ -849,7 +849,10 @@ pub(super) fn paired_foot(
     if (a - b).abs() > SNAP {
         return None;
     }
-    let foot = (a + b) * 0.5;
+    let foot = a.midpoint(b);
+    if !foot.is_finite() || foot > page.height || a.min(b) < last - SNAP {
+        return None;
+    }
     if foot <= last + SNAP {
         return Some(last);
     }

@@ -89,6 +89,25 @@ pub(in crate::layout) fn read(
         return None;
     }
     let mut lower = ys[split..].to_vec();
+    // Endpoints below the last bar only establish a row if its height
+    // agrees with the surrounding bands. Never reach down to a footer.
+    if foot > end {
+        let mut heights: Vec<_> = lower.windows(2).map(|y| y[1] - y[0]).collect();
+        heights.sort_by(f32::total_cmp);
+        let typical = heights[(heights.len() - 1) / 2];
+        if typical <= 0.
+            || !(0.5..=2.).contains(&((foot - end) / typical))
+            || ctx.page.rules.iter().any(|r| {
+                r.right() > stub
+                    && r.x < rail - 1.
+                    && r.y > end + 1.
+                    && r.bottom() < foot - 1.
+                    && r.w > 0.5 * (rail - stub)
+            })
+        {
+            return None;
+        }
+    }
     if foot > end {
         lower.push(foot)
     }
@@ -118,6 +137,11 @@ pub(in crate::layout) fn read(
                 colon,
             )
         } else {
+            // A fragment across the inferred left divider may continue
+            // payment terms. Require a gutter, including on blank rows.
+            if b.x < stub && b.right() >= stub - em && b.y < foot && b.bottom() > lower[0] {
+                return None;
+            }
             if b.intersection_area(&items.bbox) > 0. || b.intersection_area(&summary.bbox) > 0. {
                 return None;
             }
@@ -140,6 +164,9 @@ pub(in crate::layout) fn read(
         if (!bounds.contains_point(b.x, b.y) || !bounds.contains_point(b.right(), b.bottom()))
             && (!overhang || b.y < c.rect.y || b.bottom() > c.rect.bottom())
         {
+            return None;
+        }
+        if c.words.len() >= 128 {
             return None;
         }
         if c.header {
@@ -166,7 +193,7 @@ pub(in crate::layout) fn read(
         mid = mid.max(b.y);
         base = base.min(b.bottom());
     }
-    if mid >= base {
+    if mid >= base || ys[0] - base > 2. * em {
         return None;
     }
     items.bbox = Rect::from_edges(items.bbox.x, top, items.bbox.right(), items.bbox.bottom());
@@ -190,8 +217,21 @@ pub(in crate::layout) fn read(
     let mut populated = 0;
     for (r, row) in summary.cells.chunks_exact(2).enumerate() {
         let label = lines_from(ctx, &row[0].words);
-        let start = label.first()?.bbox.x;
-        if (start - stub).abs() > em
+        let first = label.first()?.bbox;
+        if label.len() > 2
+            || label.iter().any(|l| (l.bbox.x - stub).abs() > em)
+            || label.last()?.bbox.y - first.bottom() > em
+            || row[0].words.iter().any(|&i| {
+                let colon = ctx.word(i);
+                colon.bbox.cx() >= rail
+                    && (colon.text.trim() != ":"
+                        || !row[0].words.iter().any(|&j| {
+                            let w = ctx.word(j);
+                            w.text.chars().any(char::is_alphabetic)
+                                && w.bbox.overlap_y(&colon.bbox) > 0.
+                                && (0.0..=em).contains(&(colon.bbox.x - w.bbox.right()))
+                        }))
+            })
             || !row[0]
                 .words
                 .iter()
@@ -206,7 +246,11 @@ pub(in crate::layout) fn read(
             continue;
         }
         let (s, x) = amount(ctx, &row[1])?;
-        if s != symbol || (x - edge).abs() > em {
+        let ink = ctx.word(row[1].words[0]).bbox;
+        if s != symbol
+            || (x - edge).abs() > em
+            || !label.iter().any(|l| l.bbox.overlap_y(&ink) > 0.)
+        {
             return None;
         }
         populated += 1;
