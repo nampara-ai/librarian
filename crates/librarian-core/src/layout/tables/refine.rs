@@ -60,13 +60,60 @@ fn value(text: &str) -> bool {
     digits >= 2 * letters
 }
 
+/// Whether words begin with a lone bracket that closes behind the next amount.
+fn opens(ctx: &Ctx, words: &[u32]) -> bool {
+    let [open, amount, rest @ ..] = words else {
+        return false;
+    };
+    let amount = ctx.word(*amount);
+    let closes = |id: &u32| {
+        let last = ctx.word(*id);
+        last.text.starts_with(')') && last.bbox.x - amount.bbox.right() < 1.5 * amount.size
+    };
+    ctx.word(*open).text == "("
+        && amount
+            .text
+            .starts_with(|c: char| c.is_ascii_digit() || c == '.')
+        && !amount.text.contains('(')
+        && (amount.text.ends_with(')') || rest.first().is_some_and(closes))
+}
+
+pub(super) fn lettered(ctx: &Ctx, words: &[u32]) -> bool {
+    let mut texts = words.iter().map(|&id| &ctx.word(id).text);
+    texts.any(|text| text.contains(char::is_alphabetic))
+}
+
+/// One amount, with the name or the code of its currency: "NAD 1 250.00", "762,20 CR".
+pub(super) fn sum(ctx: &Ctx, words: &[u32]) -> bool {
+    let mut amounts = 0;
+    words.iter().all(|&id| {
+        let text = &ctx.word(id).text;
+        if value(text) && text.contains(|c: char| c.is_ascii_digit()) {
+            amounts += 1;
+            return true;
+        }
+        let code = text.chars().count() <= 3 && text.chars().all(char::is_uppercase);
+        let name = matches!(
+            text.as_str(),
+            "kr" | "kr." | "zł" | "Kč" | "Ft" | "lei" | "лв." | "Rs" | "Rs."
+        );
+        let sign = text.chars().count() <= 3 && text.ends_with(|c| currency(&String::from(c)));
+        currency(text) || trailing(text) || code || name || sign
+    }) && amounts == 1
+}
+
+/// A number is complete unless a comma follows it, as in "December 31, 2012".
+fn ended(text: &str) -> bool {
+    value(text) && !text.ends_with(',')
+}
+
 pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
     let mut found: Vec<Piece> = Vec::new();
     for line in lines_from(ctx, words) {
         let size = line.size.max(1.0);
         let mut previous: Option<u32> = None;
         let mut sign = false;
-        for id in line.words {
+        for (at, &id) in line.words.iter().enumerate() {
             let word = ctx.word(id);
             let joined = previous.is_some_and(|before| {
                 let before = ctx.word(before);
@@ -76,9 +123,13 @@ pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
                 } else if trailing(&word.text) {
                     gap < 1.5 * size
                 } else {
-                    gap < 0.45 * size
+                    // One blank of a typewriter face is wider than the usual limit.
+                    let blank = ctx.stats.space(before.font);
+                    let limit = if blank > 0.45 { 1.25 * blank } else { 0.45 };
+                    let mark = word.size <= 0.85 * before.size;
+                    gap < limit * size
                         && !currency(&word.text)
-                        && !(value(&before.text) && value(&word.text))
+                        && (mark || !(ended(&before.text) && value(&word.text)))
                 }
             });
             match found.last_mut().filter(|_| joined) {
@@ -96,7 +147,7 @@ pub(super) fn pieces(ctx: &Ctx, words: &[u32]) -> Vec<Piece> {
                     size,
                 }),
             }
-            sign = currency(&word.text);
+            sign = currency(&word.text) || opens(ctx, &line.words[at..]);
             previous = Some(id);
         }
     }
@@ -335,6 +386,12 @@ pub(super) fn part_heading(ctx: &Ctx, table: &mut TableNode) {
     table.cells.sort_by_key(|c| (c.row, c.col));
 }
 
+/// Whether a line is the underline of an entry. A line between two rows
+/// reaches beyond the words above it.
+pub(super) fn underline_of(ctx: &Ctx, rule: &Rect, entry: &Rect, size: f32) -> bool {
+    rule.x > entry.x - size && rule.right() < entry.right() + size && underlines(ctx, rule)
+}
+
 fn underlines(ctx: &Ctx, rule: &Rect) -> bool {
     let above = ctx.page.words.iter().filter(|w| {
         let drop = rule.cy() - word_baseline(w);
@@ -420,6 +477,12 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
         let mut sizes: Vec<f32> = body.iter().flatten().map(|p| p.size).collect();
         median(&mut sizes).max(1.0)
     };
+    // Two headings side by side name two columns, and a dash is then a nil.
+    let titled = |at: f32| {
+        let headings = table.cells.iter().filter(|c| c.col == col && c.header);
+        let mut parts = headings.map(|c| pieces(ctx, &c.words));
+        parts.any(|p| p.iter().any(|p| spans(p).1 <= at) && p.iter().any(|p| spans(p).0 >= at))
+    };
     let merged = merge_intervals(body.iter().flatten().map(spans).collect(), 0.0);
     merged
         .windows(2)
@@ -429,6 +492,10 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
             ((pair[0].1 + pair[1].0) / 2.0, wide)
         })
         .find(|(at, wide)| {
+            let mut ahead = body.iter().filter(|r| r.iter().any(|p| spans(p).1 <= *at));
+            if table.ruled && !titled(*at) && ahead.all(|row| signed(ctx, row)) {
+                return false;
+            }
             let (mut left, mut right, mut values, mut before) = (0, 0, 0, 0);
             for row in &body {
                 let ahead: Vec<&Piece> = row.iter().filter(|p| spans(p).1 <= *at).collect();
@@ -575,8 +642,31 @@ pub(super) fn release_title(ctx: &Ctx, table: &mut TableNode) {
     }
 }
 
+/// A sign and the amount it belongs to. The accounting format of spreadsheets
+/// puts the minus at the left edge of a cell and the number at the right edge.
+/// Only a cell closed by lines proves this: elsewhere a dash that stands apart
+/// before a number is mostly a nil of the column before it.
+fn signed(ctx: &Ctx, parts: &[Piece]) -> bool {
+    let [sign, amount] = parts else {
+        return false;
+    };
+    let bare = |piece: &Piece| {
+        let text = content(ctx, &piece.words);
+        text.trim_start_matches(|c| "$€£¥₹".contains(c)).to_owned()
+    };
+    let amount_text = bare(amount);
+    matches!(bare(sign).as_str(), "-" | "\u{2212}" | "\u{2013}")
+        && amount_text.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+        && value(&amount_text)
+        && sign.anchor.right() < amount.anchor.x
+        && (level(ctx, sign.words[0]) - level(ctx, amount.words[0])).abs() < 0.3 * amount.size
+}
+
 fn separate(ctx: &Ctx, words: &[u32]) -> bool {
     let parts = pieces(ctx, words);
+    if signed(ctx, &parts) {
+        return false;
+    }
     let values: Vec<&Piece> = parts
         .iter()
         .filter(|p| value(&content(ctx, &p.words)))

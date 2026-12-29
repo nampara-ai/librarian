@@ -1793,6 +1793,54 @@ fn wrapped_column_names_keep_their_words_and_the_existing_body() {
     }
 }
 
+#[test]
+fn the_last_entry_of_a_table_goes_on_below_it() {
+    use super::tables::{TableCell, TableNode, tail};
+    let read = |last: &str, drawn: bool| {
+        let mut input = page(1, vec![]);
+        for (text, x, y) in [
+            ("Lake", 50., 100.),
+            ("Harbour", 150., 100.),
+            ("Park", 50., 120.),
+            (if last == "12" { "44" } else { "South" }, 150., 120.),
+            (last, 150., 132.),
+            ("Street", 150., 144.),
+            ("Notes", 50., 156.),
+        ] {
+            input.words.push(word(text, x, y, 10.));
+        }
+        if drawn {
+            input.rules.push(Rect::new(40., 123., 200., 0.));
+        }
+        layout_context(&input, |ctx, usable| {
+            let cells = (0..4u32).map(|id| TableCell {
+                row: id / 2,
+                col: id % 2,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                words: vec![id],
+                rect: input.words[id as usize].bbox,
+            });
+            let mut table = TableNode {
+                bbox: Rect::new(50., 93., 135., 27.),
+                rows: 2,
+                cols: 2,
+                cells: cells.collect(),
+                ruled: false,
+                modelled: false,
+                confidence: 1.,
+            };
+            tail::extend(ctx, &finder::Sheet::cut(ctx, usable), &mut table, usable);
+            table.cells[3].words.clone()
+        })
+    };
+    assert_eq!(read("Gate", false), [3, 4, 5]);
+    assert_eq!(read("Gate", true), [3]);
+    // Two amounts below each other are two rows.
+    assert_eq!(read("12", false), [3]);
+}
+
 fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) -> R) -> R {
     let stats = text::DocStats::measure(std::iter::once(input));
     let ctx = text::Ctx {
@@ -1835,6 +1883,62 @@ fn full_text_matrix_retains_its_drawn_boundaries() {
             .iter()
             .any(|e| e.role == Role::Table && e.rows == 4 && e.cols == 3)
     );
+}
+
+#[test]
+fn a_sign_at_the_edge_of_a_drawn_cell_stays_with_its_amount() {
+    // The accounting format puts the minus 60 points before the number.
+    let read = |mark: &str, drawn: bool| {
+        let mut words = vec![word("2025", 310., 100., 10.), word("2024", 460., 100., 10.)];
+        for (row, (first, second)) in [
+            (true, true),
+            (false, true),
+            (true, false),
+            (true, true),
+            (false, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 116. + 16. * row as f32;
+            line(
+                &mut words,
+                &["Item", ["A", "B", "C", "D", "E"][row]],
+                60.,
+                y,
+                10.,
+            );
+            for (sign, x) in [(first, 250.), (second, 400.)] {
+                if sign {
+                    words.push(word(mark, x, y, 10.));
+                }
+                let close = sign && mark == "(";
+                let amount = if close { "1,204)" } else { "1,204" };
+                words.push(word(amount, x + 60., y, 10.));
+            }
+        }
+        let mut input = page(1, words);
+        if drawn {
+            for x in [55., 240., 390., 540.] {
+                input.rules.push(Rect::new(x, 88., 0., 96.));
+            }
+            for row in 0..7 {
+                let y = 88. + 16. * row as f32;
+                input.rules.push(Rect::new(55., y, 485., 0.));
+            }
+        }
+        let mut elements = document(vec![input]).elements.into_iter();
+        let table = elements.find(|e| e.role == Role::Table).expect("a table");
+        let cells = table.cells.into_iter();
+        let whole = cells.map(|c| c.text.replace(' ', ""));
+        whole.filter(|t| t == "-1,204" || t == "(1,204)").count()
+    };
+    assert_eq!(read("-", true), 6);
+    // Without lines the dash may be a nil and stays in a cell of its own.
+    assert_eq!(read("-", false), 0);
+    // A bracket that closes behind an amount belongs to it in any case.
+    assert_eq!(read("(", true), 6);
+    assert_eq!(read("(", false), 6);
 }
 
 #[test]
@@ -2116,15 +2220,246 @@ fn an_area_code_does_not_begin_a_list_item() {
     }
 }
 
+#[test]
+fn amounts_with_spaces_in_a_typewriter_face_stay_whole() {
+    // One blank is as wide as a letter: 0.6 of the type size, and more between the boxes.
+    let typed = |words: &mut Vec<Word>, text: &str, x: f32, baseline: f32| {
+        let mut at = x;
+        for part in text.split(' ') {
+            let mut word = word(part, at, baseline, 10.);
+            word.bbox.w = 6. * part.len() as f32 - 1.;
+            at += 6. * (part.len() + 1) as f32;
+            words.push(word);
+        }
+    };
+    let rows = [
+        ["Hex bolts M12 x 50 galvanised", "7", "107.74", "754.18"],
+        ["Truck tyre 315/80 R22 drive", "2", "1 586.16", "3 172.32"],
+        ["Oil filter for the old pump", "4", "239.01", "956.04"],
+        ["Pallet strapping kit of ten", "7", "195.79", "1 370.53"],
+    ];
+    let mut words = vec![];
+    for (row, texts) in rows.iter().enumerate() {
+        for (text, right) in texts.iter().zip([234., 300., 390., 480.]) {
+            typed(
+                &mut words,
+                text,
+                right - 6. * text.len() as f32,
+                100. + 14. * row as f32,
+            );
+        }
+    }
+    let totals = [
+        ("Subtotal", "NAD 6 253.07"),
+        ("VAT 15% on goods", "NAD 937.96"),
+        ("TOTAL", "NAD 7 191.03"),
+    ];
+    for (row, (label, sum)) in totals.iter().enumerate() {
+        let baseline = 200. + 14. * row as f32 + if row == 2 { 8. } else { 0. };
+        typed(&mut words, label, 260., baseline);
+        typed(&mut words, sum, 480. - 6. * sum.len() as f32, baseline);
+    }
+    let count = words.len() as u32;
+    let mut input = page(1, words);
+    input.rules = [188., 218., 226.]
+        .map(|y| Rect::new(260., y, 220., 0.))
+        .into();
+    let read = document(vec![input]);
+    assert_eq!(read.stats.unassigned_words + read.stats.duplicated_words, 0);
+    let cells: Vec<&str> = read
+        .elements
+        .iter()
+        .flat_map(|e| &e.cells)
+        .map(|c| c.text.as_str())
+        .collect();
+    for text in rows
+        .iter()
+        .flatten()
+        .chain(totals.iter().flat_map(|(a, b)| [a, b]))
+    {
+        assert!(cells.contains(text), "{text} in {cells:?}");
+    }
+    let mut named: Vec<u32> = read
+        .elements
+        .iter()
+        .flat_map(|e| e.words.iter().copied())
+        .collect();
+    named.sort_unstable();
+    assert_eq!(named, (0..count).collect::<Vec<_>>());
+}
+
+/// The lines around the headings and around the whole table, none between records.
+#[test]
+fn records_in_one_drawn_row_come_apart() {
+    let mut words = Vec::new();
+    let columns = [74.0, 254.0, 344.0];
+    let rows = [
+        (112.0, ["Type", "Measured", "Return to"]),
+        (130.0, ["Occupancy sensor", "Yes", "Presence"]),
+        (144.0, ["Schedule", "No", "Next period"]),
+        (158.0, ["Learned preference at", "No", "User input"]),
+        (167.0, ["different times", "", ""]),
+        (181.0, ["Fixed limit", "Yes", "Presence"]),
+    ];
+    for (y, texts) in rows {
+        for (x, text) in columns.iter().zip(texts) {
+            let mut at = *x;
+            for part in text.split_whitespace() {
+                words.push(word(part, at, y, 8.0));
+                at += part.len() as f32 * 4.0 + 2.0;
+            }
+        }
+    }
+    let mut page = page(1, words);
+    for y in [100.0, 118.0, 190.0] {
+        page.rules.push(Rect::new(70.0, y, 360.0, 0.5));
+    }
+    for x in [70.0, 250.0, 340.0, 430.0] {
+        page.rules.push(Rect::new(x, 100.0, 0.5, 90.0));
+    }
+    let document = document(vec![page]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let row = |text: &str| cells.iter().find(|c| c.text == text).map(|c| c.row);
+    assert_eq!(cells.iter().map(|c| c.row).max(), Some(4));
+    assert_eq!(row("Learned preference at different times"), Some(3));
+    assert_eq!(row("User input"), Some(3));
+    assert_eq!(cells.iter().filter(|c| c.header).count(), 3);
+}
+
+/// A raised "(1)" leaves less than half a type size to the next column.
+#[test]
+fn a_reference_mark_does_not_close_the_gap_between_two_columns() {
+    let rows = [
+        ["Region", "Canada", "Europe", "Asia", "Total"],
+        ["Year 2018", "427.3", "526.7", "131.3", "1,085.3"],
+        ["Year 2017", "742.8", "485.1", "140.4", "1,368.3"],
+        ["Year 2016", "706.5", "537.4", "154.5", "1,398.4"],
+        ["Year 2015", "688.1", "512.9", "149.7", "1,350.7"],
+    ];
+    let columns = [74.0, 214.0, 250.0, 330.0, 400.0];
+    let mut words = Vec::new();
+    for (index, texts) in rows.iter().enumerate() {
+        let y = 100.0 + 14.0 * index as f32;
+        for (x, text) in columns.iter().zip(texts) {
+            let parts: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &parts, *x, y, 9.0);
+        }
+    }
+    let after = words.iter().find(|w| w.text == "427.3").map(|w| w.bbox);
+    let after = after.expect("the amount").right();
+    line(&mut words, &["(1)"], after + 3.0, 112.0, 5.5);
+    let document = document(vec![page(1, words)]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let col = |text: &str| {
+        cells
+            .iter()
+            .find(|c| c.text.starts_with(text))
+            .map(|c| c.col)
+    };
+    assert_eq!((col("427.3"), col("526.7")), (Some(1), Some(2)));
+    assert_eq!((col("742.8"), col("485.1")), (Some(1), Some(2)));
+}
+
+/// Paragraphs side by side share their baselines, but their lines are full.
+#[test]
+fn paragraphs_in_one_drawn_row_stay_together() {
+    let rows = [
+        ["Need", "Rule", "Action"],
+        [
+            "The practice will",
+            "Dentists have to",
+            "A copy of the text",
+        ],
+        [
+            "bring its website",
+            "speak clearly with",
+            "went to the office",
+        ],
+        [
+            "up to date before",
+            "patients and staff",
+            "and was approved by",
+        ],
+        [
+            "the next meeting",
+            "in every surgery",
+            "all of the partners",
+        ],
+    ];
+    let columns = [72.0, 152.0, 232.0, 320.0];
+    let mut words = Vec::new();
+    for (index, texts) in rows.iter().enumerate() {
+        let y = 112.0 + 10.0 * index as f32 + if index > 0 { 8.0 } else { 0.0 };
+        for (x, text) in columns.iter().zip(texts) {
+            let parts: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &parts, x + 2.0, y, 8.0);
+        }
+    }
+    let mut page = page(1, words);
+    for y in [100.0, 118.0, 164.0] {
+        page.rules.push(Rect::new(72.0, y, 248.0, 0.5));
+    }
+    for x in columns {
+        page.rules.push(Rect::new(x, 100.0, 0.5, 64.0));
+    }
+    let document = document(vec![page]);
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    assert_eq!(cells.iter().map(|c| c.row).max(), Some(1));
+}
+
+/// Three cells in every row, but the borders below the headings are elsewhere.
+#[test]
+fn borders_that_do_not_meet_add_no_column() {
+    let mut words = Vec::new();
+    let mut rules: Vec<Rect> = [100.0, 116.0, 132.0, 148.0]
+        .map(|y| Rect::new(70.0, y, 330.0, 0.5))
+        .into();
+    for (index, (borders, texts)) in [
+        ([110.0, 330.0], ["No", "Criteria", "Score"]),
+        ([110.0, 260.0], ["1", "Correct", "4"]),
+        ([110.0, 260.0], ["2", "Incorrect", "0"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let top = 100.0 + 16.0 * index as f32;
+        for x in [70.0, borders[0], borders[1], 400.0] {
+            rules.push(Rect::new(x, top, 0.5, 16.0));
+        }
+        for (x, text) in [70.0, borders[0], borders[1]].into_iter().zip(texts) {
+            words.push(word(text, x + 6.0, top + 11.0, 8.0));
+        }
+    }
+    let mut page = page(1, words);
+    page.rules = rules;
+    let document = document(vec![page]);
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let place = |text: &str| {
+        cells
+            .iter()
+            .find(|c| c.text == text)
+            .map(|c| (c.col, c.colspan))
+    };
+    assert_eq!(place("Score"), Some((2, 1)));
+    assert_eq!(place("4"), Some((2, 1)));
+    assert_eq!(place("Criteria"), Some((1, 1)));
+}
+
 /// The first figures of a statement can rise like the pages of a list of contents.
 #[test]
 fn figures_behind_dotted_labels_are_no_pages() {
     let rows = [
         ["Fees", "2", "11", "7"],
-        ["Travel", "4", "—", "3"],
-        ["Printing", "5", "8", "12"],
-        ["Postage", "9", "6", "4"],
-        ["Repairs", "14", "20", "31"],
+        ["Travel", "4", "—", "9"],
+        ["Printing", "5", "2.8 years", "12"],
+        ["Postage", "9", "6", "14"],
+        ["Repairs", "14", "1.2 years", "31"],
         ["Total", "34", "45", "57"],
     ];
     let mut words = Vec::new();
@@ -2135,7 +2470,9 @@ fn figures_behind_dotted_labels_are_no_pages() {
             words.push(word(".", 130.0 + 6.0 * dot as f32, y, 10.0));
         }
         for (text, x) in row[1..].iter().zip([330.0, 400.0, 470.0]) {
-            words.push(word(text, x, y, 10.0));
+            for (at, part) in text.split(' ').enumerate() {
+                words.push(word(part, x + 18.0 * at as f32, y, 10.0));
+            }
         }
     }
     let document = document(vec![page(1, words)]);
@@ -2240,4 +2577,45 @@ fn a_logo_is_given_once_and_does_not_cut_the_text_at_the_end_of_a_page() {
     let text = render::markdown(&document, render::RenderOptions::default());
     assert_eq!(text.matches("<!-- picture").count(), 2, "{text}");
     assert!(text.contains("the whole of the price and"), "{text}");
+}
+
+/// A justified caption has gaps as wide as those between two columns.
+#[test]
+fn a_numbered_caption_is_no_row_of_the_table() {
+    let mut words = Vec::new();
+    // Justified to the width of the table: wide gaps between the words.
+    let caption = [
+        "TABLE 2:",
+        "COMPOSITION OF",
+        "THE FOUR",
+        "LIPID MIXTURES",
+        "IN PERCENT",
+    ];
+    let mut left = 74.0;
+    for text in caption {
+        let parts: Vec<&str> = text.split(' ').collect();
+        line(&mut words, &parts, left, 86.0, 9.0);
+        left = words.last().map_or(left, |w| w.bbox.right()) + 16.0;
+    }
+    let columns = [74.0, 214.0, 304.0, 394.0];
+    let rows = [
+        ["Mixture", "Lipid", "Water", "Yield"],
+        ["F1", "12.5", "80.1", "61.0"],
+        ["F2", "14.0", "78.4", "63.2"],
+        ["F3", "15.5", "77.7", "66.9"],
+        ["F4", "17.0", "75.2", "64.8"],
+    ];
+    for (index, texts) in rows.iter().enumerate() {
+        for (x, text) in columns.iter().zip(texts) {
+            line(&mut words, &[text], *x, 100.0 + 14.0 * index as f32, 9.0);
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    assert!(document.stats.accounted());
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("a table").cells;
+    let row = |text: &str| cells.iter().find(|c| c.text == text).map(|c| c.row);
+    assert_eq!(row("Mixture"), Some(0));
+    assert_eq!(row("F1"), Some(1));
+    assert!(cells.iter().all(|c| !c.text.contains("COMPOSITION")));
 }

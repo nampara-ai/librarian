@@ -37,6 +37,21 @@ impl Piece {
     fn only_folio(&self) -> bool {
         self.folio.is_some() && self.line.words.len() == 1 && !self.dotted
     }
+
+    /// Whether it holds more numbers than words, its page left aside.
+    fn figures(&self, ctx: &Ctx) -> bool {
+        let count = |kind: fn(char) -> bool| {
+            let words = self.line.words.iter();
+            words
+                .filter(|id| ctx.word(**id).text.contains(kind))
+                .count()
+        };
+        let (words, numbers) = (
+            count(char::is_alphabetic),
+            count(|c: char| c.is_ascii_digit()),
+        );
+        words == 0 || numbers > words + usize::from(self.folio.is_some())
+    }
 }
 
 fn dots(c: char) -> u32 {
@@ -162,14 +177,13 @@ fn pieces(ctx: &Ctx, line: &Line, edges: &[f32]) -> Vec<Piece> {
         out.push(finish(&mut open, None, run >= DOTS));
     }
     // A number with more numbers behind it stands in a row of figures.
+    let mut row = false;
     for at in 1..out.len() {
-        let mut behind = out[at]
-            .line
-            .words
-            .iter()
-            .flat_map(|id| ctx.word(*id).text.chars());
-        if !out[at - 1].only_folio() && !behind.any(char::is_alphabetic) {
+        let paged = out[at - 1].folio.is_some() && !out[at - 1].only_folio();
+        row = (row || paged) && out[at].figures(ctx);
+        if row {
             out[at - 1].folio = None;
+            out[at].folio = None;
         }
     }
     out

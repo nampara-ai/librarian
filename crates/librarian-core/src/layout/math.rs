@@ -258,6 +258,81 @@ impl Expr {
             }
         }
     }
+
+    /// Name the words of the file again after a layout in which `sources` were single
+    /// words. A leaf that stands for several of them becomes a row of leaves.
+    fn rename(&mut self, sources: &[Vec<u32>], words: &[Word]) {
+        let first = |id: &mut u32| *id = sources[*id as usize][0];
+        let mut below: Vec<&mut Expr> = Vec::new();
+        match self {
+            Expr::Atom { text, word, bbox } => {
+                let own = &sources[*word as usize];
+                if own.len() == 1 {
+                    first(word);
+                    return;
+                }
+                let leaf = |id: &u32| Expr::Atom {
+                    text: words[*id as usize].text.clone(),
+                    word: *id,
+                    bbox: words[*id as usize].bbox,
+                };
+                let whole = own.iter().map(|id| words[*id as usize].text.as_str());
+                if whole.collect::<Vec<_>>().join(" ") == *text {
+                    let (items, bbox) = (own.iter().map(leaf).collect(), *bbox);
+                    *self = Expr::Seq { items, bbox };
+                } else {
+                    first(word);
+                }
+                return;
+            }
+            Expr::Seq { items, .. } => below.extend(items),
+            Expr::Frac { num, den, .. } => below.extend([&mut **num, &mut **den]),
+            Expr::Sqrt {
+                index,
+                body,
+                sign_word,
+                ..
+            } => {
+                sign_word.iter_mut().for_each(first);
+                below.extend(index.as_deref_mut());
+                below.push(body);
+            }
+            Expr::Script { base, sup, sub, .. } => {
+                below.push(base);
+                below.extend(sup.as_deref_mut());
+                below.extend(sub.as_deref_mut());
+            }
+            Expr::BigOp {
+                word, lower, upper, ..
+            } => {
+                word.iter_mut().for_each(first);
+                below.extend(lower.as_deref_mut());
+                below.extend(upper.as_deref_mut());
+            }
+            Expr::Fenced {
+                open_word,
+                close_word,
+                body,
+                ..
+            } => {
+                open_word.iter_mut().chain(close_word).for_each(first);
+                below.push(body);
+            }
+            Expr::Brace {
+                body,
+                note,
+                piece_words,
+                ..
+            } => {
+                piece_words.iter_mut().for_each(first);
+                below.push(body);
+                below.extend(note.as_deref_mut());
+            }
+        }
+        for expr in below {
+            expr.rename(sources, words);
+        }
+    }
 }
 
 /// Marginal printed equation number, kept strictly separate from the expression
@@ -289,6 +364,14 @@ pub struct Formula {
 }
 
 impl Formula {
+    pub(super) fn rename(&mut self, sources: &[Vec<u32>], words: &[Word]) {
+        self.tree.rename(sources, words);
+        if let Some(label) = &mut self.label {
+            let own = label.words.iter().flat_map(|id| &sources[*id as usize]);
+            label.words = own.copied().collect();
+        }
+    }
+
     pub(crate) fn map_rects(&mut self, f: impl Fn(Rect) -> Rect + Copy) {
         self.tree.map_rects(f);
         if let Some(label) = &mut self.label {

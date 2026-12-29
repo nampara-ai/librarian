@@ -44,6 +44,7 @@ pub mod tags;
 #[cfg(test)]
 mod tests;
 mod text;
+pub(crate) mod thousands;
 pub mod traits;
 mod turns;
 mod typewriter;

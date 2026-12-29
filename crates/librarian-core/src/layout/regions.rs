@@ -2,6 +2,7 @@
 //! persists over consecutive rows; each gutter is then explained as separating
 //! independent text columns, separating table columns, or as noise.
 use super::geom::{cluster, free_of, intersect, median, merge_intervals, quantile, union_all};
+use super::tables::open::listing;
 use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line};
 use super::text::{Ctx, Line, goes_on, lines_from, list_marker, word_baseline, word_size};
 use super::{Rect, RegionKind};
@@ -1160,6 +1161,9 @@ impl Segmenter<'_, '_> {
             return if parted { Kind::Columns } else { Kind::Reject };
         }
         // A contents list (titles, then page numbers) reads as lines, not cells.
+        if strips.len() <= 3 && listing(ctx, &lines) {
+            return Kind::Reject;
+        }
         if strips.len() <= 3
             && lines.last().is_some_and(|l| {
                 l.len() >= 3

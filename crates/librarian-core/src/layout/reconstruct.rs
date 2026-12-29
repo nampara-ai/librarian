@@ -17,6 +17,7 @@ use super::text::{
     solid, terminal,
 };
 use super::*;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -1280,6 +1281,7 @@ fn page_elements(
             if grid.stacked || finer(page, &table) {
                 split_rows(ctx, &mut table);
             }
+            super::tables::packed::unpack(ctx, &mut table);
             if let Some(mut body) = super::tables::paint::records(ctx, &table, &usable)
                 && !grids
                     .iter()
@@ -1439,6 +1441,46 @@ fn page_elements(
         }
         table_boxes.push(table.bbox);
         atoms.push(Node::Table(table));
+    }
+    if let Some(sheet) = &sheet {
+        for field in sheet.aligned(&fields, &available) {
+            if !eligible_field(&field, &table_boxes, &figures) {
+                continue;
+            }
+            for table in super::tables::open::from_field(ctx, sheet, &field) {
+                if table.words().any(|id| !available[id as usize])
+                    || super::tags::prose(page, table.words())
+                {
+                    continue;
+                }
+                for id in table.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                table_boxes.push(table.bbox);
+                atoms.push(Node::Table(table));
+            }
+        }
+    }
+    if let Some(sheet) = &sheet {
+        for atom in &mut atoms {
+            let Node::Table(table) = atom else {
+                continue;
+            };
+            let bbox = table.bbox;
+            if !table.ruled && !table.modelled {
+                super::tables::tail::extend(ctx, sheet, table, &available);
+            }
+            if table.bbox != bbox {
+                for id in table.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                for held in table_boxes.iter_mut().filter(|held| **held == bbox) {
+                    *held = table.bbox;
+                }
+            }
+        }
     }
     // The page layout model saw the page as a reader does: what it calls a
     // picture is one, and a scan behind the text is not.
@@ -3146,11 +3188,28 @@ pub fn observe(
         .collect();
     let bookmarks = super::bookmarks::by_page(&input.outline);
     for (page, typed) in reading.iter().zip(typed) {
-        let view = optical::Flow::from(page);
+        let joined = super::thousands::joined(page, &stats);
+        if let Some(joined) = &joined
+            && let Some(lines) = stats.running.get_mut(&page.number)
+        {
+            for line in lines {
+                joined.enter(&mut line.words);
+            }
+        }
+        let sheet = joined.as_ref().map_or(page.as_ref(), |j| &j.page);
+        let view = optical::Flow::of(sheet, matches!(page, Cow::Borrowed(_)));
         let ctx = view.context(if typed { &proportional } else { &fonts }, &stats);
-        let (result, failed) = page_result(&ctx, &mut tally, bookmarks.get(&page.number));
+        let (mut result, failed) = page_result(&ctx, &mut tally, bookmarks.get(&page.number));
         if failed {
             simplified_pages.push(page.number);
+        }
+        if let Some(joined) = &joined {
+            for element in &mut result.elements {
+                joined.restore(element, &page.words);
+            }
+            for (word, ..) in &mut result.typed {
+                *word = joined.first(*word);
+            }
         }
         for (word, role, cut) in result.typed {
             typeset.insert((page.number, word), role);

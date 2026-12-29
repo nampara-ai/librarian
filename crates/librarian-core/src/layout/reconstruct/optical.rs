@@ -147,19 +147,20 @@ pub(super) struct Flow<'a> {
 
 impl<'a> From<&'a Cow<'_, PageInput>> for Flow<'a> {
     fn from(view: &'a Cow<'_, PageInput>) -> Self {
-        // Turning a page clears its measured baselines. The absence of
-        // those numbers in a transformed view is not OCR evidence.
-        let fitted = match view {
-            Cow::Borrowed(original) => fit(original),
-            Cow::Owned(_) => None,
-        };
+        Self::of(view, matches!(view, Cow::Borrowed(_)))
+    }
+}
+
+impl<'a> Flow<'a> {
+    /// `measured` says that the page was not turned. Turning a page clears its
+    /// measured baselines. The absence of those numbers in a transformed view
+    /// is not OCR evidence.
+    pub(super) fn of(source: &'a PageInput, measured: bool) -> Self {
+        let whole = measured.then(|| super::super::text::corroborated_boundaries(source));
         Self {
-            source: view.as_ref(),
-            whole: match view {
-                Cow::Borrowed(page) => super::super::text::corroborated_boundaries(page),
-                Cow::Owned(_) => Vec::new(),
-            },
-            fitted,
+            source,
+            whole: whole.unwrap_or_default(),
+            fitted: measured.then(|| fit(source)).flatten(),
         }
     }
 }

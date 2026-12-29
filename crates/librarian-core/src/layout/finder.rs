@@ -1,3 +1,5 @@
+mod aligned;
+
 use super::geom::union_all;
 use super::lattice::Grid;
 use super::text::{Ctx, leader, sentence_end, word_baseline, word_size};
@@ -439,6 +441,36 @@ struct Group {
     bbox: Rect,
 }
 
+/// A single line that stands inside the area of one larger field is part of
+/// it, as the upper half of a wrapped entry in the last row. A reference mark
+/// raised above a line of the field is no line.
+fn absorbed(mut groups: Vec<Group>, raised: impl Fn(&Group, &Group) -> bool) -> Vec<Group> {
+    let mut at = 0;
+    while at < groups.len() {
+        let line = &groups[at];
+        let around = |other: &Group| {
+            other.bands.len() > 1
+                && !raised(line, other)
+                && line.bbox.x >= other.bbox.x - 1.0
+                && line.bbox.right() <= other.bbox.right() + 1.0
+                && line.bbox.cy() > other.bbox.y
+                && line.bbox.cy() < other.bbox.bottom()
+        };
+        let homes: Vec<usize> = (0..groups.len())
+            .filter(|&other| other != at && around(&groups[other]))
+            .collect();
+        let ([home], 1) = (homes.as_slice(), line.bands.len()) else {
+            at += 1;
+            continue;
+        };
+        let home = *home - usize::from(*home > at);
+        let line = groups.remove(at);
+        groups[home].bands.extend(line.bands);
+        groups[home].bands.sort_unstable();
+    }
+    groups
+}
+
 pub struct Joint {
     pub above: Rect,
     pub below: Rect,
@@ -871,7 +903,83 @@ impl Sheet {
             |side| super::judge::side(&side.traits) > 0.5,
             |joint| super::judge::joint(&joint.traits) > 0.5,
         );
+        let fields = fields
+            .into_iter()
+            .filter_map(|field| self.uncaptioned(field, captions))
+            .collect();
         (likely, fields)
+    }
+
+    /// A numbered caption on the first lines of a field stands above the table.
+    /// Its words can have wide gaps between them when the line is justified.
+    fn uncaptioned(&self, mut field: Field, captions: &[(Rect, bool)]) -> Option<Field> {
+        let line = field.pieces.iter().map(|&at| self.pieces[at].line).min()?;
+        let em = self.lines[line].size.max(1.0);
+        let on = |line: usize| {
+            let mut row: Vec<usize> = field.pieces.clone();
+            row.retain(|&at| self.pieces[at].line == line);
+            row.sort_by(|&a, &b| self.pieces[a].bbox.x.total_cmp(&self.pieces[b].bbox.x));
+            row
+        };
+        let first = on(line);
+        let labelled = |at: usize| {
+            let piece = &self.pieces[at].bbox;
+            captions
+                .iter()
+                .any(|(label, _)| piece.contains_center(label) && label.x - piece.x < 0.5 * em)
+        };
+        let mut caption = Vec::new();
+        let (ink, below) = if let Some(opens) = first.iter().position(|&at| labelled(at)) {
+            caption.push(first[opens]);
+            for &next in &first[opens + 1..] {
+                let last = &self.pieces[caption[caption.len() - 1]].bbox;
+                if self.pieces[next].bbox.x - last.right() > 4.0 * em {
+                    break;
+                }
+                caption.push(next);
+            }
+            let lines = field.pieces.iter().map(|&at| self.pieces[at].line);
+            let next = lines.filter(|&at| at > line).min();
+            (
+                union_all(caption.iter().map(|&at| self.pieces[at].bbox)),
+                next.map(&on).unwrap_or_default(),
+            )
+        } else {
+            // The caption itself is above the field, and its end is in it.
+            let top = self.pieces[*first.first()?].bbox.y;
+            let above = (0..self.pieces.len()).find(|&at| {
+                let bottom = self.pieces[at].bbox.bottom();
+                bottom <= top && top - bottom < 0.8 * em && labelled(at)
+            });
+            let Some(above) = above else {
+                return Some(field);
+            };
+            (self.pieces[above].bbox, first)
+        };
+        // A caption that fills its line runs on in the next one.
+        if ink.w >= 0.85 * field.bbox.w
+            && let [only] = below[..]
+        {
+            let text = &self.pieces[only].bbox;
+            let near = text.y - ink.bottom() < 0.8 * em;
+            let level = (text.x - ink.x).abs() < 0.5 * em;
+            let centred = (text.cx() - ink.cx()).abs() < 0.5 * em;
+            let size = self.lines[self.pieces[only].line].size;
+            if near && (level || centred) && (size - em).abs() < 0.1 * em {
+                caption.push(only);
+            }
+        }
+        field.pieces.retain(|at| !caption.contains(at));
+        if field.pieces.is_empty() {
+            return None;
+        }
+        field.bbox = union_all(field.pieces.iter().map(|&at| self.pieces[at].bbox));
+        field.words = field
+            .pieces
+            .iter()
+            .map(|&at| self.pieces[at].words.len())
+            .sum();
+        Some(field)
     }
 
     fn gather(&self, groups: &[Group], held: &mut [Vec<usize>]) {
@@ -972,7 +1080,15 @@ impl Sheet {
                 bbox: band.bbox,
             });
         }
+        let size = |at: usize| self.lines[bands[at].line].size;
+        let raised = |line: &Group, field: &Group| {
+            field.bands.iter().any(|&at| {
+                size(line.bands[0]) <= 0.85 * size(at)
+                    && line.bbox.overlap_y(&bands[at].bbox) >= 0.5 * line.bbox.h
+            })
+        };
         let groups = self.reunite(page, grids, likely, &bands, groups, &mut same);
+        let groups = absorbed(groups, raised);
         let mut held: Vec<Vec<usize>> = groups
             .iter()
             .map(|group| {
