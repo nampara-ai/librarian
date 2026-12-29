@@ -3,6 +3,7 @@
 mod amounts;
 mod bands;
 mod continuation;
+mod prices;
 mod roles;
 mod schedules;
 pub use schedules::{PrintedColumn, PrintedRow, PrintedSlot, PrintedText, Schedule, ScheduleCheck};
@@ -14,7 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use amounts::{Check, Figure, Swap};
+pub use amounts::{Check, Figure, PrintedPrice, Swap};
 pub use bands::{Band, Link};
 pub use continuation::UnitSource;
 pub use roles::Kind;
@@ -102,6 +103,9 @@ pub struct Table {
     pub unit_source: Option<UnitSource>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
+    /// Same-row observations with no inferred heading or arithmetic role.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub printed_prices: Vec<PrintedPrice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub band: Option<Band>,
     /// Reasons to inspect. An empty list gives no assurance of accuracy.
@@ -300,6 +304,11 @@ fn read_layout(
     {
         return Err(SOURCE);
     }
+    let priced = doc.format == "pdf"
+        && !positioned.is_empty()
+        && positioned
+            .iter()
+            .all(|p| p.words.iter().all(|w| w.explicit_origin));
     check_references(&doc, &pages, positioned)?;
     let mut result = Vec::new();
     let mut budget = Budget::default();
@@ -318,6 +327,13 @@ fn read_layout(
         result.push(projected);
     }
     continuation::link(&mut result, captions);
+    if priced {
+        prices::verify(&mut result, bytes)
+    } else {
+        for table in &mut result {
+            table.printed_prices.clear()
+        }
+    }
     Ok(Report {
         schema: "librarian-records-v1".into(),
         layout_blake3: digest,
@@ -503,7 +519,17 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
     let checks = amounts::check(&mut records, &columns, &mut review);
+    let printed_prices = if header_rows == 0
+        && e.cols == 2
+        && e.origin == layout::Origin::Native
+        && !records.iter().flat_map(|r| &r.cells).any(|c| c.header)
+    {
+        amounts::printed_prices(&records)
+    } else {
+        Vec::new()
+    };
     Ok(Table {
+        printed_prices,
         element: e.id,
         page: e.page,
         origin: e.origin,

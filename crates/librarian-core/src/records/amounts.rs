@@ -24,6 +24,53 @@ pub struct Swap {
     pub columns: [u32; 2],
 }
 
+/// A literal price in a two-column table without a heading. Its only
+/// description is the label in the same row. It makes no total, tax,
+/// payment or unit claim.
+#[derive(Serialize, JsonSchema)]
+pub struct PrintedPrice {
+    pub row: u32,
+    pub label_col: u32,
+    pub col: u32,
+    #[serde(rename = "decimal", serialize_with = "decimal")]
+    #[schemars(with = "String")]
+    cents: i128,
+    pub symbol: char,
+}
+
+pub(super) fn printed_prices(rows: &[Row]) -> Vec<PrintedPrice> {
+    rows.iter()
+        .filter_map(|row| {
+            let [label, value] = row.cells.as_slice() else {
+                return None;
+            };
+            if !matches!(row.role, Kind::Data | Kind::Total)
+                || row.label_col != Some(0)
+                || label.col != 0
+                || value.col != 1
+                || [label, value]
+                    .into_iter()
+                    .any(|c| !plain(c) || c.colspan != 1 || c.header || c.words.is_empty())
+                || sign_at_edge(&label.text)
+                || label
+                    .text
+                    .trim_end()
+                    .ends_with(['-', '−', '+', '–', '—', '('])
+            {
+                return None;
+            }
+            let (cents, symbol) = crate::money::price(&value.text)?;
+            Some(PrintedPrice {
+                row: row.row,
+                label_col: label.col,
+                col: value.col,
+                cents,
+                symbol,
+            })
+        })
+        .collect()
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct Figure {
     /// Signed displayed decimal, with two places. No unit scaling.

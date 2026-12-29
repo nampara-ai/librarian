@@ -826,6 +826,48 @@ fn nearby(rules: &[Rect], xs: &[f32], ys: &[f32]) -> Vec<Rect> {
         .collect()
 }
 
+/// A pair of column borders can end at the foot of a final open
+/// amount row. Both endpoints must agree. A single dangling line is
+/// insufficient evidence to extend the table.
+pub(super) fn paired_foot(
+    page: &PageInput,
+    left: f32,
+    right: f32,
+    from: f32,
+    last: f32,
+) -> Option<f32> {
+    let (vertical, _) = strokes(&page.rules, false);
+    let end = |x: f32| {
+        let mut lines = vertical
+            .iter()
+            .filter(|v| (v.at - x).abs() <= SNAP && v.from <= from + SNAP && v.to >= last - SNAP);
+        let to = lines.next()?.to;
+        lines.next().is_none().then_some(to)
+    };
+    let a = end(left)?;
+    let b = end(right)?;
+    if (a - b).abs() > SNAP {
+        return None;
+    }
+    let foot = a.midpoint(b);
+    if !foot.is_finite() || foot > page.height || a.min(b) < last - SNAP {
+        return None;
+    }
+    if foot <= last + SNAP {
+        return Some(last);
+    }
+    // No partial bar or internal divider may compete for that last band.
+    if page.rules.iter().any(|r| {
+        r.x < right - SNAP
+            && r.right() > left + SNAP
+            && r.bottom() > last + SNAP
+            && r.y < foot - SNAP
+    }) {
+        return None;
+    }
+    Some(foot)
+}
+
 /// Recheck an unusually subdivided table using only the lines the author
 /// actually drew. Keep the existing coordinate system, including line breaks
 /// in a neighbouring description. An open or nonrectangular region is no
