@@ -1293,7 +1293,7 @@ pub(crate) fn extract_display_formulas(
                     .x
                     .total_cmp(&page.words[*b as usize].bbox.x)
             });
-            let (label, expr_words) = extract_marginal_label(page, &line_words, body);
+            let (label, expr_words) = extract_marginal_label(page, &line_words, body, f32::MAX);
             if label.is_none() || expr_words.len() < 2 {
                 continue;
             }
@@ -1416,7 +1416,7 @@ pub(crate) fn extract_display_formulas(
         let several = rows.len() > 1;
         for (row_words, band_rules) in rows {
             // Separate marginal equation label (right-margin or left-margin) if present.
-            let (label, expr_words) = extract_marginal_label(page, &row_words, body);
+            let (label, expr_words) = extract_marginal_label(page, &row_words, body, col_x1);
             if expr_words.is_empty() {
                 continue;
             }
@@ -1687,6 +1687,7 @@ fn extract_marginal_label(
     page: &super::PageInput,
     sorted_words: &[u32],
     body: f32,
+    edge: f32,
 ) -> (Option<EquationLabel>, Vec<u32>) {
     if sorted_words.len() < 2 {
         return (None, sorted_words.to_vec());
@@ -1700,7 +1701,8 @@ fn extract_marginal_label(
             .map(|&id| page.words[id as usize].bbox.right())
             .fold(f32::MIN, f32::max);
         let gap = last.bbox.x - rest_right;
-        if gap >= 2.0 * body {
+        let flush = (last.bbox.right() - edge).abs() <= 0.5 * body;
+        if gap >= 2.0 * body || (flush && gap >= 0.9 * body) {
             let label = EquationLabel {
                 text: last.text.clone(),
                 key,
@@ -1836,6 +1838,8 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
     // script as a plain atom so spatial script attachment can attach it to `y`,
     // keeping any trailing punctuation separate.
     let mut seq: Vec<Expr> = Vec::new();
+    // Runs that follow each other on one side change between a mark and its mark.
+    let mut deep = false;
     for (piece, script) in parts {
         let atom = Expr::Atom {
             text: piece.to_owned(),
@@ -1843,7 +1847,10 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
             bbox: word.bbox,
         };
         match script {
-            None => seq.push(atom),
+            None => {
+                deep = false;
+                seq.push(atom);
+            }
             Some(lowered) => {
                 if let Some(prev) = seq.pop() {
                     let node = match prev {
@@ -1853,29 +1860,16 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
                             sub,
                             bbox,
                         } => {
-                            if lowered && sub.is_none() {
-                                Expr::Script {
-                                    base,
-                                    sup,
-                                    sub: Some(Box::new(atom)),
-                                    bbox,
-                                }
-                            } else if !lowered && sup.is_none() {
-                                Expr::Script {
-                                    base,
-                                    sup: Some(Box::new(atom)),
-                                    sub,
-                                    bbox,
-                                }
-                            } else {
-                                seq.push(Expr::Script {
-                                    base,
-                                    sup,
-                                    sub,
-                                    bbox,
-                                });
-                                atom
-                            }
+                            let side = if lowered { &sub } else { &sup };
+                            let own = Expr::Script {
+                                base,
+                                bbox,
+                                sup: sup.clone(),
+                                sub: sub.clone(),
+                            };
+                            deep = side.is_some() && !deep;
+                            let nested = deep.then_some(!lowered);
+                            join_script(own, atom, !lowered, nested)
                         }
                         other => Expr::Script {
                             bbox: word.bbox,
@@ -1959,8 +1953,23 @@ fn build_expr(
                 reason: "undecodable symbol inside expression".to_owned(),
             });
         }
-        items.extend(brackets(id, w, body).unwrap_or_else(|| vec![make_item(id, w)]));
+        let end = band_rules.iter().find_map(|rule| {
+            let RuleKind::Radical(sign) = rule.kind else {
+                return None;
+            };
+            let (line, sign) = (&rule.rect, &page.words[sign as usize].bbox);
+            let under = w.bbox.cy() > line.cy() && w.bbox.cy() <= sign.bottom() + 0.5 * body;
+            (under && w.bbox.x < line.right() && w.bbox.x >= line.x - 0.4 * body)
+                .then_some(line.right())
+        });
+        if let Some((root, rest)) = end.and_then(|end| cut(w, end, body)) {
+            items.extend(marks_first(id, &root));
+            items.push(make_item(id, &rest));
+            continue;
+        }
+        items.extend(brackets(id, w, body).unwrap_or_else(|| marks_first(id, w)));
     }
+    let mut items = strokes(items, body);
 
     // Sort rules so inner fractions and radicals reduce first (ascending width),
     // and enclosing horizontal braces (\underbrace/\overbrace) reduce afterward
@@ -2351,6 +2360,155 @@ fn build_expr(
     level.get().then_some((expr, doubts))
 }
 
+/// The two parts of a word that goes on behind the place `end`, where the line of its
+/// root ends. The places of its characters come from their usual widths.
+fn cut(word: &Word, end: f32, body: f32) -> Option<(Word, Word)> {
+    if word.bbox.right() <= end + 0.2 * body {
+        return None;
+    }
+    let raised = |at: usize| {
+        let holds = |run: &&ScriptRun| (run.start as usize..run.end as usize).contains(&at);
+        word.scripts.iter().any(|run| holds(&run))
+    };
+    let width = |at: usize, c: char| match c {
+        _ if raised(at) => 0.7,
+        '(' | ')' | '[' | ']' | ',' | '.' | '|' | ';' => 0.6,
+        _ => 1.0,
+    };
+    let all: f32 = word.text.char_indices().map(|(at, c)| width(at, c)).sum();
+    let unit = word.bbox.w / all.max(0.1);
+    let mut x = word.bbox.x;
+    let mut best: Option<(usize, f32)> = None;
+    for (at, c) in word.text.char_indices() {
+        if at > 0 && !raised(at) && best.is_none_or(|(_, own)| (own - end).abs() > (x - end).abs())
+        {
+            best = Some((at, x));
+        }
+        x += width(at, c) * unit;
+    }
+    let (at, x) = best.filter(|(_, x)| (x - end).abs() <= 0.35 * body)?;
+    let (mut root, mut rest) = (word.clone(), word.clone());
+    root.text = word.text[..at].to_owned();
+    root.scripts.retain(|run| (run.end as usize) <= at);
+    root.bbox = Rect::from_edges(word.bbox.x, word.bbox.y, x, word.bbox.bottom());
+    rest.text = word.text[at..].to_owned();
+    rest.scripts.retain(|run| run.start as usize >= at);
+    for run in &mut rest.scripts {
+        run.start -= at as u32;
+        run.end -= at as u32;
+    }
+    // It must not count as a part under the line.
+    let left = x.max(end + 0.45 * body);
+    let right = word.bbox.right().max(left + 0.1);
+    rest.bbox = Rect::from_edges(left, word.bbox.y, right, word.bbox.bottom());
+    Some((root, rest))
+}
+
+/// A word, without the raised or lowered characters at its start. Those belong to the
+/// word before it.
+fn marks_first(id: u32, word: &Word) -> Vec<Item> {
+    let mut end = 0;
+    let lead = word.scripts.iter().take_while(|run| {
+        let next = run.start as usize == end;
+        end = if next { run.end as usize } else { end };
+        next
+    });
+    let lead: Vec<ScriptRun> = lead.cloned().collect();
+    let Some(rest) = word
+        .text
+        .get(end..)
+        .filter(|rest| end > 0 && !rest.is_empty())
+    else {
+        return vec![make_item(id, word)];
+    };
+    let small = 0.7 * word.text[..end].chars().count() as f32;
+    let unit = word.bbox.w / (small + rest.chars().count() as f32);
+    let size = word_size(word);
+    let mut left = word.bbox.x;
+    let mut items = Vec::new();
+    for run in &lead {
+        let Some(text) = word.text.get(run.start as usize..run.end as usize) else {
+            return vec![make_item(id, word)];
+        };
+        let mut part = word.clone();
+        part.text = text.to_owned();
+        part.scripts.clear();
+        part.bbox.x = left;
+        part.bbox.w = 0.7 * unit * text.chars().count() as f32;
+        part.bbox.h = 0.55 * word.bbox.h;
+        if run.lowered {
+            part.bbox.y = word.bbox.bottom() - part.bbox.h;
+        }
+        left = part.bbox.right();
+        let mut item = make_item(id, &part);
+        let shift = if run.lowered { 0.18 } else { -0.38 };
+        item.baseline = word_baseline(word) + shift * size;
+        item.size = 0.7 * size;
+        items.push(item);
+    }
+    let mut part = word.clone();
+    part.text = rest.to_owned();
+    part.scripts = word.scripts[lead.len()..].to_vec();
+    for run in &mut part.scripts {
+        run.start -= end as u32;
+        run.end -= end as u32;
+    }
+    part.bbox = Rect::from_edges(left, word.bbox.y, word.bbox.right(), word.bbox.bottom());
+    items.push(make_item(id, &part));
+    items
+}
+
+/// The items with the pieces of each long vertical stroke as one sign.
+fn strokes(items: Vec<Item>, body: f32) -> Vec<Item> {
+    let mut whole: Vec<Item> = Vec::with_capacity(items.len());
+    for item in items {
+        let stroke = |it: &Item| it.delimiter.filter(|c| matches!(c, '|' | '‖'));
+        let joins = |it: &&mut Item| {
+            stroke(&item).is_some()
+                && stroke(it) == stroke(&item)
+                && (it.bbox.x - item.bbox.x).abs() <= 0.05 * body
+                && it.bbox.y <= item.bbox.bottom() + 0.35 * body
+                && item.bbox.y <= it.bbox.bottom() + 0.35 * body
+        };
+        let Some(first) = whole.iter_mut().find(joins) else {
+            whole.push(item);
+            continue;
+        };
+        let bbox = first.bbox.union(&item.bbox);
+        let mut items = match std::mem::replace(&mut first.expr, item.expr) {
+            Expr::Seq { items, .. } => items,
+            one => vec![one],
+        };
+        items.push(first.expr.clone());
+        first.expr = Expr::Seq { items, bbox };
+        first.bbox = bbox;
+        first.baseline = bbox.cy() + 0.25 * body;
+        first.word_id = None;
+    }
+    whole
+}
+
+/// Whether these are the pieces of one long stroke.
+fn stroke(items: &[Expr]) -> bool {
+    let piece = |item: &Expr| match item {
+        Expr::Atom { text, .. } => matches!(text.as_str(), "|" | "‖"),
+        _ => false,
+    };
+    items.len() > 1 && items.iter().all(piece)
+}
+
+/// Whether an item is a sign without letters that is higher than the text.
+fn tower(item: &Item) -> bool {
+    fn bare(expr: &Expr) -> bool {
+        match expr {
+            Expr::Atom { text, .. } => !text.chars().any(char::is_alphanumeric),
+            Expr::Seq { items, .. } => items.iter().all(bare),
+            _ => false,
+        }
+    }
+    item.bbox.h >= 1.35 * item.size && bare(&item.expr)
+}
+
 /// The single brackets of a word that is nothing but high brackets, such as the end of
 /// two groups.
 fn brackets(id: u32, word: &Word, body: f32) -> Option<Vec<Item>> {
@@ -2503,29 +2661,25 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
     // Pass B: Enclosing tall fences (\left( ... \right), \left[ ... \right], etc.).
     items.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
     loop {
+        // The innermost pair first.
         let mut matched: Option<(usize, usize)> = None;
-        for i in 0..items.len() {
-            let Some(open_c) = items[i].delimiter else {
+        let mut open: Vec<usize> = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let Some(sign) = item.delimiter.filter(|_| item.bbox.h >= 1.35 * body) else {
                 continue;
             };
-            let Some(close_c) = open_to_close(open_c) else {
-                continue;
+            let pair = |&from: &usize| {
+                let other = &items[from];
+                let level = item.bbox.overlap_y(&other.bbox);
+                other.delimiter.and_then(open_to_close) == Some(sign)
+                    && level >= 0.6 * item.bbox.h.min(other.bbox.h)
             };
-            if items[i].bbox.h < 1.35 * body {
-                continue;
-            }
-            for j in (i + 1)..items.len() {
-                if items[j].delimiter == Some(close_c)
-                    && items[j].bbox.h >= 1.35 * body
-                    && items[j].bbox.overlap_y(&items[i].bbox)
-                        >= 0.6 * items[i].bbox.h.min(items[j].bbox.h)
-                {
-                    matched = Some((i, j));
-                    break;
-                }
-            }
-            if matched.is_some() {
+            if let Some(from) = open.iter().rposition(pair) {
+                matched = Some((open[from], at));
                 break;
+            }
+            if open_to_close(sign).is_some() {
+                open.push(at);
             }
         }
         let Some((open_i, close_i)) = matched else {
@@ -2604,74 +2758,29 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
         // Check whether `cur` is a raised/lowered script of the immediately preceding item.
         if let Some(prev) = out.last_mut() {
             let gap = cur.bbox.x - prev.bbox.right();
-            let tall_prev = matches!(prev.expr, Expr::Fenced { .. } | Expr::Frac { .. });
-            let small = cur.size <= 0.86 * prev.size.max(body * 0.8);
-            // Also handle `2,` where PDFium merged a raised digit `2` with a baseline `,`
-            // into one word with scripts=[0..1]: split `2` (raised) and `,` (baseline).
-            if let Expr::Seq {
-                items: ref parts, ..
-            } = cur.expr
-                && parts.len() == 2
-                && let (
-                    Expr::Atom {
-                        text: first_t,
-                        word: w_id,
-                        bbox: b1,
-                    },
-                    Expr::Atom { text: second_t, .. },
-                ) = (&parts[0], &parts[1])
-                && second_t.chars().all(|c| ",.;:".contains(c))
-                && first_t.chars().all(|c| c.is_ascii_alphanumeric())
-                && (-0.2 * body..=0.55 * body).contains(&gap)
-                && cur.bbox.y < prev.bbox.y - 0.12 * body
-            {
-                let sup_atom = Expr::Atom {
-                    text: first_t.clone(),
-                    word: *w_id,
-                    bbox: *b1,
-                };
-                let prev_expr = std::mem::replace(
-                    &mut prev.expr,
-                    Expr::Seq {
-                        items: Vec::new(),
-                        bbox: Rect::default(),
-                    },
-                );
-                let new_bbox = prev.bbox.union(b1);
-                let (prev_base, prev_size) = (prev.baseline, prev.size);
-                let trailing_expr = parts[1].clone();
-                let trailing_bbox = *b1;
-                let trailing_word = *w_id;
-                prev.expr = attach_script(prev_expr, Some(sup_atom), None, new_bbox);
-                prev.bbox = new_bbox;
-                // Push the trailing punctuation on the baseline.
-                out.push(Item {
-                    expr: trailing_expr,
-                    bbox: trailing_bbox,
-                    baseline: prev_base,
-                    size: prev_size,
-                    delimiter: None,
-                    big_op: None,
-                    word_id: Some(trailing_word),
-                });
-                idx += 1;
-                continue;
-            }
-
+            let tall_prev =
+                matches!(prev.expr, Expr::Fenced { .. } | Expr::Frac { .. }) || tower(prev);
+            // The bar of a fraction on the line stands at the height of a minus sign.
+            let aloft = matches!(cur.expr, Expr::Frac { .. })
+                && !tall_prev
+                && prev.baseline - cur.baseline >= 0.2 * body;
+            let small = cur.size <= 0.86 * prev.size.max(body * 0.8) || aloft;
             // A lowered mark can stand under a raised one, and the other way round.
             let rise = prev.baseline - cur.baseline;
-            let under = match &prev.expr {
-                Expr::Script { base, sup, sub, .. } if sup.is_none() != sub.is_none() => {
-                    let free = if rise > 0.0 {
-                        sup.is_none()
-                    } else {
-                        sub.is_none()
-                    };
-                    let start = cur.bbox.x - base.bbox().right();
-                    free && (gap >= -cur.bbox.w - 0.35 * body || start >= -0.25 * body)
-                }
-                _ => false,
+            let last = match &prev.expr {
+                Expr::Seq { items, .. } => items.last(),
+                other => Some(other),
             };
+            let (free, taken) = match last {
+                Some(Expr::Script { sup, sub, .. }) if rise > 0.0 => (sup.is_none(), sup.is_some()),
+                Some(Expr::Script { sub, .. }) => (sub.is_none(), sub.is_some()),
+                _ => (false, false),
+            };
+            let start = match last {
+                Some(Expr::Script { base, .. }) => cur.bbox.x - base.bbox().right(),
+                _ => f32::MIN,
+            };
+            let under = free && (gap >= -cur.bbox.w - 0.35 * body || start >= -0.25 * body);
             let beside = (-0.25 * body..=0.55 * body).contains(&gap) || (under && gap < 0.0);
             let is_script = small && beside && {
                 if tall_prev {
@@ -2732,11 +2841,11 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
                         bbox: Rect::default(),
                     },
                 );
-                prev.expr = if raised {
-                    attach_script(prev_expr, Some(script_expr), None, new_bbox)
-                } else {
-                    attach_script(prev_expr, None, Some(script_expr), new_bbox)
-                };
+                // A mark of a mark is smaller than a mark of the letter.
+                let level = if raised { -0.38 } else { 0.18 };
+                let nested = (taken && !tall_prev && cur.size < 0.6 * prev.size)
+                    .then_some(cur.baseline < prev.baseline + level * prev.size);
+                prev.expr = join_script(prev_expr, script_expr, raised, nested);
                 prev.bbox = new_bbox;
                 idx = next;
                 continue;
@@ -2763,15 +2872,12 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32, level: &Cell<bool>) -> Exp
 /// Whether the full-size words of a row stand on one line.
 fn even(row: &[Item]) -> bool {
     let written = |it: &&Item| {
-        let plain = match &it.expr {
-            // High brackets hang below the line on which they are set.
-            Expr::Atom { text, .. } => {
-                it.bbox.h < 1.35 * it.size || text.chars().any(char::is_alphanumeric)
-            }
-            Expr::Script { .. } | Expr::Seq { .. } => true,
-            _ => false,
-        };
-        plain && it.delimiter.is_none()
+        let plain = matches!(
+            it.expr,
+            Expr::Atom { .. } | Expr::Script { .. } | Expr::Seq { .. }
+        );
+        // High brackets hang below the line on which they are set.
+        plain && it.delimiter.is_none() && !tower(it)
     };
     let size = row
         .iter()
@@ -2783,32 +2889,68 @@ fn even(row: &[Item]) -> bool {
         .filter(written)
         .filter(|it| it.size > 0.88 * size);
     let heights: Vec<f32> = full.map(|it| it.baseline).collect();
+    // A small part beside the line that no letter took has an unknown meaning.
+    let line = heights.first().copied().unwrap_or(0.0);
+    let loose = |it: &&Item| it.size <= 0.86 * size && (it.baseline - line).abs() > 0.12 * size;
+    if !heights.is_empty() && row.iter().filter(written).any(|it| loose(&it)) {
+        return false;
+    }
     let low = heights.iter().copied().fold(f32::MAX, f32::min);
     let high = heights.iter().copied().fold(f32::MIN, f32::max);
     heights.is_empty() || high - low <= 0.35 * size
 }
 
-fn attach_script(base: Expr, sup: Option<Expr>, sub: Option<Expr>, bbox: Rect) -> Expr {
-    match base {
+/// An expression with a raised or lowered part at its last letter. Where that letter
+/// has one on this side, the part continues it or, with `nested`, is raised or lowered
+/// at its end.
+fn join_script(expr: Expr, part: Expr, raised: bool, nested: Option<bool>) -> Expr {
+    let whole = expr.bbox().union(&part.bbox());
+    match expr {
+        Expr::Seq { mut items, .. } if !items.is_empty() && !stroke(&items) => {
+            let last = items
+                .pop()
+                .map(|last| join_script(last, part, raised, nested));
+            items.extend(last);
+            Expr::Seq { items, bbox: whole }
+        }
         Expr::Script {
-            base: inner,
-            sup: old_sup,
-            sub: old_sub,
+            base,
+            mut sup,
+            mut sub,
             ..
-        } if (sup.is_none() || old_sup.is_none()) && (sub.is_none() || old_sub.is_none()) => {
+        } => {
+            let side = if raised { &mut sup } else { &mut sub };
+            let joined = match (side.take(), nested) {
+                (None, _) => part,
+                (Some(own), Some(up)) => join_script(*own, part, up, None),
+                (Some(own), None) => {
+                    let bbox = own.bbox().union(&part.bbox());
+                    let mut items = match *own {
+                        Expr::Seq { items, .. } => items,
+                        one => vec![one],
+                    };
+                    items.push(part);
+                    Expr::Seq { items, bbox }
+                }
+            };
+            *side = Some(Box::new(joined));
             Expr::Script {
-                base: inner,
-                sup: old_sup.or_else(|| sup.map(Box::new)),
-                sub: old_sub.or_else(|| sub.map(Box::new)),
-                bbox,
+                base,
+                sup,
+                sub,
+                bbox: whole,
             }
         }
-        other => Expr::Script {
-            base: Box::new(other),
-            sup: sup.map(Box::new),
-            sub: sub.map(Box::new),
-            bbox,
-        },
+        base => {
+            let part = Some(Box::new(part));
+            let (sup, sub) = if raised { (part, None) } else { (None, part) };
+            Expr::Script {
+                base: Box::new(base),
+                sup,
+                sub,
+                bbox: whole,
+            }
+        }
     }
 }
 
@@ -2992,11 +3134,14 @@ pub fn expr_to_latex(expr: &Expr) -> String {
             } else {
                 expr_to_latex(base)
             };
+            let raised = sup.as_deref().map(expr_to_latex).unwrap_or_default();
+            let power = raised.trim_start_matches('\'');
+            out.push_str(&raised[..raised.len() - power.len()]);
             if let Some(s) = sub {
                 out.push_str(&format!("_{{{}}}", expr_to_latex(s)));
             }
-            if let Some(s) = sup {
-                out.push_str(&format!("^{{{}}}", expr_to_latex(s)));
+            if !power.is_empty() {
+                out.push_str(&format!("^{{{}}}", power.trim_start()));
             }
             out
         }
@@ -3044,7 +3189,22 @@ pub fn expr_to_latex(expr: &Expr) -> String {
         }
         Expr::Seq { items, .. } => {
             let mut out = String::new();
-            for item in items {
+            for (at, item) in items.iter().enumerate() {
+                // The pieces of a long stroke are one sign.
+                if let (
+                    Expr::Atom { text, bbox, .. },
+                    Some(Expr::Atom {
+                        text: own,
+                        bbox: last,
+                        ..
+                    }),
+                ) = (item, at.checked_sub(1).map(|last| &items[last]))
+                    && text == own
+                    && matches!(text.as_str(), "|" | "‖")
+                    && (bbox.x - last.x).abs() < 0.5
+                {
+                    continue;
+                }
                 let piece = expr_to_latex(item);
                 if piece.is_empty() {
                     continue;
