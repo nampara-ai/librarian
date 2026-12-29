@@ -544,6 +544,15 @@ pub enum Action {
     },
     /// Check PDFium and inventory offline OCR and inference helpers. No network or jobs.
     Doctor,
+    /// Compare a copied Mac Studio kit with an approved inventory. Run from a trusted installation.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    VerifyKit {
+        /// Folder containing SHA256SUMS. No code from this folder is run.
+        kit: PathBuf,
+        /// Approved SHA-256 of SHA256SUMS from a separate trusted source (64 hex digits).
+        #[arg(long)]
+        sha256: String,
+    },
     /// Print the live JSON schemas for source blocks and edit patches.
     Schema,
     /// Reveal the exact source-linked decisions, without starting any model.
@@ -1017,6 +1026,11 @@ impl Action {
             } => Project::open(&project)?.accept(&plan_id, &mark_revision, &questions)?,
             Self::Schema => {
                 emit(&librarian_native::studio::schemas())?;
+                return Ok(0);
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Self::VerifyKit { kit, sha256 } => {
+                emit(&librarian_native::studio::verify_kit(&kit, &sha256)?)?;
                 return Ok(0);
             }
             Self::Doctor => {

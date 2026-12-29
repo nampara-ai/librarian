@@ -11,6 +11,10 @@ pub use diagnostics::{
 mod dividers;
 mod engine;
 pub use dividers::{Outcome as DividerOutcome, Reading as DividerReading};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod inventory;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use inventory::verify_kit;
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
