@@ -127,6 +127,53 @@ pub struct CleanCoverage {
     pub document_pages_pending_ocr: Vec<u32>,
 }
 
+/// Consecutive wall-clock intervals. Stage totals include time spent
+/// validating source bytes and waiting for the publication lock.
+/// These are operator diagnostics, never part of a saved edition.
+#[derive(Default, Serialize)]
+pub struct CleanStages {
+    pub plan: u128,
+    pub prepare: u128,
+    pub comparisons: u128,
+    pub proposal: u128,
+    pub source_check: u128,
+    pub illustrations: u128,
+    pub writing: u128,
+    pub inventory: u128,
+    pub commit: u128,
+}
+
+/// Image work within the illustrations stage. Microseconds are summed
+/// across regions so small crops remain measurable.
+#[derive(Default, Serialize)]
+pub struct ImageWork {
+    pub page_renders: usize,
+    pub direct_crops: usize,
+    pub reused_crops: usize,
+    pub crop_us: u128,
+    pub encode_us: u128,
+    pub install_us: u128,
+}
+
+pub(super) struct Meter {
+    pub(super) clock: super::StageClock,
+    pub(super) stages: CleanStages,
+    pub(super) images: ImageWork,
+}
+
+impl Meter {
+    pub(super) fn start() -> Self {
+        Self {
+            clock: super::StageClock {
+                start: Instant::now(),
+                elapsed_ms: 0,
+            },
+            stages: CleanStages::default(),
+            images: ImageWork::default(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct CleanReport {
     pub coverage: CleanCoverage,
@@ -156,6 +203,8 @@ pub struct CleanReport {
     pub output_tokens: Option<u64>,
     pub images: usize,
     pub elapsed_ms: u128,
+    pub stages_ms: CleanStages,
+    pub image_work: ImageWork,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -733,7 +782,7 @@ impl Project {
             );
         }
         self.check_publication_policy(options.sensitive_copy)?;
-        let started = Instant::now();
+        let mut meter = Meter::start();
         let direct = options.profile == Profile::Likelihood;
         ensure!(
             direct == matches!(&options.backend, Backend::Ranker { .. }),
@@ -786,6 +835,7 @@ impl Project {
         );
         let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none();
         let needs_backend = plan.questions.iter().enumerate().any(eligible);
+        meter.stages.plan = meter.clock.lap();
         update("prepare", 0, 0, None)?;
         super::host::check()?;
         let (fingerprint, files) =
@@ -803,6 +853,7 @@ impl Project {
             super::ProjectError::MarksChanged
         );
         let decision_cache = options.backend.decision_cache_mode(options.cache);
+        meter.stages.prepare = meter.clock.lap();
         let mut report = CleanReport {
             coverage: CleanCoverage {
                 document_protected_blocks: plan.protected_blocks,
@@ -834,6 +885,8 @@ impl Project {
             output_tokens: Some(0),
             images: 0,
             elapsed_ms: 0,
+            stages_ms: CleanStages::default(),
+            image_work: ImageWork::default(),
         };
         // Mutable aliases are only reusable within one project revision.
         let (model, scope) = match &options.backend {
@@ -1073,6 +1126,7 @@ impl Project {
         );
         tokio::task::yield_now().await;
         super::host::check()?;
+        meter.stages.comparisons = meter.clock.lap();
         update("publish", total, report.cached, None)?;
         let mut patch = self.template();
         patch.mark_revision = Some(mark_revision.clone());
@@ -1126,6 +1180,7 @@ impl Project {
             "The review exceeds the audit size limit. Use --page to review a single page."
         );
         check_files()?;
+        meter.stages.proposal = meter.clock.lap();
         report.images = self.export_with(
             Some(library),
             &options.output,
@@ -1143,9 +1198,12 @@ impl Project {
                 recommended: report.recommended,
                 mark_revision: &mark_revision,
             }),
+            &mut meter,
             |step| update("publish", total, report.cached, Some(step)),
         )?;
-        report.elapsed_ms = started.elapsed().as_millis();
+        report.elapsed_ms = meter.clock.elapsed_ms;
+        report.stages_ms = meter.stages;
+        report.image_work = meter.images;
         Ok(report)
     }
 }

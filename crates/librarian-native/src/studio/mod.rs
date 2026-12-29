@@ -129,7 +129,8 @@ pub(crate) mod runtime;
 #[doc(hidden)]
 pub mod supervisor;
 pub use proof::{
-    Backend, CleanCoverage, CleanOptions, CleanReport, JobProgress, Profile, Progress,
+    Backend, CleanCoverage, CleanOptions, CleanReport, CleanStages, ImageWork, JobProgress,
+    Profile, Progress,
 };
 mod reread;
 mod squares;
@@ -257,12 +258,12 @@ pub struct ImportStages {
     pub publish: u128,
 }
 
-struct ImportClock {
+struct StageClock {
     start: Instant,
     elapsed_ms: u128,
 }
 
-impl ImportClock {
+impl StageClock {
     fn lap(&mut self) -> u128 {
         let now = self.start.elapsed().as_millis().max(self.elapsed_ms);
         now - std::mem::replace(&mut self.elapsed_ms, now)
@@ -276,7 +277,7 @@ struct PreparedImport {
     reader: Option<Engine>,
     optical_workers: u8,
     parser: parse::Timing,
-    clock: ImportClock,
+    clock: StageClock,
     stages: ImportStages,
     next: ImportBatch,
 }
@@ -345,7 +346,7 @@ impl Import<'_> {
         let check = || check_stop(stop);
         check()?;
         ensure!(parse::supported(self.source), "Choose a PDF file");
-        let mut clock = ImportClock {
+        let mut clock = StageClock {
             start: Instant::now(),
             elapsed_ms: 0,
         };

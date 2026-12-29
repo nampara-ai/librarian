@@ -185,6 +185,7 @@ struct Pages<'a> {
     current: Option<(u32, image::DynamicImage)>,
     reuse_page: bool,
     crop_counts: HashMap<u32, usize>,
+    work: super::proof::ImageWork,
 }
 
 impl Pages<'_> {
@@ -238,10 +239,14 @@ impl Pages<'_> {
                     .is_some_and(|c| c.native == 0)
                 && let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area)
             {
+                self.work.direct_crops += 1;
                 return Ok(crop);
             }
             let image = parse::render_page(&source, page.width)?;
             self.current = Some((number, image));
+            self.work.page_renders += 1;
+        } else {
+            self.work.reused_crops += 1;
         }
         let image = &self.current.as_ref().context("Missing source page")?.1;
         let crop = parse::crop_region_with_origin(image, page.width, page.height, area).map(
@@ -656,6 +661,7 @@ impl Project {
                 text_only: library.is_none(),
             },
             None,
+            &mut super::proof::Meter::start(),
             |_| Ok(()),
         )
     }
@@ -668,7 +674,14 @@ impl Project {
         options: ExportOptions,
         progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<usize> {
-        self.export_with(Some(library), out, options, None, progress)
+        self.export_with(
+            Some(library),
+            out,
+            options,
+            None,
+            &mut super::proof::Meter::start(),
+            progress,
+        )
     }
 
     pub fn export(&self, library: &Path, out: &Path, edition: Edition) -> Result<usize> {
@@ -697,6 +710,7 @@ impl Project {
         out: &Path,
         options: ExportOptions,
         proof: Option<ReviewFiles<'_>>,
+        meter: &mut super::proof::Meter,
         mut progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<usize> {
         let ExportOptions {
@@ -706,6 +720,7 @@ impl Project {
             text_only,
         } = options;
         self.check_publication_with_progress(library, sensitive_copy, &mut progress)?;
+        meter.stages.source_check = meter.clock.lap();
         let library = library.filter(|_| !text_only);
         let stage = storage::stage(out)?;
         let dir = stage.path();
@@ -759,6 +774,7 @@ impl Project {
             }
             let mut pages = Pages {
                 crop_counts,
+                work: super::proof::ImageWork::default(),
                 engine: &engine,
                 library,
                 document: None,
@@ -777,16 +793,23 @@ impl Project {
                 if let Some(cells) = symbols.get(e.id.as_str()) {
                     for &studio::table_art::Symbol { row, col, crop } in cells {
                         next_region()?;
+                        let started = std::time::Instant::now();
+                        let area = pages.crop(self, e.page, crop, None)?;
+                        pages.work.crop_us += started.elapsed().as_micros();
+                        let started = std::time::Instant::now();
                         let plate = Render {
                             trim: None,
                             inspect: true,
                         }
-                        .encode(pages.crop(self, e.page, crop, None)?)?;
+                        .encode(area)?;
+                        pages.work.encode_us += started.elapsed().as_micros();
                         if plate.detail.likely_blank {
                             continue;
                         }
                         let name = format!("{}.cell.{row}.{col}.png", e.id);
+                        let started = std::time::Instant::now();
                         storage::member(&stage, &assets.join(&name), &plate.bytes)?;
+                        pages.work.install_us += started.elapsed().as_micros();
                         let path = format!("assets/{name}");
                         published.push(serde_json::json!({"block":e.id,"page":e.page,"row":row,"col":col,"path":path,"crop":crop,"png_blake3":plate.detail.png_blake3}));
                         cell_paths.insert((e.id.as_str(), row, col), path);
@@ -811,10 +834,14 @@ impl Project {
                             && page.words.is_empty()
                             && crop.area() >= page.width * page.height * 0.95,
                     };
+                    let started = std::time::Instant::now();
                     let area = pages
                         .crop(self, e.page, crop, render.trim.as_mut())
                         .with_context(|| format!("Check the source crop on block {}", e.id))?;
+                    pages.work.crop_us += started.elapsed().as_micros();
+                    let started = std::time::Instant::now();
                     let plate = render.encode(area)?;
+                    pages.work.encode_us += started.elapsed().as_micros();
                     if plate.detail.likely_blank {
                         blank.insert(e.id.as_str());
                     }
@@ -822,10 +849,14 @@ impl Project {
                     plate.bytes
                 };
                 let name = format!("{}.png", e.id);
+                let started = std::time::Instant::now();
                 storage::member(&stage, &assets.join(&name), &bytes)?;
+                pages.work.install_us += started.elapsed().as_micros();
                 paths.insert(e.id.as_str(), format!("assets/{name}"));
             }
+            meter.images = pages.work;
         }
+        meter.stages.illustrations = meter.clock.lap();
         super::host::check()?;
         progress(PublicationStep::Saving)?;
         let include = |b: &studio::Block| !blank.contains(b.element.id.as_str());
@@ -896,7 +927,9 @@ impl Project {
             receipt["review_blake3"] = blake3::hash(audit).to_hex().to_string().into();
             receipt["patch_blake3"] = blake3::hash(patch).to_hex().to_string().into();
         }
+        meter.stages.writing = meter.clock.lap();
         super::verify::inventory(dir, &mut receipt, self.base_digest())?;
+        meter.stages.inventory = meter.clock.lap();
         let receipt = serde_json::to_vec_pretty(&receipt)?;
         ensure!(
             receipt.len() as u64 <= super::review::RECEIPT_LIMIT,
@@ -920,6 +953,7 @@ impl Project {
             }
             storage::finish(stage, out)
         })?;
+        meter.stages.commit = meter.clock.lap();
         Ok(image_count)
     }
 }
