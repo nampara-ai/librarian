@@ -93,12 +93,17 @@ fn bare(piece: &str, uri: &str) -> bool {
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }
 
-// Test the printed address before adding markup. Applying a mark to a
-// printed URL must not introduce a second copy of its destination.
+// Preserve an explicit target when other emphasis already surrounds
+// the address. Underlining alone should not duplicate a printed URI.
 fn linked(piece: &str, label: &str, uri: &str, setting: Setting) -> String {
+    let printed = || {
+        bare(label, uri)
+            && (piece == label
+                || piece.contains("<u>") && piece.replace("<u>", "").replace("</u>", "") == label)
+    };
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
-    } else if setting == Setting::Heading || bare(label, uri) {
+    } else if setting == Setting::Heading || printed() {
         piece.to_owned()
     } else {
         format!("[{piece}]({uri})")
