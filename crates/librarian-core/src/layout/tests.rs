@@ -2130,10 +2130,10 @@ fn borders_that_do_not_meet_add_no_column() {
 fn figures_behind_dotted_labels_are_no_pages() {
     let rows = [
         ["Fees", "2", "11", "7"],
-        ["Travel", "4", "—", "3"],
-        ["Printing", "5", "8", "12"],
-        ["Postage", "9", "6", "4"],
-        ["Repairs", "14", "20", "31"],
+        ["Travel", "4", "—", "9"],
+        ["Printing", "5", "2.8 years", "12"],
+        ["Postage", "9", "6", "14"],
+        ["Repairs", "14", "1.2 years", "31"],
         ["Total", "34", "45", "57"],
     ];
     let mut words = Vec::new();
@@ -2144,7 +2144,9 @@ fn figures_behind_dotted_labels_are_no_pages() {
             words.push(word(".", 130.0 + 6.0 * dot as f32, y, 10.0));
         }
         for (text, x) in row[1..].iter().zip([330.0, 400.0, 470.0]) {
-            words.push(word(text, x, y, 10.0));
+            for (at, part) in text.split(' ').enumerate() {
+                words.push(word(part, x + 18.0 * at as f32, y, 10.0));
+            }
         }
     }
     let document = document(vec![page(1, words)]);
