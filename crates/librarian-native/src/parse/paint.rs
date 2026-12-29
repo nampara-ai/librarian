@@ -480,8 +480,10 @@ pub(super) fn visible_text<'p>(
             && i64::from(width) * i64::from(height) <= 3_000_000,
         limit()
     );
+    // Render the whole sheet at the target density. A fixed bitmap alone
+    // enlarges the canvas without scaling the page in the matrix renderer.
     let config = PdfRenderConfig::new()
-        .set_fixed_size(width, height)
+        .set_target_size(width, height)
         .render_form_data(false)
         .limit_render_image_cache_size(true);
     let frame = || -> Result<_> {
