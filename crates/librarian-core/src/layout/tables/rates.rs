@@ -81,6 +81,105 @@ fn rate(ctx: &Ctx, cell: &TableCell) -> bool {
         })
 }
 
+// A sparse caption column can get folded into the centered period
+// column. Separate it only if both alignments recur and at least one
+// row prints both. A subtotal across the period stays a single span.
+fn caption_column(ctx: &Ctx, left: &TableNode) -> Option<Vec<TableCell>> {
+    let size = ctx.stats.body;
+    let first = || left.cells.iter().filter(|c| c.col == 0);
+    let title = extent(ctx, first().nth(1)?);
+    let mut edge = title.x;
+    let mut end = None::<f32>;
+    let mut margin = None::<f32>;
+    let mut spans = 0;
+    let mut cuts = Vec::new();
+    for (i, c) in first().enumerate() {
+        if i < 2 {
+            cuts.push(Some(0));
+            continue;
+        }
+        if c.words.is_empty() {
+            return None;
+        }
+        let bounds = extent(ctx, c);
+        let label = |words: &[u32]| {
+            words
+                .iter()
+                .any(|&w| ctx.word(w).text.chars().any(char::is_alphabetic))
+        };
+        if year(ctx, c).is_none() {
+            if !label(&c.words) || bounds.right() < title.x - 2. * size {
+                return None;
+            }
+            spans += 1;
+            cuts.push(None);
+        } else {
+            let mut start = c.words.len() - 1;
+            while start > 0 {
+                let before = ctx.word(c.words[start - 1]);
+                if ctx.word(c.words[start]).bbox.x - before.bbox.right() > size {
+                    break;
+                }
+                if !before
+                    .text
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || "-–./".contains(ch))
+                {
+                    return None;
+                }
+                start -= 1;
+            }
+            let period = union_all(c.words[start..].iter().map(|&w| ctx.word(w).bbox));
+            if (period.cx() - title.cx()).abs() > size * 0.6 || period.h > size * 1.75 {
+                return None;
+            }
+            edge = edge.min(period.x);
+            cuts.push(Some(start));
+            if start == 0 {
+                continue;
+            }
+            let caption = union_all(c.words[..start].iter().map(|&w| ctx.word(w).bbox));
+            if !label(&c.words[..start]) || (caption.cy() - period.cy()).abs() > size * 0.5 {
+                return None;
+            }
+            end = Some(end.unwrap_or(0.).max(caption.right()));
+        }
+        if (bounds.x - *margin.get_or_insert(bounds.x)).abs() > size {
+            return None;
+        }
+    }
+    let last = end?;
+    if spans < 2 || edge < last + size * 2. {
+        return None;
+    }
+    let x = (edge + last) * 0.5;
+    let mut cells = Vec::new();
+    for mut c in left.cells.iter().cloned() {
+        if c.col != 0 {
+            c.col += 1;
+            cells.push(c);
+            continue;
+        }
+        let cut = *cuts.get(c.row as usize)?;
+        if let Some(k) = cut {
+            let rect = c.rect;
+            if x <= rect.x || x >= rect.right() {
+                return None;
+            }
+            let mut period = c.clone();
+            period.words = c.words.split_off(k);
+            period.col = 1;
+            period.rect = Rect::from_edges(x, rect.y, rect.right(), rect.bottom());
+            c.rect = Rect::from_edges(rect.x, rect.y, x, rect.bottom());
+            cells.extend([c, period]);
+        } else {
+            c.colspan = 2;
+            cells.push(c);
+        }
+    }
+    Some(cells)
+}
+
 fn attach(ctx: &Ctx, left: &TableNode, right: &TableNode) -> Option<TableNode> {
     if !(3..=24).contains(&left.cols)
         || !(2..=16).contains(&right.cols)
@@ -241,6 +340,10 @@ fn attach(ctx: &Ctx, left: &TableNode, right: &TableNode) -> Option<TableNode> {
     result.confidence = left.confidence.min(right.confidence);
     result.modelled |= right.modelled;
     result.ruled = false;
+    if let Some(cells) = caption_column(ctx, &result) {
+        result.cells = cells;
+        result.cols += 1;
+    }
     Some(result)
 }
 
