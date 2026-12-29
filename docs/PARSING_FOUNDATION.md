@@ -353,6 +353,8 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 | `references` | Optional cross-references resolved against `hierarchy` and printed folios. Each entry records `source_order`, `source_id`, `source_page`, `governing_order`, byte `span`, `mention`, `kind`, `status` (`resolved`, `ambiguous` or `missing`) and `targets`. Omitted when empty |
 | `sums` | For each table with six or more amounts: `table`, the `id` of the element, `amounts`, their count, `proved`, the row and column of each amount that a sum proves, and `broken`, the sums that do not come out. Each of these has `total`, `terms` (`cell`, and `less` for an amount that is taken away), `off`, the printed total less the sum of its terms, and, if there is only one, `likely`, the `cell` and the `value` that would put it right. See section 6.1. Omitted when empty |
 | `invoice` | The data of an electronic invoice. See section 3.6. Omitted when the file has none |
+| `signatures` | The digital signatures of a PDF file, in the order in which they were made. See section 3.7. Omitted when it has none |
+| `earlier` | Earlier states of a PDF file whose text differs from that of today. See section 3.8. Omitted when it has none |
 
 Each element:
 
@@ -546,6 +548,49 @@ Measured on 2026-12-29 with `tools/bench/invoices.py`: 250 invoices were printed
 | `differences` | The findings named above |
 
 A value that is looked for on the pages is an object with `value`, as the data write it, and, where it was found, `page` and `bbox`. The others are text. Members without a value are omitted.
+
+### 3.7 Digital signatures
+
+A PDF file can be signed several times, and it can be changed after signing. Such a change is appended to the file, so that the signature still holds for the part before it. The parser reads the signatures of a file that has a form, wherever they stand in the form, and answers three questions. Usage rights, with which Adobe unlocks functions of its own reader, are left out.
+
+1. **Is the signed part unchanged?** The digest of the signed bytes is computed again and compared with the one in the signature, and the signature is checked with the key in the certificate of the signer. Between the signed pieces of the file there may be nothing but the signature. Supported are RSA and the curves P-256, P-384 and P-521 with SHA-1 or SHA-2.
+2. **When was it signed?** `signed` is the time by the clock of the signer. `stamped` is the time by a time stamp service, whose signature is checked in the same way.
+3. **What changed afterwards?** The file as it was at each signature is opened again, and each page is compared with the page of the next state in text and look. `changed` lists the pages that differ from the present file. A second signature changes the look of the page on which it is placed. At most 1,200 page images are drawn for this. Beyond that number only the text is compared.
+
+The parser does not check who the signer is. A name in a certificate proves nothing unless a trusted issuer vouches for it and has not revoked it. Neither is examined. Identity numbers and addresses in a certificate are not taken over. The Markdown does not change.
+
+`signatures`, for each signature:
+
+| Member | Meaning |
+| --- | --- |
+| `kind` | `signature`, or `time_stamp` for a time stamp on the whole file |
+| `state` | `intact`, `broken` or `unchecked` |
+| `note` | Why it is broken or was not checked |
+| `signer`, `organization`, `issuer` | The names in the certificate |
+| `signed`, `stamped` | The two times. The first has the zone that the file gives |
+| `permits` | What a certifying signature lets others change: `nothing`, `forms_and_signatures` or `forms_signatures_and_notes` |
+| `added` | Bytes that were appended to the file after this signature |
+| `changed` | The pages changed since: `page`, and `text`, which is false if only the look changed |
+
+Members without a value are omitted. The routes of the pages name a signature that does not hold, a page whose text changed after any signature, and a page whose look changed after the last one.
+
+Measured on 2026-12-29 with `tools/bench/signatures.py` on 54 PDF files that hold the marks of a signature, 50 of them from the web. The states agree with those of the program `pdfsig` for 50 files. In three single pages cut out of signed files `pdfsig` finds the remains of a signature, but the files have no form any more. In the fourth it does not check a time stamp that the parser finds intact. From the 38 files whose signatures hold, copies were made. With one byte of the signed part changed, 38 of 38 were found. With a sentence added to a page after signing, the page was named in 37 of 37, and the signature was still intact. One encrypted file could not be extended. In the unchanged files the parser reported two changes after signing. Both are real: in one the title of a signed form had been replaced, in the other a registration number had been stamped on the page.
+
+### 3.8 Earlier states of a file
+
+Many programs save a change by appending it to the PDF file. The page then shows the new text, and the old text stays in the file, where others can read it. The parser opens the file as it was before each of the last three such changes and compares the words of each page with those of today, with the words in form fields and notes. At most 3,000 pages are compared. A word that only moved on its page is no change. Text that was replaced in a complete new copy of the file leaves no trace and cannot be found.
+
+`earlier`, for each state with other words, the latest first:
+
+| Member | Meaning |
+| --- | --- |
+| `bytes` | The state consists of this many bytes from the start of the file |
+| `pages` | Its number of pages |
+| `changed` | The pages that differ: `page`; `removed` and `added`, the words that stood there then and not today, and the reverse, at most 200 of each; and their numbers `removed_words` and `added_words` |
+
+The Markdown does not change. A page with words that are no longer shown has a reason that gives their number, and its tier stays.
+
+Measured on 2026-12-29 on 598 PDF files drawn from Common Crawl: 171 were saved in this way at least once, and in 14 an earlier state has other words. The same states were compared with the program `pdftotext`. Of 189 states, 185 have the same changed pages. `pdftotext` finds a change in 18 states and the parser in 17.
 
 ## 4. Method
 
@@ -921,6 +966,10 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `review` | The pages and the invoice data of the file differ (section 3.6). The first page carries the reason | "the pages do not agree with the invoice data in FILE: ..." |
 | `review` | The sums in an XML invoice do not come out (section 3.6) | "the sums of the invoice do not come out in FILE: ..." |
 | `review` | A formula could not be put together with certainty and was left as words | "mathematical expression structure or symbol identity needs confirmation" |
+| `review` | A digital signature does not hold (section 3.7). The first page carries the reason | "The signature of NAME does not hold: ..." |
+| `review` | The text of the page changed after a signature (section 3.7) | "the text of this page was changed after the signature of NAME" |
+| `review` | The look of the page changed after the last signature (section 3.7) | "something was added or changed on this page after the signature of NAME" |
+| unchanged | The file holds an earlier state of the page with words that it no longer shows (section 3.8) | "the file still holds an earlier state of this page, with N word(s) that are no longer shown" |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
 | `review` | The program failed while it laid out the page (section 6) | "the layout program failed on this page; it was laid out from its words alone" |
 | `review` | A word was lost or doubled in the first layout of the page (section 6) | "the word accounting failed with the lines and shading of this page; it was laid out from its words alone" |

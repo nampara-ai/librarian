@@ -804,6 +804,8 @@ fn list_labels_keep_their_printed_styles() {
         references: vec![],
         sums: vec![],
         invoice: None,
+        signatures: Vec::new(),
+        earlier: Vec::new(),
         routing: vec![],
         stats: Stats::default(),
     };
@@ -1240,6 +1242,8 @@ mod tests {
                 references: Vec::new(),
                 sums: Vec::new(),
                 invoice: None,
+                signatures: Vec::new(),
+                earlier: Vec::new(),
             };
             markdown(&document, RenderOptions::default())
         };

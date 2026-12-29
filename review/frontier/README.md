@@ -491,6 +491,10 @@ Factur-X and ZUGFeRD files hold the same invoice twice: as a page for people and
 * **Limits.** The pages are made ones, with five national notations and three layouts, and none has a bank account. The one real sample at hand, of the French forum FNFE-MPE, is reported as in agreement. Discounts printed in the column of the amounts and absent from the data would be reported.
 * In the XML files the letter count found one fault of the reader, a name of a tax scheme that was read and not written. It is repaired; all 500 files are accounted for.
 
+## Weights that wait, 2026-12-29
+
+Three trained files are finished and not part of the program: the table reader and the reading judge, which learned from tagged PDF files of the open web, and the sorter of documents, which learned from the file names of such files. Whether weights made from them may be shipped is a question for the owner. Until it is answered they stay local, and each push is checked for them. An earlier state of the table reader is in the public history, inside two patch files of the archive (commit 84e4e6d). It was decided to leave that history alone. In their place we make files of a known origin. The trees for bold and italic type are done (`tools/train/faces`). The table reader is being built again from FinTabNet and made pages.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
@@ -599,3 +603,21 @@ A first report said that a JPEG picture keeps about 14 % of the points of a char
 | JPEG, quality 75 | 72.7 % | 67.5 % |
 
 One value in three wrong is too many. The reader of pictures is not part of the program.
+
+## Digital signatures, 2026-12-29
+
+A signed PDF that is changed later still opens as signed, because the change is appended. Most readers of documents show the changed page and say nothing. The parser now checks the signatures and compares the pages at the time of signing with those of today (section 3.7 of the parsing document).
+
+* **Real files.** Of 54 files with the marks of a signature, mostly found on the web by chance, 40 list one in their form. In 17 of them something was appended after a signature, mostly certificates for later checks or another signature. In two a page had really changed: the title of a signed permit form had been replaced by another one, and a registration number had been stamped on an agenda. We looked at both.
+* **Made changes.** One changed byte: 38 of 38 found. A sentence added after signing: the right page in 37 of 37.
+* **A fault found by the check.** The first version saw no signatures in half of the files. The reader of the pages takes form fields off the open document, and the signatures were read after that. They are now read from the file opened anew.
+* **Not done.** Who the signer is. That needs lists of trusted issuers and of revoked certificates, which change daily.
+
+
+## What a file still says, 2026-12-29
+
+Many programs save a change by appending it, so that the old page stays in the file. Whoever gets such a file can read what stood there before. The parser now opens the earlier states and names the words that are no longer shown (section 3.8 of the parsing document).
+
+* **It happens.** Of 598 files from the web 171 have more than one state, and 14 have an earlier state with other words. In a price list "valid until 31.12.2020" became "available upon request". In a notice to the press 25.0 million users became 26.5 million. On one page an "11" became a "10".
+* **Check.** 185 of 189 states have the same changed pages as `pdftotext` finds. The first version saw no changes in form fields and notes. The page is now flattened before its words are read.
+* **Limits.** Words are compared and pictures are not. A file that was written anew keeps nothing.

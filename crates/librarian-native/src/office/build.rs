@@ -642,6 +642,8 @@ impl Builder {
             references: Vec::new(),
             sums: Vec::new(),
             invoice: None,
+            signatures: Vec::new(),
+            earlier: Vec::new(),
             routing,
         };
         librarian_core::layout::sums::prove(&mut document);

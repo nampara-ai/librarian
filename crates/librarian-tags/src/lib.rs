@@ -4,7 +4,8 @@
 //! The PDF engine's safe wrapper does not offer the structure tree or the marks of the
 //! page objects. This crate holds the few raw calls that read them. It opens the file a
 //! second time. Only pages of files that declare themselves tagged are loaded again, and
-//! pages for which the caller asks for missing letters.
+//! pages for which the caller asks for missing letters. The signed byte ranges of a file
+//! are read here for the same reason.
 
 use pdfium_render::prelude::{Pdfium, PdfiumLibraryBindings, PdfiumLibraryBindingsAccessor};
 use std::{
@@ -408,6 +409,79 @@ impl Drop for Tagged {
             drop(Box::from_raw(access.file.cast::<File>()));
         }
     }
+}
+
+/// A digital signature as the file holds it.
+#[derive(Debug, Clone, Default)]
+pub struct Seal {
+    /// Start and length of each piece of the file that it covers.
+    pub ranges: Vec<i32>,
+    /// The signed message.
+    pub contents: Vec<u8>,
+    /// Form of the message, for example `adbe.pkcs7.detached`.
+    pub filter: String,
+    /// Time of signing as written beside the message.
+    pub time: String,
+    /// Changes that a certifying signature permits, 1 to 3, or 0.
+    pub permission: u32,
+}
+
+/// The whole file and the signatures on the first level of its form.
+pub fn seals(_engine: &Pdfium, mut file: &File) -> Option<(Vec<u8>, Vec<Seal>)> {
+    let mut data = Vec::new();
+    file.rewind().ok()?;
+    file.read_to_end(&mut data).ok()?;
+    let api = Raw.bindings();
+    // SAFETY: `data` outlives the document, which is closed below. A handle of
+    // a signature is checked and used only while the document is open.
+    let seals = unsafe {
+        let document = api.FPDF_LoadMemDocument64(&data, None);
+        if document.is_null() {
+            return None;
+        }
+        let seals = (0..api.FPDF_GetSignatureCount(document).min(256))
+            .map(|index| api.FPDF_GetSignatureObject(document, index))
+            .filter(|signature| !signature.is_null())
+            .map(|signature| Seal {
+                ranges: {
+                    let count = api.FPDFSignatureObj_GetByteRange(signature, null_mut(), 0);
+                    let mut ranges = vec![0; count.min(1024) as usize];
+                    let size = ranges.len() as c_ulong;
+                    api.FPDFSignatureObj_GetByteRange(signature, ranges.as_mut_ptr(), size);
+                    ranges
+                },
+                contents: bytes(|to, size| api.FPDFSignatureObj_GetContents(signature, to, size)),
+                filter: ascii(|to, size| {
+                    api.FPDFSignatureObj_GetSubFilter(signature, to.cast(), size)
+                }),
+                time: ascii(|to, size| api.FPDFSignatureObj_GetTime(signature, to.cast(), size)),
+                permission: api.FPDFSignatureObj_GetDocMDPPermission(signature),
+            })
+            // A field that nobody has signed yet has no message.
+            .filter(|seal| !seal.contents.is_empty())
+            .collect::<Vec<_>>();
+        api.FPDF_CloseDocument(document);
+        seals
+    };
+    Some((data, seals))
+}
+
+/// Read bytes from a call that reports how many it has.
+fn bytes(mut call: impl FnMut(*mut c_void, c_ulong) -> c_ulong) -> Vec<u8> {
+    const MOST: c_ulong = 16 << 20;
+    let needed = call(null_mut(), 0);
+    if needed == 0 || needed > MOST {
+        return Vec::new();
+    }
+    let mut buffer = vec![0u8; needed as usize];
+    call(buffer.as_mut_ptr().cast(), needed);
+    buffer
+}
+
+fn ascii(call: impl FnMut(*mut c_void, c_ulong) -> c_ulong) -> String {
+    let mut buffer = bytes(call);
+    buffer.retain(|byte| *byte != 0);
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 /// Read a UTF-16LE string from a call that reports the bytes it needs.

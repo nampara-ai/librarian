@@ -14,6 +14,7 @@ mod blocks;
 mod bookmarks;
 mod charts;
 mod contents;
+mod earlier;
 pub mod finder;
 mod geom;
 mod guide;
@@ -33,6 +34,7 @@ pub mod references;
 mod regions;
 pub(crate) mod render;
 mod resumed;
+pub mod signature;
 pub mod sums;
 pub mod tables;
 pub mod tags;
@@ -45,6 +47,7 @@ mod typewriter;
 
 pub use apparent::{Placed, headings as apparent_headings};
 pub use charts::barred;
+pub use earlier::{Differs, Earlier, hidden_before};
 pub use geom::Rect;
 pub use guide::table_extent;
 pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative};
@@ -1069,6 +1072,12 @@ pub struct Document {
     /// Invoice data that the file carries beside its pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoice: Option<Box<invoice::Invoice>>,
+    /// The digital signatures of the file, in the order in which they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signatures: Vec<signature::Signature>,
+    /// Earlier states of a PDF whose text differs, the latest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Earlier>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }

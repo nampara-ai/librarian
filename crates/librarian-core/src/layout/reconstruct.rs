@@ -3214,6 +3214,8 @@ pub fn observe(
         references,
         sums: Vec::new(),
         invoice: None,
+        signatures: Vec::new(),
+        earlier: Vec::new(),
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,
