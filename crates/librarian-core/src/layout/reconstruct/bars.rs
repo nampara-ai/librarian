@@ -251,10 +251,84 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
     Some((table, ticks))
 }
 
+// A rejected rectangle can be a missing key or segment. Never silently
+// remove it and shift values onto its neighbors. Keep unrelated pictures
+// independent, even when they share the same PDF page.
+fn checked_paint(page: &PageInput, region: Rect) -> bool {
+    use crate::layout::PaintOutcome;
+    if page.paint_observations.is_empty() {
+        return page.rendered_boxes.is_empty();
+    }
+    if page.paint_observations.len() > 512 || page.rendered_boxes.len() > 512 {
+        return false;
+    }
+    let mut painted = page
+        .rendered_boxes
+        .iter()
+        .filter(|m| region.contains_center(&m.bbox));
+    for check in &page.paint_observations {
+        let r = check.declared.bbox;
+        if !r.finite() || r.w <= 0. || r.h <= 0. {
+            return false;
+        }
+        if region.intersection_area(&r) <= 0. {
+            continue;
+        }
+        if !region.contains_center(&r)
+            || check.outcome != PaintOutcome::Observed
+            || !(1..=9).contains(&check.object_path.len())
+            || !(1..=32).contains(&check.rows)
+            || !(check.rows..=96 * check.rows).contains(&check.samples)
+            || check.matching > check.samples
+            || check.matching * 5 <= check.samples * 3
+            || check.left.max(check.right) > check.rows
+            || check.left.min(check.right) * 5 < check.rows * 2
+        {
+            return false;
+        }
+        let Some(actual) = painted.next() else {
+            return false;
+        };
+        if actual.bbox != r
+            || Some(actual.rgb) != check.measured
+            || actual.rgb.iter().all(|&v| v >= 246)
+        {
+            return false;
+        }
+    }
+    painted.next().is_none()
+}
+
+// Three stacked series can look like a regular group once the neutral
+// remainders disappear. A touching stack or a changed shade rules out
+// interpreting those same paths as independent raw-color bars.
+fn declared_group(page: &PageInput, region: Rect) -> bool {
+    let local = page
+        .paint_observations
+        .iter()
+        .filter(|m| region.contains_center(&m.declared.bbox));
+    for a in local.clone() {
+        if Some(a.declared.rgb) != a.measured {
+            return false;
+        }
+        let r = a.declared.bbox;
+        if local.clone().any(|b| {
+            let s = b.declared.bbox;
+            (r.cy() - s.cy()).abs() <= 0.18 * r.h.min(s.h) + 0.2
+                && (r.right() - s.x).abs() <= 0.4
+                && r.x < s.x
+        }) {
+            return false;
+        }
+    }
+    true
+}
+
 fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
     if (page.color_boxes.is_empty() && page.rendered_boxes.is_empty())
         || page.color_boxes.len() > 512
         || !(12..=512).contains(&pic.words.len())
+        || !checked_paint(page, pic.bbox)
     {
         return None;
     }
@@ -286,7 +360,7 @@ fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
         pic.spans.clear();
         return Some(table);
     }
-    if page.color_boxes.is_empty() || !pic.spans.is_empty() {
+    if page.color_boxes.is_empty() || !pic.spans.is_empty() || !declared_group(page, pic.bbox) {
         return None;
     }
     let (table, ticks) = labels(page, pic, Axis::Right).or_else(|| labels(page, pic, Axis::Up))?;

@@ -463,6 +463,37 @@ pub struct ColorBox {
     pub bbox: Rect,
     pub rgb: [u8; 3],
 }
+/// Evidence for one rectangular subpath under the page's compositing rules.
+/// The declared ink is not proof that a segment reaches both its endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PaintObservation {
+    /// Zero-based page object ordinal followed by ordinals in nested forms.
+    pub object_path: Vec<u32>,
+    pub subpath: u32,
+    pub declared: ColorBox,
+    pub outcome: PaintOutcome,
+    pub measured: Option<[u8; 3]>,
+    pub samples: u32,
+    pub matching: u32,
+    pub rows: u32,
+    /// Matching rows in the better of the first two interior pixel columns at each end.
+    pub left: u32,
+    pub right: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaintOutcome {
+    Observed,
+    NoFrame,
+    OutsidePage,
+    InsufficientPixels,
+    NonOpaque,
+    Mixed,
+    Pale,
+    ObscuredEnd,
+}
+
 impl ColorBox {
     pub fn swatch(&self) -> bool {
         (2.5..=18.).contains(&self.bbox.h)
@@ -491,6 +522,9 @@ pub struct PageInput {
     /// locations. Includes neutral fills. These are never redaction masks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rendered_boxes: Vec<ColorBox>,
+    /// Composite observations including failed samples, in source color group order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint_observations: Vec<PaintObservation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_text: Vec<CoveredText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

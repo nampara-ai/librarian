@@ -1,15 +1,22 @@
 //! Closed, unambiguous color swatches in displayed page coordinates.
 //! This supplements the page art. It never participates in cover exclusion.
 use super::{Display, PdfColor, PdfPage, PdfRenderConfig, Rect, Word};
-use librarian_core::layout::ColorBox;
+use librarian_core::layout::{ColorBox, PaintObservation, PaintOutcome};
 use std::collections::BTreeMap;
 
 const LIMIT: usize = 512;
 
+struct Mark {
+    paint: ColorBox,
+    address: [u32; 9],
+    length: usize,
+    subpath: u32,
+}
+
 #[derive(Default)]
 pub(super) struct Paint {
-    squares: Vec<ColorBox>,
-    neutral: Vec<ColorBox>,
+    squares: Vec<Mark>,
+    neutral: Vec<Mark>,
     neutral_full: bool,
     full: bool,
 }
@@ -62,7 +69,14 @@ impl Path {
 }
 
 impl Paint {
-    pub(super) fn accept(&mut self, path: Path, outer: Rect, color: &PdfColor) {
+    pub(super) fn accept(
+        &mut self,
+        path: Path,
+        outer: Rect,
+        color: &PdfColor,
+        address: &[u32; 9],
+        length: usize,
+    ) {
         if self.full || path.invalid || path.count != 0 || color.alpha() != 255 {
             return;
         }
@@ -84,6 +98,12 @@ impl Paint {
         {
             return;
         }
+        let mark = |(k, bbox): (usize, Rect)| Mark {
+            paint: ColorBox { bbox, rgb },
+            address: *address,
+            length,
+            subpath: k as u32,
+        };
         if neutral {
             if !self.neutral_full && rgb.iter().any(|&c| (8..246).contains(&c)) {
                 if self.neutral.len() + path.complete.len() > LIMIT {
@@ -91,7 +111,7 @@ impl Paint {
                     self.neutral.clear();
                 } else {
                     self.neutral
-                        .extend(path.complete.into_iter().map(|bbox| ColorBox { bbox, rgb }));
+                        .extend(path.complete.into_iter().enumerate().map(mark));
                 }
             }
             return;
@@ -103,10 +123,12 @@ impl Paint {
             return;
         }
         self.squares
-            .extend(path.complete.into_iter().map(|bbox| ColorBox { bbox, rgb }));
+            .extend(path.complete.into_iter().enumerate().map(mark));
     }
 
     pub(super) fn incomplete(&mut self) {
+        self.full = true;
+        self.squares.clear();
         self.neutral_full = true;
         self.neutral.clear();
     }
@@ -116,40 +138,70 @@ impl Paint {
         page: &PdfPage<'_>,
         display: Display,
         words: &[Word],
-    ) -> (Vec<ColorBox>, Vec<ColorBox>) {
+    ) -> (Vec<ColorBox>, Vec<ColorBox>, Vec<PaintObservation>) {
         let mut keys = BTreeMap::<_, (usize, bool)>::new();
-        for a in &self.squares {
+        for mark in &self.squares {
+            let a = mark.paint;
             let (count, key) = keys.entry(a.rgb).or_default();
             *count += 1;
             *key |= a.swatch();
         }
         let named = keys.values().filter(|(n, k)| *n >= 3 && *k).count() >= 2;
-        // A source rectangle reports its own RGB. A surrounding
-        // transparency group can change what reaches the paper. Store
-        // the observed shades independently, including neutral fills.
-        let observed = if !self.full
+        // Stacked panels can use a single source tint plus neutral ink.
+        // Require the geometry of a multi-panel legend before rendering.
+        let total = self.squares.len() + self.neutral.len();
+        let marks = self.squares.iter().chain(&self.neutral);
+        let mut observed = Vec::new();
+        let mut survey = Vec::new();
+        if !self.full
             && !self.neutral_full
-            && self.squares.len() + self.neutral.len() <= LIMIT
-            && keys.values().filter(|(n, _)| *n >= 4).count() >= 2
+            && !self.squares.is_empty()
+            && (12..=LIMIT).contains(&total)
             && words
                 .iter()
                 .filter(|w| !w.hidden && w.excluded.is_none() && w.text.ends_with('%'))
                 .take(6)
                 .count()
                 == 6
+            && marks
+                .clone()
+                .filter(|m| {
+                    let r = m.paint.bbox;
+                    r.h >= 2. && r.w >= 1. && r.w <= r.h * 1.45
+                })
+                .take(4)
+                .count()
+                == 4
         {
-            observe(page, display, self.squares.iter().chain(&self.neutral)).unwrap_or_default()
+            survey = marks
+                .map(|m| PaintObservation {
+                    object_path: m.address[..m.length].to_vec(),
+                    subpath: m.subpath,
+                    declared: m.paint,
+                    outcome: PaintOutcome::NoFrame,
+                    measured: None,
+                    samples: 0,
+                    matching: 0,
+                    rows: 0,
+                    left: 0,
+                    right: 0,
+                })
+                .collect();
+            observed = observe(page, display, &mut survey).unwrap_or_default();
+        }
+        let original = if named {
+            self.squares.into_iter().map(|m| m.paint).collect()
         } else {
             Vec::new()
         };
-        (if named { self.squares } else { Vec::new() }, observed)
+        (original, observed, survey)
     }
 }
 
-fn observe<'a>(
+fn observe(
     page: &PdfPage<'_>,
     display: Display,
-    marks: impl Iterator<Item = &'a ColorBox>,
+    survey: &mut [PaintObservation],
 ) -> Option<Vec<ColorBox>> {
     if !display.verified_bounds
         || !display.upright
@@ -181,65 +233,93 @@ fn observe<'a>(
         return None;
     }
     let mut out = Vec::new();
-    for mark in marks {
-        let r = mark.bbox;
-        if r.x < 0. || r.y < 0. || r.right() > width || r.bottom() > height {
-            continue;
-        }
-        if let Some((rgb, n, total)) = sample(
-            r,
-            &bytes,
-            w as usize,
-            h as usize,
-            w as f32 / width,
-            h as f32 / height,
-        ) && n * 5 > total * 3
-            && rgb.iter().any(|&v| v < 246)
-        {
-            out.push(ColorBox { bbox: r, rgb });
+    for check in survey {
+        let bbox = check.declared.bbox;
+        check.outcome = if bbox.right() > width || bbox.bottom() > height {
+            PaintOutcome::OutsidePage
+        } else {
+            sample(
+                check,
+                &bytes,
+                w as usize,
+                h as usize,
+                w as f32 / width,
+                h as f32 / height,
+            )
+        };
+        if check.outcome == PaintOutcome::Observed {
+            out.push(ColorBox {
+                bbox,
+                rgb: check.measured?,
+            });
         }
     }
     Some(out)
 }
 
-// Keep only interior paint. Compound subpaths may share the PDF
-// color yet render as different shades under a parent transparency group.
+// Sample the painted interior, never the anti-aliased outline. A parent
+// transparency group may change the composited shade of each subpath.
 fn sample(
-    r: Rect,
+    check: &mut PaintObservation,
     data: &[u8],
     stride: usize,
     height: usize,
     sx: f32,
     sy: f32,
-) -> Option<([u8; 3], usize, usize)> {
+) -> PaintOutcome {
+    use PaintOutcome::*;
+    let r = check.declared.bbox;
     let x0 = (r.x * sx).ceil() as usize;
     let x1 = (r.right() * sx).floor() as usize;
     let y0 = (r.y * sy).ceil() as usize;
     let y1 = (r.bottom() * sy).floor() as usize;
-    if !r.finite()
-        || r.x < 0.
-        || r.y < 0.
-        || x1 > stride
-        || y1 > height
-        || x1 <= x0 + 1
-        || y1 <= y0 + 1
-    {
-        return None;
+    if !r.finite() || r.x < 0. || r.y < 0. || x1 > stride || y1 > height {
+        return OutsidePage;
     }
-    let mut counts = std::collections::BTreeMap::<[u8; 3], usize>::new();
-    let mut n = 0;
-    for y in (y0..y1).step_by((y1 - y0).div_ceil(32)) {
+    if x1 <= x0 + 1 || y1 <= y0 + 1 {
+        return InsufficientPixels;
+    }
+    // The frame length and both bounds have been checked. At most
+    // 96 x 32 interior samples and 4 x 32 endpoint samples per mark.
+    let pixel = |x: usize, y: usize| {
+        let i = (y * stride + x) * 4;
+        (data[i + 3] == 255).then(|| [data[i], data[i + 1], data[i + 2]])
+    };
+    let lines = (y0..y1).step_by((y1 - y0).div_ceil(32));
+    let mut counts = BTreeMap::<[u8; 3], u32>::new();
+    for y in lines.clone() {
         for x in (x0..x1).step_by((x1 - x0).div_ceil(96)) {
-            let pos = (y * stride + x) * 4;
-            let &[r, g, b, 255] = data.get(pos..pos + 4)? else {
-                return None;
+            let Some(rgb) = pixel(x, y) else {
+                return NonOpaque;
             };
-            *counts.entry([r, g, b]).or_default() += 1;
-            n += 1;
+            *counts.entry(rgb).or_default() += 1;
+            check.samples += 1;
         }
     }
-    counts
-        .into_iter()
-        .max_by_key(|&(_, n)| n)
-        .map(|(rgb, count)| (rgb, count, n))
+    let Some((rgb, n)) = counts.into_iter().max_by_key(|&(_, n)| n) else {
+        return InsufficientPixels;
+    };
+    check.measured = Some(rgb);
+    check.matching = n;
+    let mut edge = [0; 4];
+    for y in lines {
+        check.rows += 1;
+        for (hits, x) in edge.iter_mut().zip([x0, x1 - 1, x0 + 1, x1 - 2]) {
+            let Some(c) = pixel(x, y) else {
+                return NonOpaque;
+            };
+            *hits += u32::from(c == rgb);
+        }
+    }
+    check.left = edge[0].max(edge[2]);
+    check.right = edge[1].max(edge[3]);
+    if n * 5 <= check.samples * 3 {
+        Mixed
+    } else if rgb.iter().all(|&v| v >= 246) {
+        Pale
+    } else if check.left.min(check.right) * 5 < check.rows * 2 {
+        ObscuredEnd
+    } else {
+        Observed
+    }
 }
