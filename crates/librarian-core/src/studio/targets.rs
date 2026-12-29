@@ -4,6 +4,9 @@ use super::{Block, Layer, SourceMap, clean, spelling, variants};
 use crate::layout::{Origin, PageInput, RasterStatus, Rect, Role, Word};
 use std::collections::{BTreeMap, HashMap};
 
+mod subjects;
+pub use subjects::SubjectWords;
+
 const MAX_GROUPS: usize = 6;
 /// Native lines are cropped singly. A group above holds up to three lines, so
 /// this admits the same number of lines per page and pass.
@@ -52,12 +55,17 @@ enum ProbeKind {
     Spelling,
     Margin,
     Raised,
+    Subject,
 }
 
 impl PhraseProbe {
     /// A tiny mark must be read as a complete word between both anchors.
     pub fn raised(self) -> bool {
         self.kind == ProbeKind::Raised
+    }
+
+    pub fn subject(self) -> bool {
+        self.kind == ProbeKind::Subject
     }
 
     pub fn slot(self) -> usize {
@@ -71,7 +79,7 @@ impl PhraseProbe {
                 ProbeKind::Spelling => spelling::plausible_reading(&w.text, reading),
                 // Reject even a second difference. Context never gets a vote.
                 ProbeKind::Margin => w.text.strip_prefix('[') == Some(reading),
-                ProbeKind::Raised => false,
+                ProbeKind::Raised | ProbeKind::Subject => false,
             })
     }
 }
@@ -216,6 +224,7 @@ pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u
                 }
             }
         }
+        subjects::append(map, &selected, &mut out, spare);
         return out;
     }
     as_checks(out)

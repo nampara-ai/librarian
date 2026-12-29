@@ -1,6 +1,8 @@
 //! Back-of-book indexes. Geometry determines ownership; text only informs
 //! classification and joins. Never rewrite a locator or a printed hyphen.
+mod leaders;
 use crate::layout::PageInput;
+pub(super) use leaders::titled;
 
 #[derive(Debug)]
 pub struct IndexEntry {
@@ -12,6 +14,7 @@ pub struct IndexEntry {
     pub running: bool,
 }
 
+#[derive(Clone)]
 struct Row {
     words: Vec<u32>,
     text: String,
@@ -42,6 +45,11 @@ fn quantile(mut v: Vec<f32>, fraction: f32) -> f32 {
     v[((v.len() - 1) as f32 * fraction) as usize]
 }
 
+fn order(page: &PageInput, words: &mut [u32]) {
+    let rect = |i: u32| page.words[i as usize].bbox;
+    words.sort_by(|&a, &b| rect(a).x.total_cmp(&rect(b).x).then(a.cmp(&b)));
+}
+
 // Form horizontal bands locally. Source line IDs can span several columns.
 fn rows(page: &PageInput, mut ids: Vec<u32>, h: f32) -> Vec<Row> {
     let rect = |i: u32| page.words[i as usize].bbox;
@@ -53,7 +61,7 @@ fn rows(page: &PageInput, mut ids: Vec<u32>, h: f32) -> Vec<Row> {
         let n = rest.partition_point(|&i| rect(i).cy() - top <= 0.62 * h);
         let (band, tail) = rest.split_at_mut(n);
         rest = tail;
-        band.sort_by(|&a, &b| rect(a).x.total_cmp(&rect(b).x).then(a.cmp(&b)));
+        order(page, band);
         let text = band
             .iter()
             .map(|&i| page.words[i as usize].text.trim())
@@ -269,7 +277,10 @@ impl Evidence {
             }
             if let Some(tail) = tail {
                 self.refs += 1;
-                let list = tail.contains([',', ';', '-', '–', '—']);
+                // A dash between a subject and a lone page is not a range.
+                let list = tail
+                    .trim_start_matches([' ', ',', ';', '-', '–', '—'])
+                    .contains([',', ';', '-', '–', '—']);
                 self.lists += usize::from(list);
                 let gap = row.words.windows(2).any(|pair| {
                     let a = page.words[pair[0] as usize].bbox;
@@ -319,7 +330,7 @@ impl Evidence {
 
 // A digit run embedded in a damaged word counts for page detection, but
 // does not establish a boundary at the end of a full line.
-fn separated_locator(text: &str) -> bool {
+pub(super) fn separated_locator(text: &str) -> bool {
     let text = text.trim_end_matches(['.', ',', ';', ')']);
     locator(text)
         .and_then(|tail| text.strip_suffix(tail))
@@ -387,17 +398,23 @@ fn closes_group(previous: &str, current: &str) -> bool {
     depth == 1
 }
 
-fn append_column(out: &mut Vec<IndexEntry>, col: Vec<Row>, left: f32, h: f32) {
+fn append_column(
+    out: &mut Vec<IndexEntry>,
+    col: Vec<Row>,
+    left: f32,
+    h: f32,
+    located: impl Fn(&Row) -> bool,
+) {
     let right = quantile(col.iter().map(|r| r.end).collect(), 0.95);
     let indent = 0.6 * h;
-    let mut prior: Option<Row> = None;
+    let mut prior: Option<(Row, bool)> = None;
     let mut awaiting_page = false;
     for mut row in col {
         let divider = row.divider();
         let indented = row.x > left + indent;
         let mut join = false;
         let mut group = false;
-        if let Some(p) = &prior {
+        if let Some((p, complete)) = &prior {
             let open = p.text.ends_with([',', ';', '-', '–', '—', '('])
                 || p.text.split_whitespace().last().is_some_and(|w| {
                     w.eq_ignore_ascii_case("see") || (p.see() && w.eq_ignore_ascii_case("also"))
@@ -413,9 +430,10 @@ fn append_column(out: &mut Vec<IndexEntry>, col: Vec<Row>, left: f32, h: f32) {
                 && !p.divider()
                 && row.y - p.y <= 2.6 * h
                 && (indented || page)
-                && (open || page || group || (full && !retreat && !separated_locator(&p.text)));
+                && (open || page || group || (full && !retreat && !*complete));
         }
         awaiting_page = join && group && row.text.trim_end_matches([',', ';', '.']).ends_with(')');
+        let complete = located(&row);
         if join {
             out.last_mut()
                 .expect("previous row")
@@ -430,12 +448,16 @@ fn append_column(out: &mut Vec<IndexEntry>, col: Vec<Row>, left: f32, h: f32) {
                 running: false,
             });
         }
-        prior = Some(row);
+        prior = Some((row, complete));
     }
 }
 
 /// `hidden` marks the slots the parser kept out of the reading flow.
-pub fn index_page(page: &PageInput, hidden: &[bool]) -> Option<Vec<IndexEntry>> {
+pub fn index_page(
+    page: &PageInput,
+    hidden: &[bool],
+    title_nearby: bool,
+) -> Option<Vec<IndexEntry>> {
     if page.words.len() > 100_000 || !page.width.is_finite() || !page.height.is_finite() {
         return None;
     }
@@ -462,6 +484,9 @@ pub fn index_page(page: &PageInput, hidden: &[bool]) -> Option<Vec<IndexEntry>> 
     }
     let h = quantile(heights, 0.5);
     let mut bands = rows(page, ids, h);
+    if title_nearby && let Some(entries) = leaders::project(page, &bands, h) {
+        return Some(entries);
+    }
     let furniture = |band: &Row, neighbor: &Row| {
         (band.y - neighbor.y).abs() > 2.5 * h
             && band.text.contains(|c: char| c.is_ascii_digit())
@@ -524,7 +549,7 @@ pub fn index_page(page: &PageInput, hidden: &[bool]) -> Option<Vec<IndexEntry>> 
             // A margin of OCR bullets is not a column. Allow a short final spill.
             return None;
         }
-        append_column(&mut out, col, left, h);
+        append_column(&mut out, col, left, h, |r| separated_locator(&r.text));
     }
     out.extend(footer.into_iter().map(edge_entry));
     if running_first {

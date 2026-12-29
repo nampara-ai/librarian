@@ -29,29 +29,7 @@ pub(super) fn check_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn regular(path: &Path) -> Result<File> {
-    ensure!(
-        path.symlink_metadata()
-            .with_context(|| format!("Cannot inspect {}", path.display()))?
-            .is_file(),
-        "Expected a regular file at {}",
-        path.display()
-    );
-    let mut options = File::options();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = options.open(path)?;
-    ensure!(
-        file.metadata()?.is_file(),
-        "Expected a regular file at {}",
-        path.display()
-    );
-    Ok(file)
-}
+pub(super) use crate::export::open_regular as regular;
 
 pub(super) struct LockedProject<'a> {
     dir: &'a Path,
@@ -271,7 +249,16 @@ fn sync_dir(dir: &Path) -> Result<()> {
 }
 
 pub(super) fn finish(dir: TempDir, output: &Path) -> Result<()> {
+    finish_checked(dir, output, || Ok(()))
+}
+
+pub(super) fn finish_checked(
+    dir: TempDir,
+    output: &Path,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     sync_dir(dir.path())?;
+    check()?;
     // Last reversible boundary. After the rename always report the commit.
     super::host::check()?;
     publish_directory(dir.path(), output)
@@ -1008,6 +995,57 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
                 p.number
             );
         }
+        ensure!(
+            p.covered_text.len() <= 96
+                && p.covered_text.windows(2).all(|r| r[0].object < r[1].object)
+                && p.covered_text.iter().all(|r| {
+                    (!r.slots.is_empty() || p.overlays.as_ref().is_some_and(|v| !v.complete))
+                        && r.slots.windows(2).all(|w| w[0] < w[1])
+                        && r.slots.iter().all(|&i| {
+                            p.words.get(i as usize).is_some_and(|w| {
+                                w.origin == librarian_core::layout::Origin::Native
+                                    && w.excluded
+                                        == Some(librarian_core::layout::Exclusion::Covered)
+                            })
+                        })
+                }),
+            "Invalid covered text evidence on page {}",
+            p.number
+        );
+        // The slot, letter and reader travel together. Reopening a project
+        // must not require installing the original machine's OCR engine.
+        ensure!(
+            p.index_letters.windows(2).all(|a| a[0].slot < a[1].slot)
+                && p.index_letters.iter().all(|a| {
+                    let Some(w) = p.words.get(a.slot as usize) else {
+                        return false;
+                    };
+                    let Some(next) = p.words.get(a.before as usize) else {
+                        return false;
+                    };
+                    a.before < a.slot
+                        && a.optical.is_ascii_alphabetic()
+                        && w.origin == librarian_core::layout::Origin::Ocr
+                        && w.text.len() == 1
+                        && w.text.as_bytes()[0] == a.optical.to_ascii_uppercase() as u8
+                        && (0.5..=1.).contains(&w.confidence)
+                        && next
+                            .text
+                            .trim_start()
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(&a.optical))
+                        && match a.reader.as_str() {
+                            "tesseract" => a.reader_id.is_none(),
+                            "vision" | "vision_fast" | "paddle" => {
+                                a.reader_id.as_deref().is_some_and(digest)
+                            }
+                            _ => false,
+                        }
+                }),
+            "Invalid index letter evidence on page {}",
+            p.number
+        );
         ensure!(
             p.list_markers.iter().all(|m| {
                 let b = m.bbox;

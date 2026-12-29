@@ -1,7 +1,7 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
 mod compare;
-use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
+use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
@@ -197,11 +197,8 @@ fn settle_body_boundary(table: &mut Element, grouped: bool) {
         let number = !letters && s.contains(|c: char| c.is_ascii_digit());
         band.filled += 1;
         band.words += usize::from(letters);
-        band.unsuitable |= number
-            || s.chars().count() > 60
-            || ["NA", "N/A", "N.A."]
-                .iter()
-                .any(|missing| s.eq_ignore_ascii_case(missing));
+        band.unsuitable |=
+            number || s.chars().count() > 60 || super::tables::missing_measurement(s);
         if cell.col == 0 {
             band.stub = letters;
         } else {
@@ -636,7 +633,11 @@ pub fn plans(
     }
 }
 
-fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+fn page_elements(
+    ctx: &Ctx,
+    tally: &mut Tally,
+    titles: Option<&super::bookmarks::Bookmarks<'_>>,
+) -> PageResult {
     let page = ctx.page;
     let number = page.number;
     let page_area = (page.width * page.height).max(1.0);
@@ -646,6 +647,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // Words read from the page image by local OCR are likewise not the author's.
     let ocr_read = page.words.iter().any(|w| w.origin == Origin::Ocr);
     let ocr_layer = page.has_hidden_ocr_layer();
+    let titles = titles.filter(|_| !ocr_layer && !ocr_read && page.regions.is_none());
     // Text placed outside the page box is in the file but not on the page.
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     let in_flow = in_flow(page);
@@ -1442,7 +1444,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
         match node {
             Node::Flow(words) => {
-                for draft in flow_blocks(ctx, &words) {
+                for draft in flow_with_bookmarks(ctx, &words, titles) {
                     elements.push(from_draft(number, draft, tally));
                     flows.push(flow as u32);
                 }
@@ -2537,11 +2539,15 @@ fn guard<T>(work: impl FnOnce() -> T) -> Option<T> {
 /// Lays out one page. If the program fails, the page is laid out from its
 /// words alone, and if that fails as well, each of its lines is a paragraph.
 /// The second value says whether it failed.
-fn page_result(ctx: &Ctx, tally: &mut Tally) -> (PageResult, bool) {
+fn page_result(
+    ctx: &Ctx,
+    tally: &mut Tally,
+    titles: Option<&super::bookmarks::Bookmarks<'_>>,
+) -> (PageResult, bool) {
     let attempt = |ctx: &Ctx| {
         guard(|| {
             let mut tally = Tally::default();
-            (page_elements(ctx, &mut tally), tally)
+            (page_elements(ctx, &mut tally, titles), tally)
         })
     };
     let first = attempt(ctx);
@@ -2648,13 +2654,14 @@ pub fn observe(
             ..font.clone()
         })
         .collect();
+    let bookmarks = super::bookmarks::by_page(&input.outline);
     for (page, typed) in reading.iter().zip(typed) {
         let ctx = Ctx {
             page,
             fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
         };
-        let (result, failed) = page_result(&ctx, &mut tally);
+        let (result, failed) = page_result(&ctx, &mut tally, bookmarks.get(&page.number));
         if failed {
             simplified_pages.push(page.number);
         }

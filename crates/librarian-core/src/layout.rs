@@ -11,6 +11,7 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod bookmarks;
 mod charts;
 mod contents;
 pub mod finder;
@@ -442,8 +443,34 @@ pub struct GlyphReading {
     pub font_blake3: String,
 }
 
+/// Optical evidence retained with a recovered alphabetical heading, even
+/// if a later reread uses a different engine. Slot indices are page-local.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DividerEvidence {
+    pub slot: u32,
+    pub before: u32,
+    pub optical: char,
+    pub reader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_id: Option<String>,
+}
+
+/// A direct page text object hidden by a later fill, and the native word
+/// slots with ink from it. Indices refer only to this source PDF page.
+/// An empty slot list means the object could not be assigned. Its page
+/// requires an incomplete survey even if other objects were identified.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CoveredText {
+    pub object: u32,
+    pub slots: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered_text: Vec<CoveredText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub index_letters: Vec<DividerEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlays: Option<Overlays>,
     /// Positive count from the printable form survey. Studio inspects overlays separately.

@@ -35,6 +35,7 @@ Click a left rail button to open or collapse its panel. **Hide panel** frees spa
 | --- | --- |
 | Pages | Select a thumbnail. Labels distinguish native text, embedded or local OCR, image-only pages, findings and sensitive pages. Use the group arrows for long lists and **Current page** to return to its group. |
 | Page blocks | Filter the current page. Switch **Reading content** to **All layers and removed** to find running matter, hidden material or a removed block. Select a row to inspect it. |
+| Browse sections | **View → Sections** (⌘J). Filter by heading text. Return or ↓ focuses a result. ↑ and ↓ move between titles. Return jumps to that block. Numbers are PDF pages. Green dots mark edited headings. Click a title above the list to jump to an enclosing section. This path follows the selection or the first visible block on the page. Saved changes can alter both the list and the path. |
 | Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. If you save a draft on the way, choose the match again in the refreshed list. Saving can move the text. Use the group arrows for more matches. |
 | Source findings | Open an entry to inspect the PDF. Check redaction marks, covered words, incomplete surveys and signature fields. A field does not establish a valid signature. No findings does not establish safe disclosure. |
 | Review changes | Compare proposed readings with the PDF, record decisions or apply changes. |
@@ -144,7 +145,7 @@ Open **Review changes** with or without a proposal. To reopen a proposal, open i
 
 The header separates open questions, kept readings and deferred decisions. Studio opens the first available group in this order — **Open**, **To inspect**, **Later**, then the full list of questions or evidence. The bar counts inspections of eligible OCR pairs. **Unresolved** keeps the full evidence list, including inspected and view-only readings. A zero in **Open** says only that every current question has a mark.
 
-1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **To inspect**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
+1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Manual checks**, **Human assessment**, **Kept**, **Later**, **To inspect**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
 2. Choose **Inspect**. A dashed outline indicates keyboard focus. The blue highlight appears when Studio has located the reading in the PDF. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. When the proposal records it, the assessment shows whether the comparison was new or reused at cleanup. Held for review shows model preferences with no current human mark. Find marked questions under Kept or Later. These remain separate from recommendations. Changing filters, switching question pages or saving a mark clears the previous word magnification. Inspect the next question to see its source.
 3. Check unresolved and unaligned readings against the PDF. Compare **Extracted text** with **Alternative** or **Other OCR**. **Page shown** confirms the location. An unaligned reading lacks a reliable match to editable text. **Retry location** lets you try to locate it again. Some unaligned items may have no card. Correct the block in **Edit** if needed. Already present readings need no acceptance.
 4. **Matches** groups questions with the same source, review category and pair of readings. Clear unrelated checks first. Inspect each occurrence before checking it. **Back to all questions** leaves the group.
@@ -159,11 +160,13 @@ The header separates open questions, kept readings and deferred decisions. Studi
 
 Without an attached edition, Studio can update just the marks after a confirmed save. With an edition attached, it reloads the review because clearing a mark can reveal a recommendation. A new project revision drops attached guidance. Finish comparing related choices before accepting. Refreshing or reopening can clear pending selections. Run cleaning again for guidance on the new revision. An empty review list does not rule out missing text.
 
-### Compare a held word with fresh OCR
+### Check held and manual readings against the PDF
 
 A **Possible raised mark** in **Unresolved** pairs a small raised symbol in the hidden text with an OCR reading of one to three digits. Inspect the surrounding words in the PDF before editing. Studio keeps both readings outside automatic decisions. If the original cannot highlight every source word, Studio leaves review actions unavailable. After saving a draft, reselect the reading on the refreshed sheet.
 
-Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf.
+On an attached edition, open **Held for review** for model preferences that need inspection. Choose **Manual checks** for unmarked questions the edition reserved for a person. **Human assessment** also lists items outside these two checks. Numbers and ambiguous readings still need a person to compare the print. Checking one group preserves the other group’s evidence until the sheet changes. When both readers locate the same word and disagree, select **Inspect OCR disagreement** for a single conflict or **Next OCR disagreement** to cycle through several. This moves to the source without checking a box or editing the document.
+
+Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf.
 
 Select **System check** to see which files are present. A missing Paddle reader leaves Vision available. Studio shows the number of pages each reader checked. You can stop the check. If no pages qualify, Studio skips OCR. The check creates no new project or edition.
 
@@ -214,7 +217,7 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 | File | Open PDF ⌘O, Open project ⇧⌘O, Import PDF to, Show project in Finder, Save block ⌘S, Recover drafts, Read with OCR, Clean with AI, Export Markdown ⌘E, Verify edition, Close project ⌘W |
 | Edit | Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A, Find in document ⌘F |
 | Edit project history | Undo project change ⌥⌘Z, Redo project change ⇧⌥⌘Z. The toolbar arrows also step through revisions. Text fields have their own undo history. |
-| View | Go to page ⌘G, Toggle inspector ⇧⌘I, Actual size ⌘1, Fit page ⌘0, Zoom in ⌘=, Zoom out ⌘−, Refresh from disk ⌘R |
+| View | Go to page ⌘G, Sections ⌘J, Toggle inspector ⇧⌘I, Actual size ⌘1, Fit page ⌘0, Zoom in ⌘=, Zoom out ⌘−, Refresh from disk ⌘R |
 | Window and Help | Minimize ⌘M, Zoom, Studio guide ⇧⌘/ |
 | Page | Page Up and Page Down outside fields and buttons. Hold Space and drag, use Pan or middle-drag. Escape cancels placement. ⌘Return saves from an inspector field. |
 | Pop-up menus and setup | Up and Down move through pop-up commands. Escape dismisses the menu. Tab and Shift-Tab move through setup controls. |

@@ -727,6 +727,14 @@ fn drop_cap(ctx: &Ctx, lines: &[Line], at: usize) -> Option<(std::ops::Range<usi
 
 /// Split a column of words into paragraphs and classify each.
 pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
+    flow_with_bookmarks(ctx, words, None)
+}
+
+pub(super) fn flow_with_bookmarks(
+    ctx: &Ctx,
+    words: &[u32],
+    bookmarks: Option<&super::bookmarks::Bookmarks<'_>>,
+) -> Vec<Draft> {
     let mut lines = lines_from(ctx, words);
     if lines.is_empty() {
         return Vec::new();
@@ -908,6 +916,29 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         } else if let Some(block) = blocks.last_mut() {
             block.lines.push(line);
         }
+    }
+
+    // Before composing text, keep source lines intact when the author
+    // names every line as a separate destination. Never divide a partial match.
+    if !index && let Some(titles) = bookmarks {
+        let mut separated = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            if !block.stacked
+                && !block.mono_prose
+                && block.indents.is_empty()
+                && titles.separate(ctx, &block.lines)
+            {
+                separated.extend(block.lines.into_iter().map(|line| Block {
+                    lines: vec![line],
+                    stacked: false,
+                    indents: Vec::new(),
+                    mono_prose: false,
+                }));
+            } else {
+                separated.push(block);
+            }
+        }
+        blocks = separated;
     }
 
     let listed: Vec<bool> = blocks

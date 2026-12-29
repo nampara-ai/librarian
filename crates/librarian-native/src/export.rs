@@ -448,6 +448,78 @@ pub fn read_hashed_json<T: serde::de::DeserializeOwned>(
     Ok((item, input.1.finalize()))
 }
 
+pub(crate) fn open_regular(path: &Path) -> Result<File> {
+    open_with(path, &mut File::options())
+}
+
+fn open_with(path: &Path, options: &mut std::fs::OpenOptions) -> Result<File> {
+    anyhow::ensure!(
+        path.symlink_metadata()
+            .with_context(|| format!("Cannot inspect {}", path.display()))?
+            .is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    anyhow::ensure!(
+        file.metadata()?.is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    Ok(file)
+}
+
+/// A digest-checked input. Keep a handle across PDFium's inspection and
+/// compare both it and the current directory entry before using the result.
+#[must_use = "Call finish after dropping the reader"]
+pub(crate) struct Inspection<'a> {
+    path: &'a Path,
+    file: File,
+    before: FileVersion,
+}
+impl<'a> Inspection<'a> {
+    pub(crate) fn open(
+        path: &'a Path,
+        expected: &str,
+        check: impl FnMut() -> Result<()>,
+    ) -> Result<(Self, File)> {
+        use std::io::Seek;
+        let mut options = File::options();
+        // Keep the retained handle open without write or delete sharing
+        // on Windows, where the version fallback compares digests only.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_READ: u32 = 1;
+            options.share_mode(FILE_SHARE_READ);
+        }
+        let mut file = open_with(path, &mut options)?;
+        let before = file_version(&mut file)?;
+        anyhow::ensure!(
+            checked_stream_digest(&mut file, check)? == expected,
+            "The retained PDF changed before inspection"
+        );
+        file.rewind()?;
+        let reader = file.try_clone()?;
+        Ok((Self { path, file, before }, reader))
+    }
+
+    pub(crate) fn finish(mut self) -> Result<()> {
+        anyhow::ensure!(
+            self.before == file_version(&mut self.file)?
+                && self.before == file_version(&mut open_regular(self.path)?)?,
+            "The retained PDF changed during inspection"
+        );
+        Ok(())
+    }
+}
+
 pub fn file_digest(path: &Path) -> Result<String> {
     stream_digest(&mut File::open(path)?)
 }
@@ -458,7 +530,7 @@ pub(crate) fn stream_digest(file: &mut File) -> Result<String> {
 
 pub(crate) fn checked_stream_digest(
     file: &mut File,
-    check: impl Fn() -> Result<()>,
+    mut check: impl FnMut() -> Result<()>,
 ) -> Result<String> {
     let mut hash = blake3::Hasher::new();
     let mut buffer = [0u8; 65536];

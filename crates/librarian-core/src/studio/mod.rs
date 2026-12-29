@@ -19,6 +19,7 @@ mod index;
 mod initials;
 pub mod lists;
 mod margins;
+pub mod navigation;
 mod numbered;
 mod openers;
 mod outline;
@@ -397,6 +398,12 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         }
     }
     let mut contents = contents::collect(&input, &hidden);
+    let index_titles: Vec<bool> = input
+        .pages
+        .iter()
+        .zip(&hidden)
+        .map(|(p, mask)| index::titled(p, mask))
+        .collect();
     let mut anchored = std::collections::BTreeSet::new();
     let mut pages = vec![Vec::new(); input.pages.len()];
     for mut element in document.elements {
@@ -413,7 +420,10 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     for ((page, elements), hidden) in input.pages.iter().zip(pages).zip(&hidden) {
         let toc = contents.remove(&page.number);
         let index = if toc.is_none() {
-            index::index_page(page, hidden)
+            let n = page.number as usize - 1;
+            let nearby =
+                index_titles[n.saturating_sub(1)..(n + 2).min(index_titles.len())].contains(&true);
+            index::index_page(page, hidden, nearby)
         } else {
             None
         };
@@ -591,10 +601,27 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
             columns::order(page, &mut blocks[start..]);
         }
         if let Some(entries) = index {
-            for (i, entry) in entries.into_iter().enumerate() {
+            let mut ordinary = 0;
+            for entry in entries {
+                // Recovered separators have their own IDs. When a subsequent
+                // reader reprojects these same entries they do not renumber
+                // the following rows merely by occupying a new position.
+                let id = if entry.divider
+                    && let [slot] = entry.words.as_slice()
+                    && page
+                        .index_letters
+                        .binary_search_by_key(slot, |a| a.slot)
+                        .is_ok()
+                {
+                    format!("p{}-divider-{slot}", page.number)
+                } else {
+                    let id = format!("p{}-i{ordinary}", page.number);
+                    ordinary += 1;
+                    id
+                };
                 let mut e = from_words(
                     page,
-                    format!("p{}-i{i}", page.number),
+                    id,
                     if entry.note {
                         Role::Paragraph
                     } else if entry.divider {
@@ -789,6 +816,91 @@ fn same_successor(expected: Option<&Block>, actual: Option<&Block>) -> bool {
 }
 
 impl SourceMap {
+    /// Add freshly read single-letter headings before their exact source
+    /// entries. Preserve existing block IDs, word groups and row order. Keys
+    /// are (PDF page, first entry slot), values are appended OCR slots.
+    pub fn place_index_dividers(
+        &mut self,
+        anchors: &std::collections::BTreeMap<(u32, u32), u32>,
+    ) -> bool {
+        let mut inserts = std::collections::BTreeMap::new();
+        let mut previous_continues = false;
+        let mut added = std::collections::BTreeSet::new();
+        for (i, b) in self.blocks.iter().enumerate().filter(|(_, b)| b.visible()) {
+            let e = &b.element;
+            if b.layer == Layer::Index
+                && b.indent == Some(0)
+                && let Some(&before) = e.words.first()
+                && let Some(&slot) = anchors.get(&(e.page, before))
+            {
+                if previous_continues || !added.insert((e.page, slot)) {
+                    return false;
+                }
+                let Some(page) = e
+                    .page
+                    .checked_sub(1)
+                    .and_then(|n| self.input.pages.get(n as usize))
+                else {
+                    return false;
+                };
+                let Some(w) = page.words.get(slot as usize) else {
+                    return false;
+                };
+                if w.origin != Origin::Ocr
+                    || w.excluded.is_some()
+                    || w.text.len() != 1
+                    || !w.text.as_bytes()[0].is_ascii_uppercase()
+                    || !page.words.get(before as usize).is_some_and(|a| {
+                        a.text
+                            .trim_start()
+                            .as_bytes()
+                            .first()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(&w.text.as_bytes()[0]))
+                    })
+                {
+                    return false;
+                }
+                let mut heading = from_words(
+                    page,
+                    format!("p{}-divider-{slot}", e.page),
+                    Role::Heading,
+                    vec![slot],
+                );
+                heading.level = Some(2);
+                inserts.insert(i, Block::new(heading, Layer::Divider));
+            }
+            previous_continues = e.continues;
+        }
+        if inserts.len() != anchors.len()
+            || self.blocks.iter().any(|b| {
+                b.element
+                    .words
+                    .iter()
+                    .any(|slot| added.contains(&(b.element.page, *slot)))
+            })
+        {
+            return false;
+        }
+        let mut blocks = Vec::with_capacity(self.blocks.len() + anchors.len());
+        for (i, b) in self.blocks.drain(..).enumerate() {
+            if let Some(heading) = inserts.remove(&i) {
+                blocks.push(heading);
+            }
+            blocks.push(b);
+        }
+        renumber(&mut blocks);
+        self.blocks = blocks;
+        // Capture may have screened invisible text on older projects.
+        // Retain each page's classification flags while recounting words.
+        for (page, c) in self.input.pages.iter().zip(&mut self.coverage) {
+            let mut next = Coverage::classify(page, c.index);
+            next.contents = c.contents;
+            *c = next;
+        }
+        self.findings = signals::assess(&self.input, &self.blocks, &self.coverage);
+        true
+    }
+
     /// Reprojection can change running matter detection even on distant
     /// pages. A partial read must leave every untouched block addressable.
     /// A detached paragraph can recover its printed line-end hyphen.

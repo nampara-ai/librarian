@@ -1137,11 +1137,7 @@ fn project_linked(
                     }
                 },
                 Role::Title | Role::Heading => {
-                    let level = if e.role == Role::Title {
-                        1
-                    } else {
-                        e.level.unwrap_or(2).clamp(1, 6)
-                    };
+                    let level = super::navigation::heading_level(e);
                     format!("{} {}", "#".repeat(level as usize), render(&[(e, b)]))
                 }
                 Role::Code => code(&e.text),

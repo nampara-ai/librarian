@@ -222,6 +222,7 @@ fn execute(
         redlines: false,
         json: false,
         jobs: None,
+        worker_memory: None,
         patience: parse_cmd::PATIENCE,
         replace: false,
         stop: Some(stop),

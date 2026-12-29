@@ -13,6 +13,7 @@
   const paths = {
     logo: 'M3 5l5-2 13 3v12L8 15l-5 2ZM8 3v12M3 17v3l5-2 12 3M12 7l6 1.4',
     pages: 'M8 3h12v14H8ZM4 7v14h12M11 7h6m-6 4h4',
+    sections: 'M4 5h4M12 5h8M6 9v10h4M6 12h4M14 12h6M14 19h6',
     search: lens,
     issues: 'M3 3h18v14H10l-5 4v-4H3ZM12 7v3m0 3v.1',
     review: 'M8 5H4v16h16V5h-4M8 3h8v4H8ZM8 14l3 3 5-6',

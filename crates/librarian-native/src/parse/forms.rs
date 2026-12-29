@@ -131,7 +131,8 @@ fn inspect(
 
 /// Older workflows can reuse observations or begin editing while the
 /// remaining pages are still being extracted. Check the entire retained
-/// input before either can start. No page rendering or field values.
+/// input before either can start. A candidate cover may render a small
+/// comparison window. No stored field values enter the check.
 pub(crate) fn check_source_annotations(
     pdf: &PdfDocument<'_>,
     mut checkpoint: impl FnMut() -> anyhow::Result<()>,
@@ -145,11 +146,22 @@ pub(crate) fn check_source_annotations(
             format!("Incomplete annotation check on page {number}. Inspect this PDF in Studio.")
         })?;
         inspect(&page, number, |_, _| {})?;
+        super::paint::require_visible(
+            &page,
+            super::page_geometry(&page).2,
+            number,
+            &mut checkpoint,
+        )?;
     }
     checkpoint()
 }
 
-pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Result<Form> {
+pub fn survey(
+    page: &PdfPage<'_>,
+    display: Display,
+    number: u32,
+    check: &mut dyn FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<Form> {
     use PdfPageAnnotationType as A;
     let mut form = Form::default();
     let notes = page.annotations();
@@ -161,6 +173,8 @@ pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Resu
             candidates.push(index);
         }
     })?;
+    // Check original draw order before any annotation mutation or flattening.
+    super::paint::require_visible(page, display, number, check)?;
     if !has_appearance {
         return Ok(form);
     }

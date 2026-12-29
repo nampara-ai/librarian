@@ -10,6 +10,7 @@ mod panels;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
+mod siblings;
 pub(super) mod spans;
 pub(super) mod tiers;
 mod tracks;
@@ -40,6 +41,14 @@ pub(crate) struct TableNode {
     pub ruled: bool,
     pub modelled: bool,
     pub confidence: f32,
+}
+
+/// Printed absence codes can occupy a measurement lane. A row of
+/// such entries is still data even if none of its cells contain digits.
+pub(super) fn missing_measurement(text: &str) -> bool {
+    ["NA", "N/A", "N.A."]
+        .iter()
+        .any(|code| text.eq_ignore_ascii_case(code))
 }
 
 impl TableNode {
@@ -360,6 +369,9 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
         return series::read(ctx, grid, &bands);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
+    if let Some(grouped) = siblings::read(ctx, grid, &table) {
+        return Some(grouped);
+    }
     drop_empty_tracks(&mut table);
     if let Some(records) = tracks::read(ctx, &table) {
         return Some(records);

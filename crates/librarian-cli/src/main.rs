@@ -416,6 +416,9 @@ enum Command {
         /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
+        /// Lower the sampled memory threshold for each reader, including retries. Requires working memory measurements. Excludes separate servers.
+        #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(1..))]
+        worker_memory_mib: Option<u32>,
         /// Stop reading a file after this many seconds without progress
         #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
         timeout: u64,
@@ -769,6 +772,7 @@ async fn run(cli: Cli) -> Result<u8> {
             ref llama_server,
             structure,
             jobs,
+            worker_memory_mib,
             timeout,
             replace,
             ref pdfium,
@@ -814,6 +818,7 @@ async fn run(cli: Cli) -> Result<u8> {
                 redlines,
                 json: cli.json,
                 jobs: jobs.map(usize::from),
+                worker_memory: worker_memory_mib.map(|mib| u64::from(mib) << 20),
                 patience: timeout,
                 replace,
                 stop: None,

@@ -264,6 +264,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
             redlines: false,
             json: false,
             jobs: request.jobs,
+            worker_memory: None,
             patience: request.patience,
             // A document that changed since the last run is read again.
             replace: true,

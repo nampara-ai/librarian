@@ -41,6 +41,13 @@ enum Action {
         width: u32,
         block: Option<String>,
     },
+    SectionSchema {},
+    Sections {
+        at: Option<String>,
+        query: Option<String>,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
     Search {
         query: String,
         page: Option<u32>,
@@ -193,6 +200,15 @@ impl Session<'_> {
                 return Ok(
                     json!({"version":p.version,"page":page,"info":preview.info,"png":STANDARD.encode(preview.png)}),
                 );
+            }
+            Action::SectionSchema {} => return Ok(serde_json::to_value(super::section_schema())?),
+            Action::Sections {
+                at,
+                query,
+                offset,
+                limit,
+            } => {
+                return super::section_report(p, at.as_deref(), query.as_deref(), offset, limit);
             }
             Action::Search {
                 query,

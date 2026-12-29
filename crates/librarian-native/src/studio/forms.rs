@@ -163,7 +163,7 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
     scan.slots -= work;
     // Resurvey with the importer's own clipping and transform. The saved
     // map alone cannot establish eligibility for private field inspection.
-    let (current, same_frame) = parse::original_overlays(&page, p);
+    let (current, same_frame) = parse::original_overlays(&page, p, parse::OverlayScope::All);
     out.source_coverage = Some(OverlayCounts::from(&current));
     let sheet = page.boundaries().bounding().ok().map(|b| b.bounds);
     let form = pdf.form().map(|f| f.form_type());
@@ -185,7 +185,8 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
     }
     let mut covers = Vec::new();
     let mut uncertain = || {
-        let Ok(painted) = parse::overpaint_candidates(&page, p, |_, _| true) else {
+        let Ok(painted) = parse::overpaint_candidates(&page, p, |_, _| true, &mut host::check)
+        else {
             return true;
         };
         // A control can have no underlying native words. Check the entire

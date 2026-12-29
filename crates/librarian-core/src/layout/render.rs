@@ -517,16 +517,25 @@ pub(crate) fn html_table(
 ) -> String {
     // HTML preserves merged cells and multiple semantic header bands.
     let mut out = String::from("<table>\n");
+    // Stitched tables normally arrive in row order. Traverse them once.
+    // Unordered inputs keep their original within-row order and addresses.
+    let order = (!element.cells.is_sorted_by_key(|cell| cell.row)).then(|| {
+        let mut indices: Vec<_> = (0..element.cells.len()).collect();
+        indices.sort_by_key(|&i| element.cells[i].row);
+        indices
+    });
+    let mut entries = (0..element.cells.len())
+        .map(|i| {
+            let source = order.as_ref().map_or(i, |indices| indices[i]);
+            (source, &element.cells[source])
+        })
+        .peekable();
     for row in 0..element.rows {
         out.push_str("<tr>");
-        for (index, (source, cell)) in element
-            .cells
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.row == row)
-            .enumerate()
-        {
-            place(row, index as u32, source);
+        let mut index = 0;
+        while let Some((source, cell)) = entries.next_if(|(_, cell)| cell.row == row) {
+            place(row, index, source);
+            index += 1;
             let tag = if cell.header { "th" } else { "td" };
             out.push('<');
             out.push_str(tag);

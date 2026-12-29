@@ -160,25 +160,30 @@ pub fn held(processes: &[u32]) -> HashMap<u32, u64> {
 
 #[cfg(target_os = "macos")]
 pub fn held(processes: &[u32]) -> HashMap<u32, u64> {
-    let list = processes
+    // Sandboxed commands may not be able to launch /bin/ps. Read the
+    // bytes from each owned worker without starting any helper processes.
+    processes
         .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
-    let Ok(output) = Command::new("/bin/ps")
-        .args(["-o", "pid=,rss=", "-p", &list])
-        .output()
-    else {
-        return HashMap::new();
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            Some((
-                fields.next()?.parse().ok()?,
-                fields.next()?.parse::<u64>().ok()? * 1024,
-            ))
+        .filter_map(|&id| {
+            let pid = libc::pid_t::try_from(id).ok()?;
+            let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
+            let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+            // SAFETY: PROC_PIDTASKINFO accepts a writable proc_taskinfo of this
+            // size. Ignore failures and short reads before accessing the field.
+            let got = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTASKINFO,
+                    0,
+                    info.as_mut_ptr().cast(),
+                    size,
+                )
+            };
+            if got != size {
+                return None;
+            }
+            // SAFETY: libproc returned a complete proc_taskinfo.
+            Some((id, unsafe { info.assume_init() }.pti_resident_size))
         })
         .collect()
 }

@@ -45,6 +45,7 @@
     const root = $('navContent');
     let tab, info, selected, tools, list, pager, primary, controls, rows;
     let scope, filter, find, issueOffset, sensitive, ordered;
+    let sectionQuery = '', followSection;
     let observer, loading = false;
     const pending = new Map();
     const inView = new Set();
@@ -79,6 +80,7 @@
     }
 
     function close() {
+      followSection = null;
       if (tab === 'find') find.scroll = list.scrollTop;
       controls?.abort();
       if (list) resetRows();
@@ -88,6 +90,7 @@
 
     function clear() {
       close();
+      sectionQuery = '';
       filter = '';
       scope = 'reading';
       issueOffset = 0;
@@ -105,6 +108,10 @@
         }
         info = data;
         ordered = data.page.blocks.slice().sort((a, b) => a.order - b.order);
+        return select(data.block);
+      }
+      if (find.revision === revision && tab === 'sections' && next === tab) {
+        info = data;
         return select(data.block);
       }
       if (find.revision === revision && tab === 'find' && next === 'find') {
@@ -127,6 +134,7 @@
       pager.hidden = true;
       root.append(tools, list, pager);
       if (tab === 'find') return buildFind();
+      if (tab === 'sections') return buildSections();
       if (tab === 'blocks') return buildBlocks();
       sensitive = new Set(data.summary.sensitive_pages);
       if (tab === 'issues') return issues(issueOffset);
@@ -135,6 +143,7 @@
 
     function select(block) {
       selected = block;
+      if (tab === 'sections') followSection?.();
       if (tab === 'blocks') blocks(true);
     }
 
@@ -163,7 +172,7 @@
       const { signal: lifetime } = rows;
       row.addEventListener('click', async event => {
         // A temporary lock can blur the button before select rebuilds it.
-        const keep = !event.detail && document.activeElement === row && (tab === 'blocks' || tab === 'find');
+        const keep = !event.detail && document.activeElement === row && (tab === 'blocks' || tab === 'find' || tab === 'sections');
         const owner = list;
         const guard = keep && new AbortController();
         if (guard) {
@@ -290,6 +299,163 @@
       }
       paging(offset, chunk.length, all.length, pages);
       revealRow(active);
+    }
+
+    function buildSections() {
+      primary = field('Filter headings', sectionQuery);
+      const trail = tag('div', 'section-trail');
+      const status = tag('span', 'section-total');
+      status.setAttribute('role', 'status');
+      const options = { signal: controls.signal };
+      tools.append(primary, trail, status);
+      let path = [], result, request = 0, delay, queued = false;
+      let start = 0;
+      const target = () => {
+        if (selected && info.page.blocks.includes(selected) && visible(selected)) return selected;
+        // A page turn may have no explicit selection.
+        let first;
+        for (const b of info.page.blocks) {
+          if (visible(b) && (!first || b.order < first.order)) first = b;
+        }
+        return first;
+      };
+      const span = s => s.last_page === s.page ? String(s.page) : s.page + '–' + s.last_page;
+      const context = s => [
+        'PDF ' + span(s), 'Level ' + s.level, human(s.evidence),
+        s.edited ? 'Edited' : '', s.block_id
+      ].filter(Boolean).join(' · ');
+
+      function drawPath(data, here) {
+        path = data?.items || [];
+        trail.replaceChildren();
+        if (!path.length) return;
+        const label = tag('div', 'section-here', selected === here ? 'Selection' : 'Page start');
+        trail.append(label);
+        for (const s of path) {
+          const row = tag('button', '', compact(s.title));
+          row.type = 'button';
+          row.title = s.title + '\n' + context(s);
+          row.setAttribute('aria-label', 'Jump to ' + compact(s.title) + ', page ' + s.page);
+          row.addEventListener('click', () => api.go({page:s.page, id:s.block_id, sectionTarget:data.target}));
+          trail.append(row);
+        }
+      }
+
+      function highlight(follow) {
+        const current = path.at(-1)?.block_id;
+        for (const row of list.querySelectorAll('.section-entry')) {
+          mark(row, row.dataset.block === current);
+        }
+        if (follow) revealRow(list.querySelector('.sel'));
+      }
+
+      async function display(offset, follow = false) {
+        const token = ++request;
+        const live = () => token === request && !options.signal.aborted;
+        const query = sectionQuery.trim();
+        const here = target();
+        status.textContent = 'Reading headings…';
+        try {
+          if (follow) {
+            const data = here ? await api.sections({at:here.id}) : null;
+            if (!live()) return;
+            drawPath(data, here);
+            if (!query && path.length) offset = groupStart(path.at(-1).ordinal - 1);
+          }
+          if (result?.offset !== offset || result?.query !== query) {
+            result = null;
+            resetRows();
+            const data = await api.sections({offset, limit:batch, ...(query ? {query} : {})});
+            if (!live()) return;
+            start = offset;
+            result = {...data, query};
+            for (const s of data.items) {
+              const row = item(compact(s.title), '', {page:s.page, id:s.block_id, sectionTarget:data.target});
+              row.dataset.block = s.block_id;
+              row.classList.add('section-entry');
+              row.style.setProperty('--tier', String(s.level - 1));
+              row.title = s.title + '\n' + context(s);
+              const num = tag('span', 'section-page', String(s.page));
+              num.setAttribute('aria-label', 'PDF page ' + s.page);
+              row.append(num);
+              row.setAttribute('aria-label', compact(s.title) + ', level ' + s.level + ', page ' + s.page +
+                (s.edited ? ', edited' : ''));
+              if (s.edited) row.classList.add('edited');
+            }
+            if (!data.items.length) {
+              tip(query ? 'No matching headings. Clear the filter or search all text in Find.' :
+                'No visible headings in this revision. Use Pages or Find text.');
+            }
+            paging(offset, data.items.length, data.total, n => display(n));
+          }
+          highlight(follow && !query);
+          status.textContent = quantity(result.total, query ? 'result' : 'heading');
+        } catch (e) {
+          if (!live() || e.name === 'AbortError') return;
+          result = null;
+          resetRows();
+          trail.replaceChildren();
+          status.textContent = 'Headings unavailable';
+          tip('Refresh the project and try again.');
+          error(e);
+        }
+      }
+
+      // A page change installs the new page before its selection. Coalesce
+      // both notifications and discard requests from earlier selections.
+      followSection = () => {
+        if (queued) return;
+        queued = true;
+        queueMicrotask(() => {
+          queued = false;
+          if (options.signal.aborted) return;
+          clearTimeout(delay);
+          display(start, true);
+        });
+      };
+      function searchSections() {
+        sectionQuery = primary.value;
+        ++request;
+        clearTimeout(delay);
+        result = null;
+        start = 0;
+        resetRows();
+        status.textContent = 'Reading headings…';
+        delay = setTimeout(() => display(0, true), 150);
+      }
+      options.signal.addEventListener('abort', () => clearTimeout(delay), {once:true});
+      primary.addEventListener('input', searchSections, options);
+      primary.addEventListener('keydown', async event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && primary.value) {
+          event.preventDefault();
+          primary.value = '';
+          searchSections();
+          return;
+        }
+        if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const owner = primary;
+        if (!result) {
+          clearTimeout(delay);
+          await display(0, true);
+        }
+        if (!options.signal.aborted && document.activeElement === owner) {
+          focusRow(list.querySelector('.sel') || list.querySelector('button.item'));
+        }
+      }, options);
+      list.addEventListener('keydown', event => {
+        const row = event.target.closest('.section-entry');
+        if (!row || event.metaKey || event.altKey || event.ctrlKey) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          primary.focus();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          focusRow(event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling);
+        }
+      }, options);
+      followSection();
     }
 
     function buildBlocks() {

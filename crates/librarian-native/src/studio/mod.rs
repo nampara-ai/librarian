@@ -8,7 +8,9 @@ pub(crate) use diagnostics::{bundled_asset, engines_path, structure_assets};
 pub use diagnostics::{
     bundled_ranker, readiness, restrict_discovery, restricted, standalone_binary,
 };
+mod dividers;
 mod engine;
+pub use dividers::{Outcome as DividerOutcome, Reading as DividerReading};
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
@@ -90,9 +92,9 @@ pub use forms::FormReport;
 mod inspections;
 mod layers;
 mod support;
-pub use layers::LayerAudit;
 #[doc(hidden)]
 pub use layers::worker::ink_worker_if_requested;
+pub use layers::{DarkRegionAudit, LayerAudit};
 mod captions;
 mod plates;
 mod review;
@@ -462,7 +464,7 @@ impl Import<'_> {
         storage::seal(&dir, "raw.md", raw.as_bytes(), true)?;
         check_stop(stop)?;
         // Publication owns the outcome from here, including any parent sync error.
-        storage::finish(dir, self.output)?;
+        storage::finish_checked(dir, self.output, || check_stop(stop))?;
         *batch = next;
         stages.publish = clock.lap();
         Ok(Report {
