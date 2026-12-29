@@ -6,7 +6,7 @@ use librarian_core::{
     layout::{Rect, Role},
     studio::{Block, Change},
 };
-use librarian_native::studio::{PageView, Project};
+use librarian_native::studio::{PageView, Project, ProjectError};
 use ratatui::{
     DefaultTerminal,
     layout::{Constraint, Layout},
@@ -22,14 +22,17 @@ struct Cursor {
     query: String,
 }
 
-pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: &Path) -> Result<()> {
+pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: Project) -> Result<()> {
     let mut cursor = Cursor {
         page: 1,
         index: 0,
         anchor: None,
         query: String::new(),
     };
-    let mut next = Project::open(project);
+    // Bind the first editable view to the directory and map the user
+    // selected. A replacement at the same path is a different project.
+    let mut next = project.refresh();
+    drop(project);
     loop {
         let snapshot = match next {
             Ok(p) => p,
@@ -395,7 +398,19 @@ fn view(
                         }
                         Ok(None) => continue,
                         Err(e) => {
+                            let reopen = matches!(
+                                e.downcast_ref::<ProjectError>(),
+                                Some(
+                                    ProjectError::Stale
+                                        | ProjectError::Moved
+                                        | ProjectError::ImagePublished(_)
+                                )
+                            );
                             report(t, "Block action", e)?;
+                            if reopen {
+                                cursor.anchor = selected.map(|b| b.element.id.clone());
+                                return Ok(EditorStep::Reopen);
+                            }
                             continue;
                         }
                     }
