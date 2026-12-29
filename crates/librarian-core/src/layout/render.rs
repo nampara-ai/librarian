@@ -148,7 +148,20 @@ fn linked(piece: &str, shown: &str, uri: &str, setting: Setting) -> String {
 fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     let html = setting.html() || tags;
     let core_text = core;
-    let core = setting.write(core);
+    // A printed footnote mark can consume an emphasis delimiter, e.g.
+    // a bold amount followed by a space and an asterisk. Keep the mark
+    // literal in pipe tables. Escape source backslashes before adding
+    // either the star escape or the table's pipe escapes. Raised and
+    // lowered marks stand in tags of their own, without delimiters.
+    let core = if setting == Setting::Cell
+        && !(span.code || span.superscript || span.subscript)
+        && (span.bold || span.italic)
+        && core.contains('*')
+    {
+        setting.write(&core.replace('\\', "\\\\").replace('*', "\\*"))
+    } else {
+        setting.write(core)
+    };
     // A fixed-width face can still carry a deletion, a link or a script.
     // Put the code delimiters inside the marks so they remain effective.
     let raised = span.superscript && script_text(&core);

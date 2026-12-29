@@ -205,28 +205,55 @@ fn implied(breaks: &[(f32, f32)], own: &[Stroke], across: &[Stroke]) -> Vec<(f32
         let mut gaps: Vec<f32> = supporters.windows(2).map(|w| w[1].at - w[0].at).collect();
         let limit = (2.5 * median(&mut gaps)).max(40.0);
         let joined = |a: &Stroke, b: &Stroke| {
-            let crossed = across.iter().any(|c| {
-                c.from <= a.at + SNAP
-                    && c.to >= b.at - SNAP
-                    && c.at >= a.from.max(b.from) - SNAP
-                    && c.at <= a.to.min(b.to) + SNAP
-            });
+            let start = a.from.max(b.from);
+            let stop = a.to.min(b.to);
             let together = (a.from - b.from).abs() <= 2.0 * SNAP
                 && (a.to - b.to).abs() <= 2.0 * SNAP
                 && b.at - a.at <= limit;
-            if crossed || !together {
-                return crossed;
+            // A printed crossing takes precedence. Otherwise two equally
+            // spaced schedules can appear to be a single grid with a blank
+            // column. Match independent ends on the same physical track.
+            // Allow the same small break at the header as between the
+            // side strokes. This extra tolerance cannot create a crossing.
+            let mut prior_pair = false;
+            let mut gap = false;
+            let (mut ends, mut begins) = (false, false);
+            let first = across.partition_point(|c| c.at < start - 2.0 * SNAP);
+            for bars in across[first..].chunk_by(|s, t| s.at == t.at) {
+                let at = bars[0].at;
+                if at > stop + 2.0 * SNAP {
+                    break;
+                }
+                if at >= start - SNAP
+                    && at <= stop + SNAP
+                    && bars
+                        .iter()
+                        .any(|c| c.from <= a.at + SNAP && c.to >= b.at - SNAP)
+                {
+                    return true;
+                }
+                if !together || gap {
+                    continue;
+                }
+                let left = bars
+                    .iter()
+                    .any(|v| (v.to - a.at).abs() <= SNAP && v.from < a.at - SNAP);
+                let right = bars
+                    .iter()
+                    .any(|v| (v.from - b.at).abs() <= SNAP && v.to > b.at + SNAP);
+                if (at - position).abs() <= SNAP {
+                    ends |= left;
+                    begins |= right;
+                    gap = ends && begins;
+                } else if left && right && b.at - a.at > 2.0 * SNAP {
+                    if at < position {
+                        prior_pair = true
+                    } else {
+                        gap = prior_pair
+                    }
+                }
             }
-            let at_edge = |v: &&Stroke| (v.at - position).abs() <= SNAP;
-            let ends = across
-                .iter()
-                .filter(at_edge)
-                .any(|v| (v.to - a.at).abs() <= SNAP && v.from < a.at - SNAP);
-            let begins = across
-                .iter()
-                .filter(at_edge)
-                .any(|v| (v.from - b.at).abs() <= SNAP && v.to > b.at + SNAP);
-            !(ends && begins)
+            together && !gap
         };
         let mut run_start = 0;
         for index in 1..=supporters.len() {
@@ -777,21 +804,18 @@ fn bars(page: &PageInput) -> Vec<Rect> {
     if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
         return Vec::new();
     }
-    let boxes = || page.fills.iter().copied().zip(page.tones.iter().copied());
-    boxes()
-        .filter(|(r, tone)| {
+    (0..page.fills.len())
+        .filter(|&i| {
+            let r = page.fills[i];
             let (short, long) = (r.w.min(r.h), r.w.max(r.h));
-            r.finite() && (0.0..=4.5).contains(&short) && long >= 12.0 && long >= 5.0 * short && {
-                let mut beside = boxes()
-                    .filter(|(b, _)| b.w.min(b.h) > 4.5)
-                    .filter(|(b, _)| b.grow(1.0).intersection_area(r) > 0.0)
-                    .map(|(_, tone)| tone)
-                    .peekable();
-                // White shows only on shading.
-                (!white(*tone) || beside.peek().is_some()) && !beside.any(|t| t == *tone)
-            }
+            r.finite()
+                && (0.0..=4.5).contains(&short)
+                && long >= 12.0
+                && long >= 5.0 * short
+                && stands_out(page, i)
         })
-        .map(|(r, _)| {
+        .map(|i| {
+            let r = page.fills[i];
             if r.w >= r.h {
                 Rect::new(r.x, r.cy(), r.w, 0.0)
             } else {
@@ -799,6 +823,21 @@ fn bars(page: &PageInput) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+/// Whether a slim box differs from the larger boxes that it touches.
+fn stands_out(page: &PageInput, slim: usize) -> bool {
+    let (r, tone) = (page.fills[slim], page.tones[slim]);
+    let mut beside = page
+        .fills
+        .iter()
+        .zip(&page.tones)
+        .filter(|(b, _)| b.w.min(b.h) > 4.5)
+        .filter(|(b, _)| b.grow(1.0).intersection_area(&r) > 0.0)
+        .map(|(_, tone)| *tone)
+        .peekable();
+    // White shows only on shading.
+    (!white(tone) || beside.peek().is_some()) && !beside.any(|t| t == tone)
 }
 
 /// Boxes that touch or stand close to each other in a row or a column form one
@@ -983,6 +1022,79 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
     out
 }
 
+/// Some producers stroke the thin rules but assemble heavier dividers
+/// from rectangles, fitting a small tile at each junction. Treat only
+/// long narrow fills meeting such tiles as rules. Do not use the small
+/// tiles themselves as edges, or change the source objects. A strip in the
+/// colour of the shaded cell beside it is the padding of that cell.
+fn tiled_rules(page: &PageInput) -> Vec<Rect> {
+    use std::collections::HashSet;
+    let border = |v: f32| v > 1.5 && v <= SNAP;
+    if page.rules.len() < 8
+        || !(12..=32_000).contains(&page.fills.len())
+        || !page.fills.iter().any(|r| border(r.w) && r.h >= 6.)
+    {
+        return Vec::new();
+    }
+    // Match the face of a junction to the end of a bar. Half-point
+    // bins absorb the rounding of independently transformed corners.
+    let position = |x: f32, y: f32| ((x * 2.).round() as i32, (y * 2.).round() as i32);
+    let mut across = HashSet::new();
+    let mut down = HashSet::new();
+    let mut corners = HashSet::new();
+    for r in page
+        .fills
+        .iter()
+        .filter(|r| r.finite() && r.w > 0. && r.h > 0. && r.w <= SNAP && r.h <= SNAP)
+    {
+        if border(r.h) {
+            across.insert(position(r.x, r.cy()));
+            across.insert(position(r.right(), r.cy()));
+        }
+        // A thick divider often terminates at a much thinner rule
+        // just above a section title. The small corner there shares
+        // its left edge. Still require a full tile at the other end.
+        corners.insert(position(r.x, r.y));
+        corners.insert(position(r.x, r.bottom()));
+        if border(r.w) {
+            down.insert(position(r.cx(), r.y));
+            down.insert(position(r.cx(), r.bottom()));
+        }
+    }
+    if across.len() < 4 || down.len() < 4 {
+        return Vec::new();
+    }
+    let mut extra = Vec::new();
+    let mut nrow = 0;
+    let toned = page.tones.len() == page.fills.len();
+    let shown = |i: usize| !toned || stands_out(page, i);
+    for (i, r) in page.fills.iter().enumerate().filter(|(_, r)| r.finite()) {
+        if border(r.h)
+            && r.w >= 6.
+            && (r.x.abs() < 0.5 || across.contains(&position(r.x, r.cy())))
+            && ((page.width - r.right()).abs() < 0.5
+                || across.contains(&position(r.right(), r.cy())))
+            && shown(i)
+        {
+            extra.push(Rect::new(r.x, r.cy(), r.w, 0.));
+            nrow += 1;
+        } else if border(r.w)
+            && r.h >= 6.
+            && corners.contains(&position(r.x, r.y))
+            && corners.contains(&position(r.x, r.bottom()))
+            && (down.contains(&position(r.cx(), r.y))
+                || down.contains(&position(r.cx(), r.bottom())))
+            && shown(i)
+        {
+            extra.push(Rect::new(r.cx(), r.y, 0., r.h));
+        }
+    }
+    if nrow < 2 || extra.len() - nrow < 2 || extra.len() > 2000 {
+        return Vec::new();
+    }
+    extra
+}
+
 /// All grids of a page: from lines, from thick borders and from shading.
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let mut rules: Vec<Rect> = page
@@ -997,15 +1109,28 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         let (short, long) = (r.w.min(r.h), r.w.max(r.h));
         short <= 1.0 && (1.5..6.0).contains(&long)
     }));
+    let tiled = tiled_rules(page);
     let painted = painted_edges(page);
     let visible = {
         let mut lines = rules.clone();
+        lines.extend(&tiled);
         lines.extend(painted.iter().filter(|(_, seen)| *seen).map(|(r, _)| *r));
         Visible::new(&lines)
     };
     rules.extend(painted.into_iter().map(|(r, _)| r));
-    let (mut horizontal, h_breaks) = strokes(&rules, true);
-    let (mut vertical, v_breaks) = strokes(&rules, false);
+    let plain = rules.len();
+    rules.extend(&tiled);
+    let mut h = strokes(&rules, true);
+    let mut v = strokes(&rules, false);
+    // An optional reconstruction must never push an otherwise usable
+    // grid over the stroke budget.
+    if h.0.len() + v.0.len() > 4000 && !tiled.is_empty() {
+        rules.truncate(plain);
+        h = strokes(&rules, true);
+        v = strokes(&rules, false);
+    }
+    let (mut horizontal, h_breaks) = h;
+    let (mut vertical, v_breaks) = v;
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }

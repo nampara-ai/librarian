@@ -77,8 +77,18 @@ impl<H: Send> Stock<H> {
         thread::scope(|scope| -> Result<()> {
             let labour = &labour;
             let (mut hired, mut held) = (0, 0);
+            let drain = |held: &mut usize, results: &mut [Option<D>]| -> Result<()> {
+                while let Ok((at, done)) = hear.try_recv() {
+                    *held -= 1;
+                    results[at] = Some(done?);
+                }
+                Ok(())
+            };
             for (at, job) in jobs.enumerate() {
                 let Some(job) = job? else { continue };
+                // Preparing the next page can take longer than reading
+                // the previous one. Reuse a reader that finished in between.
+                drain(&mut held, &mut results)?;
                 let useful = crate::inference::hands().min((count - at).div_ceil(2));
                 let fits = || hired < ready || room.fits(hired - ready);
                 if hired == 0 || (held >= hired && hired < useful && fits()) {
@@ -91,10 +101,7 @@ impl<H: Send> Stock<H> {
                 give.send((at, job))
                     .map_err(|_| anyhow!("The page readers stopped"))?;
                 held += 1;
-                while let Ok((at, done)) = hear.try_recv() {
-                    held -= 1;
-                    results[at] = Some(done?);
-                }
+                drain(&mut held, &mut results)?;
             }
             drop(give);
             drop(tell);

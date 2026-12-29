@@ -225,27 +225,61 @@ fn columns(ctx: &Ctx, nodes: Vec<Node>) -> Vec<Node> {
             _ => None,
         })
     };
-    let mut held = vec![0; boxes.len()];
+    let mut held = vec![Vec::new(); boxes.len()];
     let mut total = 0;
-    for id in flows().flatten() {
+    let mut known = 0;
+    for &id in flows().flatten() {
         total += 1;
-        if let Some(at) = owner(&boxes, &ctx.word(*id).bbox) {
-            held[at] += 1;
+        if let Some(at) = owner(&boxes, &ctx.word(id).bbox) {
+            held[at].push(id);
+            known += 1;
         }
     }
-    let prose: Vec<bool> = boxes
+    if known * 5 < total * 4 || total - known > LOOSE {
+        return nodes;
+    }
+    let mut prose: Vec<bool> = boxes
         .iter()
         .zip(&held)
-        .map(|(bbox, words)| *words >= 12 && bbox.w >= 8.0 * ctx.stats.body)
+        .map(|(b, ids)| ids.len() >= 12 && b.w >= 8. * ctx.stats.body)
         .collect();
-    let parted: Vec<Vec<Part>> = flows()
-        .map(|words| parts(ctx, words, &boxes, &prose))
-        .collect();
-    let torn =
-        parted.iter().any(|flow| merged(flow, ctx.stats.body)) || interrupted(&parted, &boxes);
-    let known: usize = held.iter().sum();
-    if !torn || known * 5 < total * 4 || total - known > LOOSE {
-        return nodes;
+    let torn = |prose: &[bool]| {
+        let parted: Vec<_> = flows()
+            .map(|words| parts(ctx, words, &boxes, prose))
+            .collect();
+        parted.iter().any(|flow| merged(flow, ctx.stats.body)) || interrupted(&parted, &boxes)
+    };
+    let compact = !torn(&prose);
+    if compact {
+        // OCR can return a complete East Asian line as a single word.
+        // Count real, filled lines, never inflate ownership or coverage.
+        let mut added = false;
+        for (i, ids) in held.iter().enumerate() {
+            if !(3..12).contains(&ids.len()) || boxes[i].w < 8. * ctx.stats.body {
+                continue;
+            }
+            let chars = || ids.iter().flat_map(|id| ctx.word(*id).text.chars());
+            if chars().filter(|&c| super::text::wide(c)).count() * 2 > chars().count()
+                && super::tables::prose_like(&lines_from(ctx, ids), ctx.stats.body)
+            {
+                added = true;
+                prose[i] = true;
+            }
+        }
+        if !added
+            || ctx.page.regions.iter().flatten().any(|r| {
+                matches!(
+                    r.kind,
+                    RegionKind::Table
+                        | RegionKind::Form
+                        | RegionKind::KeyValueRegion
+                        | RegionKind::DocumentIndex
+                )
+            })
+            || !torn(&prose)
+        {
+            return nodes;
+        }
     }
     let mut owned: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
     let mut loose = Vec::new();
@@ -283,7 +317,61 @@ fn columns(ctx: &Ctx, nodes: Vec<Node>) -> Vec<Node> {
         blocks.extend(runs.into_iter().map(|run| flow(ctx, run)));
     }
     blocks.extend(owned.into_values().map(|words| flow(ctx, words)));
+    if compact {
+        return panels(ctx, blocks, &boxes, &prose);
+    }
     ordered(blocks)
+}
+
+// A short heading centred over a pair of text columns need not span
+// either column. Only break there when a distinct title occupies its
+// own band and two columns begin below it, one on each side.
+fn panels(ctx: &Ctx, blocks: Vec<Block>, boxes: &[Rect], prose: &[bool]) -> Vec<Node> {
+    let mut cuts = Vec::new();
+    for r in ctx
+        .page
+        .regions
+        .iter()
+        .flatten()
+        .filter(|r| matches!(r.kind, RegionKind::SectionHeader | RegionKind::Title))
+    {
+        let mut crossing = blocks.iter().filter(|b| b.bbox.overlap_y(&r.bbox) > 0.);
+        let Some(title) = crossing.next() else {
+            continue;
+        };
+        if crossing.next().is_some()
+            || !matches!(title.node, Node::Flow(_))
+            || !r.bbox.contains_center(&title.bbox)
+            || title.bbox.h > 1.5 * r.bbox.h
+        {
+            continue;
+        }
+        let start = title.bbox.bottom();
+        let mid = title.bbox.cx();
+        let near = || {
+            boxes
+                .iter()
+                .zip(prose)
+                .filter(|(b, p)| **p && b.y > start && b.y - start <= 6. * ctx.stats.body)
+                .map(|(b, _)| b)
+        };
+        if near().any(|a| {
+            a.right() < mid && near().any(|b| b.x > mid && a.overlap_y(b) > ctx.stats.body)
+        }) {
+            cuts.push(title.bbox.y);
+            cuts.push(start);
+        }
+    }
+    if cuts.is_empty() {
+        return ordered(blocks);
+    }
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup();
+    let mut bands: Vec<Vec<Block>> = (0..=cuts.len()).map(|_| Vec::new()).collect();
+    for block in blocks {
+        bands[cuts.partition_point(|&v| v < block.bbox.cy())].push(block);
+    }
+    bands.into_iter().flat_map(ordered).collect()
 }
 
 fn flow(ctx: &Ctx, words: Vec<u32>) -> Block {

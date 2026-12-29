@@ -1035,7 +1035,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             } else {
                 0
             };
-            Ok(Some(sheets::Sheet {
+            let sheet = sheets::Sheet {
                 retry,
                 index,
                 page,
@@ -1044,7 +1044,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 regions,
                 font,
                 pass,
-            }))
+            };
+            // A page with unselected regions (or a failed render) still
+            // records their locations. Without pixels there is nothing
+            // to send to an OCR engine and no tilt or reading to report.
+            if legacy && !cropping && sheet.image.is_none() {
+                sheets::read(sheet, None::<&mut R>, None)?;
+                return Ok(None);
+            }
+            Ok(Some(sheet))
         });
         let crew = reader
             .as_deref_mut()
