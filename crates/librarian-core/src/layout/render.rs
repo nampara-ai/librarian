@@ -101,12 +101,43 @@ fn linked(piece: &str, label: &str, uri: &str, setting: Setting) -> String {
             && (piece == label
                 || piece.contains("<u>") && piece.replace("<u>", "").replace("</u>", "") == label)
     };
+    // Raw annotations remain in the layout. Promote only document anchors
+    // and the address families supported by our office readers. Never let a
+    // destination change a pipe-table boundary or close an HTML attribute.
+    if uri.chars().any(char::is_control)
+        || !(uri.starts_with('#')
+            || ["https://", "http://", "mailto:", "ftp://", "tel:"]
+                .iter()
+                .any(|prefix| {
+                    uri.len() > prefix.len()
+                        && uri
+                            .get(..prefix.len())
+                            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                }))
+    {
+        return piece.to_owned();
+    }
     if setting.html() {
-        format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
+        let target = escape_html(uri).replace('"', "&quot;");
+        format!("<a href=\"{target}\">{piece}</a>")
     } else if setting == Setting::Heading || printed() {
         piece.to_owned()
     } else {
-        format!("[{piece}]({uri})")
+        let mut target = String::with_capacity(uri.len());
+        for c in uri.chars() {
+            match c {
+                '|' => target.push_str("%7C"),
+                '\\' => target.push_str("%5C"),
+                ' ' => target.push_str("%20"),
+                '(' => target.push_str("%28"),
+                ')' => target.push_str("%29"),
+                '<' => target.push_str("%3C"),
+                '>' => target.push_str("%3E"),
+                '"' => target.push_str("%22"),
+                _ => target.push(c),
+            }
+        }
+        format!("[{piece}]({target})")
     }
 }
 
