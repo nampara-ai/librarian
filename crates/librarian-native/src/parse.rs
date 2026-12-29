@@ -17,6 +17,7 @@ mod ink;
 mod leftward;
 mod letters;
 mod level;
+mod notation;
 mod omitted;
 mod operators;
 mod outlines;
@@ -794,6 +795,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
+        notation::separate(&mut input);
         let legacy = pass == RasterPass::Legacy;
         let mut margins = if legacy {
             fluency::margins(&input)

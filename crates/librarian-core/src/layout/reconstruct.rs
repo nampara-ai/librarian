@@ -1547,6 +1547,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
+    let notes = |w: &&Word| w.excluded == Some(Exclusion::Notation);
+    let notes = page.words.iter().filter(notes).count();
+    if notes > 0 {
+        raise(&mut tier, Tier::Vision);
+        reasons.push(format!(
+            "{notes} sign(s) of musical notation are not in the text"
+        ));
+    }
     let strange = |w: &&Word| w.excluded == Some(Exclusion::Doubtful);
     let strange = page.words.iter().filter(strange).count();
     if strange > 0 {

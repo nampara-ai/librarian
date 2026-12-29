@@ -113,6 +113,8 @@ pub enum Exclusion {
     Filled,
     /// A single character of East Asia on a page in an alphabet, read without certainty.
     Doubtful,
+    /// A sign of musical notation.
+    Notation,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
