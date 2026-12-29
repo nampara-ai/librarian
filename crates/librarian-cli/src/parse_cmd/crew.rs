@@ -1,4 +1,6 @@
-use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, worker};
+use super::{
+    FileResult, Outcome, Parsed, ReadError, Request, ledger::Ledger, memory, plan::Item, worker,
+};
 use anyhow::{Context, Result, bail};
 use librarian_native::{
     parse,
@@ -598,8 +600,8 @@ impl<'a> Crew<'a> {
     fn publish(
         &mut self,
         batch: Vec<Finished>,
-        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
-        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+        outcome: &mut Vec<(usize, Result<Parsed, ReadError>)>,
+        each: &mut impl FnMut(&FileResult),
     ) -> Result<()> {
         let mut results = Vec::new();
         let mut staged = Vec::new();
@@ -625,7 +627,7 @@ impl<'a> Crew<'a> {
                         finished.record.total_ms = finished.since.elapsed().as_secs_f64() * 1e3;
                         Ok(finished.record)
                     }
-                    Err(error) => Err(format!("{error:#}")),
+                    Err(error) => Err(format!("{error:#}").into()),
                 },
             ));
         }
@@ -634,16 +636,16 @@ impl<'a> Crew<'a> {
 
     fn settle(
         &mut self,
-        done: Vec<(usize, Result<Parsed, String>)>,
-        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
-        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+        done: Vec<(usize, Result<Parsed, ReadError>)>,
+        outcome: &mut Vec<(usize, Result<Parsed, ReadError>)>,
+        each: &mut impl FnMut(&FileResult),
     ) -> Result<()> {
         let items = self.items;
         self.ledger.write(done.iter().filter_map(|(item, result)| {
             let result = match result {
                 Ok(record) if record.kept => return None,
                 Ok(record) => Ok(record),
-                Err(error) => Err(error.as_str()),
+                Err(error) => Err(error),
             };
             Some((&items[*item], result))
         }))?;
@@ -662,8 +664,8 @@ impl<'a> Crew<'a> {
         &mut self,
         heard: &mut Heard,
         force: bool,
-        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
-        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+        outcome: &mut Vec<(usize, Result<Parsed, ReadError>)>,
+        each: &mut impl FnMut(&FileResult),
     ) -> Result<()> {
         if !heard.done.is_empty() {
             self.settle(std::mem::take(&mut heard.done), outcome, each)?;
@@ -680,7 +682,7 @@ impl<'a> Crew<'a> {
     pub fn run(
         mut self,
         progress: &mut impl FnMut(&str),
-        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+        each: &mut impl FnMut(&FileResult),
     ) -> Result<Outcome> {
         let mut queue = Queue::new(self.items);
         let mut outcome = Vec::new();
@@ -742,9 +744,14 @@ impl<'a> Crew<'a> {
         for (item, result) in outcome {
             match result {
                 Ok(record) => whole.files.push(record),
-                Err(error) => whole
-                    .failures
-                    .push((self.items[item].source.clone(), error)),
+                Err(error) => {
+                    if let Some(attempt) = error.attempt {
+                        whole.preserved_attempts.push(*attempt);
+                    }
+                    whole
+                        .failures
+                        .push((self.items[item].source.clone(), error.message));
+                }
             }
         }
         Ok(whole)
@@ -861,10 +868,12 @@ impl<'a> Crew<'a> {
         Ok(())
     }
 
-    fn kept(&self, item: usize) -> Result<Parsed, String> {
+    fn kept(&self, item: usize) -> Result<Parsed, ReadError> {
         let item = &self.items[item];
         let record = self.ledger.settled(&item.source);
-        let mut record = record.cloned().ok_or("The earlier result is missing")?;
+        let mut record = record
+            .cloned()
+            .ok_or_else(|| "The earlier result is missing".to_owned())?;
         record.kept = true;
         record.source.clone_from(&item.source);
         record.markdown = self.request.output.map(|folder| item.markdown(folder));
@@ -898,7 +907,7 @@ impl<'a> Crew<'a> {
             match self.lost(held.item, fault) {
                 Ok(true) => queue.alone.push_back(held.item),
                 Ok(false) => queue.again.push_back(held.item),
-                Err(error) => heard.done.push((held.item, Err(error))),
+                Err(error) => heard.done.push((held.item, Err(error.into()))),
             }
         }
         Ok(())
@@ -909,7 +918,7 @@ impl<'a> Crew<'a> {
 struct Heard {
     pending: Pending,
     ready: Option<Vec<Finished>>,
-    done: Vec<(usize, Result<Parsed, String>)>,
+    done: Vec<(usize, Result<Parsed, ReadError>)>,
 }
 
 struct Queue {

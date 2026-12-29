@@ -417,7 +417,9 @@ pub(super) fn request(
                     .take()
                     .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()));
             }
-            Ok(json!({"summary":info,"files":outcome.files,"failures":outcome.failures}))
+            Ok(
+                json!({"summary":info,"files":outcome.files,"failures":outcome.failures, "preserved_attempts":outcome.preserved_attempts}),
+            )
         }
         "parse_text" => {
             let args: Text = decode(params)?;

@@ -274,8 +274,71 @@ impl Parsed {
     }
 }
 
+/// Evidence from a completed reread that could not replace an intact pair.
+/// No target paths or hashes of unpublished outputs belong in this record.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreservedRead {
+    source: String,
+    source_blake3: Option<String>,
+    reader: Option<String>,
+    pages: u32,
+    engines: BTreeMap<String, u32>,
+    engine_files_blake3: BTreeMap<String, String>,
+    degradation: Degradation,
+    unread_pages: Vec<u32>,
+    blank_text_previews: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadError {
+    message: String,
+    attempt: Option<Box<PreservedRead>>,
+}
+
+impl From<String> for ReadError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            attempt: None,
+        }
+    }
+}
+
+impl ReadError {
+    fn preserved(record: Parsed, degradation: Degradation) -> Self {
+        let mut message = record
+            .note
+            .as_deref()
+            .unwrap_or("Incomplete reading.")
+            .to_owned();
+        if let Some(notice) = record.appearance_note() {
+            message.push(' ');
+            message.push_str(&notice);
+        }
+        message.push_str(" The earlier complete output was preserved.");
+        Self {
+            message,
+            attempt: Some(Box::new(PreservedRead {
+                source: record.source.display().to_string(),
+                source_blake3: record.source_blake3,
+                reader: record.reader,
+                pages: record.pages,
+                engines: record.engines,
+                engine_files_blake3: record.engine_files_blake3,
+                degradation,
+                unread_pages: record.unread_pages,
+                blank_text_previews: record.blank_text_previews,
+            })),
+        }
+    }
+}
+
+type FileResult = Result<Parsed, (PathBuf, ReadError)>;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preserved_attempts: Vec<PreservedRead>,
     pub files: Vec<Parsed>,
     #[serde(serialize_with = "listed")]
     pub failures: Vec<(PathBuf, String)>,
@@ -400,7 +463,7 @@ impl Report<'_> {
 pub fn execute(
     request: &Request<'_>,
     progress: impl FnMut(&str),
-    each: impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    each: impl FnMut(&FileResult),
 ) -> Result<Outcome> {
     execute_selected(request, None, progress, each)
 }
@@ -409,7 +472,7 @@ pub(crate) fn execute_selected(
     request: &Request<'_>,
     selected: Option<Vec<PathBuf>>,
     mut progress: impl FnMut(&str),
-    mut each: impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    mut each: impl FnMut(&FileResult),
 ) -> Result<Outcome> {
     if let Some(folder) = request.output
         && !folder.is_dir()
@@ -514,7 +577,7 @@ fn work(
     sources: Vec<PathBuf>,
     base: Option<&Path>,
     progress: &mut impl FnMut(&str),
-    each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    each: &mut impl FnMut(&FileResult),
 ) -> Result<(Outcome, Option<String>)> {
     if request.worker_memory.is_some()
         && !cfg!(any(windows, target_os = "linux", target_os = "macos"))
@@ -748,12 +811,15 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         |result| match result {
             Ok(parsed) if json => println!("{}", parsed.line()),
             Err((source, error)) if json => {
-                println!(
-                    "{}",
-                    serde_json::json!({"source": source.display().to_string(), "status":"failed", "error": error})
-                );
+                let mut line = serde_json::json!({"source": source.display().to_string(), "status":"failed", "error": error.message});
+                if let Some(attempt) = &error.attempt {
+                    line["attempt"] = serde_json::json!(attempt);
+                }
+                println!("{line}");
             }
-            Err((source, error)) => aside(format!("Failed {}: {error}", source.display())),
+            Err((source, error)) => {
+                aside(format!("Failed {}: {}", source.display(), error.message))
+            }
             Ok(parsed) => {
                 if let Some(note) = &parsed.note {
                     aside(format!("Note on {}: {note}", parsed.source.display()));

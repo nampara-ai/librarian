@@ -1,4 +1,4 @@
-use super::{Careful, Degradation, Parsed, Report};
+use super::{Careful, Degradation, Parsed, ReadError, Report};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
@@ -147,7 +147,7 @@ pub enum Reply {
     Busy,
     Drawing,
     Unable(String),
-    Failed(String),
+    Failed(ReadError),
     Broken(String),
     Kept,
     Done(Box<Parsed>),
@@ -306,24 +306,22 @@ impl Bench {
                             "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
                         );
                     }
-                    return Ok(None);
+                    return Ok(Reply::Kept);
                 }
             }
             let result = self.one(&source, digest, &job)?;
             // The engine can disappear between runs. A partial result may not
             // displace a matching complete pair, even with --replace.
-            if result.degradation.is_some() && earlier.is_some_and(Known::intact) {
-                anyhow::bail!(
-                    "{} The earlier complete output was preserved.",
-                    result.note.as_deref().unwrap_or("Incomplete reading.")
-                );
+            if let Some(reason) = result.degradation
+                && earlier.is_some_and(Known::intact)
+            {
+                return Ok(Reply::Failed(ReadError::preserved(result, reason)));
             }
-            Ok(Some(result))
+            Ok(Reply::Done(Box::new(result)))
         });
         reply(&match done {
-            Ok(Some(record)) => Reply::Done(Box::new(record)),
-            Ok(None) => Reply::Kept,
-            Err(error) => Reply::Failed(format!("{error:#}")),
+            Ok(response) => response,
+            Err(error) => Reply::Failed(format!("{error:#}").into()),
         });
         Ok(())
     }
