@@ -1745,7 +1745,10 @@ fn split_rows(
             .min_by(|a, b| away(a).total_cmp(&away(b)))
     };
     let mut levels: Vec<f32> = bars.iter().map(|bar| bar.rect.cy() + 0.25 * body).collect();
-    let full = |w: &Word| word_size(w) > 0.88 * body && !towers(w, body);
+    // The pieces of a brace under or over a term are no text.
+    let full = |w: &Word| {
+        word_size(w) > 0.88 * body && !towers(w, body) && horiz_brace_tip(&w.text).is_none()
+    };
     let free = |id: &&u32| full(word(**id)) && bar(word(**id)).is_none();
     levels.extend(words.iter().filter(free).map(|id| set_baseline(word(*id))));
     levels.sort_by(f32::total_cmp);
