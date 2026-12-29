@@ -27,12 +27,18 @@ pub(crate) struct OpticalSource<'a> {
     pub joined: &'a [bool],
 }
 
+/// A witness cannot donate one source word to two adjacent readings.
+pub(crate) struct Boundary {
+    first: u32,
+    exclusive: bool,
+}
+
 pub(crate) struct Ctx<'a> {
     pub page: &'a PageInput,
     /// Source slots before optical alignment, only on fitted pages.
     pub observed: Option<OpticalSource<'a>>,
-    /// Sorted first slots of two-part readings supported by the scan layer.
-    pub whole: &'a [u32],
+    /// Sorted observations, including disputed boundaries.
+    pub whole: &'a [Boundary],
     pub fonts: &'a [Font],
     pub stats: &'a DocStats,
 }
@@ -893,11 +899,51 @@ fn english_evidence(vocab: &HashSet<String>) -> usize {
 fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
     let a = ctx.source_word(first);
     let b = ctx.source_word(second);
-    if join == Join::Flow && ctx.stats.ocr_english && split_ocr_word(a, b) {
-        return true;
-    }
-    if first.checked_add(1) != Some(second) || ctx.whole.binary_search(&first).is_err() {
+    let observed = ctx
+        .whole
+        .binary_search_by_key(&first, |v| v.first)
+        .ok()
+        .map(|i| &ctx.whole[i]);
+    if observed.is_some_and(|v| !v.exclusive) {
         return false;
+    }
+    let attested = observed.is_some() && first.checked_add(1) == Some(second);
+    if !(attested || (join == Join::Flow && ctx.stats.ocr_english && split_ocr_word(a, b))) {
+        return false;
+    }
+    let span = a.bbox.union(&b.bbox);
+    if ctx
+        .page
+        .links
+        .iter()
+        .any(|link| link.rect.intersection_area(&span) > 0.)
+        || ctx.page.overlays.as_ref().is_some_and(|s| {
+            !s.complete
+                || s.items.iter().any(|x| {
+                    (x.kind.is_field() || x.kind == super::OverlayKind::Redaction)
+                        && x.bbox.is_none_or(|r| r.intersection_area(&span) > 0.)
+                })
+        })
+    {
+        return false;
+    }
+    if a.text.len() == 1 {
+        // Avoid joining a list label or a person's initial to a real
+        // word across an ordinary space. The vocabulary contains only
+        // readable source words, never the hidden conflict witness.
+        let tail = b.text.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        let size = word_size(a).min(word_size(b));
+        if !(0.45 * size..=1.05 * size).contains(&a.bbox.h)
+            || a.bbox.h > 1.2 * b.bbox.h
+            || (b.bbox.x - a.bbox.right() > 0.10 * size
+                && recognized(tail)
+                && !ctx
+                    .stats
+                    .vocab
+                    .contains(&format!("{}{tail}", a.text).to_ascii_lowercase()))
+        {
+            return false;
+        }
     }
     match join {
         Join::Flow => true,
@@ -938,7 +984,7 @@ fn adjacent_ocr(left: &Word, right: &Word) -> bool {
 // The two OCR passes sometimes agree on every character but disagree about
 // a space. Only adjacent, visible OCR slots can supply text. The older
 // transcript is a spacing witness, never a source of missing letters.
-pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
+pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<Boundary> {
     use super::{Exclusion, Origin, OverlayKind};
     if !page
         .words
@@ -973,7 +1019,7 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
             continue;
         };
         let i = id as usize;
-        if claims.get(i) != Some(&1)
+        if i >= claims.len()
             || !old.hidden
             || !matches!(old.origin, Origin::Native | Origin::OcrLayer)
             || old.rotated
@@ -995,18 +1041,26 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<u32> {
             else {
                 continue;
             };
-            if (claims[start] != 0 && claims[start + 1] != 0)
-                || old.text.strip_prefix(a.text.as_str()) != Some(b.text.as_str())
+            if old.text.strip_prefix(a.text.as_str()) != Some(b.text.as_str())
                 || !adjacent_ocr(a, b)
                 || (a.font != b.font && a.text.len() != 1)
                 || !supports_one_word(a, b, old.bbox)
             {
                 continue;
             }
-            boundaries.push(start as u32);
+            boundaries.push(Boundary {
+                first: start as u32,
+                exclusive: claims[start].saturating_add(claims[start + 1]) == 1,
+            });
         }
     }
-    boundaries.sort_unstable();
+    boundaries.sort_unstable_by_key(|v| v.first);
+    for i in 1..boundaries.len() {
+        if boundaries[i].first.abs_diff(boundaries[i - 1].first) <= 1 {
+            boundaries[i - 1].exclusive = false;
+            boundaries[i].exclusive = false;
+        }
+    }
     boundaries
 }
 
@@ -1188,14 +1242,24 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 && !style.code
                 && style.link.is_none()
                 && style.script == Script::Level
-                && ctx.whole.binary_search(&id).is_ok()
+                && !ctx.whole.is_empty()
                 && let Some(&next) = line.words.get(word_index + 1)
                 && id.checked_add(1) == Some(next)
+                && style.bold != style_of(next).bold
+                && one_ocr_word(ctx, id, next, join)
                 && !ctx.divided(word.bbox, ctx.word(next).bbox)
                 && shifted(ctx, line, word_index + 1) == Script::Level
             {
                 let rest = style_of(next);
-                if rest.link.is_none()
+                // Demand another word in this run at the same weight.
+                // An enlarged initial can carry emphasis of its own.
+                if line.words.get(word_index + 2).is_some_and(|&after| {
+                    let word = ctx.word(after);
+                    word.text.chars().any(char::is_alphabetic)
+                        && word.ocr_typography()
+                        && !ctx.divided(ctx.word(next).bbox, word.bbox)
+                        && style_of(after) == rest
+                }) && rest.link.is_none()
                     && !rest.code
                     && rest.italic == style.italic
                     && rest.marks == style.marks

@@ -142,7 +142,7 @@ struct Fitted {
 pub(super) struct Flow<'a> {
     source: &'a PageInput,
     fitted: Option<Fitted>,
-    whole: Vec<u32>,
+    whole: Vec<super::super::text::Boundary>,
 }
 
 impl<'a> From<&'a Cow<'_, PageInput>> for Flow<'a> {
