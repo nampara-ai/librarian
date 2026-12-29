@@ -200,6 +200,40 @@ fn a_minus_behind_a_word_is_its_hyphen() {
     }
 }
 
+/// Whether the words parted at line ends are compounds as far as the document tells: none
+/// of them occurs in one piece, and at least half are found with their hyphen, or begin
+/// like another word with a hyphen, as `mill-` and `l-` do in Maltese.
+fn compounds(parted: &[(String, String)], vocab: &HashSet<String>) -> bool {
+    let first = vocab.iter().filter_map(|word| word.split_once(hyphen_char));
+    let first: HashSet<&str> = first.map(|(first, _)| first).collect();
+    let whole = |(head, tail): &(String, String)| vocab.contains(&format!("{head}{tail}"));
+    let known = |(head, tail): &&(String, String)| {
+        vocab.contains(&format!("{head}-{tail}"))
+            || first.contains(head.rsplit(hyphen_char).next().unwrap_or(head))
+    };
+    let kept = parted.iter().filter(known).count();
+    kept > 0 && kept * 2 >= parted.len() && !parted.iter().any(whole)
+}
+
+#[test]
+fn a_document_tells_whether_it_divides_words() {
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<HashSet<_>>();
+    let parted = |list: &[(&str, &str)]| {
+        let pairs = list.iter().map(|(a, b)| (a.to_string(), b.to_string()));
+        pairs.collect::<Vec<_>>()
+    };
+    let maltese = words(&["l-ewwel", "mill-qorti", "opposizzjoni"]);
+    let ends = parted(&[("l", "istess"), ("mill", "appellant"), ("fil", "passagg")]);
+    assert!(compounds(&ends, &maltese));
+    let divided = parted(&[("l", "istess"), ("oppo", "sizzjoni")]);
+    assert!(!compounds(&divided, &maltese));
+    assert!(!compounds(
+        &parted(&[("regulamenta", "riamente")]),
+        &maltese
+    ));
+    assert!(!compounds(&[], &maltese));
+}
+
 impl DocStats {
     pub fn measure<'a>(pages: impl Iterator<Item = &'a PageInput>) -> Self {
         // Character-weighted mode of half-point sizes.
@@ -208,6 +242,7 @@ impl DocStats {
         let mut vocab = HashSet::new();
         let mut ratios = Vec::new();
         let (mut line_count, mut hyphen_ends) = (0usize, 0usize);
+        let mut parted = Vec::new();
         for page in pages {
             let mut previous: Option<(u32, f32, f32, Rect)> = None; // line, baseline, size, bbox
             let mut current: Option<(u32, f32, f32, Rect)> = None;
@@ -235,6 +270,9 @@ impl DocStats {
                             line_count += 1;
                             if ends_with_break_hyphen(last_text) {
                                 hyphen_ends += 1;
+                                if word.text.starts_with(char::is_lowercase) {
+                                    parted.push((core_token(last_text), core_token(&word.text)));
+                                }
                             }
                             if let Some(before) = previous {
                                 let size = before.2.max(done.2);
@@ -275,6 +313,7 @@ impl DocStats {
             0
         };
         let english = hyphen_ends > 0 && evidence > 0;
+        let joined = compounds(&parted, &vocab);
         DocStats {
             body,
             pitch,
@@ -283,7 +322,7 @@ impl DocStats {
             ocr_english: ocr && evidence >= 16,
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
-            hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
+            hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count && !joined,
         }
     }
 }
