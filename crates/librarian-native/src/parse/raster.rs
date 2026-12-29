@@ -450,6 +450,7 @@ fn read(
                     !w.hidden || w.text == text
                 });
                 let mut conflicts = Vec::new();
+                let mut standing = Vec::new();
                 if matched.is_none_or(|i| page.words[i].hidden) {
                     for (i, w) in page.words[..native].iter().enumerate() {
                         if w.excluded.is_some()
@@ -462,8 +463,11 @@ fn read(
                             continue;
                         }
                         if !w.hidden {
-                            matched = Some(i);
-                            break;
+                            standing.push(i);
+                            if w.text == text || word.turn != 0 {
+                                break;
+                            }
+                            continue;
                         }
                         if w.text == text {
                             matched = Some(i);
@@ -472,6 +476,19 @@ fn read(
                         {
                             conflicts.push(i);
                         }
+                    }
+                }
+                let mut fresh = false;
+                let (mut text, mut bbox) = (text, bbox);
+                if let Some(first) = standing.first().copied() {
+                    let held = standing.iter().map(|i| &page.words[*i]);
+                    let held: Vec<_> = held.map(|w| (w.text.as_str(), w.bbox)).collect();
+                    match beyond(&text, bbox, &held).filter(|_| word.turn == 0) {
+                        Some(rest) => {
+                            fresh = true;
+                            (text, bbox) = rest;
+                        }
+                        None => matched = Some(first),
                     }
                 }
                 if matched.is_none_or(|i| page.words[i].text == text) {
@@ -495,7 +512,7 @@ fn read(
                     }
                     continue;
                 }
-                if repeated.get(index) == Some(&true) {
+                if !fresh && repeated.get(index) == Some(&true) {
                     continue;
                 }
                 page.words.push(Word {
@@ -733,6 +750,31 @@ fn single_reading(
             .enumerate()
             .any(|(i, w)| i != *slot && embedded(w) && r.contains_center(&w.bbox))
         && probe.accepts(page, &token.text)
+}
+
+/// What a word of a picture has beyond the words of the text layer in its box. They hold
+/// all of it when half of its width or of its letters is theirs. The mark of a list item
+/// or a currency sign beside it holds nothing of it.
+fn beyond(text: &str, bbox: Rect, held: &[(&str, Rect)]) -> Option<(String, Rect)> {
+    let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count();
+    let own = letters(text);
+    let there: usize = held.iter().map(|(text, _)| letters(text)).sum();
+    let width: f32 = held.iter().map(|(_, other)| other.overlap_x(&bbox)).sum();
+    if own == 0 || 2 * there >= own || 2.0 * width >= bbox.w {
+        return None;
+    }
+    let (mut text, mut left, mut right) = (text, bbox.x, bbox.right());
+    for (other, place) in held {
+        if place.cx() < bbox.cx() {
+            left = left.max(place.right());
+            text = text.strip_prefix(other).unwrap_or(text);
+        } else {
+            right = right.min(place.x);
+            text = text.strip_suffix(other).unwrap_or(text);
+        }
+    }
+    let rest = Rect::new(left, bbox.y, right - left, bbox.h);
+    (rest.w > 0.0).then(|| (text.trim().to_owned(), rest))
 }
 
 // A single edge is all Exclusion can encode. Keep the complete observed box
@@ -1141,6 +1183,26 @@ mod selection {
                 check(&bits, (len as u32 / 40).max(32));
             }
         }
+    }
+
+    #[test]
+    fn a_mark_of_the_text_layer_does_not_hide_the_word_beside_it() {
+        let word = Rect::new(50., 10., 34., 9.);
+        let mark = ("\u{2022}", Rect::new(50., 12., 4., 4.));
+        let new = |text: &str, held: &[(&str, Rect)]| {
+            beyond(text, word, held).map(|(text, rest)| (text, rest.x, rest.w))
+        };
+        assert_eq!(new("first", &[mark]), Some(("first".into(), 54., 30.)));
+        assert_eq!(new("\u{2022}a", &[mark]), Some(("a".into(), 54., 30.)));
+        let sign = ("$", Rect::new(50., 10., 5., 9.));
+        assert_eq!(new("$1,250", &[sign]), Some(("1,250".into(), 55., 29.)));
+        // Words that the text layer has are not repeated.
+        assert_eq!(
+            new("first", &[("firs", Rect::new(50., 10., 14., 9.))]),
+            None
+        );
+        assert_eq!(new("fir5t", &[("f", Rect::new(50., 10., 30., 9.))]), None);
+        assert_eq!(new("\u{b7}", &[mark]), None);
     }
 
     #[test]
