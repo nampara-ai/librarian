@@ -194,6 +194,8 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 
 ## Interruptions and unsaved work
 
+If a later drawing may cover text, Studio checks the original page before normal output. For `cover_budget`, inspect the reported page privately. Keep any copy that exposes the underlying text private.
+
 | Alert or condition | What to do |
 | --- | --- |
 | Busy or stopping | Watch the phase, counts or elapsed time. **Stop** requests cancellation. Wait for the result before switching or quitting. A job can finish first. For reread, clean or export, check the result in the footer. Stopping image selection can leave an unused asset. Inspect the selected block and its draft before saving. |
@@ -229,6 +231,8 @@ Use a trusted local build. Both Studio packagers run the staged CLI during packa
 Both packagers omit structure models by default. Add `--structure-engines PATH` to bundle ONNX Runtime and the layout and table models from the unmodified `engines` directory prepared by `librarian engines install --structure`. Add `--paddle-engines PATH` alone or alongside that option for the PP-OCRv6 small text detector and recognizer. Point it at the unmodified `engines` directory from `librarian engines install`. The kit includes one shared ONNX Runtime. For a second reading of held words, use `studio check-held PROJECT --edition EDITION --reader paddle`. The check makes no edits.
 
 Both packagers default to ad hoc signing (`--identity -`). This does not identify a publisher. To sign with a certificate, pass `--identity` with a signing identity available to `codesign` on the build Mac. The packagers verify signatures and check that the signed runtime components and, for the app build, the app use the same leaf certificate. Neither packager requests a signing timestamp or notarizes the result.
+
+From a trusted installation on macOS or Linux, run `librarian studio verify-kit KIT --sha256 HASH`. For a standalone kit use the directory with `SHA256SUMS`. For a Mac app use `Librarian Studio.app/Contents/Resources/Runtime`. Supply the approved SHA-256 of `SHA256SUMS` from an independent record. A digest obtained from the incoming folder only describes that folder. The verifier reads the files without running the copied CLI. Check the full app signature, publisher, external models and licenses separately.
 
 Transfer the entire `.app` bundle or standalone runtime directory without changing its contents or executable permissions. Verify the source of the build independently. A successful check on the build Mac does not establish that Gatekeeper will allow the transferred copy to open. If macOS blocks it, obtain a build approved for the destination Mac rather than disabling security checks.
 

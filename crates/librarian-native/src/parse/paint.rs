@@ -3,6 +3,7 @@
 //! identity from its bounds. All state changes are transient, inside the
 //! already isolated PDFium document. No page contents are regenerated.
 use super::Display;
+use crate::studio::JobIssue;
 use anyhow::{Context, Result, ensure};
 use librarian_core::layout::{Rect, Word};
 use pdfium_render::prelude::*;
@@ -73,10 +74,58 @@ fn bounds(object: &PdfPageObject<'_>, display: Display) -> Result<Rect> {
     Ok(display.rect([(x, y), (x, v), (u, y), (u, v)]))
 }
 
+// Return extrema directly. Reconstructing an outer edge as x + width
+// can round inward for paths that extend far beyond the page.
+#[derive(Clone, Copy)]
+struct Extent {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+impl Extent {
+    fn of(display: Display, corners: [(f32, f32); 4]) -> Option<Self> {
+        let mut result = Self {
+            left: f32::MAX,
+            top: f32::MAX,
+            right: f32::MIN,
+            bottom: f32::MIN,
+        };
+        for (x, y) in corners {
+            let (x, y) = display.point(x, y);
+            if !x.is_finite() || !y.is_finite() {
+                return None;
+            }
+            result.left = result.left.min(x);
+            result.top = result.top.min(y);
+            result.right = result.right.max(x);
+            result.bottom = result.bottom.max(y);
+        }
+        (result.right > result.left && result.bottom > result.top).then_some(result)
+    }
+
+    fn clear_of(&self, ink: Rect) -> bool {
+        let [x, y, right, bottom] = window(ink);
+        right < self.left * 2.
+            || bottom < self.top * 2.
+            || x > self.right * 2.
+            || y > self.bottom * 2.
+    }
+}
+
+fn window(r: Rect) -> [f32; 4] {
+    [
+        (r.x * 2.).floor() - 4.,
+        (r.y * 2.).floor() - 4.,
+        (r.right() * 2.).ceil() + 4.,
+        (r.bottom() * 2.).ceil() + 4.,
+    ]
+}
+
 // A path can cover a whole page before clipping (for example, the
 // background of a code sample). Prove separation only for a complete,
 // closed, four-sided clip. Leave other paths to the pixel check.
-fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Rect> {
+fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Extent> {
     let paths = object.get_clip_path()?;
     if paths.len() != 1 {
         return None;
@@ -103,20 +152,71 @@ fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Rect> {
     if a != end {
         return None;
     }
-    let clip = display.rect([a, b, c, d]);
-    (clip.finite() && clip.w > 0. && clip.h > 0.).then_some(clip)
+    Extent::of(display, [a, b, c, d])
 }
 
-fn clear_of_clip(clip: Rect, ink: Rect) -> bool {
-    // Keep the full four-pixel inspection margin at twice page scale.
-    const EDGE: f32 = 2.;
-    ink.right() < clip.x - EDGE
-        || ink.bottom() < clip.y - EDGE
-        || ink.x > clip.right() + EDGE
-        || ink.y > clip.bottom() + EDGE
+// Many table generators paint a set of narrow, widely separated rules
+// in one operation. Its outer bounds may span the whole table. Both fill
+// rules are confined to the union of the individual closed contours.
+// Prove separation only if every segment is accounted for. Strokes may
+// extend beyond the vertices. Keep them on the original pixel path.
+fn contours(
+    path: &PdfPagePathObject<'_>,
+    display: Display,
+    outer: Rect,
+    remaining: &mut u32,
+) -> Option<Vec<Extent>> {
+    let segments = path.segments();
+    let n = segments.len();
+    if !(10..=640).contains(&n) || !n.is_multiple_of(5) || path.is_stroked().ok()? {
+        return None;
+    }
+    *remaining = remaining.checked_sub(n)?;
+    let pieces = segments.transform(path.matrix().ok()?);
+    let mut boxes = Vec::with_capacity(n as usize / 5);
+    for first in (0..n).step_by(5) {
+        let mut points = [(0., 0.); 5];
+        for (k, point) in points.iter_mut().enumerate() {
+            let s = pieces.get(first + k as u32).ok()?;
+            if s.is_close() != (k == 4) {
+                return None;
+            }
+            match (k, s.segment_type()) {
+                (0, PdfPathSegmentType::MoveTo) | (1.., PdfPathSegmentType::LineTo) => {}
+                _ => return None,
+            }
+            // The binding applies the object matrix only on a successful
+            // read. A returned origin is ambiguous, even on a valid page.
+            let (x, y) = s.point();
+            *point = (x.value, y.value);
+            if *point == (0., 0.) || !x.value.is_finite() || !y.value.is_finite() {
+                return None;
+            }
+        }
+        let [a, b, c, d, end] = points;
+        if a != end {
+            return None;
+        }
+        boxes.push(Extent::of(display, [a, b, c, d])?);
+    }
+    // Require an independent agreement with PDFium in page coordinates.
+    let span = boxes.iter().copied().reduce(|a, b| Extent {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    })?;
+    [
+        span.left - outer.x,
+        span.top - outer.y,
+        span.right - outer.right(),
+        span.bottom - outer.bottom(),
+    ]
+    .into_iter()
+    .all(|d| d.abs() <= 0.25)
+    .then_some(boxes)
 }
 
-const LIMIT: &str = "Cover check exceeded the inspection budget. Inspect the PDF privately.";
 const MAX_OBJECTS: usize = 100_000;
 const MAX_PAIRS: usize = 8_000_000;
 const MAX_WINDOWS: usize = 96;
@@ -127,15 +227,15 @@ const MAX_PIXELS: usize = 24_000_000;
 fn confirmed(
     page: &PdfPage<'_>,
     run: &CoveredRun,
+    number: u32,
     remaining: &mut usize,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
-    let r = run.rect;
-    let x = (r.x * 2.).floor() - 4.;
-    let y = (r.y * 2.).floor() - 4.;
-    let w = ((r.right() * 2.).ceil() + 4. - x) as i32;
-    let h = ((r.bottom() * 2.).ceil() + 4. - y) as i32;
-    ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), LIMIT);
+    let limit = || JobIssue::CoverBudget(number);
+    let [x, y, right, bottom] = window(run.rect);
+    let w = (right - x) as i32;
+    let h = (bottom - y) as i32;
+    ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), limit());
     let pixels = (w as usize) * (h as usize);
     let config = PdfRenderConfig::new()
         .set_fixed_size(w, h)
@@ -145,7 +245,7 @@ fn confirmed(
         .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
     let mut view = || -> Result<blake3::Hash> {
         check()?;
-        *remaining = remaining.checked_sub(pixels).context(LIMIT)?;
+        *remaining = remaining.checked_sub(pixels).with_context(limit)?;
         let bitmap = page.render_with_config(&config)?;
         ensure!(
             bitmap.width() == w && bitmap.height() == h,
@@ -177,12 +277,16 @@ fn confirmed(
 pub(super) fn inspect(
     page: &PdfPage<'_>,
     display: Display,
+    number: u32,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Vec<CoveredRun>> {
+    let limit = || JobIssue::CoverBudget(number);
+    let mut segments = 65536;
     let objects = page.objects();
-    ensure!(objects.len() <= MAX_OBJECTS, LIMIT);
+    ensure!(objects.len() <= MAX_OBJECTS, limit());
     let mut text: Vec<CoveredRun> = Vec::new();
     let mut pairs = MAX_PAIRS;
+    let mut separations = MAX_PAIRS;
     let mut windows = MAX_WINDOWS;
     let mut pixels = MAX_PIXELS;
     let mut hits = Vec::new();
@@ -224,8 +328,9 @@ pub(super) fn inspect(
             }
         }
         cursor = i + 1;
-        pairs = pairs.checked_sub(text.len()).context(LIMIT)?;
+        pairs = pairs.checked_sub(text.len()).with_context(limit)?;
         let mut clip = None;
+        let mut parts = None;
         for run in &mut text {
             let r = run.rect;
             if rect.x <= r.x
@@ -235,20 +340,29 @@ pub(super) fn inspect(
             {
                 if clip
                     .get_or_insert_with(|| clip_bounds(&obj, display))
-                    .is_some_and(|c| clear_of_clip(c, r))
+                    .is_some_and(|c| c.clear_of(r))
                 {
                     continue;
                 }
-                if run.fills.is_empty() {
-                    windows = windows.checked_sub(1).context(LIMIT)?;
+                if let Some(boxes) =
+                    parts.get_or_insert_with(|| contours(shape, display, rect, &mut segments))
+                    && boxes.len() <= separations
+                {
+                    separations -= boxes.len();
+                    if boxes.iter().all(|b| b.clear_of(r)) {
+                        continue;
+                    }
                 }
-                ensure!(run.fills.len() < 16, LIMIT);
+                if run.fills.is_empty() {
+                    windows = windows.checked_sub(1).with_context(limit)?;
+                }
+                ensure!(run.fills.len() < 16, limit());
                 run.fills.push(i);
             }
         }
     }
     for run in text {
-        if !run.fills.is_empty() && confirmed(page, &run, &mut pixels, check)? {
+        if !run.fills.is_empty() && confirmed(page, &run, number, &mut pixels, check)? {
             hits.push(run);
         }
     }
@@ -261,7 +375,7 @@ pub(super) fn require_visible(
     number: u32,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
-    let runs = inspect(page, display, check)
+    let runs = inspect(page, display, number, check)
         .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
     ensure!(
         runs.is_empty(),
@@ -276,6 +390,7 @@ impl CoveredRun {
     pub(super) fn exclude(
         &self,
         page: &PdfPage<'_>,
+        number: u32,
         chars: &PdfPageTextChars<'_>,
         words: &mut [Word],
         ranges: &[std::ops::Range<usize>],
@@ -285,16 +400,17 @@ impl CoveredRun {
             words.len() == ranges.len(),
             "Incomplete native cover mapping"
         );
-        *remaining = remaining.checked_sub(words.len()).context(LIMIT)?;
+        let limit = || JobIssue::CoverBudget(number);
+        *remaining = remaining.checked_sub(words.len()).with_context(limit)?;
         let mut candidates = Vec::new();
         for (i, (word, range)) in words.iter().zip(ranges).enumerate() {
             if self.rect.intersection_area(&word.bbox) <= 0. {
                 continue;
             }
-            *remaining = remaining.checked_sub(range.len()).context(LIMIT)?;
+            *remaining = remaining.checked_sub(range.len()).with_context(limit)?;
             ensure!(
                 range.len() <= 32768 && candidates.len() + range.len() <= 65536,
-                LIMIT
+                limit()
             );
             for index in range.clone() {
                 let ch = chars.get(index)?;

@@ -11,11 +11,24 @@ pub(crate) fn emit(code: &'static str) {
 }
 
 pub(crate) fn emit_error(error: &anyhow::Error) {
-    let code = code(error);
-    if let Some(JobIssue::ProtectedContinuation(page) | JobIssue::RefinementCheck(page)) =
-        error.downcast_ref::<JobIssue>()
-        && *page > 0
-    {
+    emit_at(code(error), page(error));
+}
+
+pub(super) fn page(error: &anyhow::Error) -> Option<u32> {
+    match error.downcast_ref::<JobIssue>()? {
+        JobIssue::ProtectedContinuation(p)
+        | JobIssue::RefinementCheck(p)
+        | JobIssue::CoverBudget(p)
+            if *p > 0 =>
+        {
+            Some(*p)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn emit_at(code: &'static str, page: Option<u32>) {
+    if let Some(page) = page {
         let _ = super::emit(&serde_json::json!({
             "schema": "librarian.failure.v1", "ok": false, "error_code": code, "page": page
         }));
@@ -94,6 +107,7 @@ pub(crate) fn code(error: &anyhow::Error) -> &'static str {
         Some(JobIssue::Destination(_)) => "destination",
         Some(JobIssue::ProtectedContinuation(_)) => "protected_continuation",
         Some(JobIssue::RefinementCheck(_)) => "refinement_check",
+        Some(JobIssue::CoverBudget(_)) => "cover_budget",
         None => match io {
             Some(ErrorKind::PermissionDenied) => "permission",
             Some(ErrorKind::NotFound) => "missing_file",

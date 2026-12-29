@@ -141,7 +141,20 @@ pub(in crate::studio) fn appended(map: &SourceMap, b: &Block) -> bool {
     revised.eq(b.element.text.split(' '))
 }
 
+pub(in crate::studio) fn backward(map: &SourceMap) -> impl Iterator<Item = (Line<'_>, u32)> {
+    crate::studio::sections::backward_rows(&map.blocks)
+        .into_iter()
+        .filter_map(|(index, number)| {
+            let b = &map.blocks[index];
+            Some((printed_line(map, b, true)?, number))
+        })
+}
+
 fn line<'a>(map: &'a SourceMap, b: &'a Block) -> Option<Line<'a>> {
+    printed_line(map, b, false)
+}
+
+fn printed_line<'a>(map: &'a SourceMap, b: &'a Block, numeric: bool) -> Option<Line<'a>> {
     if b.layer != Layer::Contents || b.removed || b.element.role != Role::ListItem {
         return None;
     }
@@ -152,7 +165,7 @@ fn line<'a>(map: &'a SourceMap, b: &'a Block) -> Option<Line<'a>> {
     let end = p.words.get(slot as usize)?;
     let last = end.text.trim();
     if p.number != number
-        || super::Row::terminal(last).is_some()
+        || super::Row::terminal(last).is_some() != numeric
         || last.is_empty()
         || p.raster_regions.len() > 1024
         || p.images.len() > 32
@@ -225,6 +238,118 @@ fn line<'a>(map: &'a SourceMap, b: &'a Block) -> Option<Line<'a>> {
         crop,
         ink,
     })
+}
+
+// A crop is allowed to inspect its label, but only the last printed
+// number can acquire a competing reading. Keep the original slots even
+// when the hidden text introduced a spurious space inside that number.
+impl Line<'_> {
+    pub(in crate::studio) fn terminal(&self) -> Option<(u32, &[u32])> {
+        let ids = &self.block.element.words;
+        let (last, rest) = ids.split_last()?;
+        let word = |i: &u32| &self.page.words[*i as usize];
+        let end = word(last);
+        if !(1..=4).contains(&end.text.len())
+            || !end.text.bytes().all(|c| c.is_ascii_digit())
+            || end.text.starts_with('0')
+            || end.corroborated
+        {
+            return None;
+        }
+        let (next, earlier) = rest.split_last()?;
+        let first = word(next);
+        let (anchor, slots) = if first.text.len() == 1 && first.text.as_bytes()[0].is_ascii_digit()
+        {
+            if first.line != end.line
+                || first.corroborated
+                || first.bbox.right() > end.bbox.x
+                || end.bbox.x - first.bbox.right() > self.ink.h
+                || first.bbox.overlap_y(&end.bbox) < 0.5 * first.bbox.h.min(end.bbox.h)
+            {
+                return None;
+            }
+            (earlier.last()?, 2)
+        } else {
+            (next, 1)
+        };
+        let span = &ids[ids.len() - slots..];
+        let caption = word(anchor);
+        let start = word(&span[0]);
+        let gap = start.bbox.x - caption.bbox.right();
+        (caption.line == end.line
+            && caption
+                .text
+                .chars()
+                .filter(|c| c.is_alphabetic())
+                .take(3)
+                .count()
+                == 3
+            && (0.45 * self.ink.h..=4.0 * self.ink.h).contains(&gap))
+        .then_some((*anchor, span))
+    }
+
+    // Recheck the saved evidence independently of edition text, which
+    // may now contain an accepted choice or a separate manual change.
+    pub(in crate::studio) fn terminal_over(&self, other: u32) -> Option<&[u32]> {
+        let (_, slots) = self.terminal()?;
+        let words = &self.page.words;
+        let w = words.get(other as usize)?;
+        let observed = w.bbox;
+        let current = &words[self.slot as usize];
+        let first = &words[slots[0] as usize];
+        let area = first.bbox.union(&current.bbox);
+        let text = w.text.as_str();
+        let tail = current.text.as_str();
+        if w.origin != Origin::Ocr
+            || w.excluded != Some(Exclusion::OcrConflict(self.slot))
+            || w.rotated
+            || w.quarter_turns != 0
+            || !observed.finite()
+            || !(0.6..=1.).contains(&w.confidence)
+            || !text.bytes().all(|c| c.is_ascii_digit())
+            || text.len() != tail.len() + 1
+            || text.starts_with('0')
+            || !self
+                .page
+                .raster_regions
+                .iter()
+                .any(|r| r.status == RasterStatus::NativeCovered && !r.ruled && self.crop == r.bbox)
+            || !self.observed(observed, text.len())
+        {
+            return None;
+        }
+        let same_digits = if slots.len() == 2 {
+            text.strip_prefix(first.text.as_str()) == Some(tail)
+        } else {
+            text.starts_with(tail) || text.ends_with(tail)
+        };
+        if !same_digits
+            || observed.w <= 0.
+            || observed.h <= 0.
+            || observed.w > 0.9 * observed.h * text.len() as f32
+            || observed.h > 2.5 * self.ink.h
+            || (area.cy() - observed.cy()).abs() > 0.4 * observed.h
+            || slots.iter().any(|i| {
+                let r = words[*i as usize].bbox;
+                observed.intersection_area(&r) < 0.8 * r.area()
+            }) || words.iter().enumerate().any(|(i, word)| {
+            i != other as usize
+                && !slots.contains(&(i as u32))
+                && (matches!(word.excluded,Some(Exclusion::OcrConflict(id)) if slots.contains(&id))
+                    || observed.intersection_area(&word.bbox)
+                        > 0.10 * observed.area().min(word.bbox.area()))
+        }) {
+            return None;
+        }
+        Some(slots)
+    }
+}
+
+pub(in crate::studio) fn checked_numbers(map: &SourceMap) -> impl Iterator<Item = Line<'_>> {
+    map.blocks
+        .iter()
+        .filter_map(|b| printed_line(map, b, true))
+        .filter(|line| !line.page.raster_regions.is_empty() && line.terminal().is_some())
 }
 
 impl Line<'_> {

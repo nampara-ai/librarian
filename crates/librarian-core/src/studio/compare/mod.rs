@@ -177,6 +177,27 @@ impl Comparison {
 /// maps are identical. An extraction of the same PDF can segment it differently.
 /// Returns None for a projection containing an invalid page address.
 pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<Comparison> {
+    compare_with_crops(left, right, same_base, |_| {})
+}
+
+/// A matched pair on paired pages with the same original PDF crop.
+/// It can contain different ink even if the asset keys match.
+pub struct CropPair<'a> {
+    pub page: u32,
+    pub left: &'a str,
+    pub right: &'a str,
+    pub crop: Rect,
+    pub uncertain: bool,
+}
+
+/// Capture source crops before detail limits. This observation has no
+/// effect on passage matching, spelling, placement, or edit history.
+pub fn compare_with_crops<'a>(
+    left: &'a SourceMap,
+    right: &'a SourceMap,
+    same_base: bool,
+    mut observe: impl FnMut(CropPair<'a>),
+) -> Option<Comparison> {
     let mut vocabulary = std::collections::HashMap::new();
     let (a, b) = (
         Index::new(left, &mut vocabulary)?,
@@ -262,6 +283,20 @@ pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<C
             f.tight,
         ) {
             out.record(Kind::Structure, uncertain, block);
+        }
+        if !detached
+            && let Some(crop) = x.crop
+            && Some(crop) == y.crop
+            && e.role == Role::Picture
+            && f.role == Role::Picture
+        {
+            observe(CropPair {
+                page: e.page,
+                left: &e.id,
+                right: &f.id,
+                crop,
+                uncertain,
+            });
         }
         if x.crop != y.crop || e.image_asset != f.image_asset {
             out.record(Kind::Picture, uncertain, block);

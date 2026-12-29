@@ -1,6 +1,7 @@
 //! Immutable comparison. Keep values and annotation bodies in the input
 //! documents. The report identifies which fields or annotations need review.
 mod overlays;
+mod regions;
 use super::{Project, ProjectError, host};
 use anyhow::{Context, Result, ensure};
 use librarian_core::{
@@ -9,6 +10,7 @@ use librarian_core::{
 };
 pub use overlays::{Address, Difference, Survey};
 use pdfium_render::prelude::*;
+pub use regions::Location;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::path::Path;
@@ -88,6 +90,23 @@ pub struct Visual {
     pub right_bbox: Rect,
     pub changed_pixels: Option<u64>,
     pub compared_pixels: Option<u64>,
+    /// None when the original grids cannot be compared.
+    pub raster_dimensions: Option<[u32; 2]>,
+    /// Disjoint, accounting for every changed pixel in this pair.
+    pub locations: Vec<Location>,
+    /// Independently indexed intersections with paired source crops.
+    /// Includes overprinted text, fields and annotations. These may overlap.
+    pub changed_crops: Vec<CropDifference>,
+    pub omitted_crops: usize,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CropDifference {
+    pub left_block: String,
+    pub right_block: String,
+    pub uncertain: bool,
+    pub source_bbox: Rect,
+    pub changed_pixels: u32,
 }
 
 fn frame(p: &PageInput) -> Rect {
@@ -113,8 +132,8 @@ fn raster(page: &PdfPage<'_>) -> Result<image::RgbImage> {
         .render_annotations(true);
     let img = page.render_with_config(&config)?.as_image()?.into_rgb8();
     ensure!(
-        img.width() > 0 && img.height() > 0,
-        "Empty comparison raster"
+        (1..=EDGE as u32).contains(&img.width()) && (1..=EDGE as u32).contains(&img.height()),
+        "Invalid comparison raster dimensions"
     );
     Ok(img)
 }
@@ -127,6 +146,7 @@ impl Appearance {
         l: &PageInput,
         r: &PageInput,
         uncertain: bool,
+        crops: &[compare::CropPair<'_>],
     ) -> Result<()> {
         let (one, two) = (raster(a)?, raster(b)?);
         let mut v = Visual {
@@ -138,6 +158,10 @@ impl Appearance {
             right_bbox: frame(r),
             changed_pixels: None,
             compared_pixels: None,
+            raster_dimensions: None,
+            locations: Vec::new(),
+            changed_crops: Vec::new(),
+            omitted_crops: 0,
         };
         if (l.width, l.height) == (r.width, r.height) && one.dimensions() == two.dimensions() {
             if one.as_raw() == two.as_raw() {
@@ -145,17 +169,32 @@ impl Appearance {
                 return Ok(());
             }
             let (w, h) = one.dimensions();
-            let mut b = [w, h, 0, 0];
-            let mut n = 0u64;
-            for ((x, y, p), q) in one.enumerate_pixels().zip(two.pixels()) {
-                if p != q {
-                    n += 1;
-                    b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+            let grid = regions::Grid::new(&one, &two);
+            let all = grid
+                .page(l)
+                .context("Unequal rasters without a changed pixel")?;
+            v.left_bbox = all.bbox;
+            v.right_bbox = all.bbox;
+            v.changed_pixels = Some(u64::from(all.changed_pixels));
+            v.raster_dimensions = Some([w, h]);
+            v.locations = grid.places(l, all.pixels);
+            for pair in crops {
+                let n = grid.inside(l, pair.crop);
+                if n == 0 {
+                    continue;
                 }
+                if v.changed_crops.len() >= 24 {
+                    v.omitted_crops += 1;
+                    continue;
+                }
+                v.changed_crops.push(CropDifference {
+                    left_block: pair.left.to_owned(),
+                    right_block: pair.right.to_owned(),
+                    uncertain: uncertain || pair.uncertain,
+                    source_bbox: pair.crop,
+                    changed_pixels: n,
+                });
             }
-            v.left_bbox = region(l, b, w, h);
-            v.right_bbox = region(r, b, w, h);
-            v.changed_pixels = Some(n);
             v.compared_pixels = Some(u64::from(w) * u64::from(h));
             v.resized = false;
         }
@@ -228,7 +267,11 @@ pub fn compare_with_progress(
         tick(Step::CheckInk { page })
     })?;
     tick(Step::Align)?;
-    let comparison = compare::compare(&l.map, &r.map, l.base_digest() == r.base_digest())
+    let mut pictures: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();
+    let comparison =
+        compare::compare_with_crops(&l.map, &r.map, l.base_digest() == r.base_digest(), |pair| {
+            pictures.entry(pair.page).or_default().push(pair);
+        })
         .context("Invalid comparison page")?;
     let mut appearance = Appearance {
         max_edge_pixels: EDGE as u32,
@@ -271,7 +314,8 @@ pub fn compare_with_progress(
             if same_pdf && i == j && (one.width, one.height) == (two.width, two.height) {
                 appearance.identical_source_pages += 1;
             } else {
-                appearance.inspect(x, y, one, two, uncertain)?;
+                let crops = pictures.get(&i).map_or(&[][..], Vec::as_slice);
+                appearance.inspect(x, y, one, two, uncertain, crops)?;
             }
         }
         let ls = overlays::survey(
