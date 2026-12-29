@@ -20,6 +20,10 @@ forest!(JOINTS, "joints.bin", JOINT);
 forest!(DITCHES, "ditches.bin", DITCH);
 forest!(SEAMS, "seams.bin", SEAM);
 forest!(CROWNS, "crowns.bin", CROWN);
+forest!(STROKES, "strokes.bin", FACE);
+forest!(SLANTS, "slants.bin", FACE);
+
+pub const FACE: usize = 40;
 
 struct Branch {
     of: u8,
@@ -85,8 +89,11 @@ impl Forest {
     }
 
     fn weigh(&self, traits: &[f32]) -> f32 {
-        let total: f32 = self
-            .trees
+        1.0 / (1.0 + (-self.total(traits)).exp())
+    }
+
+    fn total(&self, traits: &[f32]) -> f32 {
+        self.trees
             .iter()
             .map(|tree| {
                 let mut at = if tree.branches.is_empty() { -1 } else { 0i16 };
@@ -100,8 +107,7 @@ impl Forest {
                 }
                 tree.leaves[(-1 - at) as usize]
             })
-            .sum();
-        1.0 / (1.0 + (-total).exp())
+            .sum()
     }
 }
 
@@ -135,4 +141,12 @@ pub(super) fn crown(traits: &Crown) -> f32 {
 
 pub(super) fn ditch(traits: &Ditch) -> f32 {
     DITCHES.weigh(traits)
+}
+
+pub fn bold(traits: &[f32; FACE]) -> f32 {
+    STROKES.total(traits)
+}
+
+pub fn italic(traits: &[f32; FACE]) -> f32 {
+    SLANTS.total(traits)
 }
