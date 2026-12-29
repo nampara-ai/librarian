@@ -98,3 +98,40 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
 ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------
+Tables of Bijoy and Kruti Dev
+------------------------------------------------------------------------
+
+The parser contains tables of the characters that the typefaces of Bijoy and
+Kruti Dev draw. They were taken from these projects under the MIT License and
+corrected by printed pages:
+
+legacy-fonts-to-unicode, copyright (c) 2026 Osama Mumtaz
+bijoy2unicode (https://github.com/JehadurRE/Bijoy2Unicode),
+  copyright (c) 2026 Md. Jehad (Jehadur Rahman Emran)
+unicode2ascii (https://github.com/nayeem-bd/unicode2ascii),
+  copyright (c) 2024 Md. Nimuzzaman
+bnbijoy2unicode (https://github.com/codesigntheory/bnbijoytounicode),
+  Utsob Roy
+hindi-transliteration
+  (https://github.com/bharattype/bharattype-hindi-transliteration),
+  copyright (c) 2026 BharatType
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,5 +1,8 @@
 //! Fonts whose letters were stored in the code page of another script or region.
-use super::fluency::{self, Fluency};
+use super::{
+    fluency::{self, Fluency},
+    keyed::{self, Keys},
+};
 use encoding_rs::{
     Encoding, KOI8_R, MACINTOSH, WINDOWS_874, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252,
     WINDOWS_1253, WINDOWS_1254, WINDOWS_1257, X_MAC_CYRILLIC,
@@ -18,13 +21,15 @@ enum Source {
     Macintosh,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Page {
     Common(&'static Encoding),
     /// The characters from a code on. A blank stands for a code without one.
     Listed(u8, &'static str),
     /// A Vietnamese vowel and the code of its marks behind it.
     Marked,
+    /// The keys of a typeface for Bengali or Hindi.
+    Keyed(Keys),
 }
 
 const GREEK: Page = Page::Listed(
@@ -43,7 +48,7 @@ const NATIONAL: Page = Page::Listed(
     0xa1,
     "ĂÂÊÔƠƯĐăâêôơưđẰ\u{300}\u{309}\u{303}\u{301}\u{323}àảãáạẲằẳẵắẴẮẦẨẪẤỀặầẩẫấậèỂẻẽéẹềểễếệìỉỄẾỒĩíịòỔỏõóọồổỗốộờởỡớợùỖủũúụừửữứựỳỷỹýỵ",
 );
-const READINGS: [(Source, Page); 17] = [
+const READINGS: [(Source, Page); 20] = [
     (Source::Windows, Page::Common(WINDOWS_1251)),
     (Source::Windows, Page::Common(WINDOWS_1253)),
     (Source::Windows, Page::Common(WINDOWS_1250)),
@@ -57,6 +62,9 @@ const READINGS: [(Source, Page); 17] = [
     (Source::Windows, ARMENIAN),
     (Source::Windows, NATIONAL),
     (Source::Windows, Page::Marked),
+    (Source::Windows, Page::Keyed(Keys::Bijoy)),
+    (Source::Windows, Page::Keyed(Keys::Kruti)),
+    (Source::Windows, Page::Keyed(Keys::KrutiPlain)),
     (Source::Macintosh, GREEK),
     (Source::Macintosh, Page::Common(WINDOWS_1253)),
     (Source::Macintosh, Page::Common(X_MAC_CYRILLIC)),
@@ -179,6 +187,9 @@ impl Page {
 
 /// A word in another reading. A character that is lost in the file stays lost.
 fn read(text: &str, (source, page): (Source, Page)) -> Option<String> {
+    if let Page::Keyed(keys) = page {
+        return Some(keyed::read(text, keys));
+    }
     let mut parts = Vec::new();
     for part in text.split(char::REPLACEMENT_CHARACTER) {
         parts.push(page.read(&codes(part, source)?)?);
@@ -186,9 +197,12 @@ fn read(text: &str, (source, page): (Source, Page)) -> Option<String> {
     Some(parts.join("\u{fffd}"))
 }
 
-/// Vietnamese typefaces tell by their names how the letters are stored. Those whose
+/// Some typefaces tell by their names how the letters are stored. Vietnamese ones whose
 /// names end in H have capitals for the small letters.
 fn named(font: &str) -> Option<(Source, Page, bool)> {
+    if let Some(keys) = keyed::named(font) {
+        return Some((Source::Windows, Page::Keyed(keys), false));
+    }
     let name = font.split_once('+').map_or(font, |(_, name)| name);
     let family = name.split(['-', ',', ' ']).next().unwrap_or(name);
     if name.starts_with("VNI-") || name.starts_with("VNT-") {
@@ -206,7 +220,7 @@ fn split(text: &str) -> bool {
         !c.is_alphanumeric()
             && !c.is_ascii()
             && !is_combining_mark(c)
-            && !"’‘“”«»–—…·\u{fffd}".contains(c)
+            && !"’‘“”«»–—…·।॥॰\u{200c}\u{200d}\u{fffd}".contains(c)
     };
     let lettered = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
     (0..chars.len()).any(|at| {
@@ -301,14 +315,20 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
             // A heading alone has too few letters to judge by.
             let kin = |word: &&Word| {
                 let name = names.get(word.font as usize).copied().flatten();
-                name.is_some_and(|(_, other, _)| other.marked() == page.marked())
+                name.is_some_and(|(_, other, _)| other == page)
             };
             let mut stored = Fluency::default();
             words().filter(kin).for_each(|word| stored.add(&word.text));
             let stored = stored.margin().unwrap_or(f32::MAX);
-            let found = tried(words().filter(kin), (source, page));
-            let found = found.filter(|(margin, _)| *margin > stored.max(-0.1));
-            found.map(|(margin, known)| (margin, (source, page), known))
+            let mut pages = vec![page];
+            if page == Page::Keyed(Keys::Kruti) {
+                pages.push(Page::Keyed(Keys::KrutiPlain));
+            }
+            let found = pages.into_iter().filter_map(|page| {
+                let (margin, known) = tried(words().filter(kin), (source, page))?;
+                (margin > stored.max(-0.1)).then_some((margin, (source, page), known))
+            });
+            found.max_by(|a, b| a.0.total_cmp(&b.0))
         } else if fluency::foreign(*margin) {
             let ours = |word: &&Word| word.font as usize == font;
             let readings = READINGS.into_iter().filter_map(|reading| {
@@ -339,6 +359,13 @@ pub fn mend(input: &mut DocumentInput, margins: &mut [Option<f32>]) {
     for (font, (margin, best)) in margins.iter_mut().zip(judged).enumerate() {
         let name = names.get(font).copied().flatten();
         let Some((found, reading, certainty)) = best else {
+            // The parser keeps a soft hyphen for the letter that Bijoy has there.
+            if matches!(name, Some((_, Page::Keyed(_), _))) {
+                let words = input.pages.iter_mut().flat_map(|page| &mut page.words);
+                for word in words.filter(|word| word.font as usize == font) {
+                    renew(word, |text| Some(text.replace('\u{ad}', "-")));
+                }
+            }
             continue;
         };
         let capital = name.is_some_and(|(_, _, capital)| capital);
@@ -545,6 +572,20 @@ mod tests {
         assert_eq!(read(".VnTime", national), spoken);
         assert_eq!(read("ABCDEF+.VnTimeH", national), spoken.to_uppercase());
         let french = "Le tribunal a rejeté la demande présentée par la société dans le délai fixé";
-        assert_eq!(read("VNI-Times", french), french);
+        for font in ["VNI-Times", "SutonnyMJ", "Kruti Dev 010"] {
+            assert_eq!(read(font, french), french);
+        }
+        let bengali = "MYcÖRvZš¿x evsjv‡`k miKvi wkÿv gš¿Yvjq cÖÁvcb mKj cÖwZôv‡bi cÖavb‡K AeMwZ I cÖ‡qvRbxq Kvh©µg MÖn‡Yi Rb¨ Aby‡iva Kiv n‡jv|";
+        let spoken = "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার শিক্ষা মন্ত্রণালয় প্রজ্ঞাপন সকল প্রতিষ্ঠানের প্রধানকে অবগতি ও প্রয়োজনীয় কার্যক্রম গ্রহণের জন্য অনুরোধ করা হলো।";
+        assert_eq!(read("ABCDEF+SutonnyMJ,Bold", bengali), spoken);
+        assert_eq!(read("F1", bengali), spoken);
+        let hindi = "Hkkjr ljdkj }kjk tkjh vkns'k ds vuqlkj lHkh fo|ky;ksa esa Nk=ksa dks fu%'kqYd f'k{kk nh tk;sxhA /keZ vkSj f'k\"Vkpkj dk ikyu fdz;kA";
+        let spoken = "भारत सरकार द्वारा जारी आदेश के अनुसार सभी विद्यालयों में छात्रों को निःशुल्क शिक्षा दी जायेगी। धर्म और शिष्टाचार का पालन क्रिया।";
+        assert_eq!(read("Kruti Dev 010", hindi), spoken);
+        // Word puts curly quotes for the straight ones, and the typefaces differ there.
+        let single = hindi.replace('\'', "’").replace('"', "”");
+        assert_eq!(read("Kruti Dev 016", &single), spoken);
+        let double = hindi.replace('\'', "”").replace('"', "’");
+        assert_eq!(read("Kruti Dev 010", &double), spoken);
     }
 }

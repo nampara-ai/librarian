@@ -17,6 +17,7 @@ mod halo;
 mod illustrations;
 mod indic;
 mod ink;
+mod keyed;
 mod leftward;
 mod letters;
 mod level;
@@ -2839,7 +2840,9 @@ fn mine_with(
             // PDFium replaces every line-end hyphen with a marker, whether it is
             // a word break or part of a compound; only U+00AD is truly soft.
             let marker = c == '\u{2}';
-            let soft = c == '\u{ad}';
+            // The typefaces of Bijoy have a letter under its code.
+            let soft =
+                c == '\u{ad}' && (studio || keyed::named(&font_name) != Some(keyed::Keys::Bijoy));
             let Ok(bounds) = character.tight_bounds() else {
                 continue;
             };
