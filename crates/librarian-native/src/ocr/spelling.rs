@@ -362,3 +362,52 @@ pub fn open(steps: &[Vec<Choice>], letters: &[String]) -> Vec<Vec<Choice>> {
     });
     left.collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reading of a line in which every place shows some letters with their shares.
+    fn read(line: &[&[(char, f32)]]) -> String {
+        let letters: Vec<String> = (' '..='z').map(String::from).collect();
+        let class = |c: char| c as usize - ' ' as usize + 1;
+        let place = |seen: &&[(char, f32)]| {
+            let seen = seen.iter().map(|(c, share)| (class(*c), *share)).collect();
+            [seen, vec![(0, 1.0)]]
+        };
+        let steps: Vec<Vec<Choice>> = line.iter().flat_map(place).collect();
+        let (text, _) = HABITS.settle(&open(&steps, &letters), &letters);
+        text.iter()
+            .map(|class| letters[class - 1].as_str())
+            .collect()
+    }
+
+    fn line(text: &str, doubts: &[(usize, char, f32, f32)]) -> String {
+        let places = text.chars().enumerate().map(|(at, c)| {
+            let doubt = doubts.iter().find(|doubt| doubt.0 == at);
+            doubt.map_or(vec![(c, 1.0)], |(_, other, own, share)| {
+                vec![(c, *own), (*other, *share)]
+            })
+        });
+        let places: Vec<_> = places.collect();
+        read(&places.iter().map(Vec::as_slice).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_language_settles_a_doubtful_letter_but_no_number() {
+        assert_eq!(line("in thc house", &[(5, 'e', 0.55, 0.4)]), "in the house");
+        assert_eq!(line("in the house", &[(5, 'c', 0.55, 0.4)]), "in the house");
+        assert_eq!(line("the w0rd", &[(5, 'o', 0.55, 0.4)]), "the word");
+        // A clear letter stays, and so does every sign of a number.
+        assert_eq!(
+            line("in thc house", &[(5, 'e', 0.99, 0.01)]),
+            "in thc house"
+        );
+        let doubts = [
+            (3, '9', 0.51, 0.49),
+            (4, 'l', 0.51, 0.49),
+            (6, ',', 0.51, 0.49),
+        ];
+        assert_eq!(line("on 415.70", &doubts), "on 415.70");
+    }
+}
