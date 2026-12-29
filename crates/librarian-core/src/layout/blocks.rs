@@ -1091,13 +1091,21 @@ pub(super) fn flow_with_bookmarks(
                 } else {
                     1.2
                 };
+                // "Roces (2012," and "6) attributes": the bracket was opened above.
+                let closes = open
+                    && wrapped
+                    && text
+                        .trim_start_matches(char::is_alphanumeric)
+                        .starts_with(')')
+                    && before.matches('(').count() > before.matches(')').count();
                 // "within ten" on a full line and "(10) days" on the next one.
                 let counted = initial
+                    || closes
                     || (numbered && !counting.lists(&text))
                     || open
                         && wrapped
                         && previous.words.len() >= 5
-                        && !before.trim_end().ends_with([':', ';'])
+                        && !before.trim_end().ends_with([',', ':', ';'])
                         && (line.bbox.x - previous.bbox.x).abs() <= 0.5 * size
                         && !counting.lists(&text);
                 (step > reach * steps.pitch(size) * size && !wrap)

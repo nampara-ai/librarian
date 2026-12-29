@@ -251,6 +251,8 @@ fn a_number_inside_a_sentence_opens_no_list_item() {
     assert_eq!(blocks(&[open, case]), 1);
     assert_eq!(blocks(&[full, date]), 2);
     assert_eq!(blocks(&[first, second]), 2);
+    let cited: &[&str] = &["Nende", "isikute", "karantiin", "kehtib", "(2012,"];
+    assert_eq!(blocks(&[cited, &["6)", "ja", "teised", "lõpuni."]]), 1);
 }
 
 #[test]
