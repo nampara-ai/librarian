@@ -641,7 +641,7 @@ pub fn parse_file(
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
     let ocr = engines.reader.is_some().then_some(OcrSelection::All);
-    parse_file_with_coverage(pdfium, path, engines, ocr, progress)
+    read_file(pdfium, path, engines, ocr, progress)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -654,7 +654,17 @@ pub enum OcrSelection {
 /// read. The pass that was asked for is separate from the engines at hand, so
 /// that the pages are known that a missing engine would have read. Selective OCR
 /// leaves small illustrations on text-rich sheets for review.
-pub fn parse_file_with_coverage<R: ReadRaster>(
+pub fn parse_file_with_coverage(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_, Standby>,
+    ocr: Option<OcrSelection>,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
+    read_file(pdfium, path, engines, ocr, progress)
+}
+
+fn read_file<R: ReadRaster>(
     pdfium: impl FnOnce() -> Result<Pdfium>,
     path: &Path,
     engines: Engines<'_, R>,
