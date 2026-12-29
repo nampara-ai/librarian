@@ -155,6 +155,36 @@ fn a_line_with_room_for_the_next_word_ends_its_paragraph() {
 }
 
 #[test]
+fn a_number_inside_a_sentence_opens_no_list_item() {
+    let blocks = |rows: &[&[&str]]| {
+        let mut words = vec![];
+        for (at, row) in rows.iter().enumerate() {
+            line(&mut words, row, 72., 60. + 12. * at as f32, 10.);
+        }
+        let input = page(1, words);
+        let fonts = [Font::default()];
+        let stats = text::DocStats::measure(std::iter::once(&input));
+        let ctx = text::Ctx {
+            page: &input,
+            fonts: &fonts,
+            stats: &stats,
+        };
+        let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+        blocks::flow_blocks(&ctx, &ids).len()
+    };
+    let open: &[&str] = &["Nende", "isikute", "karantiin", "kehtib", "taas", "alates"];
+    let full: &[&str] = &["Nende", "isikute", "karantiin", "kehtib", "taas", "alates,"];
+    let first: &[&str] = &["1.", "isikute", "karantiin", "kehtib", "taas", "seal"];
+    let date: &[&str] = &["1.", "oktoobrist", "kuni", "aasta", "lõpuni."];
+    let second: &[&str] = &["2.", "oktoobrist", "kuni", "aasta", "lõpuni."];
+    let case: &[&str] = &["v.", "Ciantar", "ja", "teised."];
+    assert_eq!(blocks(&[open, date]), 1);
+    assert_eq!(blocks(&[open, case]), 1);
+    assert_eq!(blocks(&[full, date]), 2);
+    assert_eq!(blocks(&[first, second]), 2);
+}
+
+#[test]
 fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
     let mut words = Vec::new();
     line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);

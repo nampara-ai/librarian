@@ -394,6 +394,34 @@ fn runs_on(ctx: &Ctx, upper: &Line, lower: &Line, right: f32) -> bool {
         && upper.bbox.right() + 0.25 * upper.size + first.bbox.w > right
 }
 
+/// Whether a line that opens like a list item can go on with a sentence, as `1.
+/// oktoobrist`, `(24) hours` or `v. Smith` do. The item that follows the one at the
+/// head of the block is a new item.
+fn within_a_sentence(line: &str, head: &str) -> bool {
+    let parts = |text: &str| {
+        let text = text.trim_start_matches('(');
+        let end = text.find(['.', ')'])?;
+        let next = text[end + 1..].trim_start().chars().next()?;
+        Some((text[..end].to_owned(), next))
+    };
+    let Some((mark, next)) = parts(line) else {
+        return false;
+    };
+    let above = list_marker(head).and_then(|_| parts(head));
+    let above = above.map(|(mark, _)| mark).unwrap_or_default();
+    if let Ok(number) = mark.parse::<u32>() {
+        return next.is_lowercase() && above.parse::<u32>().ok().map(|n| n + 1) != Some(number);
+    }
+    let letter = |mark: &str| {
+        let mut mark = mark.chars();
+        mark.next().filter(|_| mark.next().is_none()).map(u32::from)
+    };
+    line.starts_with(char::is_lowercase)
+        && letter(&mark).is_some_and(|own| {
+            !matches!(mark.as_str(), "a" | "i") && letter(&above).map(|c| c + 1) != Some(own)
+        })
+}
+
 /// A wrapped line ends because the next word did not fit. Where that word had ample
 /// room, beside the longest line of the paragraph or the line that it opens, the
 /// author ended the line. For a centred line, the longest line of the column with the
@@ -967,6 +995,15 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     && wrapped
                     && !before.trim_end().ends_with(':')
                     && !capital(&first.text(ctx));
+                // The two words belong together: neither would stand alone at the end.
+                let pair = line.words.get(1).map(|id| ctx.word(*id).bbox.right());
+                let numbered = open
+                    && !before.trim_end().ends_with([',', ';', ':', '-', '–', '—'])
+                    && (-4.0 * size..=0.5 * size).contains(&(line.bbox.x - previous.bbox.x))
+                    && pair.is_some_and(|end| {
+                        previous.bbox.right() + 0.25 * size + end - line.bbox.x > right
+                    })
+                    && within_a_sentence(&text, &first.text(ctx));
                 // Widely led display text can wrap a final phrase on a
                 // short follow-up line. Require an open, aligned run.
                 let wrap = display
@@ -1002,7 +1039,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         && !leaned
                         && (!open || !lower))
                     || previous.mono != line.mono
-                    || (list_marker(&text).is_some() && !initial)
+                    || (list_marker(&text).is_some() && !initial && !numbered)
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
