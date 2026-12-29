@@ -155,6 +155,17 @@ fn pieces(ctx: &Ctx, line: &Line) -> Vec<Piece> {
     if !open.is_empty() {
         out.push(finish(&mut open, None, run >= DOTS));
     }
+    // A number with more numbers behind it stands in a row of figures.
+    for at in 1..out.len() {
+        let mut behind = out[at]
+            .line
+            .words
+            .iter()
+            .flat_map(|id| ctx.word(*id).text.chars());
+        if !out[at - 1].only_folio() && !behind.any(char::is_alphabetic) {
+            out[at - 1].folio = None;
+        }
+    }
     out
 }
 

@@ -2052,3 +2052,32 @@ fn an_area_code_does_not_begin_a_list_item() {
         assert_eq!(text::list_marker(prose), None, "{prose}");
     }
 }
+
+/// The first figures of a statement can rise like the pages of a list of contents.
+#[test]
+fn figures_behind_dotted_labels_are_no_pages() {
+    let rows = [
+        ["Fees", "2", "11", "7"],
+        ["Travel", "4", "—", "3"],
+        ["Printing", "5", "8", "12"],
+        ["Postage", "9", "6", "4"],
+        ["Repairs", "14", "20", "31"],
+        ["Total", "34", "45", "57"],
+    ];
+    let mut words = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let y = 120.0 + 13.0 * index as f32;
+        words.push(word(row[0], 72.0, y, 10.0));
+        for dot in 0..30 {
+            words.push(word(".", 130.0 + 6.0 * dot as f32, y, 10.0));
+        }
+        for (text, x) in row[1..].iter().zip([330.0, 400.0, 470.0]) {
+            words.push(word(text, x, y, 10.0));
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    let table = document.elements.iter().find(|e| e.role == Role::Table);
+    let cells = &table.expect("the statement is a table").cells;
+    assert!(document.stats.accounted());
+    assert_eq!(cells.iter().filter(|c| c.col == 3).count(), 6);
+}
