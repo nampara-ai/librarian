@@ -1708,7 +1708,7 @@ fn page_elements(
         reasons.push("table rows or cell structure need confirmation".to_owned());
         regions.extend(uncertain_tables.iter().copied());
     }
-    if let Some(notice) = page.widget_notice() {
+    for notice in page.source_notices() {
         raise(&mut tier, Tier::Review);
         reasons.push(notice);
     }

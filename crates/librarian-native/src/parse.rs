@@ -1054,9 +1054,10 @@ fn check_pale_text(
     height: f32,
     words: &mut [Word],
     pale: &[usize],
-) {
+) -> bool {
+    use image::GenericImageView;
     if pale.is_empty() || width <= 0.0 || height <= 0.0 {
-        return;
+        return false;
     }
     let Ok(render) = page.render_with_config(
         &PdfRenderConfig::new()
@@ -1065,13 +1066,14 @@ fn check_pale_text(
             .limit_render_image_cache_size(true)
             .set_maximum_height(1600),
     ) else {
-        return;
+        return false;
     };
     let Ok(image) = render.as_image() else {
-        return;
+        return false;
     };
     let (sx, sy) = (image.width() as f32 / width, image.height() as f32 / height);
     let mut budget = 2 * u64::from(image.width()) * u64::from(image.height());
+    let mut suppressed = false;
     for &index in pale {
         let word = &mut words[index];
         let rect = word.bbox;
@@ -1088,7 +1090,6 @@ fn check_pale_text(
             continue;
         }
         budget -= area;
-        use image::GenericImageView;
         let (left, top) = (x.saturating_sub(2), y.saturating_sub(2));
         let (far, low) = (
             (right + 2).min(image.width()),
@@ -1116,8 +1117,17 @@ fn check_pale_text(
         }
         if area >= 4 && !inked && pale * 2 >= ring {
             word.excluded = Some(Exclusion::NoContrast);
+            suppressed = true;
         }
     }
+    // The preview already exists for the pale-ink check. If that entire
+    // image is white, even the ordinary dark words could disagree with it.
+    // Preserve the exclusion and send the page to review.
+    suppressed
+        && words.iter().any(|w| !w.hidden && w.excluded.is_none())
+        && image
+            .pixels()
+            .all(|(_, _, p)| p.0[..3].iter().all(|v| *v >= 252))
 }
 
 fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
@@ -2582,7 +2592,7 @@ fn mine_pdf(
         }
         flush(&mut current, &mut words, line);
 
-        check_pale_text(&page, width, height, &mut words, &pale);
+        let blank_text_preview = check_pale_text(&page, width, height, &mut words, &pale);
         tabular::bind(&mut words, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
@@ -2691,6 +2701,7 @@ fn mine_pdf(
             residue: None,
             frames: added.fills,
             unopened: false,
+            blank_text_preview,
             links,
             text_chars,
             bad_chars,

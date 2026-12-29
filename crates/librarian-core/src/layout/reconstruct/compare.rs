@@ -47,6 +47,7 @@ impl Candidates {
         let p = ctx.page;
         if p.regions.is_none()
             || p.unopened
+            || p.blank_text_preview
             || p.omitted_printable_widgets.unwrap_or_default() > 0
             || p.overlays
                 .as_ref()

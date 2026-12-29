@@ -1152,6 +1152,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Section spacing.** Separate headings can share one detected section. A blank line and a change of margin let the reader keep their individual positions. Wrapped headings with ordinary leading stay together.
 
+**Blank preview with a text layer.** When the pale lettering check sees an entirely white page despite extractable text, `blank_text_previews` in the parse summary lists the affected page numbers. A page marked `blank_text_preview` goes to review. Compare the original in another local viewer before relying on its transcription. A renderer can miss a whole group of graphics. An empty list means this check raised no alert. It runs only when the page needs a pale ink check.
+
 **Reader provenance.** In the parse JSON summary, `engines` maps each reader or model to the number of distinct pages on which it ran during the reported attempt. For example, the configured reader may be Paddle while a native PDF uses only PDFium. A call can check another reader’s work without supplying the final text. Repeat calls to a reader on one page count once. An office document parsed directly has no PDF reader entry. Reused results retain the original attempt’s counts.
 
 For a resumable batch, `engine_files_blake3` lists the matching runtime inputs already hashed at setup, under logical names. This includes the selected PDFium library, including an explicit path. The map omits unmeasured files such as an external Tesseract installation or a vision model without a setup digest. An empty map means there is no such measurement. A setup hash alone cannot establish what was loaded if the files changed mid-run.

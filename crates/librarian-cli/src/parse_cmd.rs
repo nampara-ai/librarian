@@ -123,6 +123,9 @@ pub struct Parsed {
     pub degradation: Option<Degradation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_pages: Vec<u32>,
+    /// Source review separate from operational OCR failures.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blank_text_previews: Vec<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -203,6 +206,19 @@ impl Parsed {
         Some(message)
     }
 
+    fn appearance_note(&self) -> Option<String> {
+        let page = self.blank_text_previews.first()?;
+        let count = self.blank_text_previews.len();
+        let where_seen = if count > 1 {
+            format!("{count} pages, starting at page {page}")
+        } else {
+            format!("page {page}")
+        };
+        Some(format!(
+            "The preview was blank despite text on {where_seen}. Check the original in a second viewer."
+        ))
+    }
+
     fn line(&self) -> serde_json::Value {
         let mut line = self.summary();
         if let Some(line) = line.as_object_mut() {
@@ -223,6 +239,7 @@ impl Parsed {
             "status": self.status(),
             "degradation": self.degradation,
             "unread_pages": self.unread_pages,
+            "blank_text_previews": self.blank_text_previews,
             "note": self.note,
             "source": self.source.display().to_string(),
             "pages": self.pages,
@@ -431,7 +448,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 40;
+const PARSE_REVISION: u32 = 41;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -693,6 +710,9 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         if let Some(note) = &parsed.note {
             eprintln!("Note: {note}");
         }
+        if let Some(notice) = parsed.appearance_note() {
+            eprintln!("{notice}");
+        }
         eprintln!("{}", serde_json::to_string(&parsed.summary())?);
         return Ok(u8::from(incomplete));
     }
@@ -726,6 +746,9 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             Ok(parsed) => {
                 if let Some(note) = &parsed.note {
                     aside(format!("Note on {}: {note}", parsed.source.display()));
+                }
+                if let Some(notice) = parsed.appearance_note() {
+                    aside(format!("Review {}. {notice}", parsed.source.display()));
                 }
             }
         },

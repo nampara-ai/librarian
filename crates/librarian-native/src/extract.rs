@@ -571,14 +571,16 @@ fn persist_layout(
         let (first, flagged) = locations.get(&route.page).copied().unwrap_or_default();
         let unread = route.tier == Tier::Ocr || page.is_some_and(|p| p.unopened);
         if unread && !flagged {
-            // This already includes the widget notice, if any.
+            // The route already includes source notices for the page.
             blocks[0]
                 .findings
                 .push(format!("Page {}: {}", route.page, route.reasons.join(", ")));
-        } else if let Some(notice) = page.and_then(|p| p.widget_notice()) {
-            blocks[first]
-                .findings
-                .push(format!("Page {}: {notice}", route.page));
+        } else if let Some(page) = page {
+            for notice in page.source_notices() {
+                blocks[first]
+                    .findings
+                    .push(format!("Page {}: {notice}", route.page));
+            }
         }
     }
     let raster_page = (input.format != "pdf").then(|| &input.pages[0]);
