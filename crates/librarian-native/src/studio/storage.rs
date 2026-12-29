@@ -971,6 +971,25 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
             "Invalid page geometry"
         );
         ensure!(
+            p.raster_regions
+                .iter()
+                .all(|r| r.rejected_strips.as_ref().is_none_or(|boxes| {
+                    r.status != librarian_core::layout::RasterStatus::Unread
+                        && r.bbox.finite()
+                        && boxes.iter().all(|b| {
+                            b.finite()
+                                && b.w > 0.
+                                && b.h > 0.
+                                && b.x >= r.bbox.x.max(0.)
+                                && b.y >= r.bbox.y.max(0.)
+                                && b.right() <= r.bbox.right().min(p.width) + 0.01
+                                && b.bottom() <= r.bbox.bottom().min(p.height) + 0.01
+                        })
+                })),
+            "Invalid rejected OCR strip on page {}",
+            p.number
+        );
+        ensure!(
             p.overlays
                 .as_ref()
                 .map(librarian_core::studio::OverlayCounts::from)

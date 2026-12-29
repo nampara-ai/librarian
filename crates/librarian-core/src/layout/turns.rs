@@ -81,6 +81,9 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
     }
     for region in &mut view.raster_regions {
         region.bbox = unrotate(region.bbox);
+        for rect in region.rejected_strips.iter_mut().flatten() {
+            *rect = unrotate(*rect);
+        }
     }
     for link in &mut view.links {
         link.rect = unrotate(link.rect);

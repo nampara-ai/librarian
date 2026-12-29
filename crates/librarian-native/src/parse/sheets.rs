@@ -52,11 +52,15 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     if regions.is_empty() {
         return Ok(done);
     }
+    let first_region = page.raster_regions.len();
     if retry && let (Some(image), Some(engine)) = (&image, reader.as_deref_mut()) {
         done.read = Some(page.number);
         if let super::transcript::Decision::Read { tilt } =
             super::transcript::retry(page, regions[0].0, image, engine, font)?
         {
+            if let Some(degrees) = tilt {
+                level::anchor_strips(page, first_region, image, degrees);
+            }
             done.tilt = tilt;
             return Ok(done);
         }
@@ -94,6 +98,9 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         return Ok(done);
     };
     if legacy {
+        if let Some(degrees) = done.tilt {
+            level::anchor_strips(page, first_region, image, degrees);
+        }
         ink::settle(&mut page.words, first);
         ink::style(page, image, font);
         rows::level(page, first, drawn);
