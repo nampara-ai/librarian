@@ -840,6 +840,25 @@ fn fits(row: &[(usize, usize)], course: &Course) -> bool {
 type Label = (usize, usize, String);
 
 impl Course {
+    /// The entries of the line: its columns, its place, and whether it is a
+    /// number. Words set wide apart are parts of one entry in their column.
+    fn entries(&self) -> Vec<(usize, usize, Rect, bool)> {
+        let mut entries: Vec<(usize, usize, Rect, bool)> = Vec::new();
+        for part in &self.parts {
+            match entries
+                .iter_mut()
+                .find(|e| (e.0, e.1) == (part.from, part.to))
+            {
+                Some(entry) => {
+                    entry.2 = entry.2.union(&part.bbox);
+                    entry.3 &= part.figure;
+                }
+                None => entries.push((part.from, part.to, part.bbox, part.figure)),
+            }
+        }
+        entries
+    }
+
     fn labels(&self, ctx: &Ctx) -> Vec<Label> {
         self.parts
             .iter()
@@ -1400,25 +1419,26 @@ fn titled(ctx: &Ctx, course: &Course, next: &Course, edge: f32, size: f32) -> bo
 /// above it: each stands under one, no line is drawn between, and the text
 /// begins with a small letter or a digit or is set closer than the rows.
 fn continued(ctx: &Ctx, above: &Course, line: &Course, step: Option<f32>, size: f32) -> bool {
-    let under = |part: &Part| {
-        let mut entries = above.parts.iter();
-        !part.figure
-            && part.from > 0
-            && entries.any(|p| {
-                (p.from, p.to) == (part.from, part.to) && part.bbox.x > p.bbox.x - 0.4 * size
-            })
+    let over = above.entries();
+    let under = |entry: &(usize, usize, Rect, bool)| {
+        !entry.3
+            && entry.0 > 0
+            && over
+                .iter()
+                .any(|e| (e.0, e.1) == (entry.0, entry.1) && entry.2.x > e.2.x - 0.4 * size)
     };
     let mut drawn = ctx.page.rules.iter().chain(&ctx.page.fills);
     let parted = drawn.any(|r| {
         let between = r.h <= 2.5 && r.cy() > above.baseline && r.cy() < line.bbox.cy();
-        let mut entries = above.parts.iter().map(|p| &p.bbox);
         between
             && r.overlap_x(&line.bbox) > 0.0
-            && !entries.any(|entry| refine::underline_of(ctx, r, entry, size))
+            && !over
+                .iter()
+                .any(|entry| refine::underline_of(ctx, r, &entry.2, size))
     });
     let text = line.parts.first().map(|p| text_of(ctx, &p.words));
     let begins = |c: char| c.is_lowercase() || c.is_ascii_digit();
-    line.parts.iter().all(under)
+    line.entries().iter().all(under)
         && !parted
         && (text.is_some_and(|text| text.starts_with(begins))
             || step.is_some_and(|step| line.baseline - above.baseline < 0.9 * step))
@@ -1589,10 +1609,13 @@ fn assemble_bands(
     // The columns in which the row holds a whole number, or a dash, already.
     let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
+        let entries = course.entries();
+        let number = |p: &&Part| entries.iter().any(|e| (e.0, e.1) == (p.from, p.to) && e.3);
         let numbers: Vec<&Part> = course
             .parts
             .iter()
-            .filter(|p| p.figure && p.from == p.to && p.from > 0)
+            .filter(|p| p.from == p.to && p.from > 0)
+            .filter(number)
             .collect();
         let joined = at > 0
             && at != head
@@ -1747,7 +1770,7 @@ mod tests {
                     bbox,
                     from: col,
                     to: col,
-                    figure: col == 2,
+                    figure: text.chars().all(|c| c.is_ascii_digit() || c == ','),
                     year: false,
                 }
             });
@@ -1791,8 +1814,14 @@ mod tests {
     fn a_title_begins_a_row_and_the_rest_of_an_entry_does_not() {
         let lines: [&[(usize, f32, &str)]; 7] = [
             &[(0, 10., "Assets:")],
-            &[(0, 10., "Land"), (1, 90., "including"), (2, 200., "12")],
-            &[(1, 90., "2028 and later")],
+            &[
+                (0, 10., "Land"),
+                (1, 90., "including"),
+                (1, 150., "notes"),
+                (2, 200., "12"),
+            ],
+            // Words set wide apart are one entry, also with a number in it.
+            &[(1, 90., "2028"), (1, 150., "and later")],
             &[(1, 90., "Notes")],
             &[(2, 200., "14")],
             &[(0, 10., "Other")],
@@ -1809,7 +1838,7 @@ mod tests {
         assert!(titled(0) && titled(5) && !titled(1));
         let goes_on = |at: usize, step| continued(&ctx, &courses[at], &courses[at + 1], step, 10.);
         assert!(goes_on(1, None));
-        // An underline of "including" parts nothing; a line across the row does.
+        // The underline of the entry parts nothing; a line across the row does.
         let ruled = |x, w| {
             let mut page = page.clone();
             page.words.iter_mut().for_each(|w| w.size = 10.);
@@ -1817,7 +1846,7 @@ mod tests {
             let ctx = Ctx { page: &page, ..ctx };
             continued(&ctx, &courses[1], &courses[2], None, 10.)
         };
-        assert!(ruled(90., 45.) && !ruled(10., 200.));
+        assert!(ruled(90., 85.) && !ruled(10., 200.));
         // The next line begins with a capital letter: only its distance tells.
         assert!(!goes_on(2, None) && !goes_on(2, Some(12.)) && goes_on(2, Some(24.)));
         assert!(!goes_on(3, Some(24.)) && !goes_on(4, Some(24.)));
