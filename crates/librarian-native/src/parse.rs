@@ -2738,7 +2738,7 @@ fn mine_with(
                 // fraction otherwise inherits the small, raised numerator.
                 p.size = character.scaled_font_size().value;
                 p.baseline = match character.origin() {
-                    Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+                    Ok((x, y)) => display.point(x.value, y.value).1,
                     _ => bbox.bottom(),
                 };
                 continue;
@@ -2811,7 +2811,7 @@ fn mine_with(
                 _ => c,
             };
             let foot = match character.origin() {
-                Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+                Ok((x, y)) => display.point(x.value, y.value).1,
                 _ => bbox.bottom(),
             };
             if !studio {
