@@ -590,14 +590,8 @@ fn table<'a>(
             |cell| cell_reading(b, page, cell, cell.row, true),
         );
     }
-    if data_only {
-        // Reserve the pipe renderer's mandatory heading row on the copy only.
-        safe.rows += 1;
-        for cell in &mut safe.cells {
-            cell.row += 1;
-        }
-    }
-    let row_offset = u32::from(data_only);
+    // The common renderer supplies the empty heading after source lookup.
+    let first_is_data = !safe.cells.iter().any(|c| c.header);
     // Rows with authored cells are absent from the sorted source slots.
     // Use the original address even when an earlier row was overridden.
     let validated = |row: u32, col: u32| {
@@ -606,15 +600,15 @@ fn table<'a>(
             .is_ok()
     };
     for cell in &mut safe.cells {
-        cell.text = if cell.row > 0
+        cell.text = if (cell.row > 0 || first_is_data)
             && !cell.header
             && let Some(publish) = cell_asset
-            && validated(cell.row - row_offset, cell.col)
-            && let Some(path) = publish(b, cell.row - row_offset, cell.col).and_then(destination)
+            && validated(cell.row, cell.col)
+            && let Some(path) = publish(b, cell.row, cell.col).and_then(destination)
         {
             format!("![Symbol]({path})")
         } else {
-            cell_reading(b, page, cell, cell.row - row_offset, false)
+            cell_reading(b, page, cell, cell.row, false)
         };
     }
     let options = crate::layout::RenderOptions {
