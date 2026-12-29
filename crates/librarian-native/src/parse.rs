@@ -1217,22 +1217,24 @@ fn check_pale_text(
             .all(|(_, _, p)| p.0[..3].iter().all(|v| *v >= 252))
 }
 
-fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
+fn writing_angle(character: &PdfPageTextChar<'_>, matrix: Option<PdfMatrix>) -> f32 {
     let upright = character.angle_degrees().unwrap_or(0.0);
     let askew = |angle: f32| (angle / 90.0 - (angle / 90.0).round()).abs() * 90.0;
     if askew(upright) <= 5.0 {
         return upright;
     }
-    character.matrix().map_or(upright, |m| {
-        let along = (-m.b().atan2(m.a())).to_degrees().rem_euclid(360.0);
-        if askew(along) <= 5.0 { along } else { upright }
-    })
+    matrix
+        .or_else(|| character.matrix().ok())
+        .map_or(upright, |m| {
+            let along = (-m.b().atan2(m.a())).to_degrees().rem_euclid(360.0);
+            if askew(along) <= 5.0 { along } else { upright }
+        })
 }
 
-fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
+fn unpainted(mode: Option<PdfPageTextRenderMode>) -> bool {
     matches!(
-        c.render_mode(),
-        Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping)
+        mode,
+        Some(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping)
     )
 }
 
@@ -1449,7 +1451,7 @@ fn read_stacked_fraction(
         };
         let r = to_rect(ch.tight_bounds().ok()?);
         let before = lower.unwrap_or(slash_box);
-        if unpainted(&ch) != pending.hidden
+        if unpainted(ch.render_mode().ok()) != pending.hidden
             || clip::away(&ch) != pending.clipped
             || !aligned(r, lower)
             || r.cy() - upper.cy() < 0.18 * height
@@ -2487,7 +2489,7 @@ fn mine_pdf(
             // U+0002 is PDFium's end-of-line hyphen marker.
             if (c.is_control() && c != '\u{2}') || c == char::REPLACEMENT_CHARACTER {
                 let printed = matches!(character.is_generated(), Ok(false))
-                    && !unpainted(&character)
+                    && !unpainted(character.render_mode().ok())
                     && character.tight_bounds().is_ok_and(|bounds| {
                         let r = to_rect(bounds);
                         r.finite() && r.w > 0.05 && r.h > 0.05
@@ -2551,7 +2553,8 @@ fn mine_pdf(
             if !bbox.finite() {
                 continue;
             }
-            let hidden = unpainted(&character);
+            let mode = character.render_mode().ok();
+            let hidden = unpainted(mode);
             // Adjacent operators can use the same style and render mode but
             // different clipping paths. Don't inherit visibility from a prefix.
             let clipped = clip::away(&character);
@@ -2590,8 +2593,11 @@ fn mine_pdf(
             }
             // Font scale along the glyph's y axis is a vector. Using only
             // d collapses text at 90° and gives a negative size at 180°.
-            let size = character.matrix().map_or_else(
-                |_| character.scaled_font_size().value.abs(),
+            // Only reuse successful observations of this character. The next
+            // glyph can have a different matrix, clipping and render mode.
+            let matrix = character.matrix().ok();
+            let size = matrix.map_or_else(
+                || character.scaled_font_size().value.abs(),
                 |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
             );
             let elsewhere = |p: &Pending| {
@@ -2628,17 +2634,16 @@ fn mine_pdf(
                     word: words.len(),
                 });
             }
-            let slanted = !studio
-                && character.matrix().is_ok_and(|m| {
-                    let lean = m.c() / m.d();
-                    m.b().abs() <= 0.02 * m.a().abs() && (0.12..=0.45).contains(&lean)
-                });
-            let mut font_of = |character: &PdfPageTextChar<'_>| {
+            let mut font_of = || {
+                let character = &character;
+                let slanted = !studio
+                    && matrix.or_else(|| character.matrix().ok()).is_some_and(|m| {
+                        let lean = m.c() / m.d();
+                        m.b().abs() <= 0.02 * m.a().abs() && (0.12..=0.45).contains(&lean)
+                    });
                 let traced = !studio
-                    && matches!(
-                        character.render_mode(),
-                        Ok(PdfPageTextRenderMode::FilledThenStroked)
-                    );
+                    && mode.or_else(|| character.render_mode().ok())
+                        == Some(PdfPageTextRenderMode::FilledThenStroked);
                 let mut measured = None;
                 let look = (!studio).then(|| {
                     let weight = character.font_weight();
@@ -2704,7 +2709,7 @@ fn mine_pdf(
                     }
                     if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
                     {
-                        p.font = font_of(&character);
+                        p.font = font_of();
                     }
                     p.text.push(glyph);
                     p.end_index = consumed_until.max(character.index() + 1);
@@ -2722,10 +2727,10 @@ fn mine_pdf(
                     {
                         pale.push(words.len());
                     }
-                    let font = font_of(&character);
+                    let font = font_of();
                     let baseline = foot;
-                    let angle =
-                        (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
+                    let angle = (writing_angle(&character, matrix) + 90.0 * f32::from(rotation))
+                        .rem_euclid(360.0);
                     let rotated = angle > 5.0 && angle < 355.0;
                     let cardinal = (angle / 90.0).round();
                     let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {
