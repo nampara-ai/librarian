@@ -834,7 +834,25 @@ pub(super) fn visit_readings(
     map: &SourceMap,
     mut visit: impl FnMut(u32, u32, &librarian_core::layout::Word),
 ) -> Result<()> {
-    use librarian_core::studio::Layer;
+    use librarian_core::{
+        layout::{Exclusion, Origin},
+        studio::Layer,
+    };
+    // Validate the link even when the duplicate is private or the user
+    // removed the visible block. Both original slots must still exist.
+    for page in &map.input.pages {
+        for word in &page.words {
+            if let Some(Exclusion::Coincident(keep)) = word.excluded
+                && (word.origin != Origin::Native
+                    || word.hidden
+                    || !page.words.get(keep as usize).is_some_and(|kept| {
+                        kept.origin == Origin::Native && kept.excluded.is_none() && !kept.hidden
+                    }))
+            {
+                return Err(super::ProjectError::UnsupportedReading(page.number).into());
+            }
+        }
+    }
     for block in &map.blocks {
         if block.removed || matches!(block.layer, Layer::Evidence | Layer::Background) {
             continue;
@@ -854,7 +872,7 @@ pub(super) fn visit_readings(
             let word = page
                 .words
                 .get(slot as usize)
-                .filter(|w| !w.lacks_visible_support())
+                .filter(|w| !w.lacks_visible_support() && !w.repeated_paint())
                 .ok_or(super::ProjectError::UnsupportedReading(e.page))?;
             visit(e.page, slot, word);
         }

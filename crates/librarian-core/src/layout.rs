@@ -171,6 +171,12 @@ impl Marks {
 }
 
 impl Word {
+    /// The slot records a second painting of another word. It is
+    /// evidence for that reading, never a second editable reading.
+    pub fn repeated_paint(&self) -> bool {
+        matches!(self.excluded, Some(Exclusion::Coincident(_)))
+    }
+
     /// Exclusion for lack of visible support is different from a competing
     /// optical observation, which may still be useful for comparison.
     pub fn lacks_visible_support(&self) -> bool {
