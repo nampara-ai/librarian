@@ -1,5 +1,3 @@
-mod aligned;
-
 use super::geom::union_all;
 use super::lattice::Grid;
 use super::text::{Ctx, leader, sentence_end, word_baseline, word_size};

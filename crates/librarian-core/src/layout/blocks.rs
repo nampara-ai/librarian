@@ -1105,7 +1105,9 @@ pub(super) fn flow_with_bookmarks(
                     || open
                         && wrapped
                         && previous.words.len() >= 5
-                        && !before.trim_end().ends_with([',', ':', ';'])
+                        && !before.trim_end().ends_with([':', ';'])
+                        && !(before.trim_end().ends_with(',')
+                            && text.starts_with(|c: char| c.is_ascii_digit()))
                         && (line.bbox.x - previous.bbox.x).abs() <= 0.5 * size
                         && !counting.lists(&text);
                 (step > reach * steps.pitch(size) * size && !wrap)

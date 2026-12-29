@@ -1508,26 +1508,6 @@ fn page_elements(
         atoms.push(Node::Table(table));
     }
     if let Some(sheet) = &sheet {
-        for field in sheet.aligned(&fields, &available) {
-            if !eligible_field(&field, &table_boxes, &figures) {
-                continue;
-            }
-            for table in super::tables::open::from_field(ctx, sheet, &field) {
-                if table.words().any(|id| !available[id as usize])
-                    || super::tags::prose(page, table.words())
-                {
-                    continue;
-                }
-                for id in table.words() {
-                    available[id as usize] = false;
-                    taken[id as usize] = true;
-                }
-                table_boxes.push(table.bbox);
-                atoms.push(Node::Table(table));
-            }
-        }
-    }
-    if let Some(sheet) = &sheet {
         for atom in &mut atoms {
             let Node::Table(table) = atom else {
                 continue;
