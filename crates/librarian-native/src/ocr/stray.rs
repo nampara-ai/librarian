@@ -162,6 +162,7 @@ mod tests {
             ink: None,
             turn: 0,
             reread: false,
+            doubts: Vec::new(),
         };
         let text = "a page that has more than enough letters to be one in an alphabet";
         let words = [word(0, text, 1.0), word(1, "火", 0.93), word(2, "火", 0.99)];

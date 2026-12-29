@@ -1,7 +1,7 @@
 use super::{
     OcrLine, OcrResult, OcrWord,
     detect::{self, Limits, Quad},
-    gather,
+    figures, gather,
     matching::{self, Link, Printed},
     section, spacing,
     spelling::{self, Choice},
@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbImage, imageops, imageops::FilterType};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -145,6 +145,9 @@ pub struct Reading {
     /// What was seen in every step. Nothing is left of it after the vision model has
     /// taken part.
     pub steps: Vec<Vec<Choice>>,
+    /// What the letters of numbers can also be, by the first step of the letter, and
+    /// how much likelier the one that was read is.
+    pub others: BTreeMap<usize, Vec<(char, f32)>>,
     /// Whether the larger model has read all of it.
     pub careful: bool,
 }
@@ -249,6 +252,7 @@ impl Reading {
             stride,
             score,
             steps,
+            others: BTreeMap::new(),
             careful: false,
         }
     }
@@ -293,6 +297,43 @@ impl Reading {
         self.choose(&steps, letters);
         self.steps = steps;
         self.cite(letters);
+    }
+
+    /// The other signs that a letter of a number can be: the next likely digit in the
+    /// place of a digit, a point for a comma, and a dollar for whatever it was read as.
+    fn alternatives(&self, run: &Run, letters: &[String]) -> Vec<(char, f32)> {
+        let single = |class: usize| {
+            let mut letter = letters.get(class.checked_sub(1)?)?.chars();
+            letter.next().filter(|_| letter.next().is_none())
+        };
+        let kind = |c: char| match c {
+            '0'..='9' => Some(1),
+            '.' | ',' => Some(2),
+            _ => None,
+        };
+        let steps = run.start..run.end.min(self.steps.len()).max(run.start);
+        let (Some(own), Some(seen), false) = (
+            single(run.letter + 1),
+            self.steps.get(steps.clone()),
+            run.reread,
+        ) else {
+            return Vec::new();
+        };
+        let mut best: [Option<(char, f32)>; 2] = [None, None];
+        let others = seen.iter().flatten().filter(|c| c.0 != run.letter + 1);
+        for (c, share) in others.filter_map(|(class, share)| Some((single(*class)?, *share))) {
+            let place = match c {
+                '$' if kind(own) != Some(2) => 1,
+                _ if kind(c).is_some() && kind(c) == kind(own) => 0,
+                _ => continue,
+            };
+            if best[place].is_none_or(|known| share > known.1) {
+                best[place] = Some((c, share));
+            }
+        }
+        let share = self.share(run.letter, steps);
+        let found = best.into_iter().flatten();
+        found.map(|(c, other)| (c, (share / other).ln())).collect()
     }
 
     /// The greatest share that a letter had in some of the steps.
@@ -465,6 +506,7 @@ impl Line {
         merged.pop_if(|(_, letter)| letter == " ");
         self.reading.stride = stride;
         self.reading.steps = Vec::new();
+        self.reading.others = BTreeMap::new();
         self.reading.score = trust(support.evidence).max(LEAST_SCORE);
         (self.reading.runs, self.letters) = merged.into_iter().unzip();
         for word in self.letters.split_mut(|letter| letter == " ") {
@@ -975,6 +1017,7 @@ impl Paddle {
                 "No text recognized; image may contain non-text content or require vision".into(),
             );
         }
+        figures::settle(&mut words);
         findings.sort();
         findings.dedup();
         let result = OcrResult {
@@ -1572,6 +1615,10 @@ fn senseless(strips: &[Strip], readings: &[Read]) -> bool {
 
 fn finish(mut reading: Reading, strip: &Strip, letters: &[String]) -> (Reading, Vec<String>) {
     spacing::restore(&mut reading, &Mask::of(&strip.image).blanks(), letters);
+    let others = reading.runs.iter();
+    let others = others.map(|run| (run.start, reading.alternatives(run, letters)));
+    let others = others.filter(|(_, others)| !others.is_empty());
+    reading.others = others.collect();
     let mut text: Vec<String> = reading
         .runs
         .iter()
@@ -1719,6 +1766,7 @@ mod tests {
                 stride: 320.0 / STEPS as f32,
                 score,
                 steps: Vec::new(),
+                others: BTreeMap::new(),
                 careful: true,
             },
             letters: letters(text),

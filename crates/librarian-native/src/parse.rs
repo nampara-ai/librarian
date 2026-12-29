@@ -65,6 +65,7 @@ use crate::{
     structure::{Structure, transcripts},
 };
 use anyhow::{Context, Result, bail};
+use librarian_charts::Frame;
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
     Rect, ScriptRun, Tag, Upright, Word,
@@ -1096,6 +1097,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
             };
         }
     }
+    if layout::sums::settle(&mut input, &document) {
+        document = reconstruct(&input)?;
+    }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
         pictures::retain(&pdf, &input, &mut document, save)?;
     }
@@ -1392,7 +1396,6 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
     })
 }
 
-/// Whether a digit stands next to a character, with or without blanks between.
 /// Whether a stroke is drawn over the next character and not over the one before.
 fn strikes_next(chars: &PdfPageTextChars<'_>, index: usize) -> bool {
     let sides = |at: usize| {
@@ -1407,6 +1410,39 @@ fn strikes_next(chars: &PdfPageTextChars<'_>, index: usize) -> bool {
     over(index + 1) && !index.checked_sub(1).is_some_and(over)
 }
 
+/// Whether a blank lies inside the ligature before it, and the next letter follows
+/// that at once. Some programs write one there, and it parts "confi" and "dential".
+fn inside_ligature(chars: &PdfPageTextChars<'_>, index: usize) -> bool {
+    let cell = |at: usize| {
+        let character = chars.get(at).ok()?;
+        let bounds = character.loose_bounds().ok()?;
+        let sides = [bounds.left(), bounds.bottom(), bounds.right(), bounds.top()];
+        Some((character.unicode_char()?, sides.map(|side| side.value)))
+    };
+    let found = || {
+        let (last, whole) = cell(index.checked_sub(1)?)?;
+        // One glyph for several letters gives each of them the same place.
+        let single = ('\u{fb00}'..='\u{fb06}').contains(&last);
+        if !single && cell(index.checked_sub(2)?)?.1 != whole {
+            return None;
+        }
+        let (_, blank) = cell(index)?;
+        let (next, after) = cell(index + 1)?;
+        let em = (whole[2] - whole[0]).min(whole[3] - whole[1]);
+        let within = (0..2).all(|side| blank[side] >= whole[side] - 0.03 * em)
+            && (2..4).all(|side| blank[side] <= whole[side] + 0.03 * em);
+        let painted = (blank[2] - blank[0]).max(blank[3] - blank[1]) > 0.0;
+        let gap = (0..2).map(|side| {
+            let apart = (after[side] - whole[side + 2]).max(whole[side] - after[side + 2]);
+            apart.max(0.0)
+        });
+        let follows = gap.fold(0.0, f32::max) <= 0.05 * em;
+        Some(last.is_alphabetic() && next.is_alphabetic() && within && painted && follows)
+    };
+    found().unwrap_or(false)
+}
+
+/// Whether a digit stands next to a character, with or without blanks between.
 fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
     const REACH: usize = 3;
     let read = |at: usize| chars.get(at).ok()?.unicode_char();
@@ -1834,6 +1870,7 @@ struct Drawn {
     saw_text: bool,
     only_overpaint: bool,
     images: Vec<Rect>,
+    seals: Vec<u32>,
     rules: Vec<Rect>,
     fills: Vec<Rect>,
     tones: Vec<u32>,
@@ -1842,6 +1879,15 @@ struct Drawn {
     tints: Vec<Rect>,
     paths: usize,
     sketch: scene::Sketch,
+}
+
+/// The same number for the same stored picture (FNV-1a).
+fn seal(image: &PdfPageImageObject<'_>) -> u32 {
+    let data = image.get_raw_image_data().unwrap_or_default();
+    let mixed = data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    (mixed ^ (mixed >> 32)) as u32
 }
 
 fn tint(object: &PdfPageObject<'_>) -> bool {
@@ -1865,15 +1911,50 @@ fn apply(chain: &[PdfMatrix], x: f32, y: f32) -> (f32, f32) {
     (point.0.value, point.1.value)
 }
 
+/// The part of a box that a clipping window leaves visible.
+fn within(rect: Rect, window: Option<Frame>) -> Option<Rect> {
+    const EDGE: f32 = 0.5;
+    let Some(window) = window else {
+        return Some(rect);
+    };
+    let seen = window.meet(&Frame::new(rect.x, rect.y, rect.right(), rect.bottom()));
+    (seen.w() >= -EDGE && seen.h() >= -EDGE)
+        .then(|| Rect::new(seen.x0, seen.y0, seen.w().max(0.0), seen.h().max(0.0)))
+}
+
+#[test]
+fn only_the_visible_part_of_a_drawing_counts() {
+    let window = Some(Frame::new(100.0, 100.0, 300.0, 200.0));
+    let seen = |x, y, w, h| within(Rect::new(x, y, w, h), window);
+    // A page-wide fill cut down to a cell, a line on the edge, a line that runs on.
+    let cell = seen(0.0, 0.0, 612.0, 792.0).unwrap();
+    assert_eq!(
+        (cell.x, cell.y, cell.w, cell.h),
+        (100.0, 100.0, 200.0, 100.0)
+    );
+    assert!(seen(100.0, 200.3, 200.0, 0.0).is_some());
+    assert_eq!(seen(50.0, 150.0, 100.0, 0.0).unwrap().w, 50.0);
+    assert!(seen(100.0, 262.0, 130.0, 33.0).is_none());
+}
+
 fn walk<'a>(
     objects: impl Iterator<Item = PdfPageObject<'a>>,
     chain: &mut Vec<PdfMatrix>,
     display: &Display,
     page_area: f32,
     drawn: &mut Drawn,
+    around: Option<Frame>,
     depth: usize,
 ) {
     for object in objects {
+        if matches!(object, PdfPageObject::Text(_)) {
+            drawn.saw_text = true;
+            continue;
+        }
+        // What lies outside of its clipping window is not on the page.
+        let Some(window) = scene::Sketch::window(&object, chain, display, around) else {
+            continue;
+        };
         // Bounds are reported in the parent's space.
         let bounds = |chain: &[PdfMatrix]| -> Option<Rect> {
             let quad = object.bounds().ok()?.to_rect();
@@ -1885,27 +1966,28 @@ fn walk<'a>(
             ]
             .map(|(x, y)| apply(chain, x, y));
             let rect = display.rect(corners);
-            rect.finite().then_some(rect)
+            rect.finite().then(|| within(rect, window)).flatten()
         };
         match &object {
-            PdfPageObject::Text(_) => drawn.saw_text = true,
-            PdfPageObject::Image(_) if !drawn.only_overpaint => {
+            PdfPageObject::Image(image) if !drawn.only_overpaint => {
                 if let Some(rect) = bounds(chain) {
                     drawn.images.push(rect);
+                    drawn.seals.push(seal(image));
                 }
             }
             PdfPageObject::Shading(_) if !drawn.only_overpaint => {
                 if let Some(rect) = bounds(chain) {
                     drawn.drawings.push(rect);
                 }
-                drawn.sketch.shade(&object, chain, display);
+                drawn.sketch.shade(&object, chain, display, window);
             }
             PdfPageObject::XObjectForm(form) => {
                 if depth < 8
                     && let Ok(matrix) = object.matrix()
                 {
                     chain.push(matrix);
-                    walk(form.iter(), chain, display, page_area, drawn, depth + 1);
+                    let inner = form.iter();
+                    walk(inner, chain, display, page_area, drawn, window, depth + 1);
                     chain.pop();
                 }
             }
@@ -1930,7 +2012,7 @@ fn walk<'a>(
                 }
                 drawn
                     .sketch
-                    .add(&object, path, filled, stroked, chain, display);
+                    .add(&object, path, filled, stroked, chain, display, window);
                 if rect.h <= 1.8 && rect.w >= 2.8 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
@@ -2005,6 +2087,7 @@ fn walk<'a>(
                 if curved {
                     drawn.drawings.push(rect);
                 } else if stroked {
+                    let lines = lines.into_iter().filter_map(|line| within(line, window));
                     drawn.rules.extend(lines);
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
@@ -2366,6 +2449,7 @@ pub(crate) fn overpaint_candidates(
         &display,
         width * height,
         &mut drawn,
+        None,
         0,
     );
     let direct = paint::inspect(page, display, input.number, check)?;
@@ -2825,6 +2909,8 @@ fn mine_with(
                     quarter_turns: p.quarter_turns,
                     leftward: false,
                     corroborated: false,
+                    doubts: Vec::new(),
+                    misread: None,
                     origin: Origin::Native,
                     confidence: 1.0,
                     reread: false,
@@ -3051,6 +3137,11 @@ fn mine_with(
                 continue;
             }
             if c.is_whitespace() {
+                if matches!(character.is_generated(), Ok(false))
+                    && inside_ligature(&chars, character.index())
+                {
+                    continue;
+                }
                 flush(&mut current, &mut words, line);
                 if !studio {
                     marks.push(leftward::Mark {
@@ -3507,6 +3598,7 @@ fn mine_with(
             &display,
             width * height,
             &mut drawn,
+            None,
             0,
         );
         let mut added = Drawn::default();
@@ -3517,11 +3609,13 @@ fn mine_with(
                 &display,
                 width * height,
                 &mut added,
+                None,
                 0,
             );
         }
         drawn.rules.append(&mut bars);
         drawn.images.append(&mut added.images);
+        drawn.seals.append(&mut added.seals);
         drawn.drawings.append(&mut added.drawings);
         drawn.outlined.append(&mut added.outlined);
         added.fills.append(&mut added.rules);
@@ -3581,6 +3675,7 @@ fn mine_with(
             images: drawn.images,
             index_letters: vec![],
             covered_text,
+            seals: drawn.seals,
             raster_regions: vec![],
             list_markers: vec![],
             markers_checked: false,

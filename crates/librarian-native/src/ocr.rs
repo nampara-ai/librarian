@@ -1,8 +1,10 @@
 use anyhow::{Context, Result, bail};
+use librarian_core::layout::Doubt;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 mod detect;
+mod figures;
 mod gather;
 mod matching;
 mod paddle;
@@ -115,6 +117,7 @@ fn resolved_tesseract_language(configured: &str) -> Result<String> {
 #[serde(deny_unknown_fields)]
 pub struct OcrWord {
     pub text: String,
+    /// Left, top, width and height.
     pub rect: [f32; 4],
     pub line: u32,
     pub score: f32,
@@ -124,6 +127,20 @@ pub struct OcrWord {
     pub turn: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reread: bool,
+    /// Digits, points and commas that could also be read otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doubts: Vec<Doubt>,
+}
+
+impl OcrWord {
+    /// The doubts about digits, which the sums of a table can settle.
+    pub fn digits(&self) -> Vec<Doubt> {
+        let digits = self
+            .doubts
+            .iter()
+            .filter(|doubt| doubt.read.is_ascii_digit());
+        digits.copied().collect()
+    }
 }
 
 fn upright(turn: &u32) -> bool {
@@ -220,6 +237,7 @@ fn parse_tsv(text: &str) -> Result<Vec<OcrWord>> {
                 ink: None,
                 turn: 0,
                 reread: false,
+                doubts: Vec::new(),
             },
             key,
         ));

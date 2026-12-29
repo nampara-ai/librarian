@@ -1,12 +1,15 @@
 //! The sums that the numbers of a table obey. A total that is the sum of the
 //! amounts above it proves them all: a single wrong digit would break it. Where
 //! a sum comes out in the other columns and not in one, that column holds a
-//! misread digit, a fault of the table or an error in print. No number is
-//! changed.
+//! misread digit, a fault of the table or an error in print. A number is changed
+//! only in a scan, where the reader itself doubts a digit: see [`settle`].
 
-use super::{Cell, Document, Role, Tier};
+mod settle;
+
+use super::{Cell, Document, DocumentInput, PageInput, Role, Tier, Word};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+pub use settle::settle;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How much evidence a sum needs, in bits: how unlikely it is that numbers of
@@ -33,6 +36,16 @@ pub struct TableSums {
     pub proved: Vec<[u32; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub broken: Vec<BrokenSum>,
+    /// The amounts of a scan in which the sums settled a doubtful digit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Settled>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Settled {
+    pub cell: [u32; 2],
+    /// What was read first.
+    pub read: String,
 }
 
 /// A sum that comes out in other columns or rows and not here.
@@ -76,6 +89,8 @@ struct Amount {
     value: i128,
     /// Decimal places in print.
     places: u32,
+    /// All digits in print.
+    digits: u32,
     /// A dash.
     nil: bool,
 }
@@ -149,8 +164,12 @@ fn amount(text: &str, style: Style) -> Option<Amount> {
     }
     let mut rest = currency(text);
     if !rest.is_empty() && rest.chars().all(|c| dash(c) || c.is_whitespace()) {
-        let (value, places, nil) = (0, 0, true);
-        return Some(Amount { value, places, nil });
+        return Some(Amount {
+            value: 0,
+            places: 0,
+            digits: 0,
+            nil: true,
+        });
     }
     let mut negative = false;
     let mut open = false;
@@ -204,6 +223,7 @@ fn amount(text: &str, style: Style) -> Option<Amount> {
     Some(Amount {
         value: if negative { -value } else { value },
         places,
+        digits: digits.len() as u32,
         nil: false,
     })
 }
@@ -216,6 +236,7 @@ type Shape = (u32, Vec<(u32, i8)>);
 /// The evidence for a shape in each line where it holds.
 type Held = BTreeMap<u32, f32>;
 
+#[derive(Clone)]
 struct Broken {
     down: bool,
     line: u32,
@@ -228,6 +249,9 @@ struct Broken {
 #[derive(Default)]
 struct Found {
     proved: BTreeSet<Place>,
+    /// Every sum that holds elsewhere and does not come out.
+    fails: Vec<Broken>,
+    /// Those of them to report.
     broken: Vec<Broken>,
     /// Values that a column and a row ask for in the cell where they cross.
     crossing: BTreeSet<(Place, i128)>,
@@ -505,6 +529,7 @@ fn check(grid: &Grid) -> Found {
                 }
             }
             for broken in fails.iter() {
+                out.fails.push(broken.clone());
                 let same = fails
                     .iter()
                     .filter(|other| other.shape == broken.shape)
@@ -627,8 +652,8 @@ fn one_edit(one: &[u8], two: &[u8]) -> bool {
     }
 }
 
-/// The sums of one table. Nothing for a table with few amounts.
-pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
+/// The amounts of a table and what its sums say. Nothing for one with few amounts.
+fn reading(cells: &[Cell]) -> Option<(Found, Grid)> {
     let ambiguous = cells.iter().any(|cell| cell.text.contains(','));
     let read = |style: Style| {
         let grid = Grid::new(cells, style);
@@ -637,15 +662,20 @@ pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
     let first = read(Style::Point);
     let second = ambiguous.then(|| read(Style::Comma)).flatten();
     // The reading of points and commas that more numbers obey is the right one.
-    let (found, grid) = match (first, second) {
+    match (first, second) {
         (Some(first), Some(second))
             if second.0.proved.len() > first.0.proved.len()
                 && second.0.broken.len() <= first.0.broken.len() =>
         {
-            second
+            Some(second)
         }
-        (first, second) => first.or(second)?,
-    };
+        (first, second) => first.or(second),
+    }
+}
+
+/// The sums of one table. Nothing for a table with few amounts.
+pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
+    let (found, grid) = reading(cells)?;
     let mut votes: BTreeMap<(Place, i128), usize> = BTreeMap::new();
     for reading in found
         .broken
@@ -692,6 +722,7 @@ pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
         amounts: grid.printed.len() as u32,
         broken: broken.collect(),
         proved: found.proved.into_iter().map(square).collect(),
+        settled: Vec::new(),
     })
 }
 
@@ -717,18 +748,59 @@ pub fn prove(document: &mut Document) {
     let found = tables.filter_map(|e| Some((e.page, sums(&e.id, &e.cells)?)));
     let found: Vec<(u32, TableSums)> = found.collect();
     for (page, sums) in &found {
-        if !sums.broken.is_empty()
-            && let Some(at) = document.routing.iter().position(|r| r.page == *page)
-        {
-            match document.routing[at].tier {
-                Tier::Ocr | Tier::Vision => document.routing[at].reasons.push(BROKEN.to_owned()),
-                _ => document.doubt(at, BROKEN.to_owned()),
-            }
+        if !sums.broken.is_empty() {
+            question(document, *page, BROKEN);
         }
     }
     document.sums = found.into_iter().map(|(_, sums)| sums).collect();
 }
 
+/// Has a page looked at for a reason.
+fn question(document: &mut Document, page: u32, reason: &str) {
+    let Some(at) = document.routing.iter().position(|r| r.page == page) else {
+        return;
+    };
+    match document.routing[at].tier {
+        Tier::Ocr | Tier::Vision => document.routing[at].reasons.push(reason.to_owned()),
+        _ => document.doubt(at, reason.to_owned()),
+    }
+}
+
+/// Says which amounts of the tables were settled by [`settle`].
+pub(super) fn note(document: &mut Document, input: &DocumentInput) {
+    let pages: HashMap<u32, &PageInput> =
+        input.pages.iter().map(|page| (page.number, page)).collect();
+    let mut settled = BTreeSet::new();
+    for table in document.elements.iter().filter(|e| e.role == Role::Table) {
+        let Some(page) = pages.get(&table.page) else {
+            continue;
+        };
+        let Some(sums) = document.sums.iter_mut().find(|sums| sums.table == table.id) else {
+            continue;
+        };
+        for cell in &table.cells {
+            let words = cell
+                .words
+                .iter()
+                .filter_map(|i| page.words.get(*i as usize));
+            if words.clone().any(|word| word.misread.is_some()) {
+                let read = words.map(|word| word.misread.as_ref().unwrap_or(&word.text).as_str());
+                sums.settled.push(Settled {
+                    cell: [cell.row, cell.col],
+                    read: read.collect::<Vec<_>>().join(" "),
+                });
+            }
+        }
+        if !sums.settled.is_empty() {
+            settled.insert(table.page);
+        }
+    }
+    for page in settled {
+        question(document, page, SETTLED);
+    }
+}
+
+const SETTLED: &str = "the sums of a table settled a digit that was hard to read";
 const BROKEN: &str = "a sum in a table does not come out: check its amounts against the page";
 
 #[cfg(test)]

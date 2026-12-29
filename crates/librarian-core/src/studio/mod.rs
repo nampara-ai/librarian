@@ -322,6 +322,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
         tight: false,
         stacked: false,
         contents: false,
+        repeated: false,
         origin: Origin::Native,
         evidence: Evidence::Layout,
         confidence: 1.,

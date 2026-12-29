@@ -3,6 +3,7 @@ use super::{
     paddle::Reading,
     strip::{self, HEIGHT, Mask, Strip},
 };
+use librarian_core::layout::Doubt;
 
 struct Group {
     text: String,
@@ -10,6 +11,7 @@ struct Group {
     to: f32,
     score: f32,
     reread: bool,
+    doubts: Vec<Doubt>,
 }
 
 pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) -> Vec<OcrWord> {
@@ -30,8 +32,22 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
             continue;
         }
         let centre = (run.start + run.end) as f32 / 2.0 * reading.stride;
+        let others = reading.others.get(&run.start).filter(|_| !run.reread);
+        let doubts = |text: &str| -> Vec<Doubt> {
+            let at = text.chars().count() as u32;
+            let read = letter.chars().next().unwrap_or_default();
+            let others = others.into_iter().flatten();
+            let doubts = others.map(|&(other, lead)| Doubt {
+                at,
+                read,
+                other,
+                lead,
+            });
+            doubts.collect()
+        };
         match groups.last_mut().filter(|_| !apart) {
             Some(group) => {
+                group.doubts.extend(doubts(&group.text));
                 group.text.push_str(letter);
                 group.to = centre;
                 group.score = group.score.min(run.score);
@@ -43,6 +59,7 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
                 to: centre,
                 score: run.score,
                 reread: run.reread,
+                doubts: doubts(""),
             }),
         }
         apart = false;
@@ -73,6 +90,7 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
                 ink: bounds.map(|b| strip::place(&strip.quad, width, b)),
                 turn: strip.turn.quarters(),
                 reread: group.reread,
+                doubts: group.doubts,
             }
         })
         .collect()

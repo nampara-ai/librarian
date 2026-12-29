@@ -1340,6 +1340,22 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 return None;
             }
             let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+            // An edge between columns that nobody drew ends at a row whose text
+            // runs through it.
+            let bands = |edge: &Stroke| -> Vec<Stroke> {
+                if edge.drawn {
+                    return vec![*edge];
+                }
+                ys.windows(2)
+                    .map(|band| Stroke {
+                        from: edge.from.max(band[0]),
+                        to: edge.to.min(band[1]),
+                        ..*edge
+                    })
+                    .filter(|piece| piece.to > piece.from && !runs(page, piece))
+                    .collect()
+            };
+            let vs: Vec<Stroke> = vs.iter().flat_map(bands).collect();
             let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
             let rows_only = cols > 1
                 && cells

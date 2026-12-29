@@ -34,17 +34,18 @@ impl Sketch {
         (!skip && !self.overflow && !self.shapes.is_empty()).then_some(self.shapes)
     }
 
-    /// The window of a clip path in page points. The outer `None` means that
-    /// nothing of the object can be seen.
-    fn window(
+    /// The window of a clip path in page points, within that of the form around
+    /// the object. The outer `None` means that nothing of the object can be seen.
+    pub(super) fn window(
         object: &PdfPageObject<'_>,
         chain: &[PdfMatrix],
         display: &Display,
+        around: Option<Frame>,
     ) -> Option<Option<Frame>> {
         let Some(paths) = object.get_clip_path().filter(|paths| !paths.is_empty()) else {
-            return Some(None);
+            return Some(around);
         };
-        let mut window: Option<Frame> = None;
+        let mut window = around;
         for path in paths.iter() {
             let points = path.iter().map(|at| {
                 let (x, y) = apply(chain, at.x().value, at.y().value);
@@ -72,6 +73,7 @@ impl Sketch {
         stroked: bool,
         chain: &mut Vec<PdfMatrix>,
         display: &Display,
+        clip: Option<Frame>,
     ) {
         if self.overflow {
             return;
@@ -93,9 +95,6 @@ impl Sketch {
         if fill.is_none() && stroke.is_none() {
             return;
         }
-        let Some(clip) = Self::window(object, chain, display) else {
-            return;
-        };
         let Ok(own) = object.matrix() else {
             return;
         };
@@ -180,6 +179,7 @@ impl Sketch {
         object: &PdfPageObject<'_>,
         chain: &[PdfMatrix],
         display: &Display,
+        clip: Option<Frame>,
     ) {
         if self.overflow {
             return;
@@ -187,7 +187,7 @@ impl Sketch {
         let Some(paths) = object.get_clip_path() else {
             return;
         };
-        let Some(Some(clip)) = Self::window(object, chain, display) else {
+        let Some(clip) = clip else {
             return;
         };
         let Some(last) = paths.iter().last() else {

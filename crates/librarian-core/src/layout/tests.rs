@@ -1945,6 +1945,43 @@ fn short_panels_keep_their_own_descriptions_in_reading_order() {
 }
 
 #[test]
+fn boxes_are_read_one_by_one_but_a_tinted_row_stays_in_its_table() {
+    let mut words = vec![];
+    for (name, x) in [("Alpha", 72.), ("Beta", 232.), ("Gamma", 392.)] {
+        line(&mut words, &[name, "team"], x, 100., 10.);
+        line(&mut words, &["runs", "the", name, "office"], x, 114., 10.);
+    }
+    let mut boxed = page(1, words);
+    for x in [66., 226., 386.] {
+        for y in [86., 122.] {
+            boxed.rules.push(Rect::new(x, y, 140., 0.));
+        }
+        for x in [x, x + 140.] {
+            boxed.rules.push(Rect::new(x, 86., 0., 36.));
+        }
+    }
+    let mut words = vec![];
+    for row in 0..8 {
+        let y = 300. + 14. * row as f32;
+        line(&mut words, &["Item", "of", "stock"], 72., y, 10.);
+        for (col, x) in [250., 350., 450.].into_iter().enumerate() {
+            words.push(word(&format!("{}{col}.50", row + 1), x, y, 10.));
+        }
+    }
+    let mut table = page(2, words);
+    table.fills.push(Rect::new(66., 388., 440., 26.));
+    let doc = document(vec![boxed, table]);
+    assert!(doc.stats.accounted());
+    assert_eq!(
+        body_text(&doc, 1),
+        "Alpha team runs the Alpha office Beta team runs the Beta office \
+         Gamma team runs the Gamma office"
+    );
+    let tables = doc.elements.iter().filter(|e| e.role == Role::Table);
+    assert_eq!(tables.map(|t| t.page).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
 fn narrow_word_spaces_keep_short_lines_in_row_order() {
     let mut words = vec![];
     for (name, text, x) in [("Other", "Current", 125.), ("Rapid", "Pending", 45.)] {
@@ -2106,4 +2143,101 @@ fn figures_behind_dotted_labels_are_no_pages() {
     let cells = &table.expect("the statement is a table").cells;
     assert!(document.stats.accounted());
     assert_eq!(cells.iter().filter(|c| c.col == 3).count(), 6);
+}
+
+/// Four pages of a statement: a head of two lines with the number of the page in
+/// Spanish, the column names of a table that goes on, other text on every page.
+#[test]
+fn a_head_that_runs_over_the_pages_leaves_the_table_its_column_names() {
+    let filler = ["alder", "birch", "cedar", "doum", "elm", "fir", "ginkgo"];
+    let pages = (0..4u32).map(|n| {
+        let mut words = vec![];
+        line(&mut words, &["Banco", "del", "Lago"], 72., 60., 9.);
+        let count = format!("{}", n + 1);
+        line(&mut words, &["Página", &count, "de", "4"], 480., 60., 9.);
+        line(&mut words, &["Cuenta", "77-1204"], 72., 72., 9.);
+        for (x, name) in [(72., "Fecha"), (220., "Concepto"), (430., "Importe")] {
+            line(&mut words, &[name], x, 120., 10.);
+            for row in 0..20 {
+                let text = match name {
+                    "Fecha" => format!("{:02}/{:02}", row + 1, n + 1),
+                    "Concepto" => filler[(row + 3 * n as usize) % 7].to_owned(),
+                    _ => format!("{}.{:02}", 40 * n as usize + 7 * row, row),
+                };
+                line(&mut words, &[&text], x, 134. + 14. * row as f32, 10.);
+            }
+        }
+        page(n + 1, words)
+    });
+    let document = document(pages.collect());
+    let of = |page: u32, role: Role| -> Vec<&str> {
+        let all = document.elements.iter();
+        all.filter(|e| e.page == page && e.role == role)
+            .map(|e| e.text.as_str())
+            .collect()
+    };
+    for page in 2..=4 {
+        assert_eq!(of(page, Role::PageNumber), [format!("Página {page} de 4")]);
+        let head = of(page, Role::Header).join(" ").replace('\n', " ");
+        assert_eq!(head, "Banco del Lago Cuenta 77-1204");
+        assert!(body_text(&document, page).contains("Importe"));
+    }
+    // The first page names the bank in its text.
+    assert!(body_text(&document, 1).contains("Cuenta 77-1204"));
+}
+
+#[test]
+fn what_opens_every_page_with_a_number_of_its_own_stays_text() {
+    let pages = (0..5u32).map(|n| {
+        let mut words = vec![];
+        let count = format!("{}", n + 7);
+        line(&mut words, &["Exercise", &count], 72., 90., 14.);
+        for row in 0..12u32 {
+            let text = format!("w{}{}", n, row * 7 + n);
+            let y = 120. + 13. * row as f32;
+            line(
+                &mut words,
+                &["solve", &text, "and", "draw", "it"],
+                72.,
+                y,
+                10.,
+            );
+        }
+        page(n + 1, words)
+    });
+    let document = document(pages.collect());
+    for page in 1..=5 {
+        let opening = format!("Exercise {}", page + 6);
+        assert!(body_text(&document, page).contains(&opening));
+    }
+}
+
+#[test]
+fn a_logo_is_given_once_and_does_not_cut_the_text_at_the_end_of_a_page() {
+    let texts = [
+        "The seller keeps the title to the goods until the buyer has paid the whole of the",
+        "price and all of the costs that arise from the delivery and from the storage of the",
+        "goods in the warehouse of the seller or in the warehouse of a carrier named by the",
+        "buyer.",
+    ];
+    let pages: Vec<PageInput> = (1u32..)
+        .zip(texts)
+        .map(|(number, text)| {
+            let mut words = vec![];
+            let split: Vec<&str> = text.split(' ').collect();
+            line(&mut words, &split, 72., 200., 11.);
+            let mut sheet = page(number, words);
+            sheet.images = vec![Rect::new(80.0, 40.0, 120.0, 36.0)];
+            // The third page shows another picture there.
+            sheet.seals = vec![if number == 3 { 8 } else { 7 }];
+            sheet
+        })
+        .collect();
+    let document = document(pages);
+    let pictures = document.elements.iter().filter(|e| e.role == Role::Picture);
+    let given: Vec<bool> = pictures.map(|e| !e.repeated).collect();
+    assert_eq!(given, [true, false, true, false]);
+    let text = render::markdown(&document, render::RenderOptions::default());
+    assert_eq!(text.matches("<!-- picture").count(), 2, "{text}");
+    assert!(text.contains("the whole of the price and"), "{text}");
 }

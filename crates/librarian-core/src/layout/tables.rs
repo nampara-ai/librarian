@@ -13,6 +13,7 @@ mod panels;
 pub(super) mod periods;
 pub(super) mod printed_groups;
 pub(crate) mod refine;
+pub(super) mod resumed;
 pub(super) mod schedules;
 mod series;
 pub(super) mod shaped;
@@ -296,6 +297,10 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
     let filled = cells.iter().filter(|c| !c.words.is_empty()).count();
     // One framed block of text is a callout, not a table.
     if filled < 2 || cells.len() < 2 {
+        return None;
+    }
+    // Nor is a box with one line through it, such as the frame of a letterhead.
+    if grid.cols == 1 && extra_left.is_none() && cells.len() == 2 {
         return None;
     }
     // A grid whose text sits in very few cells is chart scaffolding, unless

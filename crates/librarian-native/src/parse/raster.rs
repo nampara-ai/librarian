@@ -428,6 +428,7 @@ fn read(
                         origin: Origin::Ocr,
                         confidence: word.score,
                         reread: word.reread,
+                        doubts: word.digits(),
                         tag: None,
                         ..Default::default()
                     };
@@ -599,6 +600,7 @@ fn read(
                     origin: Origin::Ocr,
                     confidence: word.score,
                     reread: word.reread,
+                    doubts: word.digits(),
                     tag: None,
                     ..Default::default()
                 });
@@ -789,6 +791,7 @@ fn keep_reading(page: &mut PageInput, slot: usize, word: &OcrWord, rect: Rect, f
         origin: Origin::Ocr,
         confidence: word.score,
         reread: word.reread,
+        doubts: word.digits(),
         ..Default::default()
     };
     record_conflict(page, slot, token);

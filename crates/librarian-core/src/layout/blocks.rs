@@ -1,7 +1,8 @@
 //! Paragraph formation and role assignment inside one column of text.
+use super::counting::Counting;
 use super::geom::{median, quantile, union_all};
 use super::text::{
-    Composed, Ctx, Join, Line, caption_like, compose, leader, lines_from, list_marker,
+    Composed, Ctx, Join, Line, caption_like, compose, goes_on, leader, lines_from, list_marker,
     section_number, sentence_end,
 };
 use super::{Origin, Rect, Role, Span};
@@ -888,6 +889,8 @@ pub(super) fn flow_with_bookmarks(
         .count();
     let justified = lines.len() >= 4 && flush * 5 >= lines.len() * 3;
     let mut broken = deliberate_breaks(ctx, &lines, &steps, body, right).into_iter();
+    let texts: Vec<String> = lines.iter().map(|line| line.text(ctx)).collect();
+    let counting = Counting::of(texts.iter().map(String::as_str));
 
     let mut blocks: Vec<Block> = Vec::new();
     let column: Vec<Rect> = lines.iter().map(|line| line.bbox).collect();
@@ -962,10 +965,21 @@ pub(super) fn flow_with_bookmarks(
                 let hanging = block.lines.len() >= 2
                     && previous.bbox.x >= first.bbox.x + 0.8 * size
                     && line.bbox.x <= first.bbox.x + 0.3 * size;
+                let opening = first.text(ctx);
                 let indented = line.bbox.x > previous.bbox.x + 0.8 * size
                     && line.bbox.x < previous.bbox.x + 4.0 * size
                     && (sentence_end(&before) || previous.bbox.right() < right - 3.0 * size)
-                    && list_marker(&block.first().text(ctx)).is_none();
+                    && list_marker(&opening).is_none()
+                    && !(block.lines.len() == 1 && counting.opens_clause(&opening));
+                // The next clause begins, or the line under lines set further in.
+                let closed = before.trim_end().ends_with([':', ';']) || sentence_end(&before);
+                let clause = closed
+                    && (counting.opens_clause(&text)
+                        || block.lines.iter().rev().take(2).all(|other| {
+                            block.lines.len() >= 2
+                                && (other.bbox.x - previous.bbox.x).abs() <= 0.3 * size
+                                && line.bbox.x <= other.bbox.x - 0.8 * size
+                        }));
                 // Display type (titles) wraps centred or ragged; only spacing
                 // and style separate its blocks.
                 let display = line.size >= 1.15 * body && previous.size >= 1.15 * body;
@@ -1039,7 +1053,22 @@ pub(super) fn flow_with_bookmarks(
                         .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
                 let runs_on = runs_on(ctx, previous, &line, right);
                 let prose = previous.chars >= 20 && !before.ends_with([',', ';', ':']);
-                let reach = if runs_on && prose { 1.5 } else { 1.2 };
+                let reach = if goes_on(ctx, &previous.words, &line.words, right) {
+                    1.6
+                } else if runs_on && prose {
+                    1.5
+                } else {
+                    1.2
+                };
+                // "within ten" on a full line and "(10) days" on the next one.
+                let counted = initial
+                    || (numbered && !counting.lists(&text))
+                    || open
+                        && wrapped
+                        && previous.words.len() >= 5
+                        && !before.trim_end().ends_with([':', ';'])
+                        && (line.bbox.x - previous.bbox.x).abs() <= 0.5 * size
+                        && !counting.lists(&text);
                 (step > reach * steps.pitch(size) * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
@@ -1054,11 +1083,11 @@ pub(super) fn flow_with_bookmarks(
                         && !leaned
                         && (!open || !lower))
                     || previous.mono != line.mono
-                    || (list_marker(&text).is_some() && !initial && !numbered)
+                    || (list_marker(&text).is_some() && !counted)
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
-                    || ((hanging || indented) && !display && !beside_cap && !runs_on)
+                    || ((hanging || indented || clause) && !display && !beside_cap && !runs_on)
                     || short_end
             }
         };
@@ -1439,10 +1468,14 @@ fn three_lines_set_closer_do_not_break_the_others() {
 
 #[test]
 fn widely_set_text_is_known_by_sentences_that_run_on() {
-    let pitch = |runs: usize| {
-        let lines = pairs(runs, 9.0, 1.53, true, true).chain(pairs(4, 9.0, 1.53, true, false));
+    let pitch = |runs: usize, entries: usize, step: f32| {
+        let lines =
+            pairs(runs, 9.0, step, true, true).chain(pairs(entries, 9.0, step, true, false));
         Steps::among(&lines.collect::<Vec<_>>(), 1.2).pitch(9.0)
     };
-    assert!((pitch(9) - 1.53).abs() < 0.01);
-    assert!((pitch(1) - 1.26).abs() < 0.01);
+    assert!((pitch(9, 4, 1.53) - 1.53).abs() < 0.01);
+    assert!((pitch(1, 4, 1.53) - 1.26).abs() < 0.01);
+    // One-line entries set far apart prove nothing, sentences between them do.
+    assert!((pitch(5, 9, 2.3) - 2.3).abs() < 0.01);
+    assert!((pitch(0, 9, 2.3) - 1.26).abs() < 0.01);
 }

@@ -1321,6 +1321,38 @@ fn same_sibling_sequence(prev: &MarkerKind, cur: &MarkerKind) -> Option<i32> {
     }
 }
 
+/// Adds the next element to the one at `at`, behind a blank.
+pub(super) fn absorb(
+    elements: &mut Vec<Element>,
+    flows: &mut Vec<(u32, u32)>,
+    title_index: &mut Option<usize>,
+    at: usize,
+) {
+    let b = elements.remove(at + 1);
+    flows.remove(at + 1);
+    if let Some(ti) = title_index.as_mut()
+        && *ti > at
+    {
+        *ti -= 1;
+    }
+    let a = &mut elements[at];
+    if b.evidence == Evidence::Declared {
+        a.evidence = Evidence::Declared;
+        a.level = a.level.or(b.level);
+    }
+    let sep_offset = (a.text.len() + 1) as u32;
+    a.text.push(' ');
+    a.text.push_str(b.text.trim());
+    a.bbox = a.bbox.union(&b.bbox);
+    a.font_size = a.font_size.max(b.font_size);
+    a.words.extend(b.words);
+    for mut sp in b.spans {
+        sp.start = sp.start.saturating_add(sep_offset);
+        sp.end = sp.end.saturating_add(sep_offset);
+        a.spans.push(sp);
+    }
+}
+
 /// Merge split multi-line display headings (e.g., `"Part One."` + `"The Income Tax Return"`,
 /// `"7."` + `"Social Security..."`, `"1. Filing and Paying"` + `"Business Taxes"`, or
 /// `"Do I Have To"` + `"File a Return?"`) while keeping exact native word and character
@@ -1495,29 +1527,7 @@ pub(super) fn merge_split_headings(
         };
 
         if can_merge {
-            let b = elements.remove(i + 1);
-            flows.remove(i + 1);
-            if let Some(ti) = title_index.as_mut()
-                && *ti > i
-            {
-                *ti -= 1;
-            }
-            let a = &mut elements[i];
-            if b.evidence == Evidence::Declared {
-                a.evidence = Evidence::Declared;
-                a.level = a.level.or(b.level);
-            }
-            let sep_offset = (a.text.len() + 1) as u32;
-            a.text.push(' ');
-            a.text.push_str(b.text.trim());
-            a.bbox = a.bbox.union(&b.bbox);
-            a.font_size = a.font_size.max(b.font_size);
-            a.words.extend(b.words);
-            for mut sp in b.spans {
-                sp.start = sp.start.saturating_add(sep_offset);
-                sp.end = sp.end.saturating_add(sep_offset);
-                a.spans.push(sp);
-            }
+            absorb(elements, flows, title_index, i);
             // Keep `i` unchanged so 3-line wrapped display headings can also join cleanly.
         } else {
             i += 1;
@@ -2613,6 +2623,7 @@ mod tests {
             tight: false,
             stacked: false,
             contents: false,
+            repeated: false,
             origin: Origin::Native,
             evidence: Evidence::Layout,
             confidence: 1.0,

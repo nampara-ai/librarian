@@ -3,7 +3,7 @@
 //! independent text columns, separating table columns, or as noise.
 use super::geom::{cluster, free_of, intersect, median, merge_intervals, quantile, union_all};
 use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line};
-use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
+use super::text::{Ctx, Line, goes_on, lines_from, list_marker, word_baseline, word_size};
 use super::{Rect, RegionKind};
 
 /// A whitespace grid can bisect a paragraph when several ordinary spaces
@@ -150,6 +150,7 @@ fn cuts_observation(ctx: &Ctx, entries: &[Entry], rows: &[Row], gutters: &[(f32,
     crossed.into_iter().all(|v| v)
 }
 
+#[derive(Clone)]
 pub(crate) enum Node {
     /// Words of one column of running text.
     Flow(Vec<u32>),
@@ -164,6 +165,8 @@ pub(crate) enum Node {
     Contents(Rect, usize),
     /// A region of the page layout model, by its position in the list of panes.
     Pane(usize, Rect),
+    /// A drawn box, already laid out. The rectangle is that of its contents.
+    Panel(Rect, Vec<Node>),
 }
 
 impl Node {
@@ -175,7 +178,8 @@ impl Node {
             Node::Figure(rect, _)
             | Node::Chart(rect, _)
             | Node::Contents(rect, _)
-            | Node::Pane(_, rect) => *rect,
+            | Node::Pane(_, rect)
+            | Node::Panel(rect, _) => *rect,
         }
     }
 }
@@ -463,7 +467,34 @@ impl Segmenter<'_, '_> {
             };
             alike && inside > 1.5 * size && inside > 2.0 * outside.max(0.25 * size)
         };
+        // Nor does it take the last line of a paragraph, however close the next text is.
+        let ends_paragraph = |edge: &Row, outer: &Row| -> bool {
+            let words = |row: &Row| -> Option<Vec<u32>> {
+                let ids = row.members.iter().map(|i| match entries[*i].item {
+                    Item::Word(id) => Some(id),
+                    Item::Atom(_) => None,
+                });
+                let mut ids = ids.collect::<Option<Vec<u32>>>()?;
+                let left = |id: &u32| self.ctx.word(*id).bbox.x;
+                ids.sort_by(|a, b| left(a).total_cmp(&left(b)));
+                let whole = ids.windows(2).all(|pair| {
+                    let gap = left(&pair[1]) - self.ctx.word(pair[0]).bbox.right();
+                    gap <= 1.5 * size
+                });
+                whole.then_some(ids)
+            };
+            edge.top - outer.bottom <= size
+                && words(outer)
+                    .zip(words(edge))
+                    .is_some_and(|(outer, edge)| goes_on(self.ctx, &outer, &edge, right))
+        };
         for candidate in &mut found {
+            if candidate.last > candidate.first
+                && candidate.first > 0
+                && ends_paragraph(&rows[candidate.first], &rows[candidate.first - 1])
+            {
+                candidate.first += 1;
+            }
             while candidate.last > candidate.first
                 && candidate.first > 0
                 && belongs_beyond(
@@ -911,14 +942,35 @@ impl Segmenter<'_, '_> {
             }
             return;
         }
+        let block = |row: &Row| match row.members.as_slice() {
+            [i] if matches!(entries[*i].item, Item::Atom(_)) => Some(entries[*i].bbox),
+            _ => None,
+        };
+        let mut joined: Vec<Row> = Vec::new();
+        let mut last: Option<Rect> = None;
+        for row in rows {
+            let bbox = block(&row);
+            // Blocks side by side are one row, whichever ends a little higher.
+            match (joined.last_mut(), last, bbox) {
+                (Some(before), Some(a), Some(b))
+                    if a.overlap_y(&b) > 0.5 * a.h.min(b.h)
+                        && (b.x >= a.right() - 2.0 || a.x >= b.right() - 2.0) =>
+                {
+                    before.members.extend(row.members);
+                }
+                _ => joined.push(row),
+            }
+            last = bbox;
+        }
+        let rows = joined;
         let mut pending: Vec<u32> = Vec::new();
         for row in rows {
-            let mut atoms: Vec<(f32, usize)> = Vec::new();
+            let mut atoms: Vec<(Rect, usize)> = Vec::new();
             let mut words: Vec<u32> = Vec::new();
             for &i in &row.members {
                 match entries[i].item {
                     Item::Word(id) => words.push(id),
-                    Item::Atom(index) => atoms.push((entries[i].bbox.x, index)),
+                    Item::Atom(index) => atoms.push((entries[i].bbox, index)),
                 }
             }
             if atoms.is_empty() {
@@ -928,8 +980,7 @@ impl Segmenter<'_, '_> {
             if !pending.is_empty() {
                 self.out.push(Node::Flow(std::mem::take(&mut pending)));
             }
-            atoms.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, index) in atoms {
+            for index in from_left(atoms) {
                 if let Some(node) = self.atoms[index].take() {
                     self.out.push(node);
                 }
@@ -1271,6 +1322,24 @@ impl Segmenter<'_, '_> {
     }
 }
 
+/// Blocks beside each other from the left, and those of one column from the top.
+fn from_left(mut blocks: Vec<(Rect, usize)>) -> Vec<usize> {
+    blocks.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let mut columns: Vec<Vec<(Rect, usize)>> = Vec::new();
+    let mut edge = f32::MIN;
+    for block in blocks {
+        match columns.last_mut() {
+            Some(column) if block.0.x < edge - 2.0 => column.push(block),
+            _ => columns.push(vec![block]),
+        }
+        edge = edge.max(block.0.right());
+    }
+    for column in &mut columns {
+        column.sort_by(|a, b| a.0.cy().total_cmp(&b.0.cy()));
+    }
+    columns.into_iter().flatten().map(|(_, at)| at).collect()
+}
+
 /// Whether the signs are the numbers of a list one after the other.
 fn consecutive(signs: &[&str]) -> bool {
     let number = |sign: &&str| {
@@ -1287,6 +1356,7 @@ struct Label {
 }
 
 fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Option<Kind> {
+    // "Date:" or, in Japanese filings, a label in brackets of its own.
     let colon = |line: &Line| {
         let last = line.words.last().map(|id| ctx.word(*id).text.as_str());
         let valued = lines.get(1).into_iter().flatten().any(|value| {
@@ -1294,7 +1364,7 @@ fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Opt
             (value.baseline - line.baseline).abs() <= 0.4 * size
                 && first.is_some_and(|text| text.starts_with([':', '：']))
         });
-        valued || last.is_some_and(|text| text.ends_with([':', '：']))
+        valued || last.is_some_and(|text| text.ends_with([':', '：', '】', '〕']))
     };
     let titled = lines[0].len() >= 2
         && lines[0].iter().filter(|l| colon(l)).count() * 5 >= lines[0].len() * 3;

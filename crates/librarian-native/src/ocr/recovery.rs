@@ -224,6 +224,7 @@ mod tests {
                 ink: None,
                 turn: 0,
                 reread: false,
+                doubts: Vec::new(),
             })
             .collect()
     }

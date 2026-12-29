@@ -14,6 +14,7 @@ mod blocks;
 mod bookmarks;
 mod charts;
 mod contents;
+mod counting;
 mod earlier;
 pub mod finder;
 mod geom;
@@ -28,12 +29,14 @@ mod marks;
 pub mod math;
 mod numbering;
 mod outline;
+mod panels;
 mod panes;
 mod reconstruct;
 pub mod references;
 mod regions;
 pub(crate) mod render;
 mod resumed;
+mod running;
 pub mod signature;
 pub mod sums;
 pub mod tables;
@@ -185,6 +188,12 @@ pub struct Word {
     /// A local reader returned this exact word at the same source position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub corroborated: bool,
+    /// Digits that the reader of the image could also have read otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doubts: Vec<Doubt>,
+    /// What was read before the sums of its table settled a digit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misread: Option<String>,
     #[serde(default)]
     pub origin: Origin,
     #[serde(default = "full_confidence")]
@@ -198,6 +207,17 @@ pub struct Word {
     /// Text direction in degrees clockwise from upright.
     #[serde(skip)]
     pub angle: f32,
+}
+
+/// A digit and the next likely reading of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Doubt {
+    /// The place of the character in the word.
+    pub at: u32,
+    pub read: char,
+    pub other: char,
+    /// How much likelier the first is, as a natural logarithm.
+    pub lead: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -511,6 +531,10 @@ pub struct PageInput {
     pub words: Vec<Word>,
     /// Raster image placements.
     pub images: Vec<Rect>,
+    /// A mark of what the file stores for each of `images`. Equal marks are the
+    /// same picture. Empty when the pictures were not compared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seals: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raster_regions: Vec<RasterRegion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -941,6 +965,9 @@ pub struct Element {
     /// An entry of a printed list of contents: a title and the page it stands on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contents: bool,
+    /// A picture that an earlier page shows at the same place, such as a logo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeated: bool,
     pub origin: Origin,
     #[serde(default)]
     pub evidence: Evidence,
@@ -948,6 +975,14 @@ pub struct Element {
     /// Indices into the page's word list. Omitted from compact output.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<u32>,
+}
+
+impl Element {
+    /// Whether the text runs past the element: it belongs to the pages, not to
+    /// what they say.
+    pub fn aside(&self) -> bool {
+        self.role.furniture() || self.repeated
+    }
 }
 
 fn is_zero(value: &u32) -> bool {

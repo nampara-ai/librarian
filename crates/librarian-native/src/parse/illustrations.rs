@@ -92,7 +92,7 @@ pub(super) fn reading_figures(
         let members: Vec<_> = elements
             .iter()
             .filter(|e| {
-                !e.role.furniture()
+                !e.aside()
                     && !matches!(e.role, Role::Hidden | Role::Caption)
                     && in_band(e)
                     && near.intersection_area(&e.bbox) > 0.0

@@ -494,6 +494,28 @@ Factur-X and ZUGFeRD files hold the same invoice twice: as a page for people and
 ## Weights that wait, 2026-12-29
 
 Three trained files are finished and not part of the program: the table reader and the reading judge, which learned from tagged PDF files of the open web, and the sorter of documents, which learned from the file names of such files. Whether weights made from them may be shipped is a question for the owner. Until it is answered they stay local, and each push is checked for them. An earlier state of the table reader is in the public history, inside two patch files of the archive (commit 84e4e6d). It was decided to leave that history alone. In their place we make files of a known origin. The trees for bold and italic type are done (`tools/train/faces`). The table reader is being built again from FinTabNet and made pages.
+## Misread amounts on scans, 2026-12-28
+
+Printed pages of annual reports were drawn, worn and read, so every misreading is known. Of 396 misread amounts in the first set 60 percent were a wrong mark, not a wrong digit: a comma read as a point, or a dollar sign read as a digit.
+
+* **Marks first.** A faint comma follows the commas in its line and its column, if the reader gave the comma some share at that place. A dollar sign is told from a digit by its height and by the signs above and below it.
+* **Then digits.** The reader keeps the second likeliest digit. A sum that fails, but holds in the other columns, is a check digit for the reading.
+* **A rule that was wrong.** The first version took the mark that the whole page uses. It harmed pages that print prices with three decimals beside grouped amounts. The mark now follows its neighbours.
+* **Result on fresh pages**, 146 of them, used once: 226 misread amounts of 5,806 become 158 of 5,843. Marks fall from 137 to 74, dollar signs from 21 to 12, digits stay (64, 66). Of 12,599 numbers 81 are repaired and none is harmed. Three sets together: 253 repaired, 1 harmed of 34,927.
+* **What a sum cannot show.** 35 of the 36 amounts that are proved and still wrong stand on one page, where every comma was read as a point. The sums hold there. A number with two points, such as `1.418.922`, now gives such a page away. That rule came after the measurement.
+
+## Documents of many pages, 2026-12-28
+
+ParseBench and opendataloader-bench consist of single pages. Neither shows a fault that appears only when a document has more. Reading 598 files of the open web, among them contracts, rules of associations, annual reports and manuals, showed these:
+
+* **Sentences cut in two.** 1,817 places in 39,184 paragraphs. The rule for the step between lines took the step of the whole document. Now a sentence that runs on over full lines proves the step of its own passage. Together with the page breaks below, 384 places are left. Some of these are right as they are, such as a web address below a sentence.
+* **Heads and feet.** A line that comes back at the same place on neighbouring pages is a head or foot, whatever its height on the page. 2,843 more lines of 598 files are taken out of the text. 25 of 25 drawn at random were right.
+* **Clauses.** "14.2" at the start of a line opens a clause if 14.1 or 14.3 opens another. In 394 files 1,199 clauses open a block and 8 are stuck in a paragraph.
+* **Titles in two lines.** "ARTICLE 14." and the title under it are one heading, in any language, if the document counts further with the same word.
+* **A logo on every page** was given on every page, and it cut the sentence that ran over the page break. It is given once now. 1,613 of 3,716 pictures in these files come back at the same place.
+* **A statement in two tables.** The file of a quarterly report declares one income statement as two tables. A second table without column names, with its figures ending at the same edges, continues the first.
+* **Drawings and their windows.** A photograph is often larger than the part that shows. The box of a picture is now the visible part. The boxes change on more than 140 pages of the web files.
+* **Type over photographs.** The smaller boxes brought out another fault: titles on cover photographs were taken for labels inside the picture. Titles and sentences over a photograph are text of the page now, and the small labels of a map stay with it.
 
 ## Electronic invoices: an examination from outside, 2026-12-29
 
@@ -644,3 +666,12 @@ Many programs save a change by appending it, so that the old page stays in the f
 * **It happens.** Of 598 files from the web 171 have more than one state, and 14 have an earlier state with other words. In a price list "valid until 31.12.2020" became "available upon request". In a notice to the press 25.0 million users became 26.5 million. On one page an "11" became a "10".
 * **Check.** 185 of 189 states have the same changed pages as `pdftotext` finds. The first version saw no changes in form fields and notes. The page is now flattened before its words are read.
 * **Limits.** Words are compared and pictures are not. A file that was written anew keeps nothing.
+## Drawn boxes, 2026-12-29
+
+A flow chart, a slide with cards or a form with framed parts was read line by line across its boxes. A drawn box is now a container: what stands in it is laid out for itself and read in one piece (`layout/panels.rs`).
+
+The difficulty is what is no container. A grid of a table is made of boxes too. A tinted row of a table is a box, and so is the grey behind a paragraph, whose last word may stand outside. A box therefore counts only if no line and no table row runs across its edge, and a form field with its label on the left belongs to the label.
+
+* **Reach.** 28 of 5,470 pages of our 598 web files change. We compared 16 of them with the image of the page and read the text of ten more. The reading is clearly better on organization charts, flow charts, slides and cards, for example a letter that shows sample tables with a note beside each: the table now follows its heading. It is worse on one page, where a heading in two languages is merged.
+* **Benchmarks.** opendataloader-bench without OCR does not change in any of the three values on either half. It has few such pages. This is a gain that no benchmark of ours shows.
+* **Blocks side by side** are now read from the left, also when one of them ends a little higher than the other.

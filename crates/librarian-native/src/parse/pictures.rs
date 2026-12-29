@@ -98,7 +98,8 @@ pub(super) fn export(
         let mut drawn = None;
         for element in elements
             .iter_mut()
-            .filter(|e| e.role == Role::Picture && !(written && e.bbox.area() >= sheet))
+            .filter(|e| e.role == Role::Picture && !e.repeated)
+            .filter(|e| !(written && e.bbox.area() >= sheet))
         {
             if drawn.is_none() {
                 progress(index, input.pages.len())?;

@@ -305,6 +305,7 @@ fn is_true() -> bool {
 }
 
 /// Internal layout atom produced before page column segmentation.
+#[derive(Clone)]
 pub(crate) struct FormulaNode {
     pub bbox: Rect,
     pub words: Vec<u32>,

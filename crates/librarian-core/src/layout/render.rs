@@ -863,7 +863,7 @@ pub fn markdown_with_locations(
     for (index, &element) in sequence.iter().enumerate() {
         if index < skip_until
             || element.role == Role::Hidden
-            || (element.role.furniture() && !options.furniture)
+            || (element.aside() && !options.furniture)
         {
             continue;
         }
@@ -891,7 +891,7 @@ pub fn markdown_with_locations(
             while last.continues && cursor < sequence.len() {
                 let next = sequence[cursor];
                 cursor += 1;
-                if next.role.furniture() {
+                if next.aside() {
                     if options.furniture {
                         break;
                     }

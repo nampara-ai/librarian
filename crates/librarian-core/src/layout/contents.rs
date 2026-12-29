@@ -103,7 +103,8 @@ fn folio(text: &str) -> Option<i32> {
     Some(sum - 1000)
 }
 
-fn pieces(ctx: &Ctx, line: &Line) -> Vec<Piece> {
+/// `edges` are places at which the pages of a list end: there two dots are enough.
+fn pieces(ctx: &Ctx, line: &Line, edges: &[f32]) -> Vec<Piece> {
     let size = line.size.max(1.0);
     let mut out = Vec::new();
     let mut open: Vec<u32> = Vec::new();
@@ -125,11 +126,16 @@ fn pieces(ctx: &Ctx, line: &Line) -> Vec<Piece> {
         let next = line.words.get(at + 1).map(|next| gap(id, *next));
         let (head, count, tail) = parts(text);
         run = if head { count } else { run + count };
+        let right = ctx.word(id).bbox.right();
+        let least = match edges.iter().any(|edge| (edge - right).abs() <= 0.3 * size) {
+            true => 2,
+            false => DOTS,
+        };
         let page = folio(tail).filter(|_| {
             let far = before.is_none_or(|gap| gap >= 1.5 * size);
             // A number in front of the rest of the line counts the title.
             let last = !open.is_empty() || run >= DOTS || next.is_none();
-            last && (run >= DOTS || (count == 0 && far))
+            last && (run >= least || (count == 0 && far))
         });
         if page.is_some() && next.is_none_or(|gap| gap >= 0.8 * size) {
             open.push(id);
@@ -373,7 +379,20 @@ pub(super) fn claim(ctx: &Ctx, free: &[bool]) -> Vec<Contents> {
         .filter(|line| line.words.len() <= 5 && named(&line.text(ctx)))
         .map(|line| line.bbox)
         .collect();
-    let mut all: Vec<Piece> = lines.iter().flat_map(|line| pieces(ctx, line)).collect();
+    let mut all: Vec<Piece> = (lines.iter())
+        .flat_map(|line| pieces(ctx, line, &[]))
+        .collect();
+    let ends = all
+        .iter()
+        .filter(|piece| piece.folio.is_some() && piece.dotted);
+    let ends = super::geom::cluster(ends.map(|end| end.line.bbox.right()).collect(), 1.0);
+    let edges: Vec<f32> = (ends.iter().filter(|(_, pages)| *pages >= ENTRIES))
+        .map(|(edge, _)| *edge)
+        .collect();
+    if !edges.is_empty() {
+        let again = lines.iter().flat_map(|line| pieces(ctx, line, &edges));
+        all = again.collect();
+    }
     // The columns are the widths that entries cover together.
     let mut columns: Vec<(f32, f32)> = all
         .iter()
@@ -473,11 +492,18 @@ fn lists(
         let (one, two) = (&this.line, &next.line);
         let close = two.baseline - one.baseline
             <= (1.75 * one.size.max(two.size)).min(1.3 * step.max(one.size));
-        if this.folio.is_some() || !close || next.dotted && next.line.words.len() == 1 {
+        if this.folio.is_some() || !close {
             return false;
         }
+        // The dots begin on the line of the title. The next one has the others
+        // or the page alone.
+        let leads = this.dotted || texts[at].ends_with("..");
+        let page = texts[at + 1].trim_end_matches(char::is_alphanumeric);
+        if next.dotted && !page.contains(char::is_alphanumeric) {
+            return leads;
+        }
         if next.only_folio() {
-            return rights(next) >= right - one.size;
+            return leads || rights(next) >= right - one.size;
         }
         // The signs of "nº 3" count as small letters.
         let small = |c: char| c.is_lowercase() && !"ºª".contains(c);

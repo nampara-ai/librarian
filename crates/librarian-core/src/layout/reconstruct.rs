@@ -3,13 +3,13 @@
 mod compare;
 mod fields;
 mod optical;
-use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
+use super::blocks::{Draft, cell_text, figure_text, flow_blocks, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
 use super::labels::Label;
 use super::lattice::grids;
-use super::regions::{Node, segment};
+use super::regions::Node;
 use super::tables::refine::{split_columns, split_rows};
 use super::tables::{TableNode, from_grid};
 use super::text::{
@@ -27,7 +27,7 @@ const WIDER: f32 = 1.03;
 const COVERED: f32 = 0.9;
 const HAIR: f32 = 0.0007;
 
-fn element(page: u32, role: Role, bbox: Rect) -> Element {
+pub(super) fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
         image_asset: None,
         display: false,
@@ -50,6 +50,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         tight: false,
         stacked: false,
         contents: false,
+        repeated: false,
         origin: Origin::Native,
         evidence: Evidence::Layout,
         confidence: 1.0,
@@ -99,6 +100,69 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e
 }
 
+/// The head or the foot of a page that runs over the pages. Lines one above the
+/// other are one element, and the number of the page is one of its own.
+fn running_lines(ctx: &Ctx, foot: bool, tally: &mut Tally) -> Vec<Element> {
+    let lines = ctx.stats.running.get(&ctx.page.number);
+    let mut stacks: Vec<(Vec<u32>, Rect, bool)> = Vec::new();
+    for line in lines.into_iter().flatten().filter(|line| line.foot == foot) {
+        let area = union_all(line.words.iter().map(|id| ctx.word(*id).bbox));
+        let above = stacks
+            .iter_mut()
+            .rev()
+            .find(|(_, over, counter)| !counter && !line.counter && over.overlap_x(&area) > 0.0);
+        match above {
+            Some((words, over, _)) => {
+                words.extend(&line.words);
+                *over = over.union(&area);
+            }
+            None => stacks.push((line.words.clone(), area, line.counter)),
+        }
+    }
+    stacks.sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)));
+    let mut elements = Vec::new();
+    for (words, _, counter) in stacks {
+        for draft in flow_blocks(ctx, &words) {
+            let mut e = from_draft(ctx.page.number, draft, tally);
+            e.role = match (counter, foot) {
+                (true, _) => Role::PageNumber,
+                (false, true) => Role::Footer,
+                (false, false) => Role::Header,
+            };
+            elements.push(e);
+        }
+    }
+    elements
+}
+
+/// Whether the last line of a paragraph breaks off for want of room: the first
+/// word of the next page does not fit behind it.
+fn overflows(first: &Element, second: &Element, words: &HashMap<u32, &[Word]>) -> bool {
+    let word = |e: &Element, id: &u32| words.get(&e.page)?.get(*id as usize);
+    let of = |e: &Element| -> Vec<Rect> {
+        let words = e.words.iter().filter_map(|id| word(e, id));
+        words.map(|w| w.bbox).collect()
+    };
+    let (above, below) = (of(first), of(second));
+    let (Some(start), Some(last), Some(next)) = (above.first(), above.last(), below.first()) else {
+        return false;
+    };
+    let size = first.font_size.max(1.0);
+    let lines = last.y > start.bottom() && below.last().is_some_and(|w| w.y > next.bottom());
+    let open = first
+        .text
+        .ends_with(|c: char| c.is_alphanumeric() || ")’”".contains(c));
+    // Blocks on one page can be apart for another reason.
+    lines
+        && open
+        && second.page > first.page
+        && first.bold == second.bold
+        && second.text.starts_with(char::is_alphanumeric)
+        && text::list_marker(&second.text).is_none()
+        && !text::section_number(&second.text)
+        && last.right() + 0.25 * size + next.w > first.bbox.right()
+}
+
 /// Parts of one region that turned out to be no headings are one block again.
 /// The line on which the file set the second apart begins a new line.
 fn rejoin(elements: &mut Vec<Element>, flows: &mut Vec<(u32, u32)>, parted: &HashSet<(u32, u32)>) {
@@ -136,6 +200,26 @@ fn rejoin(elements: &mut Vec<Element>, flows: &mut Vec<(u32, u32)>, parted: &Has
     }
     *elements = kept;
     *flows = places;
+}
+
+/// Whether the type that the file sets over a photograph is text of the page: titles
+/// and sentences, not the small labels of a map.
+fn set_over(ctx: &Ctx, words: &[u32]) -> bool {
+    if words.is_empty() || (words.iter()).any(|id| ctx.word(*id).origin != Origin::Native) {
+        return false;
+    }
+    let body = ctx.stats.body;
+    let (mut text, mut all) = (0, 0);
+    for line in super::text::lines_from(ctx, words) {
+        let letters = line.text(ctx).chars().filter(|c| c.is_alphabetic()).count();
+        // Chinese and Japanese lines have no blanks between their words.
+        let sentence =
+            line.size >= 0.8 * body && letters >= 12 && line.words.len().max(letters / 6) >= 5;
+        let title = line.size >= 1.3 * body && letters >= 4;
+        text += if sentence || title { letters } else { 0 };
+        all += letters;
+    }
+    text > 0 && 5 * text >= 3 * all
 }
 
 fn picture(ctx: &Ctx, bbox: Rect, words: Vec<u32>, tally: &mut Tally) -> Element {
@@ -666,7 +750,8 @@ fn page_elements(
     let mut available: Vec<bool> = page.words.iter().map(&in_flow).collect();
     let mut taken = vec![false; total];
     let numbering = super::numbering::line_numbers(ctx, &available);
-    for &id in &numbering {
+    let running = ctx.stats.running.get(&number).into_iter().flatten();
+    for &id in numbering.iter().chain(running.flat_map(|line| &line.words)) {
         available[id as usize] = false;
         taken[id as usize] = true;
     }
@@ -1465,6 +1550,7 @@ fn page_elements(
         });
     }
     let mut meaningful: Vec<Rect> = Vec::new();
+    let mut grounds: Vec<Rect> = Vec::new();
     if paned {
         let large = |figure: &&Rect| figure.area() >= 0.03 * page_area;
         meaningful.extend(figures.iter().filter(large));
@@ -1533,11 +1619,18 @@ fn page_elements(
                 continue;
             }
         }
-        for &id in &inside {
-            available[id as usize] = false;
-        }
+        let photograph = images
+            .iter()
+            .any(|r| r.intersection_area(&region) > 0.5 * region.area());
         if region.area() >= 0.03 * page_area {
             meaningful.push(region);
+        }
+        if photograph && !illustration && !authored && set_over(ctx, &inside) {
+            grounds.push(region);
+            continue;
+        }
+        for &id in &inside {
+            available[id as usize] = false;
         }
         atoms.push(Node::Figure(region, inside));
     }
@@ -1577,7 +1670,7 @@ fn page_elements(
     let mut nodes = if paned {
         super::panes::arrange(ctx, &panes, &free, atoms, &horizontal)
     } else {
-        segment(
+        super::panels::segment(
             ctx,
             &free,
             atoms,
@@ -1595,8 +1688,8 @@ fn page_elements(
             .unwrap_or(nodes.len());
         nodes.insert(at, Node::Flow(words));
     }
-    let mut elements: Vec<Element> = Vec::new();
-    let mut flows: Vec<u32> = Vec::new();
+    let mut elements = running_lines(ctx, false, tally);
+    let mut flows: Vec<u32> = vec![u32::MAX; elements.len()];
     let mut typed: Vec<(u32, Role, bool)> = Vec::new();
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
     for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
@@ -1609,6 +1702,12 @@ fn page_elements(
         if let Node::Table(head) = &mut node
             && let Some((_, Node::Table(body))) = nodes.peek_mut()
             && super::tables::grouped::join(ctx, head, body, false)
+        {
+            nodes.next();
+        }
+        while let Node::Table(above) = &mut node
+            && let Some((_, Node::Table(below))) = nodes.peek_mut()
+            && super::tables::resumed::resume(ctx, above, below)
         {
             nodes.next();
         }
@@ -1708,6 +1807,8 @@ fn page_elements(
                 elements.push(picture(ctx, rect, words, tally));
                 flows.push(flow as u32);
             }
+            // Boxes are unpacked after the segmentation.
+            Node::Panel(..) => {}
             Node::Pane(at, rect) => {
                 let pane = &panes[at];
                 let mut blocks = Vec::new();
@@ -1732,7 +1833,18 @@ fn page_elements(
     let [removed, kept] = super::resumed::join(ctx, &mut elements, &mut flows);
     tally.hyphens_removed += removed;
     tally.hyphens_kept += kept;
+    // A photograph under text comes before that text.
+    for ground in grounds {
+        let over = |e: &Element| !e.words.is_empty() && ground.contains_center(&e.bbox);
+        let at = elements.iter().position(over).unwrap_or(0);
+        elements.insert(at, element(number, Role::Picture, ground));
+        flows.insert(at, u32::MAX);
+    }
     // 4. Words outside the reading flow stay in the model, out of the text.
+    for e in running_lines(ctx, true, tally) {
+        elements.push(e);
+        flows.push(u32::MAX);
+    }
     if !numbering.is_empty() {
         let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));
         let mut e = element(number, Role::Footer, bounds);
@@ -2061,7 +2173,7 @@ fn page_elements(
 
 // A folio is evidence only in a sequence. In particular, a Roman-looking
 // word or a number on a single sheet is not sufficient.
-fn numeral(token: &str) -> Option<(bool, i64)> {
+pub(super) fn numeral(token: &str) -> Option<(bool, i64)> {
     static ROMAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$")
             .unwrap()
@@ -2452,11 +2564,23 @@ fn margin_rows(
     elements: &[Element],
     start: usize,
 ) -> Vec<(MarginRow, Vec<usize>)> {
+    // A line close above the text, at its margin and in its size, belongs to it.
+    let heads = |line: &Element, text: &Element| {
+        let size = line.font_size.max(1.0);
+        line.bbox.bottom() < 0.11 * page.height
+            && text.bbox.bottom() >= 0.11 * page.height
+            && !text.role.furniture()
+            && !text.words.is_empty()
+            && (text.font_size - line.font_size).abs() <= 0.05 * size
+            && (text.bbox.x - line.bbox.x).abs() <= 0.5 * size
+            && (0.0..=0.9 * size).contains(&(text.bbox.y - line.bbox.bottom()))
+    };
     let mut ids: Vec<_> = (0..elements.len())
         .filter(|&i| {
             let e = &elements[i];
             (e.bbox.bottom() < 0.11 * page.height || e.bbox.y > 0.89 * page.height)
                 && !e.text.trim().is_empty()
+                && !elements.iter().any(|other| heads(e, other))
         })
         .collect();
     ids.sort_by(|&a, &b| elements[a].bbox.cy().total_cmp(&elements[b].bbox.cy()));
@@ -2485,6 +2609,9 @@ fn margin_rows(
                         | Role::ListItem
                         | Role::Footnote
                         | Role::Caption
+                        | Role::Header
+                        | Role::Footer
+                        | Role::PageNumber
                 ) || e.text.contains(['\n', '\r'])
                     || e.text.len() > 640
             })
@@ -2786,6 +2913,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
         simplified(input, document)
     };
     super::sums::prove(&mut document);
+    super::sums::note(&mut document, input);
     document
 }
 
@@ -2994,7 +3122,7 @@ pub fn observe(
         .zip(&directions)
         .map(|(p, &d)| turns::reading(p, d))
         .collect();
-    let stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
+    let mut stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
     let body = stats.body;
     let mut tally = Tally::default();
     let mut simplified_pages = Vec::new();
@@ -3005,6 +3133,7 @@ pub fn observe(
     let mut typeset: HashMap<(u32, u32), Role> = HashMap::new();
     let mut parted: HashSet<(u32, u32)> = HashSet::new();
     let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
+    stats.running = super::running::find(&views, &stats);
     let typed = super::typewriter::pages(&views, &input.fonts);
     let fonts = super::typewriter::code_fonts(&views, &input.fonts);
     let proportional: Vec<Font> = input
@@ -3041,6 +3170,8 @@ pub fn observe(
     let heights: HashMap<u32, f32> = reading.iter().map(|p| (p.number, p.height)).collect();
     let page_count = input.pages.len();
 
+    super::running::pictures(&views, &mut elements);
+
     // Compare complete physical rows, including labels split from their values.
     for (at, rows) in margins.iter().enumerate() {
         for (row, indices) in rows {
@@ -3057,7 +3188,9 @@ pub fn observe(
             if supported {
                 for &index in indices {
                     let e = &mut elements[index];
-                    e.role = row.role(&e.text);
+                    if !e.role.furniture() {
+                        e.role = row.role(&e.text);
+                    }
                 }
             }
         }
@@ -3317,6 +3450,7 @@ pub fn observe(
         elements[index].role = Role::Title;
     }
     super::outline::detect_headings(&mut elements, page_count);
+    super::counting::entitle(&mut elements, &mut flows, &mut title_index);
     super::hierarchy::merge_split_headings(&mut elements, &mut flows, &mut title_index);
     if !super::hierarchy::bookmarked(&elements) {
         super::outline::rank(&mut elements, page_count, title_index.is_some());
@@ -3326,7 +3460,7 @@ pub fn observe(
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())
-        .filter(|&i| !elements[i].role.furniture())
+        .filter(|&i| !elements[i].aside())
         .collect();
     for pair in body_indices.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -3343,7 +3477,8 @@ pub fn observe(
             && first.text.chars().count() >= 40
             && (second.text.chars().next().is_some_and(char::is_lowercase)
                 || first.text.ends_with([',', '-'])
-                || solid(&first.text, &second.text))
+                || solid(&first.text, &second.text)
+                || overflows(first, second, &words))
         {
             let last = first.text.split_whitespace().next_back().unwrap_or("");
             let next = second.text.split_whitespace().next().unwrap_or("");

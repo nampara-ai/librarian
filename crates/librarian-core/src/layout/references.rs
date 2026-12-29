@@ -1045,6 +1045,7 @@ mod tests {
             tight: false,
             stacked: false,
             contents: false,
+            repeated: false,
             origin: Origin::Native,
             evidence: crate::layout::Evidence::Layout,
             confidence: 1.0,

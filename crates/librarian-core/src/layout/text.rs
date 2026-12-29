@@ -20,6 +20,8 @@ pub(crate) struct DocStats {
     pub hyphenating: bool,
     pub english: bool,
     ocr_english: bool,
+    /// Lines that run over the pages, by page number.
+    pub running: HashMap<u32, Vec<super::running::Line>>,
 }
 
 pub(crate) struct OpticalSource<'a> {
@@ -351,6 +353,7 @@ impl DocStats {
             vocab,
             english,
             ocr_english: ocr && evidence >= 16,
+            running: HashMap::new(),
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
             hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count && !joined,
@@ -755,7 +758,21 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
     };
     let rest = &text[marker_end..];
     let space = rest.len() - rest.trim_start().len();
-    (space > 0 && !rest.trim_start().is_empty()).then_some(marker_end + space)
+    // "(10)The board" has no room for the space. Numbers as wide as a Chinese character
+    // need none: `１．`, `（２）` and `①`. `２．５` is a number.
+    let mark = &text[..marker_end];
+    let digit = |c: char| ('０'..='９').contains(&c);
+    let broad =
+        ('①'..='⑳').contains(&first) || (mark.ends_with(['）', '．']) && mark.contains(digit));
+    let mut next = rest.chars();
+    let glued = if broad {
+        next.next().is_some_and(|c| !c.is_numeric())
+    } else {
+        text.starts_with('(')
+            && next.next().is_some_and(char::is_uppercase)
+            && next.next().is_some_and(char::is_lowercase)
+    };
+    ((space > 0 || glued) && !rest.trim_start().is_empty()).then_some(marker_end + space)
 }
 
 /// Section numbering such as `3`, `3.1`, `A.2`, `IV.` followed by a title.
@@ -805,6 +822,33 @@ pub(crate) fn terminal(text: &str) -> bool {
 pub(crate) fn sentence_end(text: &str) -> bool {
     let trimmed = text.trim_end_matches(['"', '”', '’', ')', ']', '」', '』', '）', ' ']);
     trimmed.ends_with(['.', '!', '?', '…', '。', '！', '？'])
+}
+
+/// Whether a line in small letters goes on with the sentence of the line above:
+/// that one breaks off, and its next word had no room before `right`.
+pub(crate) fn goes_on(ctx: &Ctx, upper: &[u32], lower: &[u32], right: f32) -> bool {
+    let (Some(first), Some(last), Some(next)) = (upper.first(), upper.last(), lower.first()) else {
+        return false;
+    };
+    let (first, last, next) = (ctx.word(*first), ctx.word(*last), ctx.word(*next));
+    let size = word_size(last).max(1.0);
+    let text = next.text.as_str();
+    let small = text.starts_with(char::is_lowercase)
+        && !text.ends_with(':')
+        && !text.contains(['@', '/'])
+        && list_marker(&format!("{text} ")).is_none();
+    let open = last
+        .text
+        .ends_with(|c: char| c.is_alphanumeric() || ",)’”-–".contains(c))
+        && !leader(&last.text);
+    let aligned = (-4.0 * size..=0.5 * size).contains(&(next.bbox.x - first.bbox.x));
+    upper.len() >= 5
+        && (word_size(next) - size).abs() <= 0.05 * size
+        && small
+        && open
+        && !sentence_end(&last.text)
+        && aligned
+        && last.bbox.right() + 0.25 * size + next.bbox.w > right
 }
 
 /// "Figure 3: ...", "Table 2.1 Results", "Source: ..." — a label, a number,
