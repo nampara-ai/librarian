@@ -3,19 +3,9 @@ use std::collections::HashMap;
 use std::process::Command;
 
 #[cfg(target_os = "linux")]
-fn number(path: &str) -> Option<u64> {
-    std::fs::read_to_string(path).ok()?.trim().parse().ok()
-}
-
+mod linux;
 #[cfg(target_os = "linux")]
-pub fn available() -> Option<u64> {
-    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    let whole = line.split_whitespace().nth(1)?.parse::<u64>().ok()? * 1024;
-    let limit = number("/sys/fs/cgroup/memory.max")
-        .map(|most| most.saturating_sub(number("/sys/fs/cgroup/memory.current").unwrap_or(0)));
-    Some(limit.map_or(whole, |limit| whole.min(limit)))
-}
+pub use linux::available;
 
 // Sample the memory available alongside the editor and local models
 // once before sizing the worker pool. Installed RAM supplies a ceiling.
@@ -64,8 +54,7 @@ pub fn available() -> Option<u64> {
     match (ceiling, reclaimable()) {
         (Some(max), Some(free)) => Some(max.min(free)),
         (None, Some(free)) => Some(free),
-        // Missing system tools must not grant unlimited parser concurrency.
-        (_, None) => Some(ceiling.unwrap_or(u64::MAX).min(2 << 30)),
+        (_, None) => None,
     }
 }
 

@@ -21,8 +21,16 @@ pub(crate) struct DocStats {
     ocr_english: bool,
 }
 
+pub(crate) struct OpticalSource<'a> {
+    pub words: &'a [Word],
+    /// At index i, the fitter admitted both i and i+1 into the same run.
+    pub joined: &'a [bool],
+}
+
 pub(crate) struct Ctx<'a> {
     pub page: &'a PageInput,
+    /// Source slots before optical alignment, only on fitted pages.
+    pub observed: Option<OpticalSource<'a>>,
     pub fonts: &'a [Font],
     pub stats: &'a DocStats,
 }
@@ -30,6 +38,27 @@ pub(crate) struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn word(&self, id: u32) -> &Word {
         &self.page.words[id as usize]
+    }
+    fn source_word(&self, id: u32) -> &Word {
+        self.observed
+            .as_ref()
+            .map_or_else(|| self.word(id), |source| &source.words[id as usize])
+    }
+    /// Equal baselines on opposite sides of a divider are independent.
+    pub fn fitted_pair(&self, left: u32, right: u32) -> bool {
+        left.checked_add(1) == Some(right)
+            && self
+                .observed
+                .as_ref()
+                .is_some_and(|source| source.joined[left as usize])
+    }
+    pub fn divided(&self, a: Rect, b: Rect) -> bool {
+        let top = a.y.max(b.y);
+        let bottom = a.bottom().min(b.bottom());
+        top < bottom
+            && self.page.rules.iter().any(|r| {
+                r.h > r.w && r.cx() > a.cx() && r.cx() < b.cx() && r.bottom() > top && r.y < bottom
+            })
     }
     pub fn font(&self, id: u32) -> Option<&Font> {
         let word = self.word(id);
@@ -370,6 +399,48 @@ impl PageInput {
     }
 }
 
+// A tilted OCR line may be tall enough to contain part of another
+// line. A fitted baseline cannot justify stacking ink at the same x.
+fn stacked(ctx: &Ctx, ids: &[u32]) -> bool {
+    if ctx.observed.is_none() || ids.len() < 2 {
+        return false;
+    }
+    let first = ctx.word(ids[0]).line;
+    let (mut multiple, mut fitted) = (false, false);
+    let (mut top, mut bottom) = (f32::NEG_INFINITY, f32::INFINITY);
+    for &i in ids {
+        let w = ctx.word(i);
+        if w.origin != super::Origin::Ocr {
+            return false;
+        }
+        multiple |= w.line != first;
+        fitted |= w.baseline != ctx.source_word(i).baseline;
+        top = top.max(w.bbox.y);
+        bottom = bottom.min(w.bbox.bottom());
+    }
+    if !multiple || !fitted || top < bottom {
+        return false;
+    }
+    let mut ordered = ids.to_vec();
+    ordered.sort_unstable_by(|a, b| ctx.word(*a).bbox.x.total_cmp(&ctx.word(*b).bbox.x));
+    let mut active: Vec<&Word> = Vec::new();
+    for i in ordered {
+        let w = ctx.word(i);
+        active.retain(|a| a.bbox.right() > w.bbox.x);
+        // Dense overlapping layers are ambiguous. Keep their source lines
+        // separate instead of comparing every box with every other one.
+        if active.len() >= 32
+            || active
+                .iter()
+                .any(|a| a.line != w.line && a.bbox.overlap_y(&w.bbox) <= 0.0)
+        {
+            return true;
+        }
+        active.push(w);
+    }
+    false
+}
+
 /// Group words of one column flow into text lines, top to bottom.
 pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut ids: Vec<u32> = words.to_vec();
@@ -394,10 +465,17 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
             _ => groups.push((baseline, size, vec![id])),
         }
     }
-    let mut lines: Vec<Line> = groups
-        .into_iter()
-        .map(|(_, _, members)| Line::build(ctx, members))
-        .collect();
+    let mut lines = Vec::with_capacity(groups.len());
+    for (_, _, mut members) in groups {
+        if stacked(ctx, &members) {
+            members.sort_unstable_by_key(|&i| (ctx.word(i).line, i));
+            for row in members.chunk_by(|a, b| ctx.word(*a).line == ctx.word(*b).line) {
+                lines.push(Line::build(ctx, row.to_vec()));
+            }
+        } else {
+            lines.push(Line::build(ctx, members));
+        }
+    }
     // Superscripts and subscripts sit on their own baseline. Fold a small-type
     // line into the neighbouring line whose band contains it.
     let mut index = 0;
@@ -434,7 +512,12 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
                     neighbour
                 };
                 let mut merged = lines[neighbour].words.clone();
-                merged.extend(small.words);
+                merged.extend_from_slice(&small.words);
+                if stacked(ctx, &merged) {
+                    lines.insert(index, small);
+                    index += 1;
+                    continue;
+                }
                 lines[neighbour] = Line::build(ctx, merged);
                 index = index.saturating_sub(1);
             }
@@ -943,7 +1026,8 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             && style.link.is_none()
                             && style.script == Script::Level
                             && run.as_ref().is_some_and(|(active, _)| *active == style)
-                            && split_ocr_word(left, word))
+                            && split_ocr_word(ctx.source_word(before), ctx.source_word(id))
+                            && !ctx.divided(left.bbox, word.bbox))
                     {
                         ""
                     } else {
@@ -1077,6 +1161,7 @@ fn false_ocr_blanks_preserve_provenance_and_style_boundaries() {
         let mut stats = DocStats::measure(std::iter::once(&page));
         stats.ocr_english = true;
         let ctx = Ctx {
+            observed: None,
             page: &page,
             fonts: &[],
             stats: &stats,

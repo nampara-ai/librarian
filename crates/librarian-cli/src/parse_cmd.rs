@@ -410,7 +410,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 11;
+const PARSE_REVISION: u32 = 13;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -547,13 +547,13 @@ fn work(
         (None, Some(folder)) => folder.path().to_owned(),
         (None, None) => bail!("No place to write results"),
     };
-    let mut room = memory::available().map_or(u64::MAX / 2, |room| room / 10 * 9);
+    let mut room = memory::available().map(|room| room / 10 * 9);
     let service = (request.careful.lines || request.careful.tables)
         && items.iter().any(|item| parse::drawn(&item.source));
     let service = service
         .then(|| {
             progress("Starting the careful reader");
-            room = room.saturating_sub(VISION_ROOM);
+            room = room.map(|bytes| bytes.saturating_sub(VISION_ROOM));
             let cores = std::thread::available_parallelism().map_or(2, usize::from);
             Service::start(
                 &request.root.join("engines"),
@@ -562,7 +562,17 @@ fn work(
             )
         })
         .transpose()?;
+    // If we cannot measure headroom, grant one worker its baseline
+    // allowance. This cannot admit a second worker or extra page models.
+    let room = room.unwrap_or_else(|| crew::need(request, &items));
     let workers = crew::workers(request, &items, room);
+    if let Some(asked) = request.jobs
+        && workers < asked.min(items.len())
+    {
+        progress(&format!(
+            "Using {workers} of {asked} requested file slots within the memory and reader limits"
+        ));
+    }
     let mut outcome = crew::Crew::new(
         request,
         &items,
