@@ -178,6 +178,10 @@ pub struct ScriptRun {
     pub end: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lowered: bool,
+    /// Set where the run belongs to the one before it, and whether it is raised against
+    /// that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<bool>,
 }
 
 #[derive(

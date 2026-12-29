@@ -2014,14 +2014,9 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
     let end = text.len();
     let mut valid = true;
     let mut cursor = 0usize;
-    let mut parts: Vec<(&str, Option<bool>)> = Vec::new();
-    for ScriptRun {
-        start,
-        end: run_end,
-        lowered,
-    } in &word.scripts
-    {
-        let (s, e) = (*start as usize, *run_end as usize);
+    let mut parts: Vec<(&str, Option<(bool, Option<bool>)>)> = Vec::new();
+    for run in &word.scripts {
+        let (s, e) = (run.start as usize, run.end as usize);
         if s < cursor || e > end || s >= e || !text.is_char_boundary(s) || !text.is_char_boundary(e)
         {
             valid = false;
@@ -2030,7 +2025,7 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
         if s > cursor {
             parts.push((&text[cursor..s], None));
         }
-        parts.push((&text[s..e], Some(*lowered)));
+        parts.push((&text[s..e], Some((run.lowered, run.inner))));
         cursor = e;
     }
     if !valid || parts.is_empty() {
@@ -2047,8 +2042,6 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
     // script as a plain atom so spatial script attachment can attach it to `y`,
     // keeping any trailing punctuation separate.
     let mut seq: Vec<Expr> = Vec::new();
-    // Runs that follow each other on one side change between a mark and its mark.
-    let mut deep = false;
     for (piece, script) in parts {
         let atom = Expr::Atom {
             text: piece.to_owned(),
@@ -2056,11 +2049,8 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
             bbox: word.bbox,
         };
         match script {
-            None => {
-                deep = false;
-                seq.push(atom);
-            }
-            Some(lowered) => {
+            None => seq.push(atom),
+            Some((lowered, inner)) => {
                 if let Some(prev) = seq.pop() {
                     let node = match prev {
                         Expr::Script {
@@ -2069,16 +2059,13 @@ fn word_to_expr(word_id: u32, word: &Word) -> Expr {
                             sub,
                             bbox,
                         } => {
-                            let side = if lowered { &sub } else { &sup };
                             let own = Expr::Script {
                                 base,
                                 bbox,
-                                sup: sup.clone(),
-                                sub: sub.clone(),
+                                sup,
+                                sub,
                             };
-                            deep = side.is_some() && !deep;
-                            let nested = deep.then_some(!lowered);
-                            join_script(own, atom, !lowered, nested)
+                            join_script(own, atom, !lowered, inner)
                         }
                         other => Expr::Script {
                             bbox: word.bbox,
@@ -2643,9 +2630,10 @@ fn marks_first(id: u32, word: &Word) -> Vec<Item> {
         }
         left = part.bbox.right();
         let mut item = make_item(id, &part);
-        let shift = if run.lowered { 0.18 } else { -0.38 };
-        item.baseline = word_baseline(word) + shift * size;
-        item.size = 0.7 * size;
+        let shift = |lowered: bool| if lowered { 0.18 } else { -0.38 };
+        let deeper = run.inner.map_or(0.0, |raised| 0.7 * shift(!raised));
+        item.baseline = word_baseline(word) + (shift(run.lowered) + deeper) * size;
+        item.size = if run.inner.is_some() { 0.5 } else { 0.7 } * size;
         items.push(item);
     }
     let mut part = word.clone();

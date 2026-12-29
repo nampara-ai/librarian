@@ -686,7 +686,18 @@ fn mark_like(text: &str, lowered: bool) -> bool {
 fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     let word = ctx.word(line.words[index]);
     let small = |w: &super::Word| word_size(w) <= 0.82 * line.size;
-    if !small(word)
+    let size = line.size.max(1.0);
+    let rise = (line.baseline - word_baseline(word)) / size;
+    // Browsers set marks at five sixths of the letter. A number in slightly smaller type
+    // is one only where it follows its letter without a gap.
+    let follows = || {
+        let last = index.checked_sub(1).and_then(|at| line.words.get(at));
+        let gap = last.map(|id| word.bbox.x - ctx.word(*id).bbox.right());
+        gap.is_some_and(|gap| (-0.2 * size..=0.12 * size).contains(&gap))
+    };
+    let slight = word_size(word) <= 0.9 * size && rise.abs() >= 0.15;
+    let mark = small(word) || (slight && word.text.chars().count() <= 3 && follows());
+    if !mark
         || word.ocr_typography()
         || word.rotated
         || !mark_like(&word.text, false)
@@ -700,7 +711,6 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     {
         return Script::Level;
     }
-    let size = line.size.max(1.0);
     let near = |other: &super::Word| {
         let gap = (word.bbox.x - other.bbox.right()).max(other.bbox.x - word.bbox.right());
         gap <= 0.45 * size
@@ -709,7 +719,6 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
         .into_iter()
         .filter_map(|at| line.words.get(at))
         .any(|id| near(ctx.word(*id)));
-    let rise = (line.baseline - word_baseline(word)) / size;
     if beside && (0.15..=0.75).contains(&rise) {
         Script::Raised
     } else if beside && (-0.5..=-0.06).contains(&rise) && mark_like(&word.text, true) {
@@ -772,6 +781,7 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
         start: 2,
         end: 4,
         lowered: false,
+        inner: None,
     });
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }

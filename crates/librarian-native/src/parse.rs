@@ -1206,8 +1206,10 @@ impl Pending {
 
     fn base(&self) -> (f32, f32) {
         let initial = match self.runs[..] {
-            [(_, first, _), (1, second, _), ..] => {
+            [(_, first, line), (1, second, level), ..] => {
+                // The mark of a single letter hangs under the line, a word does not.
                 second <= 0.65 * first
+                    && level <= line + 0.06 * first
                     && self.text.starts_with(char::is_uppercase)
                     && self.text[1..].starts_with(char::is_alphabetic)
             }
@@ -1231,21 +1233,35 @@ impl Pending {
                 .map_or(self.text.len() as u32, |r| r.0)
         };
         let (size, baseline) = self.base();
-        self.runs
-            .iter()
-            .enumerate()
-            .filter(|(_, run)| run.1 <= 0.82 * size)
-            .filter_map(|(index, run)| {
+        // The last run that belongs to a letter of the line, and whether it is lowered.
+        let mut outer: Option<(f32, f32, bool)> = None;
+        let mut found = Vec::new();
+        for (index, run) in self.runs.iter().enumerate() {
+            let side = |size: f32, baseline: f32| {
                 let rise = (baseline - run.2) / size;
                 let raised = (0.15..=0.75).contains(&rise);
-                let lowered = (-0.5..=-0.06).contains(&rise);
-                (raised || lowered).then_some(ScriptRun {
-                    start: run.0,
-                    end: end(index),
-                    lowered,
-                })
-            })
-            .collect()
+                // Browsers set marks at five sixths, Word at up to nine tenths of a small
+                // letter; a size like that is a mark only well off the line.
+                let most = if rise.abs() >= 0.15 { 0.9 } else { 0.82 };
+                let side = raised || (-0.5..=-0.06).contains(&rise);
+                (side && run.1 <= most * size).then_some(!raised)
+            };
+            let inner = outer.and_then(|outer| side(outer.0, outer.1));
+            let lowered = match inner {
+                Some(_) => outer.map(|outer| outer.2),
+                None => side(size, baseline),
+            };
+            if inner.is_none() {
+                outer = lowered.map(|lowered| (run.1, run.2, lowered));
+            }
+            found.extend(lowered.map(|lowered| ScriptRun {
+                start: run.0,
+                end: end(index),
+                lowered,
+                inner: inner.map(|lowered| !lowered),
+            }));
+        }
+        found
     }
 }
 
