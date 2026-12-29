@@ -71,6 +71,8 @@ pub enum Restoration {
     Names,
     /// The shapes of the letters, the letter pairs of the language and the order of the glyphs.
     Shapes,
+    /// Another code page, under which the words fit a language.
+    CodePage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -452,6 +454,12 @@ pub struct PageInput {
     pub unopened: bool,
     #[serde(skip)]
     pub enclosed: u32,
+    /// How many words stand in a font that spells no language.
+    #[serde(skip)]
+    pub doubtful: u32,
+    /// How many lines in images local OCR could not read.
+    #[serde(skip)]
+    pub missed: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

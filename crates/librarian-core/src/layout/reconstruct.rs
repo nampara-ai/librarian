@@ -1505,16 +1505,22 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             font.is_some_and(|f| f.restored.is_some())
         })
         .collect();
-    let shaped = restored
-        .iter()
-        .filter_map(|w| ctx.fonts[w.font as usize].restored);
-    let shaped = shaped.filter(|r| r.by == Restoration::Shapes);
-    if let Some(least) = shaped.map(|r| r.certainty).reduce(f32::min) {
+    let by = |way: Restoration| {
+        let found = restored
+            .iter()
+            .filter_map(|w| ctx.fonts[w.font as usize].restored);
+        let found = found.filter(move |r| r.by == way);
+        found.map(|r| r.certainty).reduce(f32::min)
+    };
+    if let Some(least) = by(Restoration::Shapes) {
         raise(&mut tier, Tier::Review);
         reasons.push(format!(
             "the text layer gives wrong characters for a font; they were restored from the shapes of its letters with a certainty of {:.0} percent",
             100.0 * least
         ));
+    } else if by(Restoration::CodePage).is_some() {
+        raise(&mut tier, Tier::Review);
+        reasons.push("the text layer gives wrong characters for a font; its words fit a language when they are read with another code page".to_owned());
     } else if !restored.is_empty() {
         reasons.push("the text layer gives wrong characters for a font; they were restored from the glyph names of the font".to_owned());
     }
@@ -1540,6 +1546,35 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
+    }
+    if page.doubtful > 0 && tier < Tier::Ocr {
+        let read = page.words.iter().filter(|w| in_flow(w));
+        let most = page.doubtful as usize * 2 > read.count();
+        raise(&mut tier, if most { Tier::Ocr } else { Tier::Review });
+        reasons.push(format!(
+            "{} word(s) use a font whose characters do not spell words of a known language; its character table may be wrong",
+            page.doubtful
+        ));
+    }
+    let scored = || {
+        let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
+        let whole = read.filter(|w| w.excluded.is_none() && w.text.chars().count() > 1);
+        whole.map(|w| w.confidence)
+    };
+    let (weak, read) = (scored().filter(|c| *c < 0.8).count(), scored().count());
+    if weak >= 8 && weak * 4 > read {
+        raise(&mut tier, Tier::Review);
+        reasons.push(format!(
+            "local OCR was unsure of {weak} of {read} words; compare them with the page image"
+        ));
+    }
+    if page.missed > 0 {
+        let most = page.missed as usize * 4 > read;
+        raise(&mut tier, if most { Tier::Vision } else { Tier::Review });
+        reasons.push(format!(
+            "{} line(s) in images look like text, but local OCR could not read them",
+            page.missed
+        ));
     }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {

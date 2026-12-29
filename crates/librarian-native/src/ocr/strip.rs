@@ -41,6 +41,17 @@ pub fn size(quad: &Quad) -> (f32, f32) {
     )
 }
 
+/// The upright box around an outline.
+pub fn around(quad: &Quad) -> [f32; 4] {
+    let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
+        quad[1..]
+            .iter()
+            .fold(quad[0][axis], |held, at| pick(held, at[axis]))
+    };
+    let (x, y) = (edge(0, f32::min), edge(1, f32::min));
+    [x, y, edge(0, f32::max) - x, edge(1, f32::max) - y]
+}
+
 fn blend(quad: &Quad, u: f32, v: f32) -> Point {
     let axis = |k: usize| {
         (quad[0][k] * (1.0 - u) + quad[1][k] * u) * (1.0 - v)

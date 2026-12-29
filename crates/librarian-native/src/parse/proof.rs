@@ -83,6 +83,14 @@ impl Look {
     }
 }
 
+/// What a reading of the page says about the text of the file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Sound,
+    Wrong,
+    Open,
+}
+
 struct Sample {
     bbox: Rect,
     text: String,
@@ -188,10 +196,10 @@ fn refuted(
     image: &DynamicImage,
     samples: &[Sample],
     reader: &mut (impl ReadRaster + ?Sized),
-) -> Result<bool> {
+) -> Result<Verdict> {
     let (canvas, ends) = sheet(image, page, samples);
     if ends.len() != samples.len() {
-        return Ok(false);
+        return Ok(Verdict::Open);
     }
     let words = reader.glance(&DynamicImage::ImageRgb8(canvas))?;
     let (mut wrong, mut total, mut trust, mut read) = (0, 0, 0.0, 0);
@@ -217,14 +225,22 @@ fn refuted(
         total += claimed.len().max(seen.len());
     }
     if read < 12 || total == 0 {
-        return Ok(false);
+        return Ok(Verdict::Open);
     }
     let trust = trust / read as f32;
     let agreed = 1.0 - wrong as f32 / total as f32;
-    Ok((agreed < 0.5 && trust >= 0.55) || (agreed < 0.8 && trust >= 0.8))
+    Ok(
+        if (agreed < 0.5 && trust >= 0.55) || (agreed < 0.8 && trust >= 0.8) {
+            Verdict::Wrong
+        } else if agreed >= 0.8 {
+            Verdict::Sound
+        } else {
+            Verdict::Open
+        },
+    )
 }
 
-pub fn suspects(input: &DocumentInput, settled: &[bool]) -> Vec<(u32, usize)> {
+pub fn suspects(input: &DocumentInput, settled: &[bool], foreign: &[bool]) -> Vec<(u32, usize)> {
     let mut looks = vec![Look::default(); input.fonts.len()];
     let mut most = vec![(0usize, 0usize); input.fonts.len()];
     for (index, page) in input.pages.iter().enumerate() {
@@ -245,17 +261,20 @@ pub fn suspects(input: &DocumentInput, settled: &[bool]) -> Vec<(u32, usize)> {
     looks
         .iter()
         .enumerate()
-        .filter(|(font, look)| !settled.get(*font).copied().unwrap_or(false) && look.strange())
+        .filter(|(font, look)| {
+            let told = |list: &[bool]| list.get(*font).copied().unwrap_or(false);
+            !told(settled) && (look.strange() || told(foreign))
+        })
         .map(|(font, _)| (font as u32, most[font].1))
         .collect()
 }
 
-pub fn wrong(
+pub fn judge(
     page: &PageInput,
     font: u32,
     image: &DynamicImage,
     reader: &mut (impl ReadRaster + ?Sized),
-) -> Result<bool> {
+) -> Result<Verdict> {
     let samples = samples(page, font);
     if samples
         .iter()
@@ -263,7 +282,7 @@ pub fn wrong(
         .sum::<usize>()
         < 12
     {
-        return Ok(false);
+        return Ok(Verdict::Open);
     }
     refuted(page, image, &samples, reader)
 }

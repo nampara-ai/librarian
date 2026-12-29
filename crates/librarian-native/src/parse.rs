@@ -4,9 +4,11 @@
 mod accents;
 mod cipher;
 mod clip;
+mod codepage;
 mod decoding;
 mod face;
 mod facsimile;
+pub(crate) mod fluency;
 mod forms;
 mod frames;
 mod illustrations;
@@ -34,6 +36,7 @@ mod supplementary;
 pub(crate) mod symbols;
 mod transcript;
 mod type1;
+pub(crate) use decoding::Alphabets;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
@@ -167,6 +170,14 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         (**self).glance(image)
     }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        (**self).alphabets()
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        (**self).missed()
+    }
 }
 
 type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
@@ -200,6 +211,16 @@ pub(crate) trait ReadRaster {
 
     fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         self.read(image)
+    }
+
+    /// The scripts that it can read.
+    fn alphabets(&self) -> Option<Alphabets> {
+        None
+    }
+
+    /// The places of the lines that it left out of its last reading.
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        Vec::new()
     }
 }
 
@@ -235,6 +256,7 @@ impl ReadRaster for Reader {
                 if engine.multilingual
                     && let Some(words) = crate::ocr::recovery::read(image, &primary)
                 {
+                    engine.missed();
                     return Ok(words);
                 }
                 Ok(primary)
@@ -251,6 +273,22 @@ impl ReadRaster for Reader {
         match self {
             Reader::Paddle(engine) => engine.glance(image),
             Reader::Tesseract(_) => self.read(image),
+        }
+    }
+
+    fn alphabets(&self) -> Option<Alphabets> {
+        match self {
+            Reader::Paddle(engine) => {
+                Some(Alphabets::of(engine.letters().iter().map(String::as_str)))
+            }
+            Reader::Tesseract(_) => None,
+        }
+    }
+
+    fn missed(&mut self) -> Vec<[f32; 4]> {
+        match self {
+            Reader::Paddle(engine) => engine.missed(),
+            Reader::Tesseract(_) => Vec::new(),
         }
     }
 }
@@ -756,8 +794,22 @@ pub(crate) fn parse_open<R: ReadRaster>(
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         let legacy = pass == RasterPass::Legacy;
+        let mut margins = if legacy {
+            fluency::margins(&input)
+        } else {
+            Vec::new()
+        };
+        codepage::mend(&mut input, &mut margins);
+        let mut foreign: Vec<bool> = margins.into_iter().map(fluency::foreign).collect();
+        let alphabets = reader
+            .as_deref()
+            .filter(|_| legacy && decoding::distant(&input))
+            .and_then(ReadRaster::alphabets);
+        let garbled = foreign.clone();
         let broken = match reader.as_deref_mut() {
-            Some(reader) if legacy => broken_fonts(&pdf, &input, reader)?,
+            Some(reader) if legacy => {
+                broken_fonts(&pdf, &input, alphabets.as_ref(), &mut foreign, reader)?
+            }
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
@@ -771,7 +823,12 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if index > 0 {
                 progress(index, pages)?;
             }
-            let unreadable = if legacy && reading {
+            let sensible = |word: &&Word| {
+                let garbled = garbled.get(word.font as usize) == Some(&true);
+                decoding::plain(word) && !garbled
+            };
+            let strange = |known: &Alphabets| known.beyond(page.words.iter().filter(sensible));
+            let unreadable = if legacy && reading && !alphabets.as_ref().is_some_and(strange) {
                 decoding::unreadable(page, &broken)
             } else {
                 Vec::new()
@@ -879,6 +936,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             }
             done
         };
+        fluency::doubt(&mut input, &foreign);
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
@@ -949,10 +1007,19 @@ fn enclosed(
 fn broken_fonts(
     pdf: &PdfDocument<'_>,
     input: &DocumentInput,
+    alphabets: Option<&Alphabets>,
+    foreign: &mut [bool],
     reader: &mut (impl ReadRaster + ?Sized),
 ) -> Result<Vec<bool>> {
     let mut broken = decoding::broken_fonts(input);
-    let mut suspects = proof::suspects(input, &broken);
+    let mut suspects = proof::suspects(input, &broken, foreign);
+    if let Some(known) = alphabets {
+        suspects.retain(|(font, index)| {
+            let words = input.pages[*index].words.iter();
+            foreign.get(*font as usize) == Some(&true)
+                || !known.beyond(words.filter(|w| w.font == *font && decoding::plain(w)))
+        });
+    }
     suspects.sort_by_key(|(_, index)| *index);
     for group in suspects.chunk_by(|a, b| a.1 == b.1) {
         let index = group[0].1;
@@ -961,7 +1028,15 @@ fn broken_fonts(
             continue;
         };
         for (font, _) in group {
-            broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
+            match proof::judge(page, *font, &image, reader)? {
+                proof::Verdict::Wrong => broken[*font as usize] = true,
+                proof::Verdict::Sound => {
+                    if let Some(foreign) = foreign.get_mut(*font as usize) {
+                        *foreign = false;
+                    }
+                }
+                proof::Verdict::Open => {}
+            }
         }
     }
     Ok(broken)
@@ -2960,6 +3035,8 @@ fn mine_with(
             frames: added.fills,
             unopened: false,
             enclosed,
+            doubtful: 0,
+            missed: 0,
             links,
             text_chars,
             bad_chars,

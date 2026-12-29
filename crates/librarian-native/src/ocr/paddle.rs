@@ -9,6 +9,7 @@ use super::{
     support::{self, Support},
     vision::Vision,
 };
+use crate::parse::fluency::Fluency;
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbImage, imageops, imageops::FilterType};
 use ort::{environment::Environment, session::Session, value::Tensor};
@@ -37,8 +38,22 @@ const CLOSE: f32 = 1.5;
 /// The least share for a blank that divides two words without a doubt.
 const PARTED: f32 = 0.6;
 const DOUBTED: f32 = 0.85;
-const PROBES: usize = 5;
+const SAMPLED: usize = 5;
+const PROBES: usize = 8;
 const LEAD: f32 = 0.06;
+/// The least share of its own letters in what the model of a script reads.
+const LEAST_OWN: f32 = 0.5;
+const LEAST_CHOSEN: f32 = 0.62;
+const LEAST_TRUST: f32 = 0.6;
+const LEAST_SENSE: f32 = 0.1;
+const MOST_SENSE: f32 = 0.6;
+/// The weight of the sense of a text beside its score.
+const SENSE: f32 = 0.15;
+/// What the letters of its own script are worth to a reading.
+const ENTITLED: f32 = 0.15;
+const TELLING: usize = 100;
+/// After so many surveys without a result no other script is looked for on a page.
+const SURVEYS: u8 = 2;
 const BORNE_OUT: f32 = -2.0;
 const CONTRADICTED: f32 = -4.0;
 const CERTAIN: f32 = 0.97;
@@ -57,6 +72,18 @@ pub const SCRIPTS: [&str; 8] = [
     "rec-greek",
 ];
 
+/// The letters of these scripts.
+const OWN: [std::ops::RangeInclusive<char>; 8] = [
+    '\u{400}'..='\u{52f}',
+    '\u{600}'..='\u{77f}',
+    '\u{900}'..='\u{97f}',
+    '\u{ac00}'..='\u{d7af}',
+    '\u{e00}'..='\u{e7f}',
+    '\u{b80}'..='\u{bff}',
+    '\u{c00}'..='\u{c7f}',
+    '\u{370}'..='\u{3ff}',
+];
+
 pub struct Paddle {
     environment: Environment,
     detector: Session,
@@ -69,10 +96,12 @@ pub struct Paddle {
     workers: usize,
     vision: Option<Vision>,
     pub(crate) multilingual: bool,
+    missed: Vec<[f32; 4]>,
 }
 
 struct Script {
     folder: &'static str,
+    place: usize,
     reader: Option<Recognizer>,
 }
 
@@ -117,6 +146,8 @@ pub struct Reading {
     careful: bool,
 }
 
+type Read = (Reading, Vec<String>);
+
 #[derive(Clone, Copy, Debug)]
 pub struct Run {
     pub letter: usize,
@@ -126,16 +157,64 @@ pub struct Run {
     pub reread: bool,
 }
 
+struct Sample {
+    score: f32,
+    lines: Vec<String>,
+}
+
+impl Sample {
+    fn fluent(&self) -> bool {
+        let sense = sense(self.lines.iter().map(String::as_str));
+        sense.is_some_and(|(sense, _)| sense >= 0.3)
+    }
+
+    fn worth(&self) -> Option<f32> {
+        let sense = sense(self.lines.iter().map(String::as_str)).map(|(sense, _)| sense);
+        let worth = self.score + SENSE * sense.unwrap_or(0.0).clamp(-1.0, MOST_SENSE);
+        sense
+            .is_none_or(|sense| sense >= LEAST_SENSE)
+            .then_some(worth)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Headings {
     wide: Turn,
     tall: Turn,
 }
 
+/// What the earlier lines of a page say about another script.
+#[derive(Default)]
+struct Hope {
+    misses: u8,
+    lost: bool,
+}
+
+enum Course {
+    Plain,
+    Script(usize),
+    /// No model reads these lines.
+    Lost,
+}
+
 struct Line {
     strip: Strip,
     reading: Reading,
     letters: Vec<String>,
+    lost: bool,
+}
+
+impl Line {
+    /// Of lines that no model reads, only what is certain counts.
+    fn legible(&self) -> bool {
+        let settled = self.reading.runs.iter().any(|run| run.reread);
+        let least = if self.lost && !settled {
+            SURE
+        } else {
+            LEAST_SCORE
+        };
+        self.reading.score >= least
+    }
 }
 
 impl Reading {
@@ -392,9 +471,42 @@ fn session(environment: &Environment, path: &Path, threads: usize) -> Result<Ses
         .with_context(|| format!("Cannot open {}", path.display()))
 }
 
+/// How well the words fit any language, and how many letters say so.
+fn sense<'a>(lines: impl Iterator<Item = &'a str>) -> Option<(f32, usize)> {
+    let mut fluency = Fluency::default();
+    lines
+        .flat_map(str::split_whitespace)
+        .for_each(|word| fluency.add(word));
+    Some((fluency.margin()?, fluency.pairs()))
+}
+
+/// The share of the letters that belong to a script.
+fn own<'a>(script: usize, texts: impl Iterator<Item = &'a str>) -> f32 {
+    let (mut own, mut all) = (0u32, 0u32);
+    for c in texts.flat_map(str::chars) {
+        let ours = OWN[script].contains(&c);
+        own += u32::from(ours);
+        all += u32::from(ours || c.is_alphabetic());
+    }
+    own as f32 / all.max(1) as f32
+}
+
 fn settings(engines: &Path, folder: &str) -> Result<serde_yaml::Value> {
     let path = crate::assets::locate(engines, folder, "inference.yml")?;
     Ok(serde_yaml::from_str(&std::fs::read_to_string(path)?)?)
+}
+
+fn dictionary(settings: &serde_yaml::Value) -> Result<Vec<String>> {
+    settings["PostProcess"]["character_dict"]
+        .as_sequence()
+        .context("Recognition model has no character dictionary")?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .context("Invalid OCR dictionary entry")
+        })
+        .collect()
 }
 
 fn normalized(image: &RgbImage, mean: [f32; 3], spread: [f32; 3], width: usize) -> Vec<f32> {
@@ -422,16 +534,7 @@ impl Recognizer {
     ) -> Result<Self> {
         let path = crate::assets::locate(engines, folder, "inference.onnx")?;
         let settings = settings(engines, folder)?;
-        let mut letters = settings["PostProcess"]["character_dict"]
-            .as_sequence()
-            .context("Recognition model has no character dictionary")?
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .context("Invalid OCR dictionary entry")
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut letters = dictionary(&settings)?;
         letters.push(" ".into());
         let mut reader = Self {
             path,
@@ -454,6 +557,17 @@ impl Recognizer {
     fn trust(&mut self, strips: &[&Strip]) -> Result<f32> {
         let total: f32 = self.read(strips)?.iter().map(|r| r.score).sum();
         Ok(total / strips.len().max(1) as f32)
+    }
+
+    fn sample(&mut self, strips: &[&Strip]) -> Result<Sample> {
+        let readings = self.read(strips)?;
+        let score = readings.iter().map(|r| r.score).sum::<f32>() / strips.len().max(1) as f32;
+        let read = readings.into_iter().zip(strips);
+        let lines = read.map(|(reading, strip)| written(&finish(reading, strip, &self.letters).1));
+        Ok(Sample {
+            score,
+            lines: lines.collect(),
+        })
     }
 
     fn read(&mut self, strips: &[&Strip]) -> Result<Vec<Reading>> {
@@ -682,9 +796,11 @@ impl Paddle {
             engines: engines.to_owned(),
             scripts: SCRIPTS
                 .into_iter()
-                .filter(|folder| crate::assets::missing(engines, &[folder]).is_empty())
-                .map(|folder| Script {
+                .enumerate()
+                .filter(|(_, folder)| crate::assets::missing(engines, &[folder]).is_empty())
+                .map(|(place, folder)| Script {
                     folder,
+                    place,
                     reader: None,
                 })
                 .collect(),
@@ -693,11 +809,28 @@ impl Paddle {
             environment,
             vision: None,
             multilingual: false,
+            missed: Vec::new(),
         })
+    }
+
+    /// The letters that the installed models can read.
+    pub fn letters(&self) -> Vec<String> {
+        let scripts = self.scripts.iter().filter_map(|script| {
+            let settings = settings(&self.engines, script.folder).ok()?;
+            dictionary(&settings).ok()
+        });
+        let mut letters: Vec<String> = scripts.flatten().collect();
+        letters.extend_from_slice(&self.careful.letters);
+        letters
     }
 
     pub fn consult(&mut self, vision: Vision) {
         self.vision = Some(vision);
+    }
+
+    /// The places of the lines that were left out since the last call.
+    pub fn missed(&mut self) -> Vec<[f32; 4]> {
+        std::mem::take(&mut self.missed)
     }
 
     pub fn vision(&self) -> Option<&Vision> {
@@ -717,6 +850,7 @@ impl Paddle {
         let vision = self.vision.take();
         let read = self.recognize_with_words(image, || Ok(()));
         self.vision = vision;
+        self.missed.clear();
         Ok(read?.1)
     }
 
@@ -743,15 +877,15 @@ impl Paddle {
         // A failed script survey describes its batch. A bilingual document
         // can change scripts farther down the sheet. Limit unsuccessful
         // surveys to two per raster, even on thousands of noisy fragments.
-        let mut misses = 0u8;
+        let mut hope = Hope::default();
         let mut groups = quads.chunks(BATCH);
         let mut held = Vec::new();
         loop {
             checkpoint()?;
             let found = match (groups.next(), self.vision.take()) {
-                (Some(group), None) => self.read(&page, group, headings, &mut misses)?,
+                (Some(group), None) => self.read(&page, group, headings, &mut hope)?,
                 (Some(group), Some(vision)) => {
-                    let read = self.read(&page, group, headings, &mut misses);
+                    let read = self.read(&page, group, headings, &mut hope);
                     self.vision = Some(vision);
                     held.append(&mut read?);
                     continue;
@@ -768,17 +902,22 @@ impl Paddle {
                     break;
                 }
             };
-            for Line {
-                strip,
-                reading,
-                letters,
-            } in found
-            {
-                let text = written(&letters);
-                if text.trim().is_empty() || reading.score < LEAST_SCORE {
+            for line in found {
+                let text = written(&line.letters);
+                if text.trim().is_empty() || !line.legible() {
+                    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+                    if line.lost || letters >= 2 {
+                        self.missed.push(strip::around(&line.strip.quad));
+                    }
                     findings.push("Detected text region was not recognized".to_owned());
                     continue;
                 }
+                let Line {
+                    strip,
+                    reading,
+                    letters,
+                    ..
+                } = line;
                 if reading.score < 0.8 {
                     findings.push("Low OCR recognition score; needs review".to_owned());
                 }
@@ -831,7 +970,7 @@ impl Paddle {
                 };
                 off(a).total_cmp(&off(b))
             });
-            chosen.truncate(PROBES);
+            chosen.truncate(SAMPLED);
             let strips = turns.map(|turn| -> Vec<Strip> {
                 chosen
                     .iter()
@@ -849,7 +988,7 @@ impl Paddle {
                 let found = self.survey(&all, &views)?;
                 if let Some(sure) = found
                     .into_iter()
-                    .map(|scores| [scores[0], scores[1]])
+                    .map(|(_, samples)| [samples[0].score, samples[1].score])
                     .filter(|scores| peak(*scores) >= SURE)
                     .max_by(|a, b| peak(*a).total_cmp(&peak(*b)))
                 {
@@ -874,7 +1013,7 @@ impl Paddle {
         page: &RgbImage,
         quads: &[Quad],
         headings: Headings,
-        misses: &mut u8,
+        hope: &mut Hope,
     ) -> Result<Vec<Line>> {
         let mut views = Vec::new();
         for (line, quad) in quads.iter().enumerate() {
@@ -904,27 +1043,23 @@ impl Paddle {
             None => vec![Reading::default(); strips.len()],
         };
         let mut tried = Vec::new();
-        while let Some(script) = self.foreign(&strips, &readings, &tried, misses)? {
-            self.improve(&strips, &mut readings, DOUBTED.max(SURE), Some(script))?;
-            tried.push(script);
+        let mut lost = loop {
+            match self.foreign(&strips, &readings, &tried, hope)? {
+                Course::Plain => break false,
+                Course::Lost => break true,
+                Course::Script(script) => {
+                    self.improve(&strips, &mut readings, SURE, Some(script))?;
+                    tried.push(script);
+                }
+            }
+        };
+        if !lost {
+            let below = if tried.is_empty() { SURE } else { DOUBTED };
+            self.improve(&strips, &mut readings, below, None)?;
+            self.revise(&strips, &mut readings)?;
         }
-        self.improve(
-            &strips,
-            &mut readings,
-            if tried.is_empty() { SURE } else { DOUBTED },
-            None,
-        )?;
-        self.revise(&strips, &mut readings)?;
-        let paired: Vec<_> = readings.into_iter().zip(&strips).collect();
-        let readings = shared(&paired, |(reading, strip)| {
-            let script = reading
-                .script
-                .and_then(|at| self.scripts[at].reader.as_ref());
-            let letters = &script.unwrap_or(&self.careful).letters;
-            let mut reading = reading.clone();
-            reading.settle(letters);
-            finish(reading, strip, letters)
-        })?;
+        let readings = self.spelled(&strips, readings, Reading::settle)?;
+        lost |= senseless(&strips, &readings);
         let mut lead: std::collections::HashMap<usize, (f32, Turn)> = Default::default();
         for (&(line, turn), (reading, _)) in origin.iter().zip(&readings) {
             let best = lead.entry(line).or_insert((f32::MIN, turn));
@@ -941,6 +1076,7 @@ impl Paddle {
                 strip,
                 reading,
                 letters,
+                lost,
             })
             .collect();
         Ok(lines)
@@ -1009,6 +1145,41 @@ impl Paddle {
         Ok(())
     }
 
+    fn alphabet(&self, reading: &Reading) -> &[String] {
+        let script = reading.script;
+        let script = script.and_then(|at| self.scripts[at].reader.as_ref());
+        &script.unwrap_or(&self.careful).letters
+    }
+
+    /// The readings with their letters in the order in which they are read.
+    fn spelled(
+        &self,
+        strips: &[Strip],
+        readings: Vec<Reading>,
+        settle: fn(&mut Reading, &[String]),
+    ) -> Result<Vec<Read>> {
+        let alphabets: Vec<_> = readings.iter().map(|r| self.alphabet(r)).collect();
+        let paired: Vec<_> = readings.into_iter().zip(alphabets).zip(strips).collect();
+        shared(&paired, |((reading, letters), strip)| {
+            let mut reading = reading.clone();
+            settle(&mut reading, letters);
+            finish(reading, strip, letters)
+        })
+    }
+
+    /// Whether the model of a script has read the letters of this script.
+    fn native(&self, reading: &Reading) -> bool {
+        reading.script.is_some_and(|script| {
+            let letters = self.alphabet(reading);
+            let read = reading.runs.iter().map(|run| letters[run.letter].as_str());
+            own(self.scripts[script].place, read) >= LEAST_OWN
+        })
+    }
+
+    fn worth(&self, reading: &Reading) -> f32 {
+        reading.score + f32::from(self.native(reading)) * ENTITLED
+    }
+
     fn improve(
         &mut self,
         strips: &[Strip],
@@ -1016,8 +1187,15 @@ impl Paddle {
         below: f32,
         script: Option<usize>,
     ) -> Result<()> {
+        let lettered = |reading: &Reading| {
+            let letters = self.alphabet(reading);
+            let mut runs = reading.runs.iter();
+            runs.any(|run| letters[run.letter].contains(char::is_alphabetic))
+        };
         let doubtful: Vec<usize> = (0..strips.len())
-            .filter(|&i| readings[i].score < below)
+            .filter(|&i| {
+                self.worth(&readings[i]) < below || script.is_some() && lettered(&readings[i])
+            })
             .collect();
         let again: Vec<&Strip> = doubtful.iter().map(|&i| &strips[i]).collect();
         let reader = match script {
@@ -1027,13 +1205,15 @@ impl Paddle {
             }
             None => &mut self.careful,
         };
-        for (at, mut reading) in doubtful.into_iter().zip(reader.read(&again)?) {
+        let found = reader.read(&again)?;
+        for (at, mut reading) in doubtful.into_iter().zip(found) {
             reading.script = script;
             reading.careful = script.is_none();
             // Between two alphabets the score decides. In one alphabet the larger model
             // is right more often, also where it is less sure.
             let same = script.is_none() && readings[at].script.is_none();
-            if reading.score >= readings[at].score || same && !reading.runs.is_empty() {
+            if self.worth(&reading) >= self.worth(&readings[at]) || same && !reading.runs.is_empty()
+            {
                 readings[at] = reading;
             }
         }
@@ -1074,33 +1254,33 @@ impl Paddle {
         Ok(())
     }
 
-    fn survey(&mut self, among: &[usize], views: &[Vec<&Strip>]) -> Result<Vec<Vec<f32>>> {
+    fn survey(
+        &mut self,
+        among: &[usize],
+        views: &[Vec<&Strip>],
+    ) -> Result<Vec<(usize, Vec<Sample>)>> {
         let (environment, engines) = (&self.environment, self.engines.as_path());
-        let mut chosen: Vec<&mut Script> = self
+        let ask = |(index, script): &mut (usize, &mut Script)| -> Result<(usize, Vec<Sample>)> {
+            let reader = script.reader(environment, engines, 1)?;
+            let samples = views.iter().map(|strips| reader.sample(strips));
+            Ok((*index, samples.collect::<Result<_>>()?))
+        };
+        let mut chosen: Vec<(usize, &mut Script)> = self
             .scripts
             .iter_mut()
             .enumerate()
             .filter(|(index, _)| among.contains(index))
-            .map(|(_, script)| script)
             .collect();
-        let mut scores = Vec::with_capacity(chosen.len());
+        let mut samples = Vec::with_capacity(chosen.len());
         for group in chosen.chunks_mut(self.workers) {
             if let [script] = group {
-                scores.push(inline(|| {
-                    let reader = script.reader(environment, engines, 1)?;
-                    views.iter().map(|strips| reader.trust(strips)).collect()
-                })?);
+                samples.push(inline(|| ask(script))?);
                 continue;
             }
             let found = std::thread::scope(|scope| {
                 let asked: Vec<_> = group
                     .iter_mut()
-                    .map(|script| {
-                        scope.spawn(move || -> Result<Vec<f32>> {
-                            let reader = script.reader(environment, engines, 1)?;
-                            views.iter().map(|strips| reader.trust(strips)).collect()
-                        })
-                    })
+                    .map(|script| scope.spawn(|| ask(script)))
                     .collect();
                 asked
                     .into_iter()
@@ -1110,64 +1290,98 @@ impl Paddle {
                     })
                     .collect::<Result<Vec<_>>>()
             })?;
-            scores.extend(found);
+            samples.extend(found);
         }
-        Ok(scores)
+        Ok(samples)
     }
 
+    /// What the reading of a model is worth, if it holds the letters of its script.
+    fn suited(&self, script: usize, sample: &Sample) -> Option<f32> {
+        let lines = sample.lines.iter().map(String::as_str);
+        let suited =
+            sample.score >= LEAST_CHOSEN && own(self.scripts[script].place, lines) >= LEAST_OWN;
+        sample.worth().filter(|_| suited)
+    }
+
+    /// Whether other models have to read these lines.
     fn foreign(
         &mut self,
         strips: &[Strip],
         readings: &[Reading],
         tried: &[usize],
-        misses: &mut u8,
-    ) -> Result<Option<usize>> {
-        if tried.len() == self.scripts.len() {
-            return Ok(None);
-        }
-        let width = |i: &usize| strips[*i].image.width();
-        let mut doubted: Vec<usize> = (0..strips.len())
-            .filter(|&i| readings[i].score < DOUBTED && strips[i].image.width() > 2 * HEIGHT)
+        hope: &mut Hope,
+    ) -> Result<Course> {
+        let settled: Vec<bool> = readings
+            .iter()
+            .map(|reading| self.native(reading))
             .collect();
-        let share: u32 = doubted.iter().map(width).sum();
-        let total: u32 = (0..strips.len()).map(|i| width(&i)).sum();
-        if share * 4 < total || doubted.is_empty() {
-            return Ok(None);
+        let readings = self.spelled(strips, readings.to_vec(), |_, _| ())?;
+        if !strange(strips, &readings, &settled) {
+            return Ok(Course::Plain);
         }
-        doubted.sort_by_key(|i| (width(i).abs_diff(12 * HEIGHT), *i));
-        doubted.truncate(PROBES);
-        let probes: Vec<Strip> = doubted.iter().map(|&i| strips[i].glimpse()).collect();
+        if hope.lost {
+            return Ok(Course::Lost);
+        }
+        let lettered: Vec<usize> = (0..strips.len())
+            .filter(|&i| !settled[i] && strips[i].image.width() > 2 * HEIGHT)
+            .filter(|&i| {
+                let (reading, text) = &readings[i];
+                let letters = text.iter().flat_map(|l| l.chars());
+                letters.filter(|c| c.is_alphabetic()).count() >= 2 || reading.score < LEAST_SCORE
+            })
+            .collect();
+        let mut probed: Vec<usize> = lettered.clone();
+        probed.retain(|&i| readings[i].0.score < SURE);
+        if probed.is_empty() {
+            probed = lettered;
+        }
+        if probed.is_empty() {
+            return Ok(Course::Plain);
+        }
+        let step = probed.len().div_ceil(PROBES);
+        let probes: Vec<Strip> = probed
+            .into_iter()
+            .step_by(step)
+            .map(|i| strips[i].glimpse())
+            .collect();
         let probes: Vec<&Strip> = probes.iter().collect();
         if let Some(recent) = self.recent.filter(|recent| !tried.contains(recent)) {
             let reader = self.scripts[recent].reader(&self.environment, &self.engines, 1)?;
-            if reader.trust(&probes)? >= SURE {
-                return Ok(Some(recent));
+            let sample = reader.sample(&probes)?;
+            let clear = sample.score >= SURE || sample.score >= 0.7 && sample.fluent();
+            if clear && self.suited(recent, &sample).is_some() {
+                return Ok(Course::Script(recent));
             }
         }
         // A confirmed script remains worth checking even when no
         // other script won the previous surveys.
-        if *misses >= 2 {
-            return Ok(None);
+        if hope.misses >= SURVEYS {
+            return Ok(Course::Plain);
         }
-        let base = self.careful.trust(&probes)?;
+        let base = self.careful.sample(&probes)?;
         let left: Vec<usize> = (0..self.scripts.len())
             .filter(|index| !tried.contains(index))
             .collect();
-        let least = if tried.is_empty() {
-            LEAST_SCORE + 2.0 * LEAD
-        } else {
-            DOUBTED - LEAD
-        };
-        let mut best = ((base + LEAD).max(least), None);
-        let scores = self.survey(&left, &[probes])?;
-        for (index, score) in left.into_iter().zip(scores) {
-            if score[0] > best.0 {
-                best = (score[0], Some(index));
+        let mut best = (base.worth().unwrap_or(base.score - SENSE), None);
+        for (index, samples) in self.survey(&left, &[probes])? {
+            if let Some(worth) = self.suited(index, &samples[0])
+                && worth > best.0
+            {
+                best = (worth, Some(index));
             }
         }
         self.recent = best.1.or(self.recent);
-        *misses += u8::from(best.1.is_none());
-        Ok(best.1)
+        Ok(match best {
+            (_, Some(script)) => Course::Script(script),
+            (worth, None) if tried.is_empty() && worth < LEAST_CHOSEN => {
+                hope.lost = true;
+                Course::Lost
+            }
+            (_, None) => {
+                hope.misses += u8::from(tried.is_empty());
+                Course::Plain
+            }
+        })
     }
 
     fn locate(&mut self, page: &RgbImage) -> Result<Vec<Quad>> {
@@ -1255,6 +1469,60 @@ fn shared<A: Sync, B: Send>(items: &[A], work: impl Fn(&A) -> B + Sync) -> Resul
         }
         Ok(done)
     })
+}
+
+/// Whether the lines that are not settled look like another script.
+fn strange(strips: &[Strip], readings: &[Read], settled: &[bool]) -> bool {
+    let rest = || {
+        let all = strips.iter().zip(readings).zip(settled);
+        all.filter(|(_, settled)| !**settled).map(|(read, _)| read)
+    };
+    let width = |least: f32, narrowest: u32| -> u32 {
+        rest()
+            .map(|(strip, (reading, _))| (strip.image.width(), reading.score))
+            .filter(|(width, score)| *score < least && *width > narrowest)
+            .map(|(width, _)| width)
+            .sum()
+    };
+    let text = |least: f32| {
+        let low = rest().filter(|(_, (reading, _))| reading.score < least);
+        let lines: Vec<String> = low.map(|(_, (_, letters))| written(letters)).collect();
+        sense(lines.iter().map(String::as_str))
+    };
+    let all: u32 = strips.iter().map(|strip| strip.image.width()).sum();
+    let share = |width: u32| width as f32 / all.max(1) as f32;
+    let doubted = share(width(DOUBTED, 2 * HEIGHT));
+    let fluent = |(sense, pairs): (f32, usize)| sense >= 0.85 && pairs >= TELLING;
+    if doubted >= 0.25 && !text(DOUBTED).is_some_and(fluent) {
+        return true;
+    }
+    match text(f32::MAX) {
+        Some((sense, _)) => {
+            share(width(f32::MAX, 0)) >= 0.1 && (sense < 0.2 || sense < 0.65 && doubted >= 0.1)
+        }
+        None => share(width(SURE, 0)) >= 0.4,
+    }
+}
+
+/// Whether what was read is neither trusted nor fits a language.
+fn senseless(strips: &[Strip], readings: &[Read]) -> bool {
+    let lettered = || {
+        let read = strips.iter().zip(readings);
+        read.filter(|(_, (_, text))| text.iter().any(|l| l.contains(char::is_alphabetic)))
+    };
+    let width = |strip: &Strip| strip.image.width() as f32;
+    let all: f32 = lettered().map(|(strip, _)| width(strip)).sum();
+    let trust: f32 = lettered()
+        .map(|(strip, (r, _))| width(strip) * r.score)
+        .sum();
+    if trust >= LEAST_TRUST * all {
+        return false;
+    }
+    let lines: Vec<String> = lettered().map(|(_, (_, text))| written(text)).collect();
+    match sense(lines.iter().map(String::as_str)) {
+        Some((sense, _)) => sense < 0.3,
+        None => lines.len() >= 8,
+    }
 }
 
 fn finish(mut reading: Reading, strip: &Strip, letters: &[String]) -> (Reading, Vec<String>) {
@@ -1409,6 +1677,7 @@ mod tests {
                 careful: true,
             },
             letters: letters(text),
+            lost: false,
         }
     }
 
