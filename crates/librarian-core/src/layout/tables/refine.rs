@@ -841,9 +841,93 @@ pub(super) fn layered(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
     }
 }
 
+// Some model grids end the header after the first line of every
+// column name. A row of short labels can also be real data. Require
+// the same registration across both lines, a larger gap below them
+// and consecutive numerical records. The existing wrap pass still
+// checks the ink gap and vetoes a horizontal divider.
+fn continued_labels(ctx: &Ctx, table: &TableNode) -> bool {
+    if !(3..=24).contains(&table.cols) || table.rows < 4 || table.ruled {
+        return false;
+    }
+    let n = table.cols as usize;
+    let Some(head) = table.cells.get(..2 * n) else {
+        return false;
+    };
+    if head.iter().enumerate().any(|(i, c)| {
+        c.row as usize != i / n
+            || c.col as usize != i % n
+            || c.header != (i < n)
+            || c.rowspan != 1
+            || c.colspan != 1
+            || c.words.len() != 1
+    }) {
+        return false;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut first = f32::INFINITY;
+    let mut last = f32::NEG_INFINITY;
+    for (up, down) in head[..n].iter().zip(&head[n..]) {
+        let a = ctx.word(up.words[0]);
+        let b = ctx.word(down.words[0]);
+        let size = a.size.min(b.size);
+        // OCR may infer a different weight for adjacent text. For
+        // native type a weight change argues against a wrapped label.
+        if a.origin == crate::layout::Origin::Native
+            && b.origin == crate::layout::Origin::Native
+            && let Some((top, bottom)) = ctx.font(up.words[0]).zip(ctx.font(down.words[0]))
+            && top.bold != bottom.bold
+        {
+            return false;
+        }
+        if [a, b].iter().any(|w| {
+            w.hidden
+                || w.reread
+                || w.rotated
+                || w.leftward
+                || w.excluded.is_some()
+                || w.confidence < 0.90
+                || w.text.chars().count() < 2
+                || !w.text.chars().all(char::is_alphabetic)
+                || !seen.insert(&w.text)
+        }) || b.bbox.cy() - a.bbox.cy() < 0.6 * size
+            || (a.bbox.right() - b.bbox.right())
+                .abs()
+                .min((a.bbox.cx() - b.bbox.cx()).abs())
+                > 0.35 * size
+        {
+            return false;
+        }
+        first = first.min(a.bbox.y);
+        last = last.max(b.bbox.bottom());
+    }
+    let mut body_y = f32::INFINITY;
+    for row in 2..4 {
+        let count = table
+            .cells
+            .iter()
+            .filter(|c| c.row == row && !c.words.is_empty())
+            .filter(|c| {
+                // Wrapped stubs can begin a record above its amounts.
+                for id in &c.words {
+                    body_y = body_y.min(ctx.word(*id).bbox.y);
+                }
+                c.col > 0 && amount(&content(ctx, &c.words))
+            })
+            .count();
+        if count * 2 < n {
+            return false;
+        }
+    }
+    body_y - last > 0.45 * (last - first)
+}
+
 pub(super) fn settle_headers(ctx: &Ctx, table: &mut TableNode) {
     let mut heading = heading_rows(table);
     if let Some(row) = first_amounts(ctx, table).filter(|row| *row > 0) {
+        if heading == 1 && row == 2 && continued_labels(ctx, table) && wrapped(ctx, table, 0) {
+            heading = 2;
+        }
         heading = heading.min(row);
     }
     if heading == table.rows {

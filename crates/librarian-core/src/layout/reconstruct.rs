@@ -1246,6 +1246,55 @@ fn page_elements(
             }
         }
     }
+    let schedules = super::tables::underlined::schedules(ctx, &available);
+    if schedules.iter().all(|t| {
+        figure_caption(&t.bbox) != Some(true)
+            && !figures
+                .iter()
+                .chain(&table_boxes)
+                .any(|b| b.intersection_area(&t.bbox) > 0.0)
+    }) {
+        for t in schedules {
+            for id in t.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(t.bbox);
+            atoms.push(Node::Table(t));
+        }
+    }
+    // A full-panel prediction can conflate two independent schedules.
+    // Try the painted rows after spelled cells and ruled tables have priority.
+    let mut panel_labels = Vec::new();
+    for (panel, schedules) in super::tables::schedules::panels(ctx, &available) {
+        if figure_caption(&panel) == Some(true)
+            || figures
+                .iter()
+                .chain(&table_boxes)
+                .any(|b| b.intersection_area(&panel) > 0.0)
+            || schedules
+                .iter()
+                .flat_map(|t| t.words())
+                .any(|id| !available[id as usize])
+        {
+            continue;
+        }
+        if let Some(ids) = super::tables::schedules::side_heading(ctx, panel, &available) {
+            for &id in &ids {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            panel_labels.push((schedules[0].bbox, ids));
+        }
+        for table in schedules {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            atoms.push(Node::Table(table));
+        }
+        table_boxes.push(panel);
+    }
     for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
         let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
         if table_boxes
@@ -1539,6 +1588,13 @@ fn page_elements(
     super::margin::place(ctx, &mut nodes, head, false);
     super::margin::place(ctx, &mut nodes, foot, true);
 
+    for (first, words) in panel_labels {
+        let at = nodes
+            .iter()
+            .position(|n| matches!(n,Node::Table(t) if t.bbox==first))
+            .unwrap_or(nodes.len());
+        nodes.insert(at, Node::Flow(words));
+    }
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
     let mut typed: Vec<(u32, Role, bool)> = Vec::new();
@@ -1573,7 +1629,8 @@ fn page_elements(
                     }
                     super::tables::columns::regroup(ctx, &mut table);
                 }
-                let second = super::tables::refine::separate_statement(ctx, &mut table);
+                let second = super::tables::ledger::separate(ctx, &mut table, &grids)
+                    .or_else(|| super::tables::refine::separate_statement(ctx, &mut table));
                 let replacement = if second.is_none() && compare::eligible(ctx, &table) {
                     candidates
                         .get_or_insert_with(|| {
@@ -2858,7 +2915,10 @@ fn page_result(
         bare(&mut page);
         attempt(&Ctx {
             page: &page,
-            ..*ctx
+            observed: None,
+            whole: &[],
+            fonts: ctx.fonts,
+            stats: ctx.stats,
         })
     });
     let mut result = match done {
