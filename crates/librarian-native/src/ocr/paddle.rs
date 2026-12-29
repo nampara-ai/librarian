@@ -87,6 +87,7 @@ impl Script {
 }
 
 struct Recognizer {
+    folder: &'static str,
     path: PathBuf,
     sessions: Vec<Session>,
     letters: Vec<String>,
@@ -345,7 +346,7 @@ impl Recognizer {
     fn open(
         environment: &Environment,
         engines: &Path,
-        folder: &str,
+        folder: &'static str,
         workers: usize,
     ) -> Result<Self> {
         let path = crate::assets::locate(engines, folder, "inference.onnx")?;
@@ -363,6 +364,7 @@ impl Recognizer {
         letters.push(" ".into());
         let mut reader = Self {
             path,
+            folder,
             sessions: Vec::new(),
             letters,
             classes: OnceLock::new(),
@@ -428,6 +430,7 @@ impl Recognizer {
         if strips.is_empty() {
             return Ok(Vec::new());
         }
+        crate::parse::usage::record(self.folder);
         // The CLI budgets one thread per worker on a fully occupied CPU.
         // A helper per batch would repeatedly migrate the same ONNX session
         // to a fresh stack and allocator. The work is independent per strip.
@@ -942,6 +945,13 @@ impl Paddle {
                     })
                     .collect::<Result<Vec<_>>>()
             })?;
+            // A successful parallel survey returns a score for each
+            // script. Those recognizers run outside the page thread.
+            if views.iter().any(|batch| !batch.is_empty()) {
+                for script in group {
+                    crate::parse::usage::record(script.folder);
+                }
+            }
             scores.extend(found);
         }
         Ok(scores)
@@ -1039,6 +1049,7 @@ impl Paddle {
                 width as usize,
             ),
         ))?;
+        crate::parse::usage::record("det");
         let output = self.detector.run(ort::inputs![input])?;
         let (shape, scores) = output[0].try_extract_tensor::<f32>()?;
         ensure!(shape.len() >= 2, "Unexpected OCR detection output rank");

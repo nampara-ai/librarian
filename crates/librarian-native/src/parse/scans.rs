@@ -6,6 +6,7 @@ use librarian_core::layout::RasterStatus;
 use std::thread;
 
 pub(super) fn read<R: ReadRaster>(
+    usage: &super::usage::Usage,
     pdf: &PdfDocument<'_>,
     input: &mut DocumentInput,
     reader: &mut R,
@@ -34,18 +35,21 @@ pub(super) fn read<R: ReadRaster>(
             None
         };
         let Some((secondary, (next, second))) = companion.as_mut().zip(partner) else {
-            numbers.push(recognize(first, pixels, reader, font)?);
+            numbers.push(usage.on_page(first.number, || recognize(first, pixels, reader, font))?);
             continue;
         };
 
         let number = first.number;
         let (first_number, second_result) = thread::scope(|scope| -> Result<_> {
             let worker = thread::Builder::new()
-                .spawn_scoped(scope, move || recognize(first, pixels, secondary, font))
+                .spawn_scoped(scope, move || {
+                    usage.on_page(first.number, || recognize(first, pixels, secondary, font))
+                })
                 .with_context(|| format!("Cannot start scan worker for page {number}"))?;
             // Defer the owner's error until the worker has joined and page order is known.
-            let second_result =
-                render(pdf, next, second).and_then(|image| recognize(second, image, reader, font));
+            let second_result = render(pdf, next, second).and_then(|image| {
+                usage.on_page(second.number, || recognize(second, image, reader, font))
+            });
             let first_number = worker
                 .join()
                 .map_err(|_| anyhow::anyhow!("Scan worker panicked on page {number}"))??;

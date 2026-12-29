@@ -68,6 +68,8 @@ impl From<Spot> for PathBuf {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub runtime_files: std::collections::BTreeMap<String, String>,
     pub root: Spot,
     pub pdfium: Option<Spot>,
     pub options: RenderOptions,
@@ -375,7 +377,28 @@ impl Bench {
         };
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
+        // A configured fallback can remain idle for the whole file.
+        // Only attach a digest to an invoked engine. The runtime is
+        // shared by the ONNX sessions but the table decoder runs in Rust.
+        let onnx = parsed.engines.keys().any(|key| {
+            matches!(
+                key.as_str(),
+                "det" | "rec" | "layout" | "table-encoder" | "table-boxes"
+            ) || key.starts_with("rec-")
+        });
+        let files = self
+            .settings
+            .runtime_files
+            .iter()
+            .filter(|(name, _)| {
+                let folder = name.split('/').next().unwrap_or_default();
+                parsed.engines.contains_key(folder) || (onnx && folder == "onnxruntime")
+            })
+            .map(|(name, pin)| (name.clone(), pin.clone()))
+            .collect();
         let mut record = Parsed {
+            engine_files_blake3: files,
+            engines: parsed.engines,
             source: source.to_owned(),
             format: parsed.document.format.clone(),
             pages: stats.pages,

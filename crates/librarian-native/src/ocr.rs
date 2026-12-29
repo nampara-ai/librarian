@@ -188,6 +188,7 @@ fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .context("Tesseract could not be started")?;
+    crate::parse::usage::record("tesseract");
     // Read on another thread so that a full pipe cannot stall the program.
     let mut pipe = child.stdout.take().context("Tesseract has no output")?;
     let reader = std::thread::spawn(move || {

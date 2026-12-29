@@ -289,6 +289,7 @@ impl Structure {
                 pixels[c * side * side + i] = pixel[c];
             }
         }
+        crate::parse::usage::record("layout");
         let output = self.layout.run(ort::inputs![
             "images" => Tensor::from_array(([1, 3, side, side], pixels))?,
             "orig_target_sizes" => Tensor::from_array(([1usize, 2], vec![1i64, 1]))?,
@@ -349,6 +350,7 @@ impl Structure {
         area: Rect,
         most_rows: usize,
     ) -> Result<Option<TableShape>> {
+        crate::parse::usage::record("table-encoder");
         let encoded = self.encoder.run(ort::inputs![
             "imgs" => Tensor::from_array(([1, 3, TABLE_SIDE as usize, TABLE_SIDE as usize], table_pixels(crop)))?,
         ])?;
@@ -364,6 +366,7 @@ impl Structure {
             let past = history.len() - 1;
             let guesses = foresee(&history, reach.min(MAX_TAGS - history.len()));
             let tried = [&history[past..], &guesses].concat();
+            crate::parse::usage::record("table-decoder");
             let states = self
                 .decoder
                 .advance(&tried, past, (&keys, &values), &mut progress);
@@ -412,6 +415,7 @@ impl Structure {
         let mut boxes = Vec::with_capacity(4 * cells.count);
         for states in cells.states.chunks(CELLS * WIDTH) {
             let count = states.len() / WIDTH;
+            crate::parse::usage::record("table-boxes");
             let output = self.boxes.run(ort::inputs![
                 "bbox_enc_flat" => &encoded["bbox_enc"],
                 "tag_H" => Tensor::from_array(([count, WIDTH], states.to_vec()))?,

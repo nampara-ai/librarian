@@ -28,6 +28,7 @@ mod supplementary;
 pub(crate) mod symbols;
 mod tabular;
 mod transcript;
+pub(crate) mod usage;
 pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
@@ -69,6 +70,8 @@ pub struct Parsed {
     /// They may still have native text or other successful readings.
     pub unread_pages: Vec<u32>,
     pub structure_pages: Vec<u32>,
+    /// Distinct pages on which each local reader was invoked.
+    pub engines: std::collections::BTreeMap<String, u32>,
     pub timing: Timing,
 }
 
@@ -336,6 +339,7 @@ impl Modelled {
 
     fn transcribe(
         &self,
+        usage: &usage::Usage,
         pdf: &PdfDocument<'_>,
         input: &mut DocumentInput,
         tilts: &HashMap<usize, f32>,
@@ -365,7 +369,9 @@ impl Modelled {
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
-            transcripts::read(vision, page, &image, strips)?;
+            usage.on_page(page.number, || {
+                transcripts::read(vision, page, &image, strips)
+            })?;
         }
         Ok(())
     }
@@ -381,6 +387,7 @@ impl Modelled {
 
     fn read(
         &mut self,
+        usage: &usage::Usage,
         pdf: &PdfDocument<'_>,
         input: &mut DocumentInput,
         document: &Document,
@@ -414,7 +421,7 @@ impl Modelled {
                 Structure::load(&self.engines, share)
             },
             |reader, (page, image, measured)| {
-                reader.read(&image, page, &measured)?;
+                usage.on_page(page.number, || reader.read(&image, page, &measured))?;
                 Ok(page.number)
             },
         )
@@ -464,6 +471,7 @@ fn office(path: &Path) -> Result<Parsed> {
         ocr_pages: Vec::new(),
         unread_pages: Vec::new(),
         structure_pages: Vec::new(),
+        engines: Default::default(),
         timing: Timing {
             extract_ms: started.elapsed().as_secs_f64() * 1e3,
             ..Default::default()
@@ -756,14 +764,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if requested {
         unread_pages.extend(input.pages.iter().filter(|p| p.unopened).map(|p| p.number));
     }
+    let usage = usage::Usage::default();
     let mut tilts: HashMap<usize, f32> = HashMap::new();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
-        scans::read(&pdf, &mut input, scanner, &mut progress)?
+        scans::read(&usage, &pdf, &mut input, scanner, &mut progress)?
     } else {
         let legacy = pass == RasterPass::Legacy;
         let broken = match reader.as_deref_mut() {
-            Some(reader) if legacy => broken_fonts(&pdf, &input, reader)?,
+            Some(reader) if legacy => broken_fonts(&usage, &pdf, &input, reader)?,
             _ => Vec::new(),
         };
         let (reading, cropping) = (reader.is_some(), save_crop.is_some());
@@ -880,14 +889,20 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     }
                     recruit(inference::share()).map(Hand::Own)
                 },
-                |hand, sheet| sheets::read(sheet, Some(hand.reader()), None),
+                |hand, sheet| {
+                    usage.on_page(sheet.page.number, || {
+                        sheets::read(sheet, Some(hand.reader()), None)
+                    })
+                },
             )?
         } else {
             let mut done = Vec::new();
             while let Some(plan) = plans.next().transpose()? {
                 if let Some(sheet) = plan {
                     let save = save_crop.as_mut().map(|save| &mut **save as SaveCrop<'_>);
-                    done.push(sheets::read(sheet, reader.as_deref_mut(), save)?);
+                    done.push(usage.on_page(sheet.page.number, || {
+                        sheets::read(sheet, reader.as_deref_mut(), save)
+                    })?);
                 }
             }
             done
@@ -901,11 +916,12 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
-        structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
+        structure_pages =
+            modelled.read(&usage, &pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = if modelled.vision.is_some() {
                 crate::structure::checked_readings(&mut input, |pages| {
-                    modelled.transcribe(&pdf, pages, &tilts, &mut progress)
+                    modelled.transcribe(&usage, &pdf, pages, &tilts, &mut progress)
                 })?
             } else {
                 reconstruct(&input)?
@@ -922,6 +938,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         ocr_pages: read,
         unread_pages,
         structure_pages,
+        engines: usage.counts(pages as u32),
         timing: Timing {
             open_ms: opened.as_secs_f64() * 1e3,
             extract_ms: (extracted - opened).as_secs_f64() * 1e3,
@@ -943,6 +960,7 @@ fn sync_tiers(document: &mut Document) {
 }
 
 fn broken_fonts(
+    usage: &usage::Usage,
     pdf: &PdfDocument<'_>,
     input: &DocumentInput,
     reader: &mut (impl ReadRaster + ?Sized),
@@ -957,7 +975,8 @@ fn broken_fonts(
             continue;
         };
         for (font, _) in group {
-            broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
+            broken[*font as usize] =
+                usage.on_page(page.number, || proof::wrong(page, *font, &image, reader))?;
         }
     }
     Ok(broken)

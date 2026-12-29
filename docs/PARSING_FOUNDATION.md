@@ -558,6 +558,10 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Section spacing.** Separate headings can share one detected section. A blank line and a change of margin let the reader keep their individual positions. Wrapped headings with ordinary leading stay together.
 
+**Reader provenance.** In the parse JSON summary, `engines` maps each reader or model to the number of distinct pages on which it ran during the reported attempt. For example, the configured reader may be Paddle while a native PDF uses only PDFium. A call can check another reader’s work without supplying the final text. Repeat calls to a reader on one page count once. An office document parsed directly has no PDF reader entry. Reused results retain the original attempt’s counts.
+
+For a resumable batch, `engine_files_blake3` lists the matching runtime inputs already hashed at setup, under logical names. This includes the selected PDFium library, including an explicit path. The map omits unmeasured files such as an external Tesseract installation or a vision model without a setup digest. An empty map means there is no such measurement. A setup hash alone cannot establish what was loaded if the files changed mid-run.
+
 **Side-by-side benefits.** A provider group can contain a centered cost share and a separate benefit amount. A repeated subheading beside it, printed dividers and independent alignment in several records can support that split. Each word stays in one field. The group label spans both fields. A short emphasized label gets its own row when matching peers, indentation and the baseline of the amounts support that reading.
 
 **Assumptions beside a projection.** A narrow box beside a financial schedule can give unlabeled rates for some of the years. The reader checks the frame, heading and positions of every value against the neighboring periods. When they match, the group title spans the rate columns and years without printed rates stay empty. A panel without that support stays separate.
