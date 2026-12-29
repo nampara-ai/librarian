@@ -386,17 +386,23 @@ pub(super) fn claim(ctx: &Ctx, free: &[bool]) -> Vec<Contents> {
             shared > 0.0 && bbox.x >= column.0 - slack && bbox.right() <= column.1 + slack
         });
         all = others;
-        mine.sort_by(|a, b| {
-            let level = (a.line.baseline - b.line.baseline).abs() <= 0.3 * a.line.size;
-            if level {
-                a.line.bbox.x.total_cmp(&b.line.bbox.x)
-            } else {
-                a.line.baseline.total_cmp(&b.line.baseline)
-            }
-        });
+        in_lines(&mut mine);
         out.extend(lists(ctx, abreast(ctx, mine), &titled, &known));
     }
     out
+}
+
+/// Puts pieces in the order of their lines, and those of one line from left to right.
+fn in_lines(pieces: &mut [Piece]) {
+    pieces.sort_by(|a, b| a.line.baseline.total_cmp(&b.line.baseline));
+    let mut from = 0;
+    while from < pieces.len() {
+        let lowest = pieces[from].line.baseline + 0.3 * pieces[from].line.size;
+        let level = pieces[from..].partition_point(|p| p.line.baseline <= lowest);
+        let end = from + level.max(1);
+        pieces[from..end].sort_by(|a, b| a.line.bbox.x.total_cmp(&b.line.bbox.x));
+        from = end;
+    }
 }
 
 /// Pieces of one line that a wide gap parted, where no page stands between.
@@ -615,6 +621,36 @@ mod tests {
         ];
         for (item, want) in short {
             assert_eq!(shortened(item), want);
+        }
+    }
+
+    /// Each piece is level with the next one, but the first is not level with the last.
+    #[test]
+    fn a_drift_of_the_baselines_gives_lines_in_order() {
+        let piece = |at: usize| Piece {
+            line: Line {
+                words: Vec::new(),
+                bbox: Rect::new(((at * 7) % 5) as f32 * 90.0, 0.0, 80.0, 8.0),
+                baseline: 100.0 + 2.0 * at as f32,
+                size: 8.0,
+                bold: false,
+                italic: false,
+                mono: false,
+                ocr_typography: false,
+                chars: 0,
+                tokens: 0,
+                drop_cap: false,
+            },
+            folio: None,
+            dotted: false,
+            edge: 0.0,
+        };
+        let mut pieces: Vec<Piece> = (0..60).rev().map(piece).collect();
+        in_lines(&mut pieces);
+        for (line, pair) in pieces.chunks(2).enumerate() {
+            let (left, right) = (&pair[0].line, &pair[1].line);
+            assert!(left.bbox.x < right.bbox.x);
+            assert_eq!(left.baseline.min(right.baseline), 100.0 + 4.0 * line as f32);
         }
     }
 }
