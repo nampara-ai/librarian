@@ -481,11 +481,14 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
             let Some(other) = lines.get(neighbour) else {
                 continue;
             };
+            // The entry of a table can be as short as the mark behind it.
+            let gap = (small.bbox.x - other.bbox.right()) / other.size.max(1.0);
+            let behind = small.words.len() == 1 && (-0.1..=0.6).contains(&gap);
             let attached = small.size <= other.size * 0.85
                 && small.bbox.overlap_y(&other.bbox) >= 0.5 * small.bbox.h.max(0.1)
                 && small.bbox.x >= other.bbox.x - other.size
                 && small.bbox.right() <= other.bbox.right() + 2.0 * other.size
-                && small.chars * 4 <= other.chars.max(1);
+                && (small.chars * 4 <= other.chars.max(1) || behind);
             let anchored = anchors.is_some_and(|(before, after)| {
                 other.words.contains(&before) && other.words.contains(&after)
             });
