@@ -3,6 +3,7 @@
 mod compare;
 mod fields;
 mod optical;
+mod recovery;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
@@ -1640,11 +1641,17 @@ fn page_elements(
         reasons.push("much of the text uses a font with no Unicode mapping".to_owned());
     } else if ocr_layer || ocr_read || page.words.iter().any(|w| w.origin == Origin::OcrLayer) {
         raise(&mut tier, Tier::Review);
-        reasons.push(if ocr_read {
-            "text was read from the page image by local OCR".to_owned()
-        } else {
-            "text comes from an embedded OCR layer of unknown quality".to_owned()
-        });
+        if !replaced {
+            reasons.push(if ocr_read {
+                "text was read from the page image by local OCR".to_owned()
+            } else {
+                "text comes from an embedded OCR layer of unknown quality".to_owned()
+            });
+        }
+    }
+    if replaced {
+        raise(&mut tier, Tier::Review);
+        reasons.push(recovery::report(page));
     }
     if page
         .words

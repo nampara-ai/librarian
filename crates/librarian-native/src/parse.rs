@@ -2660,6 +2660,7 @@ fn mine_pdf(
             index_letters: vec![],
             covered_text,
             raster_regions: vec![],
+            recovery_rejected_strips: None,
             list_markers: vec![],
             markers_checked: false,
             overlays,

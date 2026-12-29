@@ -985,7 +985,16 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
                                 && b.right() <= r.bbox.right().min(p.width) + 0.01
                                 && b.bottom() <= r.bbox.bottom().min(p.height) + 0.01
                         })
-                })),
+                }))
+                && p.recovery_rejected_strips.iter().flatten().all(|b| {
+                    b.finite()
+                        && b.w > 0.
+                        && b.h > 0.
+                        && b.x >= 0.
+                        && b.y >= 0.
+                        && b.right() <= p.width + 0.01
+                        && b.bottom() <= p.height + 0.01
+                }),
             "Invalid rejected OCR strip on page {}",
             p.number
         );

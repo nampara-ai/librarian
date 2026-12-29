@@ -405,6 +405,10 @@ pub struct PageInput {
     pub images: Vec<Rect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raster_regions: Vec<RasterRegion>,
+    /// Rejections from an accepted whole-page font recovery, in source
+    /// coordinates. The rendered page is not a placed image in the PDF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_rejected_strips: Option<Vec<Rect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regions: Option<Vec<ModelRegion>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

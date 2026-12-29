@@ -141,6 +141,10 @@ fn whole<R: ReadRaster + ?Sized>(
         false,
         |_| Ok(None),
     )?;
+    trial.recovery_rejected_strips = trial
+        .raster_regions
+        .get_mut(page.raster_regions.len())
+        .and_then(|r| r.rejected_strips.take());
     trial.raster_regions.truncate(page.raster_regions.len());
     if rules > 0 {
         trial.rules.truncate(rules);
