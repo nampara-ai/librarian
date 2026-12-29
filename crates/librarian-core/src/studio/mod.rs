@@ -228,15 +228,31 @@ pub struct Block {
     /// Only an inherited description can be omitted beside its identical caption.
     #[serde(skip)]
     inherited_alt: bool,
-    /// First table bounds before journal placement. Cell and word boxes stay in source coordinates.
+    /// Placement changes only the destination. Reconstruct this from the source map and journal.
     #[serde(skip)]
-    table_source_bbox: Option<Rect>,
+    footprint: Footprint,
     /// First source reading per explicit cell edit. Membership survives equal-text edits.
     #[serde(skip)]
     original_cells: std::collections::BTreeMap<(u32, u32), String>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+enum Footprint {
+    #[default]
+    InPlace,
+    Fixed(Rect),
+    Inserted,
+}
+
 impl Block {
+    fn source_bbox(&self) -> Option<Rect> {
+        match self.footprint {
+            Footprint::InPlace => Some(self.element.bbox),
+            Footprint::Fixed(rect) => Some(rect),
+            Footprint::Inserted => None,
+        }
+    }
+
     // A journal tracks individual edits. Without that history, treat all
     // cells in an edited table as potentially replaced.
     pub(crate) fn cell_replaced(&self, c: &crate::layout::Cell) -> bool {
@@ -276,7 +292,7 @@ impl Block {
             source_position: Default::default(),
             automatic_crop: false,
             inherited_alt: false,
-            table_source_bbox: None,
+            footprint: Footprint::InPlace,
             original_cells: Default::default(),
         }
     }

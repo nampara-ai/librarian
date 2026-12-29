@@ -1,5 +1,5 @@
 //! The same optimistic, all-or-nothing edit contract for CLI and GUI clients.
-use super::{Block, Layer, SourceMap, piece, renumber};
+use super::{Block, Footprint, Layer, SourceMap, piece, renumber};
 use crate::layout::{Rect, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -662,6 +662,7 @@ impl SourceMap {
                 };
                 e.image_asset = c.asset().map(str::to_owned);
                 let mut block = Block::new(e, Layer::Content);
+                block.footprint = Footprint::Inserted;
                 block.edited = block.element.role == Role::Picture;
                 if block.element.image_asset.is_some() {
                     block.crop = None;
@@ -716,6 +717,19 @@ impl SourceMap {
                     r.text = suffix.to_owned();
                     l.words.truncate(cut);
                     r.words.drain(..cut);
+                    // The two destinations have already been projected through any Place edits.
+                    // A subsequent role change must still see the source words of each half.
+                    let bounds = |ids: &[u32]| {
+                        ids.iter()
+                            .map(|&i| page.words[i as usize].bbox)
+                            .reduce(|a, b| a.union(&b))
+                    };
+                    if let Some(rect) = bounds(&l.words) {
+                        left.footprint = Footprint::Fixed(rect);
+                    }
+                    if let Some(rect) = bounds(&r.words) {
+                        right.footprint = Footprint::Fixed(rect);
+                    }
                     l.bbox = a;
                     r.bbox = b;
                     // The old outgoing edge belongs to the suffix, not the new break.
@@ -769,6 +783,12 @@ impl SourceMap {
                     }
                     let (head, tail) = blocks.split_at_mut(j);
                     let (left, right) = (&mut head[idx], &mut tail[0]);
+                    left.footprint = left
+                        .source_bbox()
+                        .into_iter()
+                        .chain(right.source_bbox())
+                        .reduce(|a, b| a.union(&b))
+                        .map_or(Footprint::Inserted, Footprint::Fixed);
                     let (l, r) = (&mut left.element, &mut right.element);
                     if l.origin != r.origin || l.evidence != r.evidence || l.bold != r.bold {
                         return Err(fail("Incompatible paragraph provenance or emphasis"));
@@ -855,8 +875,8 @@ impl SourceMap {
                 }
                 Change::Place { bbox, .. } => {
                     box_in(self, e.page, *bbox)?;
-                    if e.role == Role::Table {
-                        block.table_source_bbox.get_or_insert(e.bbox);
+                    if matches!(block.footprint, Footprint::InPlace) {
+                        block.footprint = Footprint::Fixed(e.bbox);
                     }
                     e.bbox = *bbox;
                 }

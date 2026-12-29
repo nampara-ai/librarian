@@ -120,7 +120,7 @@ fn median(mut values: Vec<f32>) -> f32 {
 fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let e = &b.element;
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
-    let source = b.table_source_bbox.unwrap_or(e.bbox);
+    let source = b.source_bbox()?;
     let cols = e.cols as usize;
     if b.removed
         || b.layer != Layer::Content

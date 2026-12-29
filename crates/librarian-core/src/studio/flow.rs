@@ -114,8 +114,11 @@ fn joins(input: &DocumentInput, blocks: &[Block], pass: Pass) -> Vec<Join> {
         if matches!(
             e.role,
             Role::Picture | Role::Caption | Role::Table | Role::ListItem | Role::Code
-        ) {
-            obstacles.entry(e.page).or_default().push(e.bbox);
+        ) && let Some(source) = b.source_bbox()
+        {
+            // Lines come from source words. Editing the canvas must not obstruct
+            // a wrap elsewhere or uncover one that the original artwork blocked.
+            obstacles.entry(e.page).or_default().push(source);
         }
     }
     for (i, b) in blocks.iter().enumerate() {
