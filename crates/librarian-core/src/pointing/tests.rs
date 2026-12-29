@@ -681,7 +681,7 @@ fn a_column_that_ends_at_a_page_marks_the_rows_of_that_page() {
     for f in &found {
         let marked = f.review.iter().any(|r| r == "column_missing");
         assert_eq!(marked, f.page == Some(3), "{}", f.path);
-        assert_eq!(f.confidence < 0.9, marked);
+        assert_eq!(f.confidence, 0.9);
     }
 }
 

@@ -422,7 +422,7 @@ Each entry of `fields` has these members. A member without a value is left out.
 | `low_confidence` | The confidence is below 0.8, or below 0.7 for a table cell. Section 7.17 states how many of these values were right |
 | `unreliable_text` | The value stands on a page in `needs_ocr`. Its confidence is lower than that of the same value on a page with usable text |
 | `total_disagrees` | The rows of the column do not add up to its printed total. The confidence of the cells of this block is lowered. No value is changed or withheld for this reason |
-| `column_missing` | The value stands in a list over several pages. A field that was filled in at least half of the rows of an earlier page is empty in every row of this page, and the page has at least two rows. A column may have been read as its neighbour. All values from the table rows of the page carry the reason, and their confidence is lowered |
+| `column_missing` | The value stands in a list over several pages. A field that was filled in at least half of the rows of an earlier page is empty in every row of this page, and the page has at least two rows. A column may have been read as its neighbour. All values from the table rows of the page carry the reason. No confidence is lowered for it |
 | `check_digit` | The field is an IBAN, a vehicle number, an ISIN, a CUSIP, an LEI, an NPI, a GTIN or a routing number of the United States, and the check digit of the printed number does not fit. The confidence is lowered. The number is not changed |
 | `place_disagrees` | With `--learn`: the caption points to one value, and the place that corrected copies of the form use for this field holds another. Neither is given. `offers` holds both |
 
@@ -1149,7 +1149,7 @@ Every value given was a run of words of its document. Of the true values that we
 | 0.9 to 1 | 88 % of 350 | 87 % of 15 | 97 % of 1,476 | 98 % of 1,653 |
 | 0.8 to 0.9 | 73 % of 314 | 93 % of 97 | 99 % of 8,680 | 100 % of 6,386 |
 | 0.7 to 0.8 | 61 % of 210 | 81 % of 94 | 68 % of 169 | 98 % of 65 |
-| 0.5 to 0.7 | 47 % of 319 | 67 % of 113 | 87 % of 462 | 89 % of 342 |
+| 0.5 to 0.7 | 47 % of 319 | 67 % of 113 | 84 % of 485 | 89 % of 345 |
 
 A value of a page whose text layer could not be read reliably has a lower confidence, and so has a value that follows its caption without a gap. These two deductions and the weight of a whole record were set by hand on the development half, because the synthetic pages do not show what they correct. The confidence of a single value is still higher than the share that is right.
 
@@ -1164,9 +1164,9 @@ A value of a page whose text layer could not be read reliably has a lower confid
 
 A missing mark is no proof that a value is right.
 
-The reason `column_missing` was made after a column had been read as its neighbour on six pages of one document. On the development half with `--fast` it marks 4 of 13 documents with lists over several pages: 34 of the 65 values it marks are right, and 7,812 of the 7,857 other values in these lists. By default it marks 2 of 12 documents, where 27 of 79 marked values are right and 9,792 of 9,936 others. No list whose values are all right was marked there, and none of the 7 invoices below with a list over several pages. The held-out half does not confirm this. With `--fast` 264 of 313 marked values are right there and 5,183 of 6,325 others, and 3 of the 7 documents whose list values are all right carry the mark. On 2 of the 27 marked pages a column with values was shown to be missing. The mark is a reason to look at a page and no measure of its values.
+The reason `column_missing` was made after a column had been read as its neighbour on six pages of one document. On the development half with `--fast` it marks 4 of 13 documents with lists over several pages: 34 of the 65 values it marks are right, and 7,812 of the 7,857 other values in these lists. By default it marks 2 of 12 documents, where 27 of 79 marked values are right and 9,792 of 9,936 others. No list whose values are all right was marked there, and none of the 7 invoices below with a list over several pages. The held-out half does not confirm this. With `--fast` 264 of 313 marked values are right there and 5,183 of 6,325 others, and 3 of the 7 documents whose list values are all right carry the mark. On 2 of the 27 marked pages a column with values was shown to be missing. The mark is therefore a reason to look at a page and does not lower the confidence of its values.
 
-**Time.** Filling the schema takes 54 ms of processor time per page after OCR and 31 ms with `--fast`, including the reading of the layout file. The parse is additional.
+**Time.** Filling the schema takes 52 ms of processor time per page after OCR and 31 ms with `--fast`, including the reading of the layout file. The parse is additional.
 
 **Learning.** The 8 development types with 5 documents each were filled after learning from other documents of the same type.
 

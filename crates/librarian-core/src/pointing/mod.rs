@@ -421,12 +421,11 @@ fn gaps(found: &[Found]) -> BTreeSet<usize> {
 }
 
 /// Say which of the given values a person should look at. A printed total that its
-/// rows do not add up to, or a column that ends at a page, lowers the confidence of
-/// these rows and changes nothing else.
+/// rows do not add up to lowers the confidence of these rows and changes nothing
+/// else.
 fn review(found: &mut [Found], unread: &[u32]) {
     for i in gaps(found) {
         found[i].review.push("column_missing".into());
-        found[i].confidence *= 0.7;
     }
     for f in found.iter_mut().filter(|f| f.status == Status::Found) {
         if f.page.is_some_and(|p| unread.contains(&p)) {
