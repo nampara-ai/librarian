@@ -303,6 +303,11 @@ impl Line {
                 .collect();
         }
         let bbox = union_all(words.iter().map(|id| ctx.word(*id).bbox));
+        // The size of a word read from a picture is the height of its ink. Beside
+        // words of the file, a logo or a label must not set the type of the line.
+        let native = |id: &u32| ctx.word(*id).origin == super::Origin::Native;
+        let mixed = words.iter().any(native);
+        let typed = |id: &u32| !mixed || ctx.word(*id).origin != super::Origin::Ocr;
         let mut sizes = Vec::with_capacity(words.len());
         let mut baselines = Vec::with_capacity(words.len());
         let (mut chars, mut bold, mut italic, mut mono) = (0usize, 0usize, 0usize, 0usize);
@@ -310,8 +315,10 @@ impl Line {
             let word = ctx.word(id);
             let count = word.text.chars().count();
             chars += count;
-            sizes.push(word_size(word));
-            baselines.push(word_baseline(word));
+            if typed(&id) {
+                sizes.push(word_size(word));
+                baselines.push(word_baseline(word));
+            }
             if let Some(font) = ctx.font(id) {
                 bold += count * font.bold as usize;
                 italic += count * font.italic as usize;
@@ -322,6 +329,7 @@ impl Line {
         let size = quantile(&mut sizes, 0.6);
         let mut main: Vec<f32> = words
             .iter()
+            .filter(|id| typed(id))
             .map(|id| ctx.word(*id))
             .filter(|w| word_size(w) >= size * 0.85)
             .map(word_baseline)
@@ -1145,6 +1153,33 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
 
 pub(crate) fn non_space_chars(text: &str) -> u64 {
     text.chars().filter(|c| !c.is_whitespace()).count() as u64
+}
+
+#[test]
+fn a_logo_beside_the_text_does_not_set_the_type_of_the_line() {
+    use super::{Origin, Rect};
+    let word = |text: &str, x: f32, size: f32, origin| Word {
+        text: text.into(),
+        bbox: Rect::new(x, 40.0 - size, 40.0, size),
+        size,
+        origin,
+        ..Word::default()
+    };
+    let page = PageInput {
+        words: vec![
+            word("Upstage", 10.0, 14.0, Origin::Ocr),
+            word("Traditional", 100.0, 9.0, Origin::Native),
+        ],
+        ..PageInput::default()
+    };
+    let stats = DocStats::measure(std::iter::once(&page));
+    let ctx = Ctx {
+        page: &page,
+        fonts: &[],
+        stats: &stats,
+    };
+    assert_eq!(Line::build(&ctx, vec![0, 1]).size, 9.0);
+    assert_eq!(Line::build(&ctx, vec![0]).size, 14.0);
 }
 
 #[test]
