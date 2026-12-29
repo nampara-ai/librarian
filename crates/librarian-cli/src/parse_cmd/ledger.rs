@@ -382,23 +382,34 @@ impl Ledger {
         self.known.values().map(|line| Path::new(&line.name))
     }
 
-    pub fn earlier(&self, source: &Path) -> Option<&Parsed> {
-        // Settings govern both skipping and permission to upgrade a noted
-        // result. A name can stay assigned across a change of settings.
+    // Pair ownership survives a change of program, settings or installed
+    // readers. Only the current recipe may reuse or upgrade its output.
+    fn owner(&self, source: &Path) -> Option<(&Parsed, bool)> {
         let line = self.known.get(&key(source))?;
-        if line.settings != self.settings || line.program != env!("CARGO_PKG_VERSION") {
-            return None;
-        }
         let result = line.result.as_ref()?;
         result.source_blake3.as_ref()?;
         result.markdown_blake3.as_ref()?;
         result.layout_blake3.as_ref()?;
-        Some(result)
+        Some((
+            result,
+            line.settings == self.settings && line.program == env!("CARGO_PKG_VERSION"),
+        ))
+    }
+
+    pub fn earlier(&self, source: &Path) -> Option<&Parsed> {
+        let (record, settings_match) = self.owner(source)?;
+        settings_match.then_some(record)
+    }
+
+    pub fn complete(&self, source: &Path) -> Option<(&Parsed, bool)> {
+        self.owner(source).filter(|(result, _)| {
+            result.degradation.is_none() && result.note.is_none() && result.unread_pages.is_empty()
+        })
     }
 
     pub fn settled(&self, source: &Path) -> Option<&Parsed> {
-        self.earlier(source)
-            .filter(|result| result.degradation.is_none() && result.note.is_none())
+        let (record, settings_match) = self.complete(source)?;
+        settings_match.then_some(record)
     }
 
     pub fn write<'a>(

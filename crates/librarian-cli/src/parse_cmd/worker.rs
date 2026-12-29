@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 
-pub const ARG: &str = "--parse-worker-v1";
+pub const ARG: &str = "--parse-worker-v1-complete";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -99,6 +99,8 @@ impl Spread {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Known {
+    // A verified previous pair can be protected even if reuse is forbidden.
+    pub settings_match: bool,
     pub source: String,
     pub reader: Option<String>,
     pub files: Vec<(Spot, String)>,
@@ -312,22 +314,25 @@ impl Bench {
             self.prepare(job.reduced)?;
         }
         let done = parse::settled(&source, |digest| {
-            let earlier = job.known.as_ref().filter(|k| k.source == digest);
-            if let Some(known) = earlier {
+            // The ledger owns the named destination across source revisions.
+            // A successful read may be reused only for the exact same bytes.
+            if let Some(known) = &job.known {
                 let reader = self.reader_for(&source);
                 // System dictionaries and binaries can change independently.
-                let reusable =
-                    known.reader.as_deref() == reader && matches!(reader, None | Some("paddle"));
+                let reusable = known.source == digest
+                    && known.settings_match
+                    && known.reader.as_deref() == reader
+                    && matches!(reader, None | Some("paddle"));
                 if (reusable || job.reduced) && known.intact()? {
                     if job.reduced {
                         anyhow::bail!(
-                            "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
+                            "The reader was stopped with OCR or models. The earlier complete output was preserved and may refer to a previous revision. Retry with more room."
                         );
                     }
                     return Ok(Reply::Kept);
                 }
             }
-            self.one(&source, digest, &job, earlier)
+            self.one(&source, digest, &job)
         });
         reply(&match done {
             Ok(response) => response,
@@ -336,13 +341,7 @@ impl Bench {
         Ok(())
     }
 
-    fn one(
-        &mut self,
-        source: &Path,
-        digest: &str,
-        job: &Job,
-        earlier: Option<&Known>,
-    ) -> Result<Reply> {
+    fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Reply> {
         let started = Instant::now();
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
@@ -447,9 +446,14 @@ impl Bench {
         // Decide before generating or staging any replacement. On failure the
         // coordinator never claims these files, even with --replace.
         if let Some(reason) = degradation
-            && earlier.map(Known::intact).transpose()?.unwrap_or(false)
+            && let Some(previous) = &job.known
+            && previous.intact()?
         {
-            return Ok(Reply::Failed(ReadError::preserved(record, reason)));
+            let mut error = ReadError::preserved(record, reason);
+            if previous.source != digest {
+                error.message.push_str(" The retained files belong to an earlier revision of the source. Choose a new output folder to save this reading.");
+            }
+            return Ok(Reply::Failed(error));
         }
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         record.markdown_blake3 = Some(blake3::hash(markdown.as_bytes()).to_hex().to_string());
