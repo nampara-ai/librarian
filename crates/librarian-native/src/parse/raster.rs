@@ -473,6 +473,10 @@ fn read(
                 page.raster_regions.push(region);
                 return Ok(());
             }
+            // Track agreements and conflicts from this region only. Earlier
+            // images can overlap the same page without confirming any word.
+            let mut agreements = Vec::new();
+            let mut disputes = Vec::new();
             for (index, word) in words.iter().enumerate() {
                 let bbox = word.ink.filter(|_| word.turn == 0).map_or_else(
                     || word_box(word),
@@ -520,6 +524,12 @@ fn read(
                     continue;
                 }
                 if matched.is_none_or(|i| page.words[i].text == text) {
+                    if let (None, [i]) = (matched, conflicts.as_slice())
+                        && word.score < 0.75
+                        && word.turn == 0
+                    {
+                        disputes.push((*i, page.words.len() - native));
+                    }
                     let slot = matched.unwrap_or(page.words.len()) as u32;
                     for i in conflicts {
                         page.words[i].excluded = Some(Exclusion::OcrConflict(slot));
@@ -528,6 +538,9 @@ fn read(
                 if let Some(source) = matched {
                     let existing = &mut page.words[source];
                     if existing.hidden {
+                        if !existing.rotated && word.turn == 0 && word.score >= 0.75 {
+                            agreements.push(source);
+                        }
                         existing.origin = Origin::OcrLayer;
                         existing.confidence = existing.confidence.min(word.score);
                         existing.bbox = bbox;
@@ -558,6 +571,18 @@ fn read(
                     reread: word.reread,
                     ..Default::default()
                 });
+            }
+            if !disputes.is_empty()
+                && !agreements.is_empty()
+                && page.words.len().saturating_mul(disputes.len()) <= 8_000_000
+            {
+                let (old, new) = page.words.split_at_mut(native);
+                super::transcript::repeated_words(
+                    old,
+                    new,
+                    agreements.into_iter(),
+                    disputes.into_iter(),
+                );
             }
             region.status = if page.words.len() > native {
                 RasterStatus::Recognized
