@@ -5,6 +5,7 @@ mod compare;
 mod fields;
 mod optical;
 mod recovery;
+mod stacked;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;

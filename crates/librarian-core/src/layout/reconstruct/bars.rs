@@ -35,7 +35,7 @@ impl Axis {
     }
 }
 
-fn percent(w: &Word) -> Option<f32> {
+pub(super) fn percent(w: &Word) -> Option<f32> {
     let s = w.text.strip_suffix('%')?;
     if !s.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
         return None;
@@ -252,9 +252,8 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
 }
 
 fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
-    if page.color_boxes.is_empty()
+    if (page.color_boxes.is_empty() && page.rendered_boxes.is_empty())
         || page.color_boxes.len() > 512
-        || !pic.spans.is_empty()
         || !(12..=512).contains(&pic.words.len())
     {
         return None;
@@ -281,6 +280,15 @@ fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
     if non_space_chars(&pic.text) != chars {
         return None;
     }
+    if let Some(table) = super::stacked::read(page, pic, &page.rendered_boxes) {
+        pic.text.clear();
+        pic.words.clear();
+        pic.spans.clear();
+        return Some(table);
+    }
+    if page.color_boxes.is_empty() || !pic.spans.is_empty() {
+        return None;
+    }
     let (table, ticks) = labels(page, pic, Axis::Right).or_else(|| labels(page, pic, Axis::Up))?;
     pic.text = ticks
         .iter()
@@ -296,7 +304,10 @@ pub(super) fn expand(
     pages: &[PageInput],
     index: &HashMap<u32, usize>,
 ) {
-    if pages.iter().all(|p| p.color_boxes.is_empty()) {
+    if pages
+        .iter()
+        .all(|p| p.color_boxes.is_empty() && p.rendered_boxes.is_empty())
+    {
         return;
     }
     let mut rows = Vec::new();
