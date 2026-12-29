@@ -366,6 +366,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 let structure = draft
                     .structure
                     .then_some(librarian_native::parse::Scope::Every);
+                // A failed or cancelled attempt must not redisplay the
+                // preceding run's completion message.
+                message = None;
                 let record = root.to_owned();
                 let outcome = ui::task(
                     terminal,
@@ -403,13 +406,11 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                         )?;
                         // Recorded here, by the worker, so that files already
                         // written stay listed even if this screen is left.
-                        history::remember(&record, &outcome).context(
-                            "Files were processed but the parse history could not be saved",
-                        )?;
-                        Ok(outcome)
+                        let saved = history::remember(&record, &outcome);
+                        Ok((outcome, saved))
                     },
                 );
-                let outcome = match outcome {
+                let (outcome, mut saved) = match outcome {
                     Ok(Some(outcome)) => outcome,
                     Ok(None) => continue,
                     Err(error) if error.is::<ui::SaveExit>() => return Err(error),
@@ -418,8 +419,28 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                         continue;
                     }
                 };
+                while let Err(ref error) = saved {
+                    let choice = ui::choose(
+                        terminal,
+                        "Could not save parse history",
+                        &format!(
+                            "The run finished. Review its results now or retry saving the history without parsing again. {error:#}"
+                        ),
+                        &["View results".into(), "Retry saving history".into()],
+                        0,
+                    )?;
+                    if choice != Some(1) {
+                        break;
+                    }
+                    saved = history::remember(root, &outcome);
+                }
+                let warning = if saved.is_err() {
+                    "History not saved. "
+                } else {
+                    ""
+                };
                 message = Some(format!(
-                    "Parsed {} file(s){}, {} pages in {:.1} s. Results in {}",
+                    "{warning}Parsed {} file(s){}, {} pages in {:.1} s. Results in {}",
                     outcome.files.len(),
                     limitations(&outcome),
                     outcome.pages(),
