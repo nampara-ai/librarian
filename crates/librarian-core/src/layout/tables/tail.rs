@@ -8,8 +8,15 @@ use super::{TableCell, TableNode};
 /// How far below the line above it such a line stands at most, in type sizes.
 const STEP: f32 = 1.35;
 
-/// Adds the lines below a table that lie inside its columns to the last row.
-pub(in crate::layout) fn extend(ctx: &Ctx, sheet: &Sheet, table: &mut TableNode, free: &[bool]) {
+/// Adds the lines below a table that lie inside its columns to the last row and
+/// returns their words.
+pub(in crate::layout) fn extend(
+    ctx: &Ctx,
+    sheet: &Sheet,
+    table: &mut TableNode,
+    free: &[bool],
+) -> Vec<u32> {
+    let mut added = Vec::new();
     let ink = |words: &[u32]| union_all(words.iter().map(|&id| ctx.word(id).bbox));
     let mut columns = vec![(f32::MAX, f32::MIN); table.cols as usize];
     for cell in table.cells.iter().filter(|c| c.colspan == 1) {
@@ -30,14 +37,14 @@ pub(in crate::layout) fn extend(ctx: &Ctx, sheet: &Sheet, table: &mut TableNode,
     table.words().for_each(|id| held[id as usize] = true);
     let holds = |piece: &&Piece| piece.words.iter().any(|&id| held[id as usize]);
     let Some(last) = sheet.pieces.iter().filter(holds).map(|p| p.line).max() else {
-        return;
+        return added;
     };
     for line in last + 1.. {
         let from = sheet.pieces.partition_point(|p| p.line < line);
         let to = sheet.pieces.partition_point(|p| p.line <= line);
         let next = &sheet.pieces[from..to];
         let Some(homes) = homes(next, &columns, 0.3 * size) else {
-            return;
+            return added;
         };
         let words = || next.iter().flat_map(|p| p.words.iter().copied());
         let below = words().map(baseline).sum::<f32>() / words().count() as f32;
@@ -55,8 +62,9 @@ pub(in crate::layout) fn extend(ctx: &Ctx, sheet: &Sheet, table: &mut TableNode,
             || own_row
             || words().any(|id| !free[id as usize])
         {
-            return;
+            return added;
         }
+        added.extend(words());
         for (piece, &home) in next.iter().zip(&homes) {
             match place(table, home) {
                 Some(at) => {
@@ -79,6 +87,7 @@ pub(in crate::layout) fn extend(ctx: &Ctx, sheet: &Sheet, table: &mut TableNode,
         table.cells.sort_by_key(|c| (c.row, c.col));
         bottom = below;
     }
+    added
 }
 
 /// The column of each entry of a line, if every entry lies inside one of its

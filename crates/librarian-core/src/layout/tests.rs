@@ -1832,7 +1832,9 @@ fn the_last_entry_of_a_table_goes_on_below_it() {
                 modelled: false,
                 confidence: 1.,
             };
-            tail::extend(ctx, &finder::Sheet::cut(ctx, usable), &mut table, usable);
+            let sheet = finder::Sheet::cut(ctx, usable);
+            let added = tail::extend(ctx, &sheet, &mut table, usable);
+            assert_eq!(added, table.cells[3].words[1..]);
             table.cells[3].words.clone()
         })
     };

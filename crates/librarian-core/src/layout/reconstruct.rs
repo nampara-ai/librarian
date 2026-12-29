@@ -1467,18 +1467,17 @@ fn page_elements(
             let Node::Table(table) = atom else {
                 continue;
             };
-            let bbox = table.bbox;
-            if !table.ruled && !table.modelled {
-                super::tables::tail::extend(ctx, sheet, table, &available);
+            if table.ruled || table.modelled {
+                continue;
             }
-            if table.bbox != bbox {
-                for id in table.words() {
-                    available[id as usize] = false;
-                    taken[id as usize] = true;
-                }
-                for held in table_boxes.iter_mut().filter(|held| **held == bbox) {
-                    *held = table.bbox;
-                }
+            let bbox = table.bbox;
+            // The added words can lie inside the box that the table had.
+            for id in super::tables::tail::extend(ctx, sheet, table, &available) {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            for held in table_boxes.iter_mut().filter(|held| **held == bbox) {
+                *held = table.bbox;
             }
         }
     }
