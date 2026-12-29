@@ -500,7 +500,7 @@ fn relates(c: char) -> bool {
 }
 
 /// Whether a font holds nothing but the letters and signs of formulas.
-fn formula_font(name: &str) -> bool {
+pub fn formula_font(name: &str) -> bool {
     const FONTS: [&str; 26] = [
         "cmmi",
         "cmsy",
@@ -3051,6 +3051,20 @@ const SYMBOLS: &[(char, &str)] = &[
     ('⌉', "rceil"),
 ];
 
+/// The marks that stand over a letter.
+const ACCENTS: [(char, &str); 10] = [
+    ('\u{300}', "grave"),
+    ('\u{301}', "acute"),
+    ('\u{302}', "hat"),
+    ('\u{303}', "tilde"),
+    ('\u{304}', "bar"),
+    ('\u{306}', "breve"),
+    ('\u{307}', "dot"),
+    ('\u{308}', "ddot"),
+    ('\u{30c}', "check"),
+    ('\u{20d7}', "vec"),
+];
+
 fn encode_atom(text: &str) -> String {
     let clean = clean_symbol(text);
     if matches!(
@@ -3084,6 +3098,16 @@ fn encode_atom(text: &str) -> String {
     let mut out = String::new();
     let chars: Vec<char> = clean.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
+        if ACCENTS.iter().any(|(mark, _)| *mark == c) {
+            continue;
+        }
+        let accent = chars
+            .get(i + 1)
+            .and_then(|next| ACCENTS.iter().find(|(mark, _)| mark == next));
+        if let Some((_, accent)) = accent {
+            out.push_str(&format!("\\{accent}{{{}}}", encode_atom(&c.to_string())));
+            continue;
+        }
         if let Some((_, name)) = SYMBOLS.iter().find(|(s, _)| *s == c) {
             out.push('\\');
             out.push_str(name);

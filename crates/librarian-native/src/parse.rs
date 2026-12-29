@@ -2365,15 +2365,21 @@ fn mine_with(
             !studio && signs.any(wanted)
         };
         let accents = match some(accents::mark) {
-            true => accents::joined(chars.iter().map(|c| {
-                let bounds = c.tight_bounds().ok().map(&to_rect);
-                let read = match cipher.at(c.index()) {
-                    Some(better) => better.text.chars().next(),
-                    None => c.unicode_char(),
-                };
-                let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
-                (c.index(), read.unwrap_or('\0'), bounds)
-            })),
+            true => accents::joined(
+                chars.iter().map(|c| {
+                    let bounds = c.tight_bounds().ok().map(&to_rect);
+                    let read = match cipher.at(c.index()) {
+                        Some(better) => better.text.chars().next(),
+                        None => c.unicode_char(),
+                    };
+                    let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
+                    (c.index(), read.unwrap_or('\0'), bounds)
+                }),
+                |index| {
+                    let letter = chars.get(index);
+                    letter.is_ok_and(|letter| layout::math::formula_font(&letter.font_name()))
+                },
+            ),
             false => HashMap::new(),
         };
         let spoken = match some(indic::leads) {
@@ -2443,8 +2449,9 @@ fn mine_with(
                     after_accent = true;
                     continue;
                 }
-                Some(accents::Part::Letter(whole, bounds)) => {
+                Some(accents::Part::Letter(whole, mark, bounds)) => {
                     c = *whole;
+                    tail = if mark.is_empty() { tail } else { mark };
                     accent = Some(*bounds);
                 }
                 None => {}

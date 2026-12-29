@@ -8,8 +8,9 @@ use unicode_normalization::{
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
-    /// The letter with its accent, and where the accent stands.
-    Letter(char, Rect),
+    /// The letter with its accent, a mark that no single character has with it, and
+    /// where the accent stands.
+    Letter(char, &'static str, Rect),
     /// The accent, which its letter has taken over.
     Accent,
 }
@@ -31,9 +32,19 @@ fn combining(c: char) -> Option<char> {
         '˛' => '\u{328}',
         // A mark that a program drew out of turn follows another letter in the file.
         '\u{300}'..='\u{304}' | '\u{306}'..='\u{308}' => c,
-        '\u{30a}'..='\u{30c}' | '\u{327}' | '\u{328}' => c,
+        '\u{30a}'..='\u{30c}' | '\u{327}' | '\u{328}' | '\u{20d7}' => c,
         _ => return None,
     })
+}
+
+/// The mark over a letter that has no character together with it. Formulas set one
+/// over any letter.
+fn loose(accent: char) -> Option<&'static str> {
+    const MARKS: [&str; 10] = [
+        "\u{300}", "\u{301}", "\u{302}", "\u{303}", "\u{304}", "\u{306}", "\u{307}", "\u{308}",
+        "\u{30c}", "\u{20d7}",
+    ];
+    MARKS.into_iter().find(|mark| mark.starts_with(accent))
 }
 
 /// Whether a character is an accent, drawn as a glyph of its own.
@@ -69,8 +80,12 @@ fn over(letter: Rect, accent: Rect, below: bool) -> bool {
 
 /// The letters and accents of a page that belong together, by the index of the
 /// glyph. A page on which most accents fit no letter uses them for something
-/// else, as formulas and old fonts for Indic scripts do, and joins none.
-pub fn joined(glyphs: impl Iterator<Item = (usize, char, Option<Rect>)>) -> HashMap<usize, Part> {
+/// else, as old fonts for Indic scripts do, and joins none. `formula` tells whether the
+/// glyph with an index is in a font for formulas.
+pub fn joined(
+    glyphs: impl Iterator<Item = (usize, char, Option<Rect>)>,
+    formula: impl Fn(usize) -> bool,
+) -> HashMap<usize, Part> {
     let mut accents = Vec::new();
     let mut letters = Vec::new();
     for (index, c, bounds) in glyphs {
@@ -97,9 +112,11 @@ pub fn joined(glyphs: impl Iterator<Item = (usize, char, Option<Rect>)>) -> Hash
         });
         if let Some((index, letter, _)) = nearest
             && !parts.contains_key(index)
-            && let Some(whole) = accented(*letter, accent)
+            && let Some((whole, mark)) = accented(*letter, accent)
+                .map(|whole| (whole, ""))
+                .or_else(|| Some((*letter, loose(accent).filter(|_| formula(*index))?)))
         {
-            parts.insert(*index, Part::Letter(whole, bounds));
+            parts.insert(*index, Part::Letter(whole, mark, bounds));
             parts.insert(at, Part::Accent);
         }
     }
@@ -175,19 +192,21 @@ mod tests {
             (7, 'q', rect(60.0, 20.0, 4.0, 5.0)),
             (8, '¯', rect(61.0, 18.0, 2.0, 0.5)),
         ];
-        let parts = joined(glyphs[..7].iter().copied());
+        let parts = joined(glyphs[..7].iter().copied(), |_| false);
         assert_eq!(parts.len(), 4);
-        assert!(matches!(parts[&0], Part::Letter('ā', _)));
+        assert!(matches!(parts[&0], Part::Letter('ā', "", _)));
         assert_eq!(parts[&2], Part::Accent);
-        assert!(joined(glyphs.into_iter()).is_empty());
+        assert!(joined(glyphs.into_iter(), |_| false).is_empty());
+        let parts = joined(glyphs.into_iter(), |index| index == 7);
+        assert!(matches!(parts[&7], Part::Letter('q', "\u{304}", _)));
         let turned = [
             (0, 'ı', rect(10.0, 20.0, 2.0, 5.0)),
             (1, 'c', rect(13.0, 20.0, 4.0, 5.0)),
             (2, '\u{301}', rect(10.5, 18.0, 1.5, 1.5)),
         ];
         assert!(matches!(
-            joined(turned.into_iter())[&0],
-            Part::Letter('í', _)
+            joined(turned.into_iter(), |_| false)[&0],
+            Part::Letter('í', "", _)
         ));
     }
 }
