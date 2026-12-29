@@ -1,3 +1,4 @@
+use super::fluency;
 use librarian_core::layout::{Rect, Word};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
@@ -388,12 +389,89 @@ pub fn mend(words: &mut Vec<Word>, cells: &mut Vec<Cell>, typed: impl Fn(usize) 
     unite(words, cells, &joins);
 }
 
+/// Put together the letters of a title that is typed with a blank behind each of them.
+/// Such a row can also be a grid, a key or a scale. The word stands elsewhere on the page
+/// too, or its letters follow each other as in a language.
+pub fn spread(words: &mut Vec<Word>, cells: &mut Vec<Cell>) {
+    const LEAST: usize = 4;
+    const ROWS: usize = 4;
+    if words.len() != cells.len() {
+        return;
+    }
+    let single = |word: &Word| {
+        letters(&word.text) == 1
+            && word.text.chars().filter(|c| c.is_alphanumeric()).count() == 1
+            && !word.text.contains(dense)
+    };
+    let mut rows: Vec<(Range<usize>, Vec<f32>)> = Vec::new();
+    let mut from = 0;
+    while from < words.len() {
+        let mut gaps = Vec::new();
+        for (left, pair) in words[from..].windows(2).enumerate() {
+            let (one, two) = (&pair[0], &pair[1]);
+            let run = single(one)
+                && single(two)
+                && one.text.ends_with(char::is_alphabetic)
+                && two.text.starts_with(char::is_alphabetic);
+            match gap(words, cells, from + left).filter(|_| run) {
+                Some(gap) => gaps.push(gap),
+                None => break,
+            }
+        }
+        let to = from + gaps.len() + 1;
+        if to - from >= LEAST {
+            rows.push((from..to, gaps));
+        }
+        from = to;
+    }
+    let plain = |text: &str| {
+        text.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let known: HashSet<String> = match rows.is_empty() {
+        true => HashSet::new(),
+        false => words.iter().map(|word| plain(&word.text)).collect(),
+    };
+    let many = rows.len() > ROWS;
+    let mut joins = vec![false; words.len()];
+    for (row, gaps) in rows {
+        let mut sorted = gaps.clone();
+        sorted.sort_by(f32::total_cmp);
+        let usual = sorted[sorted.len() / 2];
+        // Two blanks divide the words.
+        let within = |gap: &f32| *gap <= (1.45 * usual).max(usual + 0.1);
+        let mut parts = vec![String::new()];
+        for (at, word) in words[row.clone()].iter().enumerate() {
+            if at > 0 && !within(&gaps[at - 1]) {
+                parts.push(String::new());
+            }
+            parts.last_mut().unwrap().push_str(&word.text);
+        }
+        let parts: Vec<String> = parts.iter().map(|part| plain(part)).collect();
+        let long = || parts.iter().filter(|part| part.chars().count() >= LEAST);
+        let letters: HashSet<char> = parts.iter().flat_map(|part| part.chars()).collect();
+        let early = letters
+            .iter()
+            .all(|c| matches!(c, 'a'..='h' | 'а'..='з' | 'α'..='θ'));
+        let least = if row.len() > LEAST { 0.3 } else { 0.9 };
+        let likely = || fluency::likely(parts.iter().map(String::as_str));
+        let seen = long().count() > 0 && long().all(|part| known.contains(part));
+        let spelled = !many && !early && likely().is_some_and(|margin| margin >= least);
+        if (0.1..=LOOSEST).contains(&usual) && letters.len() >= 3 && (seen || spelled) {
+            for (at, gap) in gaps.iter().enumerate() {
+                joins[row.start + at] = within(gap);
+            }
+        }
+    }
+    unite(words, cells, &joins);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Cell, close, mend};
+    use super::{Cell, close, mend, spread};
     use librarian_core::layout::{Rect, Word};
 
-    fn read(pieces: &[(&str, f32)]) -> String {
+    fn line(pieces: &[(&str, f32)]) -> (Vec<Word>, Vec<Cell>) {
         let (mut words, mut cells, mut x) = (Vec::new(), Vec::new(), 0.0);
         for (index, (text, gap)) in pieces.iter().enumerate() {
             let bounds = Rect::new(x + 10.0 * gap, 0.0, 5.0 * text.len() as f32, 10.0);
@@ -409,9 +487,42 @@ mod tests {
                 first: index,
             });
         }
-        mend(&mut words, &mut cells, |_| false);
+        (words, cells)
+    }
+
+    fn joined(words: &[Word]) -> String {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         texts.join(" ")
+    }
+
+    fn read(pieces: &[(&str, f32)]) -> String {
+        let (mut words, mut cells) = line(pieces);
+        mend(&mut words, &mut cells, |_| false);
+        joined(&words)
+    }
+
+    #[test]
+    fn a_title_typed_with_blanks_is_read_as_words() {
+        let title = |text: &str, before: &str| {
+            let mut pieces = vec![(before, 0.0)];
+            for (at, word) in text.split(' ').enumerate() {
+                for (place, letter) in word.char_indices() {
+                    let gap = if place > 0 || at == 0 { 0.3 } else { 0.9 };
+                    pieces.push((&word[place..place + letter.len_utf8()], gap));
+                }
+            }
+            let (mut words, mut cells) = line(&pieces);
+            spread(&mut words, &mut cells);
+            assert_eq!(words.len(), cells.len());
+            joined(&words[1..])
+        };
+        assert_eq!(title("ZAWIADOMIENIE", "12"), "ZAWIADOMIENIE");
+        assert_eq!(title("ΠΕΡΙΦΕΡΕΙΑ ΑΤΤΙΚΗΣ", "12"), "ΠΕΡΙΦΕΡΕΙΑ ΑΤΤΙΚΗΣ");
+        assert_eq!(title("ABDEG", "12"), "A B D E G");
+        assert_eq!(title("RLRLLR", "12"), "R L R L L R");
+        assert_eq!(title("JFMAMJJASOND", "12"), "J F M A M J J A S O N D");
+        assert_eq!(title("XKCD", "12"), "X K C D");
+        assert_eq!(title("XKCD", "xkcd"), "XKCD");
     }
 
     #[test]

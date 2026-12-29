@@ -210,6 +210,13 @@ impl Fluency {
     }
 }
 
+/// The margin of a few words. A single short word can lie on either side by chance.
+pub fn likely<'a>(words: impl Iterator<Item = &'a str>) -> Option<f32> {
+    let mut all = Fluency::default();
+    words.for_each(|word| all.add(word));
+    (all.pairs > 0).then(|| all.margin / all.pairs as f32)
+}
+
 fn typed(word: &Word) -> bool {
     word.excluded.is_none() && !word.hidden && word.origin == Origin::Native
 }

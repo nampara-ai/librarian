@@ -39,4 +39,4 @@ The table was also tried on 38 languages of FineWeb-2 that it does not hold. Of 
 
 ## Removal
 
-To remove the table, empty `fluency.bin`. The program then judges no font by its words, and local OCR chooses the script of a page by the scores of its models alone. The tests in `codepage.rs` need the table.
+To remove the table, empty `fluency.bin`. The program then judges no font by its words, and local OCR chooses the script of a page by the scores of its models alone. The tests in `codepage.rs` and `spacing.rs` need the table.
