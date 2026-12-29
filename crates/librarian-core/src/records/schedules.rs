@@ -200,6 +200,8 @@ fn lines(page: &PageInput) -> Result<Vec<Vec<Mark<'_>>>, &'static str> {
         || page.blank_text_preview
         || page.bad_chars != 0
         || page.omitted_printable_widgets.unwrap_or_default() != 0
+        || page.omitted_clipped_runs.is_some()
+        || page.clip_reading.is_some()
         || page
             .overlays
             .as_ref()

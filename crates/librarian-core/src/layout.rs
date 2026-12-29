@@ -470,8 +470,19 @@ impl ColorBox {
     }
 }
 
+/// Verified against the restored source. These are zero-based original
+/// PDFium indices, not word offsets in reconstructed text.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ClipReading {
+    pub trigger: u32,
+    pub objects: Vec<u32>,
+    pub characters: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_reading: Option<ClipReading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ligature: Option<LigatureReading>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -541,7 +552,9 @@ pub struct PageInput {
 
 impl PageInput {
     pub fn source_notices(&self) -> impl Iterator<Item = String> {
-        self.widget_notice().into_iter().chain(self.blank_text_preview.then(|| {
+        self.widget_notice().into_iter()
+        .chain(self.omitted_clipped_runs.filter(|&n| n>0).map(|n|format!("Excluded fully clipped text objects ({n}). Check the visible reading against the original page.")))
+        .chain(self.blank_text_preview.then(|| {
             "The text layer contains words, but the preview was blank. Compare this page in a second viewer before relying on it.".to_owned()
         }))
     }

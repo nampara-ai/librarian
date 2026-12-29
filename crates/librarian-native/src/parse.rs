@@ -2322,16 +2322,21 @@ fn mine_pdf(
             markup(&page, display)
         };
         let mut form = forms::Form::default();
-        let mut retry_clipped = false;
+        let mut retry_clipped = None;
         let mut own = usize::MAX;
         let number = index as u32 + 1;
         if !studio {
             match forms::survey(&page, display, number, check) {
                 Ok(found) => form = found,
-                Err(err) if err.is::<paint::Inconclusive>() && page.annotations().is_empty() => {
-                    retry_clipped = true
+                Err(err) => {
+                    let Some(run) = err.downcast_ref::<paint::NoInk>() else {
+                        return Err(err);
+                    };
+                    if pdf.pages().len() != 1 || !page.annotations().is_empty() {
+                        return Err(err);
+                    }
+                    retry_clipped = Some(run.0);
                 }
-                Err(err) => return Err(err),
             }
             if form.drawn {
                 own = page.objects().len();
@@ -2358,8 +2363,8 @@ fn mine_pdf(
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
-        let (text, omitted_clipped_runs) = if retry_clipped {
-            let (checked, n) = paint::visible_text(&page, display, number, check)
+        let (text, clip_reading) = if let Some(trigger) = retry_clipped {
+            let (checked, n) = paint::visible_text(&page, display, number, trigger, check)
                 .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
             (checked, Some(n))
         } else {
@@ -2414,6 +2419,15 @@ fn mine_pdf(
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
+            if clip_reading.as_ref().is_some_and(|record| {
+                record
+                    .characters
+                    .binary_search(&(character.index() as u32))
+                    .is_ok()
+            }) {
+                flush(&mut current, &mut words, line);
+                continue;
+            }
             if character.index() < consumed_until {
                 continue;
             }
@@ -2450,7 +2464,7 @@ fn mine_pdf(
             {
                 c = known;
             }
-            if matches!(c, '\u{231}' | '\u{22c}') {
+            if clip_reading.is_none() && matches!(c, '\u{231}' | '\u{22c}') {
                 let shifted = *shifted.get_or_insert_with(|| {
                     let whole = text.all();
                     let blanks = whole.chars().filter(|c| *c == '\u{231}').count();
@@ -2796,7 +2810,8 @@ fn mine_pdf(
             markers_checked: false,
             overlays,
             omitted_printable_widgets: (form.omitted_widgets > 0).then_some(form.omitted_widgets),
-            omitted_clipped_runs,
+            omitted_clipped_runs: clip_reading.as_ref().map(|c| c.objects.len() as u32),
+            clip_reading,
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
@@ -2847,6 +2862,8 @@ fn mine_pdf(
         outline: outline(pdf, &heights),
         pages,
     };
-    operators::restore(&mut input);
+    if !input.pages.iter().any(|p| p.clip_reading.is_some()) {
+        operators::restore(&mut input);
+    }
     Ok(input)
 }
