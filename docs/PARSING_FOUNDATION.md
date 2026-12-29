@@ -482,7 +482,7 @@ Charts and maps often paint a label twice in one place, first with a wide pale p
 - Words end at a space of the file or at a gap that is wide for the line. A space drawn on top of a letter does not end a word.
 - The signs <, >, ≤, ≥, ≪ and ≫ are drawn the other way round in a line read from the right. Where the font tells which sign is drawn, the parser gives the character for the direction in which the sign is read.
 - Each line takes its direction from its own words, from the lines above and below it, and from the page. A line without such letters, for example one of dots and a year in brackets, is read from the right among lines that are when its closing sign stands on the left or its brackets are stored the other way round. Numbers and passages in Latin letters keep their own order inside a line read from the right. In a line read from the left, only the right-to-left passages are rebuilt.
-- Brackets and quotation marks are written as opening or closing by their place in the text, because files store them in either form.
+- Brackets and quotation marks are written as opening or closing by their place in the text, because files store them in either form. Where a misplaced blank would make both brackets of a pair opening or closing, the order in which the line has them decides.
 - Between two letters that would join but are drawn apart, a zero-width non-joiner is written on a page that uses Persian or Urdu letters, or where the file has a space without width at that place.
 
 A page on which a quarter or more of these words also hold letters of a more distant script, such as Devanagari or Chinese, has a font with a wrong mapping. Its lines are not rebuilt. PDF Studio keeps the order of the file.

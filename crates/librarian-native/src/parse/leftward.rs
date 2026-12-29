@@ -876,6 +876,34 @@ fn balanced(opens: impl Iterator<Item = bool>) -> bool {
     depth == 0
 }
 
+/// A bracket of a line: the word and the piece that hold it, the two signs of its
+/// kind, whether the file has the opening one, and whether it opens.
+struct Bracket {
+    at: (usize, usize),
+    pair: (char, char),
+    stored: bool,
+    opens: bool,
+}
+
+/// A file stores the brackets of a line in one way. Where the blanks beside them give
+/// both signs of a kind the same role, the way that closes every pair decides.
+fn settle(brackets: &mut [Bracket]) {
+    for kind in ['(', '[', '{', '«', '‹'] {
+        let own = || brackets.iter().filter(|b| b.pair.0 == kind);
+        let role =
+            |stored: bool, opens: bool| own().any(|b| b.stored == stored && b.opens == opens);
+        let torn = [true, false]
+            .iter()
+            .any(|&o| role(true, o) && role(false, o));
+        let ways = [true, false].map(|way| balanced(own().map(|b| b.stored == way)));
+        if torn && ways[0] != ways[1] {
+            for bracket in brackets.iter_mut().filter(|b| b.pair.0 == kind) {
+                bracket.opens = bracket.stored == ways[0];
+            }
+        }
+    }
+}
+
 fn turned(words: &mut [Vec<(String, usize, bool)>], leftward: bool) {
     let bracket = |piece: &(String, usize, bool)| {
         let mut chars = piece.0.chars();
@@ -885,7 +913,8 @@ fn turned(words: &mut [Vec<(String, usize, bool)>], leftward: bool) {
             .and_then(paired)
     };
     let mut open: Vec<char> = Vec::new();
-    for word in words {
+    let mut brackets: Vec<Bracket> = Vec::new();
+    for (index, word) in words.iter_mut().enumerate() {
         let solid = |piece: &(String, usize, bool)| piece.0.contains(char::is_alphanumeric);
         let first = word.iter().position(solid);
         let last = word.iter().rposition(solid);
@@ -933,10 +962,39 @@ fn turned(words: &mut [Vec<(String, usize, bool)>], leftward: bool) {
                 }
             }
             if word[at].2 || leftward {
-                word[at].0 = if opens { left } else { right }.to_string();
+                brackets.push(Bracket {
+                    at: (index, at),
+                    pair: (left, right),
+                    stored: shown,
+                    opens,
+                });
             }
         }
     }
+    settle(&mut brackets);
+    for bracket in brackets {
+        let (left, right) = bracket.pair;
+        let sign = if bracket.opens { left } else { right };
+        words[bracket.at.0][bracket.at.1].0 = sign.to_string();
+    }
+}
+
+#[test]
+fn a_bracket_behind_a_misplaced_blank_opens() {
+    let read = |line: &str| {
+        let word = |word: &str| word.chars().map(|c| (c.to_string(), 0, true)).collect();
+        let mut words: Vec<Vec<_>> = line.split(' ').map(word).collect();
+        turned(&mut words, true);
+        let words = words
+            .iter()
+            .map(|word| word.iter().map(|p| p.0.as_str()).collect());
+        words.collect::<Vec<String>>().join(" ")
+    };
+    for stored in ["است( مانند گرمايي) در", "است) مانند گرمايي( در"]
+    {
+        assert_eq!(read(stored), "است( مانند گرمايي) در");
+    }
+    assert_eq!(read("گرمايي( در )مانند"), "گرمايي) در (مانند");
 }
 
 pub fn rebuild(
