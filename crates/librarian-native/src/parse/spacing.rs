@@ -16,6 +16,7 @@ struct Link {
     gap: f32,
     typed: bool,
     firm: bool,
+    separate: bool,
 }
 
 fn along(word: &Word, bounds: &Rect) -> Option<(f32, f32)> {
@@ -76,6 +77,21 @@ fn firm(left: &str, right: &str) -> bool {
         || sign(right)
         || left.contains(dense)
         || right.contains(dense)
+}
+
+// A tracked heading elsewhere on the sheet cannot justify collapsing a
+// full word space between two substantial runs of text. Compare the gap
+// with the actual advances on both sides, even for condensed faces.
+fn separated(words: &[Word], cells: &[Cell], left: usize) -> Option<bool> {
+    let (a, b) = (&words[left], &words[left + 1]);
+    let (x0, x1) = along(a, &cells[left].bounds)?;
+    let (y0, y1) = along(b, &cells[left + 1].bounds)?;
+    let (la, lb) = (letters(&a.text), letters(&b.text));
+    if la < 2 || lb < 2 {
+        return Some(false);
+    }
+    let wider = ((x1 - x0) / la as f32).max((y1 - y0) / lb as f32);
+    Some((y0 - x1) * 2.0 >= wider)
 }
 
 fn alone(text: &str) -> bool {
@@ -188,7 +204,7 @@ fn settle(
     let limit = doubt.known.or_else(|| limit(links, single))?;
     let closes: Vec<usize> = links
         .iter()
-        .filter(|link| !link.typed && !link.firm && link.gap < limit)
+        .filter(|link| !link.typed && !link.firm && !link.separate && link.gap < limit)
         .map(|link| link.left)
         .collect();
     let join = |at: usize| joins[at] || closes.binary_search(&at).is_ok();
@@ -234,6 +250,7 @@ pub fn mend(words: &mut Vec<Word>, cells: &[Cell], typed: impl Fn(usize) -> bool
                 gap,
                 typed: typed(cells[left + 1].first),
                 firm: firm(&words[left].text, &words[left + 1].text),
+                separate: separated(words, cells, left).unwrap_or(true),
             }),
             None => {
                 spans.push(start..left + 1);
