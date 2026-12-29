@@ -514,7 +514,9 @@ fn relates(c: char) -> bool {
 
 /// Whether a font holds nothing but the letters and signs of formulas.
 pub fn formula_font(name: &str) -> bool {
-    const FONTS: [&str; 26] = [
+    const FONTS: [&str; 28] = [
+        "hyhwpeq",
+        "hancomeqn",
         "cmmi",
         "cmsy",
         "cmex",

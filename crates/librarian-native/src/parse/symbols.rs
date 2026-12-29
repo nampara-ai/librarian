@@ -260,6 +260,40 @@ fn adobe(c: char) -> Option<char> {
     }
 }
 
+/// The line of a fraction or of a root in the equation fonts of Hancom.
+pub(crate) const BAR: char = '\u{e06d}';
+
+/// The equation fonts of Hancom's word processor, which is the common one in Korea, have
+/// their letters and signs at private codes.
+pub(crate) fn equation(font: &str, c: char) -> Option<char> {
+    const RUNS: [(u32, &str); 13] = [
+        (0xe000, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+        (0xe01a, "abcdefghijklmnopqrstuvwxyz1234567890!"),
+        (0xe044, "()−=+[]{}|"),
+        (0xe04f, ":"),
+        (0xe052, ",./<>"),
+        (0xe05b, "∫√"),
+        (0xe067, "∑"),
+        (0xe078, "⎧⎨⎩⎪⎛⎜⎝⎞⎟⎠"),
+        (0xe085, "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψω"),
+        (0xe0bd, "εϑϖϱςφ"),
+        (0xe0c4, "∂"),
+        (0xe0e5, "abcdefghijklmnopqrstuvwxyz"),
+        (0xe100, "⎡⎢⎤⎣⎦⎥"),
+    ];
+    let code = u32::from(c);
+    if !(0xe000..=0xe105).contains(&code) {
+        return None;
+    }
+    let name = font.rsplit('+').next().unwrap_or(font).to_lowercase();
+    if !name.starts_with("hyhwpeq") && !name.starts_with("hancomeqn") {
+        return None;
+    }
+    let sign = RUNS.iter().rev().find(|(first, _)| *first <= code);
+    let sign = sign.and_then(|(first, signs)| signs.chars().nth((code - first) as usize));
+    sign.or((c == BAR).then_some(BAR))
+}
+
 /// Thai fonts keep their raised and shifted marks, and two letters without their foot,
 /// at private codes. Those of Windows and of the Macintosh have different ones.
 pub(crate) fn thai(c: char) -> Option<char> {
@@ -341,6 +375,17 @@ pub(crate) fn large(font: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_equation_fonts_of_hancom_are_read() {
+        let read = |c| super::equation("INPILL+HyhwpEQ", c);
+        let known = "xy2=\u{2212}0θπΔ∂⎦";
+        let codes = "\u{e0fc}\u{e0fd}\u{e035}\u{e047}\u{e046}\u{e03d}\u{e0a4}\u{e0ac}\u{e088}\u{e0c4}\u{e104}";
+        assert_eq!(codes.chars().filter_map(read).collect::<String>(), known);
+        assert_eq!(read(super::BAR), Some(super::BAR));
+        assert_eq!(read('\u{e043}'), None);
+        assert_eq!(super::equation("Batang", '\u{e0fc}'), None);
+    }
+
     #[test]
     fn the_private_codes_of_adobe_are_read() {
         for (code, c) in [('\u{f734}', '4'), ('\u{f8eb}', '⎛'), ('\u{f8fe}', '⎭')] {

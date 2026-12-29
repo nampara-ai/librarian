@@ -2659,6 +2659,7 @@ fn mine_with(
         }
         let mut after_accent = false;
         let mut struck = false;
+        let mut bars = Vec::new();
         let mut digits = tabular::Digits::default();
         let mut tabular_digits = Vec::new();
         let mut consumed_until = 0;
@@ -2700,6 +2701,18 @@ fn mine_with(
                 c = char::REPLACEMENT_CHARACTER;
             } else if c.is_ascii_alphanumeric() {
                 c = letters::drawn(&font_name, c).unwrap_or(c);
+            } else if let Some(sign) = symbols::equation(&font_name, c) {
+                if sign == symbols::BAR {
+                    let bounds = character.tight_bounds().ok().map(&to_rect);
+                    let bar = bounds.filter(|r| r.finite() && r.w > 0.0);
+                    bars.extend(bar.map(|r| match r.w < r.h {
+                        true => Rect::new(r.cx(), r.y, 0.0, r.h),
+                        false => Rect::new(r.x, r.cy(), r.w, 0.0),
+                    }));
+                    text_chars += 1;
+                    continue;
+                }
+                c = sign;
             }
             if let Some(text) = spoken.get(&character.index()) {
                 let mut text = text.chars();
@@ -3201,6 +3214,7 @@ fn mine_with(
                 0,
             );
         }
+        drawn.rules.append(&mut bars);
         drawn.images.append(&mut added.images);
         drawn.drawings.append(&mut added.drawings);
         drawn.outlined.append(&mut added.outlined);
