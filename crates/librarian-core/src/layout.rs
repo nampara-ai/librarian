@@ -359,6 +359,80 @@ pub struct GlyphReading {
     pub font_blake3: String,
 }
 
+/// A local reading of one missing ligature. The word keeps its native
+/// slot, face and geometry, with optical origin and the reader's score.
+/// Both rectangles use displayed page points.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LigatureReading {
+    pub slot: u32,
+    pub original: String,
+    pub byte: u32,
+    pub observed: String,
+    pub reader: String,
+    pub window: Rect,
+    pub optical: Rect,
+    pub confidence: f32,
+}
+
+impl LigatureReading {
+    /// Only the unknown character may expand. Surviving letters, including
+    /// case, must agree exactly. Never infer a spelling from a dictionary.
+    pub fn replacement(original: &str, observed: &str) -> Option<usize> {
+        let (prefix, suffix) = original.split_once(char::REPLACEMENT_CHARACTER)?;
+        if !(4..=48).contains(&(prefix.len() + suffix.len()))
+            || !prefix
+                .bytes()
+                .chain(suffix.bytes())
+                .all(|b| b.is_ascii_alphabetic())
+        {
+            return None;
+        }
+        let inserted = observed.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        matches!(inserted, "ff" | "fi" | "fl" | "ffi" | "ffl").then_some(prefix.len())
+    }
+
+    /// A matching word alone cannot authenticate a detached observation.
+    pub fn matches(&self, slot: u32, w: &Word) -> bool {
+        let a = w.bbox;
+        let b = self.optical;
+        let area = a.intersection_area(&b);
+        let within = |r: Rect| {
+            r.x >= self.window.x - 0.01
+                && r.y >= self.window.y - 0.01
+                && r.right() <= self.window.right() + 0.01
+                && r.bottom() <= self.window.bottom() + 0.01
+        };
+        self.slot == slot
+            && self.observed == w.text
+            && self.confidence == w.confidence
+            && (0.99..=1.).contains(&self.confidence)
+            && !self.reader.trim().is_empty()
+            && Self::replacement(&self.original, &w.text) == Some(self.byte as usize)
+            && w.origin == Origin::Ocr
+            && w.excluded.is_none()
+            && !w.hidden
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && !w.hyphen
+            && w.scripts.is_empty()
+            && w.superscript_start.is_none()
+            && w.tabular_digits.is_empty()
+            && w.marks.is_empty()
+            && a.finite()
+            && b.finite()
+            && self.window.finite()
+            && a.area() > 0.
+            && b.area() > 0.
+            && a.contains_center(&b)
+            && b.contains_center(&a)
+            && within(a)
+            && within(b)
+            && area >= 0.90 * a.area()
+            && area * 3. >= 2. * b.area()
+    }
+}
+
 /// Optical evidence retained with a recovered alphabetical heading, even
 /// if a later reread uses a different engine. Slot indices are page-local.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -398,6 +472,8 @@ impl ColorBox {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ligature: Option<LigatureReading>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_boxes: Vec<ColorBox>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -579,11 +655,25 @@ impl PageInput {
 
     /// Older miners marked an embedded OCR layer only as invisible text.
     pub fn has_hidden_ocr_layer(&self) -> bool {
-        let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
-        let total = embedded.clone().count();
-        !self.images.is_empty()
-            && total >= 8
-            && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+        // A ligature observation occupies an original embedded slot.
+        // It must not change the fraction of invisible embedded text.
+        let mut hidden = 0usize;
+        let mut total = 0usize;
+        if self.images.is_empty() {
+            return false;
+        }
+        for (i, w) in self.words.iter().enumerate() {
+            if w.origin != Origin::Ocr
+                || self
+                    .ligature
+                    .as_ref()
+                    .is_some_and(|v| v.slot as usize == i && v.matches(v.slot, w))
+            {
+                total += 1;
+                hidden += usize::from(w.hidden);
+            }
+        }
+        total >= 8 && hidden * 5 >= total * 4
     }
 
     pub fn readable(&self, w: &Word, layer: bool) -> bool {

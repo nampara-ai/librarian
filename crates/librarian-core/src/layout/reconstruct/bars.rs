@@ -207,6 +207,17 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
     let mut names = HashSet::new();
     for (row, line) in std::iter::once(header).chain(grid).enumerate() {
         for (col, mut words) in line.into_iter().enumerate() {
+            for &id in &words {
+                if word(id).origin == Origin::Ocr {
+                    // A corroborated ligature is only a category label. The
+                    // scale, data and legend must still be native readings.
+                    if row == 0 || col != 0 {
+                        return None;
+                    }
+                    table.origin = Origin::Ocr;
+                    table.confidence = table.confidence.min(word(id).confidence);
+                }
+            }
             words.sort_by(|a, b| word(*a).bbox.x.total_cmp(&word(*b).bbox.x));
             let text = words
                 .iter()
@@ -251,7 +262,8 @@ fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
     let mut chars = 0;
     for &i in &pic.words {
         let w = page.words.get(i as usize)?;
-        if w.origin != Origin::Native
+        if (w.origin != Origin::Native
+            && !page.ligature.as_ref().is_some_and(|fix| fix.matches(i, w)))
             || w.rotated
             || w.hidden
             || w.leftward

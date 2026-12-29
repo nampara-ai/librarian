@@ -105,10 +105,28 @@ pub struct Known {
 }
 
 impl Known {
-    fn intact(&self) -> bool {
-        self.files.iter().all(|(path, digest)| {
-            export::file_digest(&PathBuf::from(path.clone())).is_ok_and(|found| found == *digest)
-        })
+    fn intact(&self) -> Result<bool> {
+        // An unreadable prior result may still be the only complete copy.
+        // Do not grant replacement just because verification failed.
+        let mut intact = true;
+        for (spot, digest) in &self.files {
+            let path = PathBuf::from(spot.clone());
+            let info = match std::fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    intact = false;
+                    continue;
+                }
+                result => result.context("Cannot inspect the previous parse output")?,
+            };
+            anyhow::ensure!(
+                info.is_file(),
+                "Expected a regular file for the previous parse output"
+            );
+            let found =
+                export::file_digest(&path).context("Cannot verify the previous parse output")?;
+            intact &= &found == digest;
+        }
+        Ok(intact)
     }
 }
 
@@ -300,7 +318,7 @@ impl Bench {
                 // System dictionaries and binaries can change independently.
                 let reusable =
                     known.reader.as_deref() == reader && matches!(reader, None | Some("paddle"));
-                if (reusable || job.reduced) && known.intact() {
+                if (reusable || job.reduced) && known.intact()? {
                     if job.reduced {
                         anyhow::bail!(
                             "The reader was stopped with OCR or models. The earlier complete output was preserved. Retry with more room."
@@ -429,7 +447,7 @@ impl Bench {
         // Decide before generating or staging any replacement. On failure the
         // coordinator never claims these files, even with --replace.
         if let Some(reason) = degradation
-            && earlier.is_some_and(Known::intact)
+            && earlier.map(Known::intact).transpose()?.unwrap_or(false)
         {
             return Ok(Reply::Failed(ReadError::preserved(record, reason)));
         }

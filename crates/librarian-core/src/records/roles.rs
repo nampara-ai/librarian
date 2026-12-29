@@ -565,6 +565,18 @@ fn measurement_sections(rows: &mut [Row], depth: usize, periods: &[bool]) -> boo
     changed
 }
 
+fn fiscal_prefix(prefix: &str) -> bool {
+    matches!(prefix, "FY" | "Fiscal Year")
+}
+
+// A qualifier in another cell can make a period heading look like
+// a data row. Only consider the stub, never the printed amounts.
+fn dated_stub(row: &Row) -> bool {
+    row.cells
+        .first()
+        .is_some_and(|c| c.col == 0 && has_year(&c.text))
+}
+
 // A repeated date in the stub can name an entire panel, including
 // subgroups with their own subtotal. Require the same kind of date,
 // successive years and independent repeated measures in each panel.
@@ -579,10 +591,6 @@ fn panel_date(row: &Row) -> Option<(&str, i32)> {
         || c.col != 0
         || c.rowspan != 1
         || c.spans.iter().any(|s| s.strikeout || s.superscript)
-        || !c
-            .spans
-            .iter()
-            .any(|s| (s.bold || s.italic) && s.start == 0 && s.end as usize == c.text.len())
     {
         return None;
     }
@@ -595,6 +603,19 @@ fn panel_date(row: &Row) -> Option<(&str, i32)> {
         .parse::<i32>()
         .ok()
         .filter(|y| (1800..=2199).contains(y))?;
+    // OCR often loses emphasis. A literal fiscal-year label names the
+    // period independently of its style. date_panels still requires the
+    // same prefix on successive years and repeated numeric measures.
+    if fiscal_prefix(prefix) {
+        return Some((prefix, y));
+    }
+    if !c
+        .spans
+        .iter()
+        .any(|s| (s.bold || s.italic) && s.start == 0 && s.end as usize == c.text.len())
+    {
+        return None;
+    }
     if !prefix.is_empty() {
         let (month, day) = prefix.strip_suffix(',')?.split_once(' ')?;
         let days = match month {
@@ -682,7 +703,9 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
                 // A qualified or restated year also ends the previous panel,
                 // even when it is ineligible to begin a new one.
                 Kind::Section => written(r).any(|c| has_year(&c.text)),
-                Kind::Data | Kind::Total => r.label_col != Some(0),
+                Kind::Data | Kind::Total => {
+                    r.label_col != Some(0) || (fiscal_prefix(kind) && dated_stub(r))
+                }
                 _ => true,
             };
             if unstable {
@@ -694,7 +717,7 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
         return None;
     }
     starts.push(rows.len());
-    if captioned_panels(rows, &starts) {
+    if !fiscal_prefix(kind) && captioned_panels(rows, &starts) {
         return Some(starts);
     }
 
@@ -775,7 +798,10 @@ pub(super) fn interpret(
             classify(r, width)
         };
         match r.role {
-            Kind::Section => section = Some(r.row),
+            Kind::Section => {
+                let fiscal = panel_date(r).is_some_and(|(prefix, _)| fiscal_prefix(prefix));
+                section = Some((r.row, fiscal));
+            }
             Kind::Note | Kind::Blank => section = None,
             Kind::Unresolved => section = None,
             Kind::Data | Kind::Total => {
@@ -787,7 +813,16 @@ pub(super) fn interpret(
                 if r.label_col.is_none() && written(r).any(|c| number(&c.text)) {
                     review.insert("unresolved_row".into());
                 }
-                r.section_rows.extend(section);
+                if let Some((row, fiscal)) = section {
+                    if fiscal && dated_stub(r) {
+                        // Keep the row's own label. A new year must not
+                        // inherit a different, typographically explicit FY.
+                        review.insert("unresolved_row".into());
+                        section = None;
+                    } else {
+                        r.section_rows.push(row);
+                    }
+                }
                 if r.role == Kind::Total {
                     section = None;
                 }
