@@ -410,9 +410,11 @@ impl<'a> Crew<'a> {
         let known = self
             .request
             .output
-            .zip(self.ledger.settled(&source.source))
-            .and_then(|(folder, record)| {
+            .zip(self.ledger.complete(&source.source))
+            .filter(|_| self.ledger.name(&source.source).as_ref() == Some(&source.name))
+            .and_then(|(folder, (record, settings_match))| {
                 Some(Known {
+                    settings_match,
                     source: record.source_blake3.clone()?,
                     reader: record.reader.clone(),
                     files: vec![
