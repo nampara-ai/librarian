@@ -1650,8 +1650,8 @@ fn walk<'a>(
                     && segments
                         .iter()
                         .filter(|s| s.segment_type() == PdfPathSegmentType::MoveTo)
-                        .count()
-                        >= 4
+                        .nth(3)
+                        .is_some()
                 {
                     drawn.outlined.push(rect);
                 }

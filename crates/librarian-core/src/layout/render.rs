@@ -806,12 +806,6 @@ pub fn markdown_with_locations(
             stitched = Some(whole);
         }
         let element = stitched.as_ref().unwrap_or(element);
-        if options.page_markers && element.page != page {
-            page = element.page;
-            if !joining {
-                out.push_str(&format!("<!-- page {page} -->\n\n"));
-            }
-        }
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
@@ -916,6 +910,14 @@ pub fn markdown_with_locations(
                 });
             if !out.is_empty() {
                 out.push_str(if lines { "  \n" } else { "\n\n" });
+            }
+        }
+        // The previous block ends before the comment. Skipped pictures do
+        // not consume a page marker. Keep comments out of source ranges.
+        if options.page_markers && element.page != page {
+            page = element.page;
+            if !joining {
+                out.push_str(&format!("<!-- page {page} -->\n\n"));
             }
         }
         let start = out.len();
