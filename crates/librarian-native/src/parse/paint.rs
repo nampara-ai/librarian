@@ -737,6 +737,44 @@ pub(super) fn invisible_fill(object: &PdfPageObject<'_>, stroke: Option<bool>) -
     stroke == Some(false) && object.fill_color().is_ok_and(|c| c.alpha() == 0)
 }
 
+// Preserve paint order and both inclusive edges. A path which misses
+// one necessary bound for every run in the group cannot cover any of
+// them. These are extrema of text edges, not the union of the boxes.
+#[derive(Clone, Copy)]
+struct CoverGroup {
+    max_left: f32,
+    max_top: f32,
+    min_right: f32,
+    min_bottom: f32,
+}
+
+impl CoverGroup {
+    const SIZE: usize = 32;
+
+    fn new(r: Rect) -> Self {
+        Self {
+            max_left: r.x,
+            max_top: r.y,
+            min_right: r.right(),
+            min_bottom: r.bottom(),
+        }
+    }
+
+    fn add(&mut self, r: Rect) {
+        self.max_left = self.max_left.max(r.x);
+        self.max_top = self.max_top.max(r.y);
+        self.min_right = self.min_right.min(r.right());
+        self.min_bottom = self.min_bottom.min(r.bottom());
+    }
+
+    fn excludes(self, fill: Rect) -> bool {
+        fill.x > self.max_left
+            || fill.y > self.max_top
+            || fill.right() < self.min_right
+            || fill.bottom() < self.min_bottom
+    }
+}
+
 // Only direct page objects are paired here. Nested and partial covers
 // still need visual inspection. An ordinary background before text never
 // becomes its cover. Bound both rectangle comparisons and raster work.
@@ -751,6 +789,7 @@ pub(super) fn inspect(
     let objects = page.objects();
     ensure!(objects.len() <= MAX_OBJECTS, limit());
     let mut text: Vec<CoveredRun> = Vec::new();
+    let mut groups: Vec<CoverGroup> = Vec::new();
     let mut pairs = MAX_PAIRS;
     let mut separations = MAX_PAIRS;
     let mut windows = MAX_WINDOWS;
@@ -788,6 +827,11 @@ pub(super) fn inspect(
             {
                 let ink = bounds(&prior, display)?;
                 if ink.finite() && ink.w > 0. && ink.h > 0. {
+                    if text.len().is_multiple_of(CoverGroup::SIZE) {
+                        groups.push(CoverGroup::new(ink));
+                    } else {
+                        groups[text.len() / CoverGroup::SIZE].add(ink);
+                    }
                     text.push(CoveredRun {
                         object: j,
                         rect: ink,
@@ -797,36 +841,44 @@ pub(super) fn inspect(
             }
         }
         cursor = i + 1;
-        pairs = pairs.checked_sub(text.len()).with_context(limit)?;
         let mut clip = None;
         let mut parts = None;
-        for run in &mut text {
-            let r = run.rect;
-            if rect.x <= r.x
-                && rect.y <= r.y
-                && rect.right() >= r.right()
-                && rect.bottom() >= r.bottom()
-            {
-                if clip
-                    .get_or_insert_with(|| clip_bounds(&obj, display))
-                    .is_some_and(|c| c.clear_of(r))
+        for (index, chunk) in text.chunks_mut(CoverGroup::SIZE).enumerate() {
+            // Charge one query for a proven exclusion, or the full set of
+            // comparisons. A dense page never costs more of its budget.
+            if groups[index].excludes(rect) {
+                pairs = pairs.checked_sub(1).with_context(limit)?;
+                continue;
+            }
+            pairs = pairs.checked_sub(chunk.len()).with_context(limit)?;
+            for run in chunk {
+                let r = run.rect;
+                if rect.x <= r.x
+                    && rect.y <= r.y
+                    && rect.right() >= r.right()
+                    && rect.bottom() >= r.bottom()
                 {
-                    continue;
-                }
-                if let Some(boxes) =
-                    parts.get_or_insert_with(|| contours(shape, display, rect, &mut segments))
-                    && boxes.len() <= separations
-                {
-                    separations -= boxes.len();
-                    if boxes.iter().all(|b| b.clear_of(r)) {
+                    if clip
+                        .get_or_insert_with(|| clip_bounds(&obj, display))
+                        .is_some_and(|c| c.clear_of(r))
+                    {
                         continue;
                     }
+                    if let Some(boxes) =
+                        parts.get_or_insert_with(|| contours(shape, display, rect, &mut segments))
+                        && boxes.len() <= separations
+                    {
+                        separations -= boxes.len();
+                        if boxes.iter().all(|b| b.clear_of(r)) {
+                            continue;
+                        }
+                    }
+                    if run.fills.is_empty() {
+                        windows = windows.checked_sub(1).with_context(limit)?;
+                    }
+                    ensure!(run.fills.len() < 16, limit());
+                    run.fills.push(i);
                 }
-                if run.fills.is_empty() {
-                    windows = windows.checked_sub(1).with_context(limit)?;
-                }
-                ensure!(run.fills.len() < 16, limit());
-                run.fills.push(i);
             }
         }
     }
