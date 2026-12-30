@@ -247,6 +247,8 @@ On forms and marked pages, compare `edition.md` and its pictures with the PDF. `
 
 For `studio clean` and `studio export`, `--image-workers 2` lets a second local PDFium process prepare the next full page of illustrations. The default is `--image-workers 1`. The extra process needs page reuse, a PDF no larger than 32 MiB and at least two page runs with a later full-page job. It consumes additional memory. The main process handles direct crops, encodes images, checks the project and saves the edition. `helper_renders` counts full pages supplied by the extra process. The option is independent of `--audit-workers` and model threads. If the image helper fails, publication stops. Retry with one renderer and a new output folder.
 
+During `studio audit` and `studio export`, Ctrl-C requests a stop even when progress output is off. A local render already underway may finish first. Export checks again before publishing the folder. Once the folder has been installed, check it with `studio verify` if the terminal closes before confirmation.
+
 For a multi-page PDF with embedded OCR, `studio audit`, `studio clean` and `studio export` accept `--audit-workers 2` to run two local ink renderers. The default is one. The extra renderer uses more memory and only runs on PDFs up to 32 MiB.
 
 Check uncertain text against the PDF even when Studio reports no structural findings. The [PDF Studio guide](docs/PDF_STUDIO.md) covers all Studio commands and file formats. To connect an editor, use `studio session draft.librarian` and the [session protocol](docs/STUDIO_SESSION.md).

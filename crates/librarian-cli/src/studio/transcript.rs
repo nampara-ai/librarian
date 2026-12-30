@@ -1,6 +1,6 @@
 //! Single-use interchange for editors. Never updates a library or retains a
 //! project beside the finished note. The source PDF remains the authority.
-use super::{LocalReader, Ocr, emit, import_worker};
+use super::{LocalReader, Ocr, emit, job_worker};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use librarian_native::studio::{Import, ImportCancelled};
@@ -32,7 +32,7 @@ pub struct Transcript {
 impl Transcript {
     pub(super) async fn run(self, root: &Path) -> Result<u8> {
         let root = root.to_owned();
-        let receipt = import_worker(move |stop| self.write(&root, stop)).await?;
+        let receipt = job_worker(move |stop| self.write(&root, stop)).await?;
         emit(&receipt)?;
         Ok(0)
     }

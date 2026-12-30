@@ -34,6 +34,8 @@ Staging an image under the project lock can require an exact `--revision` pin. I
 
 For `studio clean` and `studio export`, `--image-workers 2` lets a second local PDFium process prepare the next full page of illustrations. The default is `--image-workers 1`. The extra process needs page reuse, a PDF no larger than 32 MiB and at least two page runs with a later full-page job. It consumes additional memory. The main process handles direct crops, encodes images, checks the project and saves the edition. `helper_renders` counts full pages supplied by the extra process. The option is independent of `--audit-workers` and model threads. If the image helper fails, publication stops. Retry with one renderer and a new output folder.
 
+During `studio audit` and `studio export`, Ctrl-C requests a stop even when progress output is off. A local render already underway may finish first. Export checks again before publishing the folder. Once the folder has been installed, check it with `studio verify` if the terminal closes before confirmation.
+
 For `studio audit`, `studio clean` and `studio export`, `--audit-workers 2` allows a second PDFium process to check embedded OCR against visible ink. Both renderers use the same verified PDF bytes. The default is one renderer. Studio keeps one renderer for PDFs over 32 MiB or fewer than two pages to check. The extra renderer changes neither the sampling rules nor the order of reported findings.
 
 Use [PDF Studio](PDF_STUDIO.md) for an editable project outside the library queue. `librarian rip book.pdf` copies the PDF into `book.librarian` and runs PDFium on that copy. It does not call a language model. The standalone `parse` and library workflows below retain their own outputs and OCR settings.
