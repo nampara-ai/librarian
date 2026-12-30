@@ -94,6 +94,29 @@ pub(super) fn select(page: &PageInput, region: Rect) -> bool {
     true
 }
 
+fn masthead_cell(page: &PageInput, image: Rect, body: Rect) -> bool {
+    let mut borders = page.rules.iter().filter(|line| {
+        line.h <= 1.5
+            && (line.x - image.x).abs() <= 1.5
+            && (line.right() - image.right()).abs() <= 1.5
+    });
+    borders
+        .clone()
+        .any(|line| (0.0..=image.h).contains(&(image.y - line.cy())))
+        && borders.any(|line| (body.y - line.cy()).abs() <= 1.5)
+        && page.words.iter().any(|w| {
+            w.origin == Origin::Native
+                && w.excluded.is_none()
+                && !w.hidden
+                && !w.rotated
+                && w.bbox.y >= image.bottom()
+                && w.bbox.bottom() <= body.y
+                && w.bbox.x >= image.x
+                && w.bbox.right() <= image.right()
+                && w.text.contains(char::is_alphabetic)
+        })
+}
+
 // A scan can be split into a page body and narrow images carrying a
 // letterhead or contact details. A few lines of live text elsewhere on the
 // page do not cover those strips. Only extend an already selected scan.
@@ -108,6 +131,24 @@ pub(super) fn include_scan_strips(page: &PageInput, regions: &mut [(Rect, bool)]
         return;
     }
     let tolerance = page.width * 0.05;
+    // A clipping may have a separate masthead in one ruled column
+    // above the scan. Look for a single aligned picture, then check
+    // its borders and live text once, not once per image placement.
+    let mut inset = regions.iter_mut().filter(|(r, selected)| {
+        !*selected
+            && r.w >= r.h
+            && r.w < body.w - 2. * tolerance
+            && r.h <= 0.12 * page.height
+            && (0.0..=0.08 * page.height).contains(&(body.y - r.bottom()))
+            && ((r.x - body.x).abs() <= tolerance || (r.right() - body.right()).abs() <= tolerance)
+    });
+    if let Some((r, selected)) = inset.next()
+        && inset.next().is_none()
+        && masthead_cell(page, *r, body)
+        && page.needs_reading(*r)
+    {
+        *selected = true;
+    }
     for above in [true, false] {
         let mut candidates = regions.iter_mut().filter(|(r, selected)| {
             if *selected
@@ -431,7 +472,7 @@ fn read(
                     if !valid_box(rect) || text.trim().is_empty() {
                         continue;
                     }
-                    let token = Word {
+                    let mut token = Word {
                         hyphen: words
                             .get(index + 1)
                             .is_none_or(|next| next.line != word.line)
@@ -459,7 +500,7 @@ fn read(
                         }
                         continue;
                     }
-                    let source = source_slot(&mut page.words, &token, phrase_matches[index]);
+                    let source = source_slot(&mut page.words, &mut token, phrase_matches[index]);
                     readings.push((token, source));
                 }
                 region.status = if let Policy::Corroborate(Some(probe)) = policy {
@@ -909,13 +950,14 @@ fn single_reading(
 
 // A single edge is all Exclusion can encode. Keep the complete observed box
 // for the slice reader; never split a merged amount across invented tokens.
-fn source_slot(words: &mut [Word], token: &Word, phrase: Option<usize>) -> Option<usize> {
+fn source_slot(words: &mut [Word], token: &mut Word, phrase: Option<usize>) -> Option<usize> {
     if let Some(i) = phrase.filter(|&i| embedded(&words[i])) {
         return Some(i);
     }
     let a = token.bbox;
     let mut best = None;
     let mut score = 0.;
+    let mut runner = 0.0_f32;
     for (i, w) in words.iter_mut().enumerate() {
         let b = w.bbox;
         if !embedded(w)
@@ -934,9 +976,18 @@ fn source_slot(words: &mut [Word], token: &Word, phrase: Option<usize>) -> Optio
         let exact = w.text == token.text && quality >= 0.5;
         let priority = if exact { 1. + quality } else { quality };
         if priority > score {
+            runner = score;
             best = Some(i);
             score = priority;
+        } else {
+            runner = runner.max(priority);
         }
+    }
+    // An isolated box straddling equal source slots cannot corroborate
+    // either one. Account for f32 roundoff before resolving the tie.
+    if runner > 0. && score - runner <= 0.001 {
+        token.excluded = Some(Exclusion::UnanchoredOcr);
+        return None;
     }
     best
 }
@@ -991,7 +1042,10 @@ fn merge_alternates(
         for (token, slot) in &readings {
             if slot.is_some_and(|i| page.words[i].text == token.text) {
                 anchors.entry(token.line).or_default().push(token.bbox);
-            } else if slot.is_none() && !in_grid(&page.rules, token.bbox) {
+            } else if slot.is_none()
+                && token.excluded.is_none()
+                && !in_grid(&page.rules, token.bbox)
+            {
                 isolated += 1;
             }
         }
@@ -1014,7 +1068,7 @@ fn merge_alternates(
             }
             record_conflict(page, i, token);
             continue;
-        } else if corroborate {
+        } else if corroborate || token.excluded.is_some() {
             token.excluded = Some(Exclusion::UnanchoredOcr);
         } else {
             let r = token.bbox;

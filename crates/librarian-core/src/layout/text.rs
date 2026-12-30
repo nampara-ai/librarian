@@ -25,6 +25,8 @@ pub(crate) struct OpticalSource<'a> {
     pub words: &'a [Word],
     /// At index i, the fitter admitted both i and i+1 into the same run.
     pub joined: &'a [bool],
+    /// Isolated final stop and the left neighbour in the same observation.
+    pub stops: &'a std::collections::BTreeMap<u32, u32>,
 }
 
 /// A witness cannot donate one source word to two adjacent readings.
@@ -1329,7 +1331,20 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         && left.text.ends_with(wide)
                         && word.text.starts_with(wide);
                     let gap = gap.max(left.bbox.x - word.bbox.right());
-                    let trailing = gap < 0.15 * word_size(word)
+                    let attached_stop = join == Join::Flow
+                        && word.text == "."
+                        && !line.mono
+                        && !style.code
+                        && style.link.is_none()
+                        && style.script == Script::Level
+                        && ctx
+                            .observed
+                            .as_ref()
+                            .is_some_and(|s| s.stops.get(&id) == Some(&before))
+                        && run.as_ref().is_some_and(|(s, _)| {
+                            !s.code && s.link.is_none() && s.script == Script::Level
+                        });
+                    let trailing = (attached_stop || gap < 0.15 * word_size(word))
                         && word.text.starts_with([',', ';', '.', ')'])
                         && !word.text.contains(char::is_alphanumeric)
                         && !word.text.starts_with("..")

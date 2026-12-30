@@ -2,6 +2,18 @@
 use super::text::{list_marker, solid};
 use super::*;
 
+// A printed run of backticks must stay inside the example in every edition.
+pub(crate) fn ticks(text: &str, minimum: usize) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    "`".repeat(minimum.max(longest + 1))
+}
+
+pub(crate) fn code_block(text: &str) -> String {
+    let fence = ticks(text, 3);
+    let language = super::examples::language(text);
+    format!("{fence}{language}\n{text}\n{fence}")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderOptions {
     /// Include running headers, footers and page numbers.
@@ -451,6 +463,13 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     } else {
         Setting::Prose
     };
+    if element.typewritten_prose() {
+        let mut prose = element.spans.clone();
+        for span in &mut prose {
+            span.code = false;
+        }
+        return projected(text, &prose, from, setting, options);
+    }
     // Monospaced display faces also occur in prose section titles.
     // Retain the font evidence in JSON and reserve inline backticks for
     // actual fragments or identifiers inside such headings.
@@ -904,7 +923,7 @@ fn render(
                 };
                 format!("{indent}- {}", body(from))
             }
-            Role::Code => format!("```\n{text}\n```"),
+            Role::Code => code_block(text),
             Role::Table => table(element, options, |row, column, cell_index| {
                 if tables.is_some() {
                     let first = sequence[index];

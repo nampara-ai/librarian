@@ -219,39 +219,60 @@ pub(crate) fn joint(image: &DynamicImage, packs: [&str; 2]) -> Result<Option<Vec
 // number. Check the original location, not just a bag of digits. Only
 // restore a word when a single upright, confident Latin reading occupies
 // the same space. Do not raise the score used to choose a specialist.
-fn retain_number_slots(primary: &[OcrWord], proposed: &mut [OcrWord]) -> Option<()> {
-    fn number(text: &str) -> Option<&str> {
-        let digits = text.bytes().filter(u8::is_ascii_digit).take(3).count();
-        (digits == 3).then(|| {
-            text.trim_matches(|c: char| {
-                !c.is_alphanumeric()
-                    && !matches!(c, '+' | '-' | '−' | '(' | ')' | '%' | '$' | '£' | '€' | '₹')
+fn retain_number_slots(primary: &[OcrWord], proposed: &mut [OcrWord], pack: &str) -> Option<()> {
+    // Even a single glyph can change a date, exponent, sign or amount.
+    // Keep decimal marks, grouping, currency and boundary punctuation.
+    fn protected(words: &[OcrWord], i: usize) -> bool {
+        let word = &words[i];
+        let text = word.text.trim();
+        if text.contains(char::is_numeric)
+            || text.contains(|c| {
+                matches!(
+                    c,
+                    '$' | '£' | '¥' | '¢' | '৳' | '฿' | '\u{20a0}'..='\u{20c0}'
+                )
             })
-        })
-    }
-    fn aligns(word: &OcrWord, other: &OcrWord) -> bool {
-        let a = word.ink.unwrap_or(word.rect);
-        let b = other.ink.unwrap_or(other.rect);
-        (0..2).all(|i| {
-            let (u, v) = (a[i + 2], b[i + 2]);
-            let extent = (a[i] + u).min(b[i] + v) - a[i].max(b[i]);
-            u > 0. && v > 0. && extent >= 0.7 * u.max(v)
-        })
+        {
+            return true;
+        }
+        matches!(
+            text,
+            "+" | "-" | "−" | "(" | ")" | "%" | "‰" | "." | "," | "/" | ":"
+        ) && [i.checked_sub(1), Some(i + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| words.get(j))
+            .any(|near| near.line == word.line && near.text.contains(char::is_numeric))
     }
 
+    let suffixes = affix::supported(primary, proposed, pack);
+    let mut restore = Vec::new();
     let mut claimed = std::collections::BTreeSet::new();
     let mut budget = 1_000_000_usize;
-    for next in proposed {
-        let Some(amount) = number(&next.text) else {
+    for j in 0..proposed.len() {
+        if !protected(proposed, j) {
             continue;
-        };
+        }
+        let next = &proposed[j];
         budget = budget.checked_sub(primary.len())?;
-        let mut matches = primary.iter().enumerate().filter(|(_, w)| aligns(w, next));
+        let mut matches = primary.iter().enumerate().filter(|(_, w)| {
+            aligns(w, next) || (suffixes && affix::spans_pair(w, next, proposed.get(j + 1), pack))
+        });
         let (i, old) = matches.next()?;
         if matches.next().is_some() || !claimed.insert(i) || old.turn != 0 || next.turn != 0 {
             return None;
         }
-        if number(&old.text) == Some(amount) {
+        // A second candidate (even a word) cannot share this printed
+        // position. Check before copying a stronger reading into the slot.
+        budget = budget.checked_sub(proposed.len())?;
+        if proposed
+            .iter()
+            .enumerate()
+            .any(|(k, other)| k != j && aligns(old, other))
+        {
+            return None;
+        }
+        if old.text.trim() == next.text.trim() || (suffixes && affix::same_value(old, next, pack)) {
             continue;
         }
         if !(0.95..=1.).contains(&old.score)
@@ -260,14 +281,61 @@ fn retain_number_slots(primary: &[OcrWord], proposed: &mut [OcrWord]) -> Option<
         {
             return None;
         }
+        restore.push((i, j));
+    }
+    // The preflight multiset cannot prove this. A repeated amount may
+    // have been counted where a name was subsequently restored.
+    for (i, old) in primary.iter().enumerate() {
+        if old.score >= 0.95 && protected(primary, i) && !claimed.contains(&i) {
+            return None;
+        }
+    }
+    // A later conflict must leave the specialist intact for the independent
+    // position-only comparison.
+    for (i, j) in restore {
+        let next = &mut proposed[j];
         let line = next.line;
-        next.clone_from(old);
+        next.clone_from(&primary[i]);
         next.line = line;
     }
     Some(())
 }
 
-pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrWord>> {
+fn aligns(word: &OcrWord, other: &OcrWord) -> bool {
+    let a = word.ink.unwrap_or(word.rect);
+    let b = other.ink.unwrap_or(other.rect);
+    (0..2).all(|i| {
+        let (u, v) = (a[i + 2], b[i + 2]);
+        let extent = (a[i] + u).min(b[i] + v) - a[i].max(b[i]);
+        u > 0. && v > 0. && extent >= 0.7 * u.max(v)
+    })
+}
+
+mod affix;
+mod agreement;
+
+enum Reading {
+    Page(Vec<OcrWord>),
+    Positions(Vec<(usize, String)>),
+}
+
+pub(crate) fn refine(image: &DynamicImage, primary: &mut super::Observation) {
+    match read(image, &primary.words) {
+        // A different page detector cannot inherit the first reader's rejected regions.
+        Some(Reading::Page(words)) => *primary = words.into(),
+        Some(Reading::Positions(changes)) => {
+            // Keep the original confidence, locations, review state and rejected strips.
+            for (index, text) in changes {
+                let w = &mut primary.words[index];
+                w.text = text;
+                w.reread = true;
+            }
+        }
+        None => {}
+    }
+}
+
+fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Reading> {
     if !eligible(primary) {
         return None;
     }
@@ -278,6 +346,7 @@ pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrW
     let osd = invoke(file.path(), &["stdout", "-l", "osd", "--psm", "0"], 15).ok()?;
     let mut best = None;
     let mut high = 0.;
+    let mut positions = None;
     for &pack in candidates(&osd)? {
         if resolved_tesseract_language(pack).is_err() {
             continue;
@@ -289,13 +358,22 @@ pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrW
         };
         if let Some(score) = evidence(primary, &words, pack)
             && score > high
-            && retain_number_slots(primary, &mut words).is_some()
+            && retain_number_slots(primary, &mut words, pack).is_some()
         {
             high = score;
             best = Some(words);
+        } else if best.is_none()
+            && positions.is_none()
+            && agreement::eligible(primary, &words, pack)
+        {
+            positions = Some((pack, words));
         }
     }
-    best
+    if let Some(words) = best {
+        return Some(Reading::Page(words));
+    }
+    let (pack, words) = positions?;
+    agreement::retry(image, primary, &words, pack).map(Reading::Positions)
 }
 
 #[cfg(test)]

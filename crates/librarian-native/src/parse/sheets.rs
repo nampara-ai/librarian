@@ -113,6 +113,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         ink::settle(&mut page.words, first);
         ink::style(page, image, font);
         rows::level(page, first, drawn);
+        super::transcript::shared_marks(page, image);
         let left = page.residue.iter().flatten();
         let shown: Vec<Rect> = page.images.iter().chain(left).copied().collect();
         page.raster_regions.retain(|region| {
@@ -162,6 +163,7 @@ fn whole<R: ReadRaster + ?Sized>(
         ink::settle(&mut trial.words, first);
         ink::style(&mut trial, image, font);
         rows::level(&mut trial, first, rules);
+        super::transcript::shared_marks(&mut trial, image);
         *page = trial;
         return Ok(true);
     }

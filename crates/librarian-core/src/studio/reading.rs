@@ -126,11 +126,6 @@ fn runs(text: &str, mut events: Vec<(usize, u8, bool)>, base: u8) -> Vec<Run> {
     result
 }
 
-fn ticks(text: &str) -> String {
-    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    "`".repeat(longest + 1)
-}
-
 fn inline(out: &mut String, text: &str, style: u8, isolated: bool, at_start: bool) {
     // Adjacent delimiter runs and intraword punctuation have ambiguous
     // flanking. Use fixed inline tags there, never tags from the document.
@@ -167,7 +162,7 @@ fn inline(out: &mut String, text: &str, style: u8, isolated: bool, at_start: boo
         out.push_str(&literal_line(text, at_start));
         out.push_str("</code>");
     } else {
-        let fence = ticks(text);
+        let fence = crate::layout::render::ticks(text, 1);
         let pad = if text.starts_with('`') || text.ends_with('`') {
             " "
         } else {
@@ -327,6 +322,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
         };
         let from = e.text.trim_end().len() - part.len();
         let mut measured = None;
+        let prose = reading && e.typewritten_prose();
         for span in &e.spans {
             if !reading && !span.superscript {
                 continue;
@@ -338,7 +334,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
             let mut style = if reading {
                 (u8::from(illustrated && span.italic) * ITALIC)
                     | (u8::from(illustrated && span.bold && !heading) * BOLD)
-                    | (u8::from(span.code) * CODE)
+                    | (u8::from(span.code && !prose) * CODE)
             } else {
                 0
             };
@@ -637,14 +633,6 @@ fn table<'a>(
         ..crate::layout::RenderOptions::plain()
     };
     crate::layout::render::table(&safe, options, |_, _, _| {})
-}
-
-fn code(text: &str) -> String {
-    let mut fence = ticks(text);
-    while fence.len() < 3 {
-        fence.push('`');
-    }
-    format!("{fence}\n{text}\n{fence}")
 }
 
 // The publisher supplies a relative path, not an already encoded URI.
@@ -1155,7 +1143,7 @@ fn project_linked(
                     let level = super::navigation::heading_level(e);
                     format!("{} {}", "#".repeat(level as usize), render(&[(e, b)]))
                 }
-                Role::Code => code(&e.text),
+                Role::Code => crate::layout::render::code_block(&e.text),
                 Role::Table => table(b, p, reading, &mut table_link, cell_asset),
                 Role::ListItem => {
                     let shape = selection_prefix(map, b, text);

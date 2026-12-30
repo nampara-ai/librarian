@@ -154,6 +154,7 @@ pub(crate) enum Node {
     /// Words of one column of running text.
     Flow(Vec<u32>),
     Table(TableNode),
+    Code(Box<super::Element>),
     /// A picture or vector figure with the words drawn inside it.
     Figure(Rect, Vec<u32>),
 }
@@ -163,6 +164,7 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
+            Node::Code(code) => code.bbox,
             Node::Figure(rect, _) => *rect,
         }
     }
@@ -759,6 +761,26 @@ impl Segmenter<'_, '_> {
                 kind @ (Kind::Columns | Kind::IndexColumns) => {
                     let (mut before, mut after) =
                         outside(&entries, &rows, candidate.first, candidate.last);
+                    // An upper-right block and a lower-left block can share a
+                    // gutter without occupying the same band. Keep the upper
+                    // block first, even if its left margin is farther right.
+                    if matches!(kind, Kind::Columns)
+                        && strays.is_empty()
+                        && let [left, right] = strips.as_mut_slice()
+                        && left
+                            .iter()
+                            .chain(right.iter())
+                            .all(|e| matches!(e.item, Item::Word(_)))
+                    {
+                        let top = left.iter().map(|e| e.bbox.y).fold(f32::MAX, f32::min);
+                        let bottom = right
+                            .iter()
+                            .map(|e| e.bbox.bottom())
+                            .fold(f32::MIN, f32::max);
+                        if bottom + 1.35 * size < top {
+                            std::mem::swap(left, right);
+                        }
+                    }
                     if matches!(kind, Kind::IndexColumns) {
                         // A title centered over the columns can geometrically
                         // belong to the middle strip while preceding every entry.

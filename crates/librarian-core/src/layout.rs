@@ -11,6 +11,7 @@ mod aside;
 pub mod bidi;
 mod blocks;
 mod bookmarks;
+mod examples;
 pub mod finder;
 mod geom;
 mod guide;

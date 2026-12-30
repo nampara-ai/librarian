@@ -55,6 +55,83 @@ fn coded(text: &str) -> bool {
         || (text.ends_with(';') && text.contains(['(', ')', '"', '\'']))
 }
 
+pub(super) fn program_text(text: &str) -> bool {
+    text.split_whitespace().any(coded)
+        || text.lines().any(|line| {
+            let line = line.trim();
+            line.starts_with('#')
+                || ["$ ", ">>> ", "In [", "Out[", "import ", "return ", "def "]
+                    .iter()
+                    .any(|prefix| line.starts_with(prefix))
+                || line.starts_with("from ") && line.contains(" import ")
+                || line.contains(')')
+                    && line
+                        .split_once('(')
+                        .is_some_and(|(name, _)| name.ends_with(char::is_alphanumeric))
+                || line.ends_with(['{', '}', ';', ':']) && line.contains(['(', '[', '"', '\''])
+        })
+}
+
+impl super::Element {
+    // Fixed pitch can describe a whole printed label or passage. Keep the
+    // typography on the source and distinguish it from code within a sentence.
+    pub(crate) fn typewritten_prose(&self) -> bool {
+        if self.role != super::Role::Paragraph
+            || self.spans.is_empty()
+            || !self.spans.iter().all(|s| s.code)
+            || self.text.split_whitespace().nth(2).is_none()
+            || program_text(&self.text)
+        {
+            return false;
+        }
+        let mut end = 0;
+        for span in &self.spans {
+            if self
+                .text
+                .get(end..span.start as usize)
+                .is_none_or(|s| !s.trim().is_empty())
+            {
+                return false;
+            }
+            end = span.end as usize;
+        }
+        self.text.get(end..).is_some_and(|s| s.trim().is_empty())
+    }
+}
+
+/// Widely led callout lines can exceed the body paragraph's pitch. Preserve
+/// each original text box and link only an aligned run ending in a sentence.
+pub(super) fn callouts(elements: &mut [super::Element]) {
+    use super::text::{sentence_end, terminal};
+    let line = |e: &super::Element| {
+        e.typewritten_prose() && !e.text.contains('\n') && e.source_figure.is_none() && !e.continues
+    };
+    for run in elements.chunk_by_mut(|a, b| {
+        let step = (b.bbox.y - a.bbox.y) / a.font_size;
+        a.page == b.page
+            && (a.font_size - b.font_size).abs() <= 0.25
+            && (a.bbox.x - b.bbox.x).abs() <= 0.25 * a.font_size
+            && (0.95..=2.0).contains(&step)
+            && !terminal(&a.text)
+            && (b.text.starts_with(char::is_lowercase) || b.text.starts_with(['$', '£', '€', '¥']))
+            && line(a)
+            && line(b)
+    }) {
+        if run.len() >= 3
+            && sentence_end(&run[run.len() - 1].text)
+            && run
+                .iter()
+                .skip(1)
+                .any(|e| e.text.starts_with(char::is_lowercase))
+        {
+            let n = run.len();
+            for e in &mut run[..n - 1] {
+                e.continues = true;
+            }
+        }
+    }
+}
+
 pub(crate) fn pages(pages: &[&PageInput], fonts: &[Font]) -> Vec<bool> {
     let counts: Vec<Count> = pages.iter().map(|page| Count::of(page, fonts)).collect();
     let whole = counts

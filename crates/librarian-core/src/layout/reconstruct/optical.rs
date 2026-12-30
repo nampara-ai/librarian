@@ -135,6 +135,7 @@ fn common_baseline(run: &[Word], dividers: &[Rect], max_gap: f32) -> Option<f32>
 struct Fitted {
     page: PageInput,
     joined: Vec<bool>,
+    stops: std::collections::BTreeMap<u32, u32>,
 }
 
 // Keep at most one fitted page alive at each call site. Preserve the
@@ -172,6 +173,7 @@ impl Flow<'_> {
             observed: self.fitted.as_ref().map(|view| OpticalSource {
                 words: &self.source.words,
                 joined: &view.joined,
+                stops: &view.stops,
             }),
             fonts,
             stats,
@@ -224,6 +226,7 @@ fn fit(view: &PageInput) -> Option<Fitted> {
             let out = fitted.get_or_insert_with(|| Fitted {
                 page: view.clone(),
                 joined: vec![false; view.words.len()],
+                stops: Default::default(),
             });
             let end = index + run.len();
             // The trailing gap always stays open, even if the next run
@@ -259,5 +262,129 @@ fn fit(view: &PageInput) -> Option<Fitted> {
             start += run.len();
         }
     }
+    place_marks(view, &dividers, &mut fitted);
     fitted
+}
+
+// A detached stop can be as tall as its entire OCR strip. A short dash
+// has the opposite problem. Neither box measures a type baseline. Only
+// borrow one from a settled, single observation with a close neighbour.
+// Reconciled words can precede or follow the new reading in storage order.
+fn place_marks(view: &PageInput, dividers: &[Rect], fitted: &mut Option<Fitted>) {
+    let mark = |w: &Word| eligible(w) && matches!(w.text.as_str(), "." | "-" | "–");
+    let mut observations: std::collections::BTreeMap<u32, Vec<usize>> = view
+        .words
+        .iter()
+        .filter(|w| mark(w))
+        .map(|w| (w.line, Vec::new()))
+        .collect();
+    if observations.is_empty() {
+        return;
+    }
+    for (index, w) in view.words.iter().enumerate() {
+        if let Some(line) = observations.get_mut(&w.line)
+            && w.excluded.is_none()
+        {
+            line.push(index);
+        }
+    }
+    for line in observations.values_mut() {
+        if !(3..=128).contains(&line.len()) {
+            continue;
+        }
+        let word = |i: usize| &view.words[i];
+        if line.iter().any(|&i| {
+            let w = word(i);
+            w.rotated
+                || w.leftward
+                || w.quarter_turns != 0
+                || !w.bbox.finite()
+                || !matches!(w.origin, Origin::Ocr | Origin::OcrLayer)
+                || (w.hidden && w.origin != Origin::OcrLayer)
+        }) {
+            continue;
+        }
+        line.sort_unstable_by(|&i, &j| word(i).bbox.cx().total_cmp(&word(j).bbox.cx()));
+        let mut anchors = line
+            .iter()
+            .map(|&i| word(i))
+            .filter(|w| w.baseline > 0.0 && w.text.chars().any(char::is_alphanumeric));
+        let Some(base) = anchors.next() else {
+            continue;
+        };
+        if !(base.size >= 1.0 && base.size.is_finite() && base.baseline.is_finite())
+            || anchors.next().is_none()
+            || line
+                .iter()
+                .map(|&i| word(i))
+                .filter(|w| w.baseline > 0.0)
+                .any(|w| {
+                    (w.baseline - base.baseline).abs() > 0.12 * base.size
+                        || (w.size - base.size).abs() > 0.15 * base.size
+                })
+        {
+            continue;
+        }
+        for (k, &i) in line.iter().enumerate() {
+            let w = word(i);
+            if !mark(w) {
+                continue;
+            }
+            let b = w.bbox;
+            let h = base.size;
+            let stop = w.text == ".";
+            let rise = (base.baseline - b.cy()) / h;
+            if b.w > 0.8 * h
+                || b.h > 1.8 * h
+                || if stop {
+                    !(-0.10..=0.55).contains(&rise)
+                } else {
+                    b.h > 0.27 * h || !(0.1..=0.52).contains(&rise)
+                }
+            {
+                continue;
+            }
+            let neighbour = |j: usize, left: bool, max: f32| {
+                let Some(&at) = line.get(j) else {
+                    return false;
+                };
+                let v = word(at);
+                let (a, b) = if left { (v.bbox, b) } else { (b, v.bbox) };
+                v.baseline > 0.0
+                    && v.text.chars().any(char::is_alphanumeric)
+                    && (-0.08 * h..=max * h).contains(&(b.x - a.right()))
+                    && !between(dividers, a, b)
+            };
+            let supported = if k == 0 {
+                !stop && neighbour(1, false, 1.45)
+            } else {
+                // An ordinary word space or an existing stop is evidence
+                // against joining a stray speck to the preceding word.
+                if stop {
+                    !word(line[k - 1]).text.ends_with('.') && neighbour(k - 1, true, 0.25)
+                } else {
+                    neighbour(k - 1, true, 0.45)
+                }
+            };
+            if supported {
+                let out = fitted.get_or_insert_with(|| Fitted {
+                    page: view.clone(),
+                    joined: vec![false; view.words.len()],
+                    stops: Default::default(),
+                });
+                out.page.words[i].baseline = base.baseline;
+                out.page.words[i].size = h;
+                // A full stop can be far from the word in storage order.
+                // Carry the exact supported neighbour to the prose writer.
+                if stop
+                    && k > 0
+                    && line
+                        .get(k + 1)
+                        .is_none_or(|&j| word(j).text.starts_with(char::is_alphabetic))
+                {
+                    out.stops.insert(i as u32, line[k - 1] as u32);
+                }
+            }
+        }
+    }
 }
