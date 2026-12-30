@@ -40,7 +40,8 @@ impl Digits {
         ch: &PdfPageTextChar<'_>,
         original: char,
         byte: usize,
-        to_rect: &impl Fn(PdfRect) -> Rect,
+        bounds: PdfRect,
+        bbox: Rect,
     ) -> Option<GlyphReading> {
         if !(original == char::REPLACEMENT_CHARACTER || original.is_ascii_punctuation()) {
             return None;
@@ -77,15 +78,15 @@ impl Digits {
             .or_insert_with(|| catalogs.identify(&font)))?;
         let face = catalogs.0.get(&hash)?.as_ref()?;
         let (x, y) = ch.origin().ok()?;
-        let bounds = ch.tight_bounds().ok()?;
         let value = face.digit([
             (bounds.left().value - x.value) * 1000. / dx,
             (bounds.bottom().value - y.value) * 1000. / dy,
             (bounds.right().value - x.value) * 1000. / dx,
             (bounds.top().value - y.value) * 1000. / dy,
         ])?;
-        let bbox = to_rect(bounds);
-        if !(bbox.finite() && bbox.w > 0. && bbox.h > 0.) || super::clip::away(ch) {
+        // The caller accepts only visible glyphs and passes both views
+        // of the very same successful tight-bounds read.
+        if !(bbox.finite() && bbox.w > 0. && bbox.h > 0.) {
             return None;
         }
         Some(GlyphReading {

@@ -1,5 +1,5 @@
 use crate::parse_cmd::history;
-use crate::{parse_cmd, ui};
+use crate::{OcrEffort, parse_cmd, ui};
 use anyhow::{Context, Result};
 use librarian_core::layout::RenderOptions;
 use librarian_native::profile;
@@ -16,6 +16,8 @@ struct Draft {
     plain: bool,
     words: bool,
     ocr: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ocr_effort: Option<OcrEffort>,
     structure: bool,
     field: usize,
 }
@@ -39,14 +41,100 @@ pub fn latest(root: &Path) -> Option<String> {
     ))
 }
 
-fn needed(draft: &Draft) -> Vec<&'static str> {
+// A saved form from before the effort selector has only the OCR switch.
+// It used the standard reader whenever that switch was on.
+impl Draft {
+    fn effort(&self) -> Option<OcrEffort> {
+        self.ocr
+            .then_some(self.ocr_effort.unwrap_or(OcrEffort::Standard))
+    }
+}
+
+const READERS: [(Option<OcrEffort>, &str); 5] = [
+    (None, "Off"),
+    (Some(OcrEffort::Standard), "Standard"),
+    (Some(OcrEffort::Selective), "Selective"),
+    (Some(OcrEffort::Multilingual), "Multilingual"),
+    (Some(OcrEffort::Careful), "Careful"),
+];
+
+fn reader_index(draft: &Draft) -> usize {
+    READERS
+        .iter()
+        .position(|(effort, _)| *effort == draft.effort())
+        .unwrap_or(0)
+}
+
+fn choose_reader(terminal: &mut ratatui::DefaultTerminal, draft: &mut Draft) -> Result<()> {
+    let notes = [
+        "Use existing text only",
+        "Read scanned pages and images",
+        "Check noisy text layers and large unread areas",
+        "Selective plus installed script readers",
+        "Check difficult lines with a local vision model",
+    ];
+    let labels = READERS
+        .iter()
+        .zip(notes)
+        .map(|((_, name), note)| format!("{name:<13} {note}"))
+        .collect::<Vec<_>>();
+    if let Some(i) = ui::choose(
+        terminal,
+        "Local OCR",
+        "Multilingual needs Paddle, Tesseract, osd and a script pack.\nCareful needs Paddle, the vision files and llama-server.\nEsc keeps the current choice. No files are installed here.",
+        &labels,
+        reader_index(draft),
+    )? {
+        let effort = READERS[i].0;
+        draft.ocr = effort.is_some();
+        draft.ocr_effort = effort;
+    }
+    Ok(())
+}
+
+fn prepare(
+    terminal: &mut ratatui::DefaultTerminal,
+    root: &Path,
+    draft: &Draft,
+    language: Option<&str>,
+) -> Result<bool> {
+    use librarian_native::assets;
+    let engines = root.join("engines");
+    if draft.effort() == Some(OcrEffort::Careful)
+        && !assets::missing(&engines, assets::CAREFUL).is_empty()
+    {
+        ui::notice(
+            terminal,
+            "Careful OCR needs the local vision model",
+            "Install the vision files with librarian engines install --careful on a connected machine, or import a prepared engine folder. Choose another OCR mode to continue without them.",
+        )?;
+        return Ok(false);
+    }
+    crate::onboarding::ensure_engines(
+        terminal,
+        root,
+        &needed(draft, language),
+        crate::onboarding::EngineUse::Parse,
+    )
+}
+
+fn needed(draft: &Draft, language: Option<&str>) -> Vec<&'static str> {
     use librarian_native::{assets, ocr};
     let mut folders = assets::PDF.to_vec();
-    if draft.ocr && ocr::tesseract_languages().is_err() {
+    if matches!(
+        draft.effort(),
+        Some(OcrEffort::Multilingual | OcrEffort::Careful)
+    ) || language.is_some_and(|configured| {
+        ocr::tesseract_languages()
+            .and_then(|installed| ocr::tesseract_language(configured, &installed))
+            .is_err()
+    }) {
         folders = assets::ALL.to_vec();
     }
     if draft.structure {
         folders.extend(assets::STRUCTURE);
+        folders.sort_unstable();
+        folders.dedup();
     }
     folders
 }
@@ -216,7 +304,11 @@ fn results(
 }
 
 /// Returns a status line for Home when something was parsed.
-pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Option<String>> {
+pub fn run(
+    terminal: &mut ratatui::DefaultTerminal,
+    root: &Path,
+    config_path: &Path,
+) -> Result<Option<String>> {
     let draft_path = root.join("parse-draft.json");
     let mut draft: Draft = std::fs::read(&draft_path)
         .ok()
@@ -257,7 +349,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 "   {} Include word positions in the JSON",
                 check(draft.words)
             ),
-            format!("   {} Read scanned pages with local OCR", check(draft.ocr)),
+            format!(
+                "   Local OCR     {}    ·  Choose reader",
+                READERS[reader_index(&draft)].1
+            ),
             format!(
                 "   {} Find tables and headings with local models (slower)",
                 check(draft.structure)
@@ -271,8 +366,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
         let Some(index) = ui::path_form(
             terminal,
             "Parse PDFs",
-            "Fast and local. Nothing leaves this computer and no provider is called.\n\
-             PDF, Word, PowerPoint, Excel, OpenDocument, web pages, books and mail\n\
+            "Files stay local. Missing engine downloads require your confirmation.\n\
+             PDFs, images, Word, PowerPoint, Excel, OpenDocument, web pages, books and mail\n\
              become Markdown plus a JSON file of typed blocks: headings, lists, tables.\n\
              Existing files are never replaced. Esc returns Home with this form saved.",
             &fields,
@@ -336,7 +431,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             3 => draft.furniture = !draft.furniture,
             4 => draft.plain = !draft.plain,
             5 => draft.words = !draft.words,
-            6 => draft.ocr = !draft.ocr,
+            6 => choose_reader(terminal, &mut draft)?,
             7 => draft.structure = !draft.structure,
             8 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
@@ -349,8 +444,28 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     continue;
                 }
                 let source = crate::setup::expand_path(&draft.source);
-                if (source.is_dir() || librarian_native::parse::supported(&source))
-                    && !crate::onboarding::ensure_engines(terminal, root, &needed(&draft))?
+                let effort = draft.effort();
+                // Use the same configuration as Setup, including --config. Missing
+                // config files have defaults. Invalid ones must not switch languages.
+                let language = if effort.is_some() {
+                    match parse_cmd::configured_language(config_path) {
+                        Ok(language) => Some(language),
+                        Err(error) => {
+                            ui::notice(
+                                terminal,
+                                "Check the OCR settings",
+                                &format!(
+                                    "{error:#}\nFix the configuration or choose Off under Local OCR."
+                                ),
+                            )?;
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+                if (source.is_dir() || librarian_native::parse::drawn(&source))
+                    && !prepare(terminal, root, &draft, language.as_deref())?
                 {
                     continue;
                 }
@@ -362,12 +477,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 };
                 options.furniture = draft.furniture;
                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
-                // The Tesseract language is the configured one.
-                let language = draft.ocr.then(|| {
-                    librarian_native::config::Config::load(&root.join("config.toml"))
-                        .map(|c| c.processing.ocr_language)
-                        .unwrap_or_else(|_| "en".into())
-                });
+
                 let structure = draft
                     .structure
                     .then_some(librarian_native::parse::Scope::Every);
@@ -389,10 +499,16 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             options,
                             words,
                             ocr: language.as_deref(),
-                            selective: false,
-                            multilingual: false,
+                            selective: matches!(
+                                effort,
+                                Some(OcrEffort::Selective | OcrEffort::Multilingual)
+                            ),
+                            multilingual: effort == Some(OcrEffort::Multilingual),
                             server: None,
-                            careful: Default::default(),
+                            careful: parse_cmd::Careful {
+                                lines: effort == Some(OcrEffort::Careful),
+                                tables: false,
+                            },
                             structure,
                             pdfium: None,
                             json: false,

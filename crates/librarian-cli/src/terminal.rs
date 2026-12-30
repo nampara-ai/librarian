@@ -353,6 +353,9 @@ Esc                                          Back
 
 FORMS (Parse PDFs, Clean documents)
 
+Parse → Local OCR  Choose Off, Standard, Selective, Multilingual or Careful.
+Missing engines    Return offline or choose to download. Esc goes back.
+
 Up / Down / Left / Right / Tab / Shift+Tab   Move
 Enter / Space      Activate a button, toggle or path field
 Ctrl+B             Browse from the source or destination field
@@ -1016,7 +1019,9 @@ fn dashboard(
             match command {
                 Some('v') => crate::studio::desk::run(terminal, &library.root, None)?,
                 Some('a') => {
-                    if let Some(message) = crate::parse_tui::run(terminal, &library.root)? {
+                    if let Some(message) =
+                        crate::parse_tui::run(terminal, &library.root, &location.config)?
+                    {
                         app.message = message;
                     }
                 }
@@ -1531,12 +1536,18 @@ pub(crate) fn start_worker(
         };
         (required, wanted && !ocr)
     };
-    if !required.is_empty() && !onboarding::ensure_engines(t, &library.root, required)? {
-        app.message = "The queue was not started: the local engines are not installed.".into();
+    if (!required.is_empty()
+        && !onboarding::ensure_engines(t, &library.root, required, onboarding::EngineUse::Queue)?)
+        || (ocr_wanted
+            && !onboarding::ensure_engines(
+                t,
+                &library.root,
+                assets::ALL,
+                onboarding::EngineUse::OptionalOcr,
+            )?)
+    {
+        app.message = "Queue paused. Press q to start it when ready.".into();
         return Ok(());
-    }
-    if ocr_wanted && !assets::missing(&library.root.join("engines"), assets::ALL).is_empty() {
-        onboarding::offer_ocr(t, &library.root)?;
     }
     let log = std::fs::OpenOptions::new()
         .create(true)

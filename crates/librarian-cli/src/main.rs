@@ -443,7 +443,8 @@ enum ConfigCommand {
     /// defaults.
     Reset,
 }
-#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum OcrEffort {
     Selective,
     Multilingual,
@@ -710,10 +711,10 @@ async fn run(cli: Cli) -> Result<u8> {
             replace,
             ref pdfium,
         } => {
-            // The Tesseract language is the configured one, when there is a configuration.
-            let language = Config::load(&config_path)
-                .map(|c| c.processing.ocr_language)
-                .unwrap_or_else(|_| "en".into());
+            let language = ocr
+                .is_some()
+                .then(|| parse_cmd::configured_language(&config_path))
+                .transpose()?;
             let mut options = if plain {
                 librarian_core::layout::RenderOptions::plain()
             } else {
@@ -730,7 +731,7 @@ async fn run(cli: Cli) -> Result<u8> {
                 recursive,
                 options,
                 words,
-                ocr: ocr.map(|_| language.as_str()),
+                ocr: language.as_deref(),
                 selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
                 multilingual: ocr == Some(OcrEffort::Multilingual),
                 server: llama_server.as_deref(),

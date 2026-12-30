@@ -11,6 +11,9 @@ pub struct Disagreement {
     pub current: String,
     pub alternative: String,
     pub aligned: bool,
+    // A tight box inside an expanded scan can be shown for comparison.
+    // This alone never authorizes automatic correction.
+    pub centered: bool,
     pub spacing: bool,
 }
 
@@ -292,6 +295,97 @@ pub fn collect(input: &DocumentInput) -> impl Iterator<Item = (u32, Vec<Disagree
         .map(move |page| (page.number, readings(page, &vocab)))
 }
 
+// A tight hidden token and a padded OCR line can cover the same ink even
+// when their heights differ. Confine this to direct, isolated conflicts.
+// The ordinary block owner, text binding and review checks still apply.
+fn centered_reading(words: &[Word], active: &[u32], other: &[u32]) -> bool {
+    let [slot] = active else { return false };
+    let src = &words[*slot as usize];
+    if words.len() > 512
+        || !src.hidden
+        || src.origin != Origin::OcrLayer
+        || src.leftward
+        || !src.scripts.is_empty()
+        || src.superscript_start.is_some()
+        || src.text.len() > 64
+        || !(1..=2).contains(&other.len())
+        || other.iter().any(|&j| {
+            let v = &words[j as usize];
+            v.origin != Origin::Ocr
+                || v.hidden
+                || v.excluded != Some(Exclusion::OcrConflict(*slot))
+                || v.leftward
+                || !v.scripts.is_empty()
+                || v.superscript_start.is_some()
+        })
+    {
+        return false;
+    }
+    let a = src.bbox;
+    let b = extent(words, other);
+    if b.h < a.h
+        || b.h > 3. * a.h
+        || b.w < a.w
+        || b.w > 2.1 * a.w
+        || (a.cx() - b.cx()).abs() > 0.14 * b.h
+        || (a.cy() - b.cy()).abs() > 0.15 * b.h
+        || (a.x - b.x).abs() > 0.48 * b.h
+        || (a.right() - b.right()).abs() > 0.48 * b.h
+        || a.intersection_area(&b) < 0.95 * a.area()
+    {
+        return false;
+    }
+    let current = &src.text;
+    let first = &words[other[0] as usize];
+    let letters = |s: &str| s.bytes().all(|b| b.is_ascii_alphabetic());
+    if let [_, second] = other {
+        let next = &words[*second as usize];
+        // One fused word versus two adjacent, independently covered words.
+        // Their ordinary letters must agree except for a single glyph.
+        if current.len() != first.text.len() + next.text.len()
+            || !letters(current)
+            || first.text.len() < 3
+            || next.text.len() < 3
+            || !letters(&first.text)
+            || !letters(&next.text)
+            || first.line != next.line
+            || a.w < 3. * b.h
+            || !(0.0..=0.4 * b.h).contains(&(next.bbox.x - first.bbox.right()))
+            || !same_row(first.bbox, next.bbox)
+            || [first, next].iter().any(|part| {
+                part.bbox.overlap_x(&a) < 0.7 * part.bbox.w || part.bbox.overlap_y(&a) < 0.85 * a.h
+            })
+            || current
+                .bytes()
+                .zip(first.text.bytes().chain(next.text.bytes()))
+                .filter(|(l, r)| l != r)
+                .count()
+                != 1
+        {
+            return false;
+        }
+    } else {
+        let case =
+            letters(current) && current.len() >= 2 && current.eq_ignore_ascii_case(&first.text);
+        let initial = current.strip_suffix(',').is_some_and(|letter| {
+            letter.len() == 1
+                && letter.as_bytes()[0].is_ascii_uppercase()
+                && first.text.strip_suffix(".,") == Some(letter)
+        });
+        if !case && !initial {
+            return false;
+        }
+    }
+    // A competing letter, punctuation mark or prefix cannot be borrowed
+    // from a neighbour, even if it occupies a different line of the scan.
+    !words.iter().enumerate().any(|(i, w)| {
+        i != *slot as usize
+            && (w.excluded.is_none() || matches!(w.excluded, Some(Exclusion::OcrConflict(_))))
+            && !other.contains(&(i as u32))
+            && (w.bbox.intersection_area(&b) > 0. || w.bbox.intersection_area(&a) > 0.)
+    })
+}
+
 fn readings(
     page: &PageInput,
     vocab: &LazyCell<Vocabulary, impl FnOnce() -> Vocabulary>,
@@ -302,6 +396,7 @@ fn readings(
     }
     let mut parent: Vec<_> = (0..words.len()).collect();
     let mut shaky = vec![false; words.len()];
+    let mut off_row = vec![false; words.len()];
     let mut slots = Vec::new();
     let mut conflicts = 0;
     for (i, w) in words.iter().enumerate() {
@@ -328,7 +423,8 @@ fn readings(
                     continue;
                 }
                 parent[i] = j;
-                shaky[i] |= !same_row(a, b) || a.overlap_x(&b) < 0.4 * a.w.min(b.w);
+                off_row[i] = !same_row(a, b);
+                shaky[i] |= a.overlap_x(&b) < 0.4 * a.w.min(b.w);
                 conflicts += 1;
             }
             None if !usable(page, w) => continue,
@@ -422,6 +518,12 @@ fn readings(
             alternative.contains(symbol)
                 && alternative.matches(symbol).count() > current.matches(symbol).count()
         });
+        let positioned = positioned && group.iter().all(|&i| !off_row[i]);
+        let centered = intact
+            && !positioned
+            && !spacing
+            && !adds_mark
+            && centered_reading(words, &active, &displaced);
         let aligned = intact
             && positioned
             && (!adds_mark || {
@@ -452,6 +554,7 @@ fn readings(
             current,
             alternative,
             aligned,
+            centered,
             spacing,
         });
     }

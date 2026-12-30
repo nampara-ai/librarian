@@ -169,7 +169,7 @@ fn teach(step: Step) -> &'static str {
         Step::Processing => "Processing defaults. The defaults are good; Continue keeps them.",
         Step::Output => "Markdown output defaults. The defaults are good; Continue keeps them.",
         Step::Engines => {
-            "Librarian makes sure its local engines are present: the PDF reader and the OCR models. Missing ones are downloaded once."
+            "Librarian makes sure its local engines are present: the PDF reader and the OCR models. You can supply missing engines offline or choose to download them."
         }
         Step::Check => {
             "This is the only step that costs money: a billed connection check, to prove that the key and the model work. Press Enter to send it."
@@ -261,20 +261,76 @@ pub fn engines_for(config: &Config) -> &'static [&'static str] {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum EngineUse {
+    Parse,
+    Queue,
+    OptionalOcr,
+    Setup,
+}
+
+// Only the explicit download choice below permits a terminal task to
+// contact the asset host. An existing manifest can be stale or corrupt,
+// so a local verification failure must not silently trigger a repair.
 fn install_task(
     t: &mut ratatui::DefaultTerminal,
     title: &str,
-    description: &str,
     root: PathBuf,
     need: &[&'static str],
     tesseract: Option<String>,
+    purpose: EngineUse,
 ) -> Result<ui::Ended<()>> {
     let need = need.to_vec();
-    ui::task_ended(t, title, description, move |progress, cancel| {
-        install_engines(&root, &need, tesseract.as_deref(), &cancel, |message| {
-            let _ = progress.send(message);
-        })
-    })
+    let engines = root.join("engines");
+    let missing = assets::missing(&engines, &need);
+    if missing.is_empty() {
+        return ui::task_ended(
+            t,
+            title,
+            "Checking the installed engines locally.",
+            move |_, _| {
+                verify_engines(&engines,&need,tesseract.as_deref()).context(
+                "The installed engines could not be verified. Import a working offline bundle or run librarian engines install on a connected machine."
+            )
+            },
+        );
+    }
+    let destination = match purpose {
+        EngineUse::Parse => "Parse",
+        EngineUse::Queue | EngineUse::OptionalOcr => "the queue",
+        EngineUse::Setup => "Setup",
+    };
+    let optional = matches!(purpose, EngineUse::OptionalOcr);
+    let mut actions = vec![
+        format!("Stay offline and return to {destination}"),
+        "Download engine files and continue".into(),
+    ];
+    let mut description = format!(
+        "Missing engine folders: {}.\nYou can supply the engines offline or download the required files. The installer verifies pinned checksums. It sends no documents.",
+        missing.join(", ")
+    );
+    if need.contains(&"rec") {
+        description.push_str("\nOCR downloads also include script readers.");
+    }
+    if optional {
+        actions.push("Skip the download and start without OCR".into());
+        description.push_str("\nWithout OCR, the queue reports scanned pages it cannot read.");
+    }
+    match ui::choose(t, "Missing local components", &description, &actions, 0)? {
+        Some(1) => {}
+        Some(2) if optional => return Ok(ui::Ended::Continue(())),
+        _ => return Ok(ui::Ended::Back(None)),
+    }
+    ui::task_ended(
+        t,
+        title,
+        "Installing missing engines and checking pinned checksums.",
+        move |progress, cancel| {
+            install_engines(&root, &need, tesseract.as_deref(), &cancel, |message| {
+                let _ = progress.send(message);
+            })
+        },
+    )
 }
 
 pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&str>) -> Result<()> {
@@ -344,77 +400,39 @@ pub(crate) fn install_engines(
     Ok(())
 }
 
-/// Make sure the named engines are present, installing them if not. Returns
-/// false if the owner went back or the installation failed.
+/// Return false on Back even when a download happened to finish just
+/// before the keypress. Installed files remain available on the next run.
 pub fn ensure_engines(
     t: &mut ratatui::DefaultTerminal,
     root: &Path,
     need: &[&'static str],
+    purpose: EngineUse,
 ) -> Result<bool> {
     if assets::missing(&root.join("engines"), need).is_empty() {
         return Ok(true);
     }
-    let description = match (need.contains(&"rec"), need.contains(&"layout")) {
-        (true, true) => {
-            "The PDF engine, the OCR models or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
-        }
-        (true, false) => {
-            "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
-        }
-        (false, true) => {
-            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 282 MB. Nothing else is installed."
-        }
-        (false, false) => {
-            "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
-        }
-    };
     match install_task(
         t,
         "Installing local engines",
-        description,
         root.to_owned(),
         need,
         None,
+        purpose,
     ) {
-        Ok(ui::Ended::Continue(()) | ui::Ended::Back(Some(()))) => Ok(true),
-        Ok(ui::Ended::Back(None)) => Ok(false),
+        Ok(ui::Ended::Continue(())) => Ok(true),
+        Ok(ui::Ended::Back(_)) => Ok(false),
         Err(error) if error.is::<ui::SaveExit>() => Err(error),
         Err(error) => {
             ui::notice(
                 t,
                 "The engines could not be installed",
                 &format!(
-                    "{}\n\nAn engine installed before this point is kept. Check the network connection and try again, or run: librarian engines install",
+                    "{}\n\nPreviously installed engines are kept. Supply an offline bundle or run librarian engines install on a connected machine.",
                     download_failure(&error)
                 ),
             )?;
             Ok(false)
         }
-    }
-}
-
-/// Install the OCR engine for PDFs whose scanned pages it would read. Its
-/// absence does not stop the queue: such pages are then reported in the
-/// result instead of being read.
-pub fn offer_ocr(t: &mut ratatui::DefaultTerminal, root: &Path) -> Result<()> {
-    match install_task(
-        t,
-        "Installing the OCR engine",
-        "A queued PDF may hold scanned pages. The OCR engine reads them on this computer. It is downloaded once into the workspace and verified against pinned checksums.",
-        root.to_owned(),
-        assets::ALL,
-        None,
-    ) {
-        Ok(_) => Ok(()),
-        Err(error) if error.is::<ui::SaveExit>() => Err(error),
-        Err(error) => ui::notice(
-            t,
-            "The OCR engine could not be installed",
-            &format!(
-                "{}\n\nThe queue goes on without it. Text is cleaned as usual; a scanned page is reported in the result instead of being read. Run librarian engines install later to add the engine.",
-                download_failure(&error)
-            ),
-        ),
     }
 }
 
@@ -970,10 +988,10 @@ impl Wizard {
                 let ended = install_task(
                     t,
                     title,
-                    "Checking the local engines. Engines supplied with the program are used as they are. Missing engines are downloaded into the workspace and verified against pinned checksums.",
                     self.location.root.clone(),
                     engines_for(&self.config),
                     tesseract,
+                    EngineUse::Setup,
                 )?;
                 let (done, flow) = match ended {
                     ui::Ended::Continue(()) => (true, Flow::Next),

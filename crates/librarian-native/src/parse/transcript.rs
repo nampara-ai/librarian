@@ -176,6 +176,7 @@ pub(super) fn shared_marks(page: &mut PageInput, image: &DynamicImage) {
             page.words[i].excluded = Some(Exclusion::OcrConflict(target));
         }
     }
+    super::identifiers::protect(page, image, &claims, &mut budget);
 }
 
 fn letters(text: &str) -> usize {

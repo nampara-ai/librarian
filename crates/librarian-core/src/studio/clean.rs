@@ -495,6 +495,7 @@ enum Target {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Check {
     Standard,
+    Centered,
     Spacing,
     PageNumber,
     Detached,
@@ -740,6 +741,11 @@ fn build_inner(
             };
             let (reason, check) = if let Some(reason) = locator {
                 (reason, Check::PageNumber)
+            } else if d.centered {
+                (
+                    "Compare the centered OCR reading with the print",
+                    Check::Centered,
+                )
             } else if d.spacing {
                 ("OCR word spacing", Check::Spacing)
             } else {
@@ -754,7 +760,7 @@ fn build_inner(
                 reason,
                 0,
                 SourceKind::AlternativeOcr,
-                d.aligned || locator.is_some(),
+                d.aligned || d.centered || locator.is_some(),
                 check,
             );
         }
@@ -948,8 +954,10 @@ fn build_inner(
             source: c.source,
             reason: if supported
                 && c.source != SourceKind::Recovery
-                && !matches!(c.check, Check::PageNumber | Check::Detached)
-            {
+                && !matches!(
+                    c.check,
+                    Check::PageNumber | Check::Detached | Check::Centered
+                ) {
                 "local OCR confirms current text"
             } else {
                 c.reason
