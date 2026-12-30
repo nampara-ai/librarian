@@ -42,7 +42,12 @@ pub(super) struct Inputs {
     checks: BTreeMap<String, Option<Stamp>>,
 }
 
-fn locate(key: &str, root: &Path, pdfium: Option<&Path>) -> Result<Option<PathBuf>> {
+fn locate(
+    key: &str,
+    root: &Path,
+    pdfium: Option<&Path>,
+    optional: &assets::OptionalReaders,
+) -> Result<Option<PathBuf>> {
     match key {
         "librarian" => Ok(Some(std::env::current_exe()?)),
         "pdfium" => Ok(pdfium
@@ -50,20 +55,32 @@ fn locate(key: &str, root: &Path, pdfium: Option<&Path>) -> Result<Option<PathBu
             .or_else(|| parse::pdfium_engine(root).ok())),
         _ => {
             let (folder, file) = key.split_once('/').context("Invalid engine key")?;
+            if assets::LANGUAGES.contains(&folder) {
+                let index = match file {
+                    "inference.onnx" => 0,
+                    "inference.yml" => 1,
+                    _ => anyhow::bail!("Invalid reader key"),
+                };
+                return Ok(optional.ready.get(folder).map(|pair| pair[index].clone()));
+            }
             Ok(assets::locate(&root.join("engines"), folder, file).ok())
         }
     }
 }
 
 impl Inputs {
-    pub(super) fn measure(request: &Request<'_>, visual: bool) -> Result<Self> {
+    pub(super) fn measure(
+        request: &Request<'_>,
+        visual: bool,
+        optional: &assets::OptionalReaders,
+    ) -> Result<Self> {
         let mut inputs = Self::default();
         if request.output.is_none() {
             return Ok(inputs);
         }
         let mut add = |key: String| -> Result<()> {
             let mut version = None;
-            if let Some(path) = locate(&key, request.root, request.pdfium)? {
+            if let Some(path) = locate(&key, request.root, request.pdfium, optional)? {
                 version = stamp(&path)?;
                 let digest = export::file_digest(&path)?;
                 ensure!(
@@ -99,8 +116,13 @@ impl Inputs {
     }
 
     pub(super) fn verify(&self, root: &Path, pdfium: Option<&Path>) -> Result<()> {
+        let optional = if self.checks.contains_key("rec/inference.onnx") {
+            assets::optional_readers(&root.join("engines"))
+        } else {
+            assets::OptionalReaders::default()
+        };
         for (key, before) in &self.checks {
-            let matches = match (self.digests.get(key), locate(key, root, pdfium)?) {
+            let matches = match (self.digests.get(key), locate(key, root, pdfium, &optional)?) {
                 (None, None) => true,
                 (Some(digest), Some(path)) => {
                     (before.is_some() && *before == stamp(&path)?)

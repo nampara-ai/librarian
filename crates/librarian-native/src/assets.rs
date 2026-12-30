@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -10,7 +10,33 @@ use std::{
     time::SystemTime,
 };
 
-type Seen = (PathBuf, u64, Option<SystemTime>);
+// A file accepted under a previous manifest must also meet the digest
+// recorded by the current one. Include replacement identity on Unix.
+#[derive(Eq, PartialEq, Hash)]
+struct Seen {
+    path: PathBuf,
+    bytes: u64,
+    modified: Option<SystemTime>,
+    expected: String,
+    #[cfg(unix)]
+    change: (u64, u64, i64, i64),
+}
+
+impl Seen {
+    fn new(path: &Path, state: &std::fs::Metadata, expected: &str) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            bytes: state.len(),
+            modified: state.modified().ok(),
+            expected: expected.to_owned(),
+            #[cfg(unix)]
+            change: {
+                use std::os::unix::fs::MetadataExt;
+                (state.dev(), state.ino(), state.ctime(), state.ctime_nsec())
+            },
+        }
+    }
+}
 static VERIFIED: LazyLock<Mutex<HashSet<Seen>>> = LazyLock::new(Mutex::default);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -428,6 +454,43 @@ fn copy_entry(
 }
 
 pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
+    let (base, manifest) = engine_manifest(root, folder)?;
+    checked_file(&base, &manifest, filename)
+}
+
+// Recognizer weights and their character dictionary are one candidate.
+// Look them up in the same manifest, with no per-file fallback.
+pub(crate) fn recognizer(root: &Path, folder: &str) -> Result<[PathBuf; 2]> {
+    let (base, manifest) = engine_manifest(root, folder)?;
+    Ok([
+        checked_file(&base, &manifest, "inference.onnx")?,
+        checked_file(&base, &manifest, "inference.yml")?,
+    ])
+}
+
+#[derive(Default)]
+pub struct OptionalReaders {
+    pub ready: BTreeMap<&'static str, [PathBuf; 2]>,
+    pub invalid: Vec<&'static str>,
+}
+
+pub fn optional_readers(root: &Path) -> OptionalReaders {
+    let mut readers = OptionalReaders::default();
+    for &folder in LANGUAGES {
+        if !missing(root, &[folder]).is_empty() {
+            continue;
+        }
+        match recognizer(root, folder) {
+            Ok(files) => {
+                readers.ready.insert(folder, files);
+            }
+            Err(_) => readers.invalid.push(folder),
+        }
+    }
+    readers
+}
+
+fn engine_manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Value)> {
     let managed = root.join(folder);
     let bundled = std::env::current_exe()?
         .parent()
@@ -458,6 +521,10 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
         );
     }
+    Ok((base, manifest))
+}
+
+fn checked_file(base: &Path, manifest: &serde_json::Value, filename: &str) -> Result<PathBuf> {
     let files = manifest["files"]
         .as_array()
         .context("Invalid engine manifest")?;
@@ -480,7 +547,15 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
     let path = base.join(relative);
     let mut input = File::open(&path)?;
     let state = input.metadata()?;
-    let seen = (path.clone(), state.len(), state.modified().ok());
+    anyhow::ensure!(
+        state.is_file(),
+        "Expected an engine file at {}",
+        path.display()
+    );
+    let expected = entry["sha256"]
+        .as_str()
+        .context("Missing engine file checksum")?;
+    let seen = Seen::new(&path, &state, expected);
     if VERIFIED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -497,16 +572,23 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
         }
         hash.update(&buffer[..n]);
     }
-    if format!("{:x}", hash.finalize()) != entry["sha256"].as_str().unwrap_or("") {
+    if format!("{:x}", hash.finalize()) != expected {
         bail!(
             "Installed engine file checksum mismatch: {}",
             path.display()
         );
     }
-    VERIFIED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(seen);
+    anyhow::ensure!(
+        seen == Seen::new(&path, &input.metadata()?, expected),
+        "Engine file changed while reading {}",
+        path.display()
+    );
+    if seen.modified.is_some() {
+        VERIFIED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(seen);
+    }
     Ok(path)
 }
 

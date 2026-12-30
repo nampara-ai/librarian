@@ -155,6 +155,9 @@ fn describe(outcome: &parse_cmd::Outcome) -> String {
         outcome.pages(),
         outcome.seconds
     );
+    if let Some(message) = &outcome.reader_notice {
+        text.push_str(&format!("{message}\n\n"));
+    }
     if !outcome.files.is_empty() {
         text.push_str(&format!(
             "Blocks found\n  {}\n\n",

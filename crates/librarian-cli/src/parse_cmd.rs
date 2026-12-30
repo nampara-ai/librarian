@@ -359,6 +359,8 @@ type FileResult = Result<Parsed, (PathBuf, ReadError)>;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_notice: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preserved_attempts: Vec<PreservedRead>,
     pub files: Vec<Parsed>,
@@ -595,7 +597,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 87;
+const PARSE_REVISION: u32 = 88;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
@@ -645,7 +647,19 @@ fn work(
     }
     let visual = sources.iter().any(|path| parse::drawn(path));
     let resumable = request.output.is_some() && visual;
-    let mut inputs = runtime::Inputs::measure(request, resumable)?;
+    let optional = if visual && request.ocr.is_some() {
+        librarian_native::assets::optional_readers(&request.root.join("engines"))
+    } else {
+        librarian_native::assets::OptionalReaders::default()
+    };
+    let mut inputs = runtime::Inputs::measure(request, resumable, &optional)?;
+    let reader_notice = (!optional.invalid.is_empty()).then(|| format!(
+        "Skipped invalid optional OCR files for {}. Repair or reimport these readers to use them.",
+        optional.invalid.join(", ")
+    ));
+    if let Some(message) = &reader_notice {
+        progress(message);
+    }
     if request.output.is_some() {
         settings.push(serde_json::to_value(&inputs.digests)?);
     }
@@ -756,6 +770,7 @@ fn work(
             .map(|service| service.endpoint().to_owned()),
     )
     .run(progress, each, unavailable)?;
+    outcome.reader_notice = reader_notice;
     outcome.destination = request.output.map(Path::to_owned);
     outcome.seconds = started.elapsed().as_secs_f64();
     // Read only the successful attempt, never an interrupted predecessor.
