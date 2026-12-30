@@ -336,6 +336,34 @@ fn measured_pair(
     Some((date, pair))
 }
 
+// Compare printed integers or the varying part of a slash-separated
+// label. Never guess a locale, a rollover, or a missing intermediate value.
+fn ordered_range(leaves: &[Cell]) -> bool {
+    fn ordinal(label: &str) -> Option<(Option<&str>, u32)> {
+        let (prefix, number) = match label.split_once('/') {
+            Some((left, right)) if !left.is_empty() && left.bytes().all(|b| b.is_ascii_digit()) => {
+                (Some(left), right)
+            }
+            Some(_) => return None,
+            None => (None, label),
+        };
+        if !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        Some((prefix, number.parse().ok()?))
+    }
+
+    let mut direction = None;
+    leaves.windows(2).all(|pair| {
+        let (Some((left, a)), Some((right, b))) = (ordinal(&pair[0].text), ordinal(&pair[1].text))
+        else {
+            return false;
+        };
+        let step = a.cmp(&b);
+        left == right && a != b && *direction.get_or_insert(step) == step
+    })
+}
+
 // A schedule can center a printed range over a run of smaller fields.
 // Keep a trailing, unlabelled slot in the span. The two endpoints, a
 // closed frame and the row-spanning neighbors all have to agree.
@@ -378,11 +406,9 @@ fn range_heading(
         || a.text == b.text
         || a.text != leaves[0].text
         || b.text != leaves[n - 1].text
-        || leaves[..n].iter().enumerate().any(|(i, c)| {
-            leaves[..i].iter().any(|prev| prev.text == c.text)
-                || c.words.len() != 1
-                || !c.text.contains(|ch: char| ch.is_ascii_digit())
-        })
+        || leaves.len() - n > 1
+        || leaves[..n].iter().any(|c| c.words.len() != 1)
+        || !ordered_range(&leaves[..n])
     {
         return None;
     }
