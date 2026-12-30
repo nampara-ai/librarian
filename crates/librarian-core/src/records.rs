@@ -309,6 +309,7 @@ fn read_layout(
         && positioned
             .iter()
             .all(|p| p.words.iter().all(|w| w.explicit_origin));
+    Element::check_legend_sources(doc.elements.iter()).map_err(|_| SOURCE)?;
     check_references(&doc, &pages, positioned)?;
     let mut result = Vec::new();
     let mut budget = Budget::default();
@@ -422,8 +423,10 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
     if e.cells.is_empty() {
         review.insert("no_cells".into());
     }
+    e.legend_owners().map_err(|_| INVALID)?;
     for c in e.cells {
         if c.rowspan == 0
+            || (c.legend_col.is_some() && e.source_figure.is_none())
             || c.colspan == 0
             || c.row >= e.rows
             || c.col >= e.cols
@@ -457,6 +460,12 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
     }
 
     let (header_rows, header_source) = roles::interpret(&mut records, e.cols, &mut review);
+    if records
+        .iter()
+        .any(|r| r.row >= header_rows && r.cells.iter().any(|c| c.legend_col.is_some()))
+    {
+        return Err(INVALID);
+    }
     let mut columns: Vec<_> = (0..e.cols)
         .map(|col| Column {
             col,
@@ -473,6 +482,21 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         for c in &row.cells {
             if c.row + c.rowspan > header_rows {
                 review.insert("header_crosses_body".into());
+            }
+            if let Some(owner) = c.legend_col {
+                let key = &row.cells[row
+                    .cells
+                    .binary_search_by_key(&owner, |k| k.col)
+                    .map_err(|_| INVALID)?];
+                let name = key.text.trim();
+                if !name.is_empty() {
+                    charge(&mut budget.headers, name.len() + 32)?;
+                    let dest = &mut columns[c.col as usize];
+                    dest.path.push(name.to_owned());
+                    dest.header_cells.push([key.row, key.col]);
+                    dest.inferred_cells.push([key.row, key.col]);
+                }
+                continue;
             }
             let name = c.text.trim();
             if name.is_empty() {

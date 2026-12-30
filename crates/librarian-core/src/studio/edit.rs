@@ -877,6 +877,7 @@ impl SourceMap {
                     if e.role != Role::Table {
                         return Err(fail("Expected a table"));
                     }
+                    e.legend_owners().map_err(fail)?;
                     // Rebuilding e.text below must not erase evidence of a malformed
                     // source grid or infer missing history on a deserialized edit.
                     let track = if block.edited {
@@ -889,6 +890,9 @@ impl SourceMap {
                         .iter_mut()
                         .find(|v| v.row == *row && v.col == *col)
                         .ok_or_else(|| fail("Select the top-left address of a cell"))?;
+                    if cell.legend_col.is_some() {
+                        return Err(fail("Edit the shared key at its printed column"));
+                    }
                     if &cell.text != before {
                         return Err(fail("Cell changed since selection. Refresh and retry"));
                     }

@@ -1289,6 +1289,19 @@ fn action(
                 .enumerate()
                 .find(|(_, c)| c.row == row && c.col == col)
                 .context("No cell starts at this address")?;
+            e.legend_owners().map_err(|msg| anyhow::anyhow!(msg))?;
+            if let Some(key) = cell.legend_col {
+                ui::notice(
+                    t,
+                    "Shared chart key",
+                    &format!(
+                        "Edit row {}, column {} to change this label for all panels.",
+                        row + 1,
+                        key.saturating_add(1)
+                    ),
+                )?;
+                return Ok(None);
+            }
             let at = match hit {
                 Some(Hit {
                     field: Field::Cell(j),
@@ -1383,6 +1396,10 @@ fn read(t: &mut DefaultTerminal, b: &Block, hit: Option<Hit>) -> Result<()> {
         at = body.len() + offset;
     }
     body.push_str(&e.text);
+    let labels = e.legend_owners();
+    if labels.is_err() {
+        body.push_str("\nInvalid shared chart key. Showing each cell as stored.\n");
+    }
     for (i, c) in e.cells.iter().enumerate() {
         body.push_str(&format!(
             "\nRow {}, column {} ({} × {}): ",
@@ -1400,7 +1417,13 @@ fn read(t: &mut DefaultTerminal, b: &Block, hit: Option<Hit>) -> Result<()> {
         {
             at = body.len() + offset;
         }
-        body.push_str(&c.text);
+        if labels.is_ok()
+            && let Some(key) = c.legend_col
+        {
+            body.push_str(&format!("Shared key from column {}", key.saturating_add(1)));
+        } else {
+            body.push_str(&c.text);
+        }
     }
     document(t, "Read block", body, at, Mode::Read)?;
     Ok(())

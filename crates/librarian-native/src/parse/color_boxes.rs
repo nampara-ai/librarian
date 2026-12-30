@@ -151,27 +151,50 @@ impl Paint {
         // Require the geometry of a multi-panel legend before rendering.
         let total = self.squares.len() + self.neutral.len();
         let marks = self.squares.iter().chain(&self.neutral);
+        // A shared legend can put the unit in the title, leaving only
+        // integers at the ends of the bars. This only requests a bounded
+        // pixel survey; layout must independently prove every association.
+        let visible = |w: &&Word| !w.hidden && w.excluded.is_none();
+        let unit_in_title = named
+            && words
+                .iter()
+                .filter(visible)
+                .any(|w| w.text.ends_with("(%)"))
+            && words
+                .iter()
+                .filter(visible)
+                .filter(|w| {
+                    w.text.len() <= 3
+                        && !w.text.is_empty()
+                        && w.text.bytes().all(|b| b.is_ascii_digit())
+                })
+                .take(12)
+                .count()
+                == 12;
         let mut observed = Vec::new();
         let mut survey = Vec::new();
         if !self.full
             && !self.neutral_full
             && !self.squares.is_empty()
             && (12..=LIMIT).contains(&total)
-            && words
-                .iter()
-                .filter(|w| !w.hidden && w.excluded.is_none() && w.text.ends_with('%'))
-                .take(6)
-                .count()
-                == 6
-            && marks
-                .clone()
-                .filter(|m| {
-                    let r = m.paint.bbox;
-                    r.h >= 2. && r.w >= 1. && r.w <= r.h * 1.45
-                })
-                .take(4)
-                .count()
-                == 4
+            && (unit_in_title
+                || words
+                    .iter()
+                    .filter(visible)
+                    .filter(|w| w.text.ends_with('%'))
+                    .take(6)
+                    .count()
+                    == 6)
+            && (unit_in_title
+                || marks
+                    .clone()
+                    .filter(|m| {
+                        let r = m.paint.bbox;
+                        r.h >= 2. && r.w >= 1. && r.w <= r.h * 1.45
+                    })
+                    .take(4)
+                    .count()
+                    == 4)
         {
             survey = marks
                 .map(|m| PaintObservation {

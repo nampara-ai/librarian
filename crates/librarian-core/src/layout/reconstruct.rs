@@ -4,6 +4,7 @@ mod bars;
 mod compare;
 mod fields;
 mod optical;
+mod panels;
 mod recovery;
 mod stacked;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
@@ -245,6 +246,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         tally.hyphens_removed += composed.hyphens_removed;
         tally.hyphens_kept += composed.hyphens_kept;
         e.cells.push(Cell {
+            legend_col: None,
             row: cell.row,
             col: cell.col,
             rowspan: cell.rowspan,
@@ -3059,6 +3061,7 @@ pub fn observe(
     }
     // The bar outlines are in displayed coordinates. Keep ordinary table
     // reconstruction and cross-page continuation independent of them.
+    panels::expand(&mut elements, &input.pages, &page_index, &input.fonts);
     bars::expand(&mut elements, &input.pages, &page_index);
     let mut chars_out = 0u64;
     for e in &elements {
@@ -3155,6 +3158,7 @@ fn infer_the_boundary_between_wrapped_labels_and_amounts() {
                 continue;
             }
             t.cells.push(Cell {
+                legend_col: None,
                 row,
                 col: i as u32 % 3,
                 rowspan: if i == 3 { span } else { 1 },

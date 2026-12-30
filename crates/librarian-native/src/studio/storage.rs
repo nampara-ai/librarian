@@ -1117,6 +1117,8 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
             p.number
         );
     }
+    librarian_core::layout::Element::check_legend_sources(map.blocks.iter().map(|b| &b.element))
+        .map_err(|msg| anyhow::anyhow!(msg))?;
     let mut last = 0;
     for (n, b) in map.blocks.iter().enumerate() {
         let e = &b.element;

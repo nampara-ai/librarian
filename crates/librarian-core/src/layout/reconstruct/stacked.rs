@@ -324,7 +324,7 @@ fn row(page: &PageInput, tracks: &[Track], band: &[ColorBox], ids: &[u32]) -> Op
     remaining.is_empty().then_some(Row { label, values })
 }
 
-fn put(
+pub(super) fn put(
     table: &mut Element,
     page: &PageInput,
     row: u32,
@@ -348,6 +348,7 @@ fn put(
     let bbox = union_all(words.iter().map(|&i| page.words[i as usize].bbox));
     table.words.extend_from_slice(&words);
     table.cells.push(Cell {
+        legend_col: None,
         row,
         col,
         rowspan: span.0,
