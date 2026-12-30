@@ -213,6 +213,14 @@ fn supported_periods(rows: &[Row], i: usize, width: u32) -> bool {
 // rows. A lone label above a group of blank columns can also be a section.
 // Leave it in the body unless a lower header supplies the missing evidence.
 fn header(rows: &[Row], width: u32) -> (usize, &'static str) {
+    // A checked shared legend remains a two-row heading after an operator
+    // clears one or both labels. Blank fields do not turn into body amounts.
+    if rows
+        .get(1)
+        .is_some_and(|row| row.cells.iter().any(|c| c.legend_col.is_some()))
+    {
+        return (2, "layout");
+    }
     let mut marked = 0;
     for (i, row) in rows.iter().enumerate() {
         if written(row).any(|c| !c.header) {

@@ -266,6 +266,7 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
             let bbox = union_all(words.iter().map(|&i| word(i).bbox));
             table.words.extend_from_slice(&words);
             table.cells.push(Cell {
+                legend_col: None,
                 row: row as u32,
                 col: col as u32,
                 rowspan: 1,
@@ -284,7 +285,7 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
 // A rejected rectangle can be a missing key or segment. Never silently
 // remove it and shift values onto its neighbors. Keep unrelated pictures
 // independent, even when they share the same PDF page.
-fn checked_paint(page: &PageInput, region: Rect) -> bool {
+pub(super) fn checked_paint(page: &PageInput, region: Rect) -> bool {
     use crate::layout::PaintOutcome;
     if page.paint_observations.is_empty() {
         return page.rendered_boxes.is_empty();

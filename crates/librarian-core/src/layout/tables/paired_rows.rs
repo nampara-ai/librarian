@@ -233,6 +233,7 @@ fn stacked(ctx: &Ctx, cells: &[Cell], cols: u32, ruled: bool, annual: u32) -> Op
             };
             let words = source.map_or_else(Vec::new, |l| l.words.clone());
             result.push(Cell {
+                legend_col: None,
                 row: cell.row + i as u32,
                 col: cell.col,
                 rowspan: 1,

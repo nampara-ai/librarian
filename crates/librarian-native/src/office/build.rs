@@ -423,6 +423,7 @@ impl Builder {
                 let content = cell.content.settled();
                 made += content.made;
                 Cell {
+                    legend_col: None,
                     row: cell.row,
                     col: cell.col,
                     rowspan: cell.rowspan,

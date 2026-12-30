@@ -492,11 +492,13 @@ pub(crate) fn html_table(
 ) -> String {
     // HTML preserves merged cells and multiple semantic header bands.
     let mut out = String::from("<table>\n");
-    // Stitched tables normally arrive in row order. Traverse them once.
-    // Unordered inputs keep their original within-row order and addresses.
-    let order = (!element.cells.is_sorted_by_key(|cell| cell.row)).then(|| {
+    // For linked legends, a display ordinal addresses the sorted row.
+    // Preserve original cell indices when mapping back to the editor.
+    let links = element.legend_owners().ok().flatten();
+    let key = |c: &Cell| (c.row, if links.is_some() { c.col } else { 0 });
+    let order = (!element.cells.is_sorted_by_key(key)).then(|| {
         let mut indices: Vec<_> = (0..element.cells.len()).collect();
-        indices.sort_by_key(|&i| element.cells[i].row);
+        indices.sort_by_key(|&i| key(&element.cells[i]));
         indices
     });
     let mut entries = (0..element.cells.len())
@@ -509,7 +511,8 @@ pub(crate) fn html_table(
         out.push_str("<tr>");
         let mut index = 0;
         while let Some((source, cell)) = entries.next_if(|(_, cell)| cell.row == row) {
-            place(row, index, source);
+            let projected = links.as_ref().map_or(source, |v| v[source]);
+            place(row, index, projected);
             index += 1;
             let tag = if cell.header { "th" } else { "td" };
             out.push('<');
@@ -521,7 +524,7 @@ pub(crate) fn html_table(
                 out.push_str(&format!(" colspan=\"{}\"", cell.colspan));
             }
             out.push('>');
-            out.push_str(&content(cell));
+            out.push_str(&content(&element.cells[projected]));
             out.push_str(&format!("</{tag}>"));
         }
         out.push_str("</tr>\n");
@@ -578,10 +581,15 @@ pub(crate) fn table(
     // document begins with a record. Keep every real row in the body.
     let blank_header = usize::from(header_rows == 0);
     let mut grid = vec![vec![String::new(); cols]; rows - collapsed + blank_header];
+    let links = element.legend_owners().ok().flatten();
     for (source, cell) in element.cells.iter().enumerate() {
+        let source = links.as_ref().map_or(source, |v| v[source]);
+        let label_cell = &element.cells[source];
         if project_headers && cell.header {
             // Spans address the original UTF-8 bytes. Replace line feeds
             // one for one and collapse whitespace only after styling.
+            let location = cell;
+            let cell = label_cell;
             let flat;
             let text = if cell.text.contains('\n') {
                 flat = cell.text.replace('\n', " ");
@@ -596,8 +604,8 @@ pub(crate) fn table(
             for (column, slot) in grid[0]
                 .iter_mut()
                 .enumerate()
-                .skip(cell.col as usize)
-                .take(cell.colspan as usize)
+                .skip(location.col as usize)
+                .take(location.colspan as usize)
             {
                 place(0, column as u32, source);
                 if !label.is_empty() {
@@ -618,7 +626,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&written(cell, &cell.text, false));
+            slot.push_str(&written(label_cell, &label_cell.text, false));
         }
     }
     let mut out = String::new();
@@ -755,7 +763,11 @@ fn render(
         let mut stitched: Option<Element> = None;
         let mut joined = Vec::new();
         let mut repeated_cells = std::collections::BTreeMap::<usize, Vec<(u32, u32)>>::new();
-        if element.role == Role::Table && element.continues && !options.page_markers {
+        if element.role == Role::Table
+            && element.continues
+            && !options.page_markers
+            && element.source_figure.is_none()
+        {
             let mut whole = element.clone();
             let headers = |e: &Element| {
                 e.cells
@@ -785,7 +797,10 @@ fn render(
                     }
                     continue;
                 }
-                if next.role != Role::Table || next.cols != whole.cols {
+                if next.role != Role::Table
+                    || next.cols != whole.cols
+                    || next.source_figure.is_some()
+                {
                     break;
                 }
                 let repeated = headers(next);

@@ -106,6 +106,8 @@ pub fn trace_cell(
                 .saturating_mul(std::mem::size_of::<crate::layout::Span>()),
         )?;
     }
+    // Validate links before dropping any evidence for an edited cell.
+    e.legend_owners()?;
     let mut current = e.clone();
     for cell in &mut current.cells {
         if block.cell_replaced(cell) {
@@ -146,6 +148,9 @@ pub fn trace_cell(
         }
         Ok(())
     };
+    if let Some(owner) = selected.legend_col {
+        add(cell(row, owner)?, Relation::Column, true)?;
+    }
     if let Some(c) = record.label_col {
         add(cell(row, c)?, Relation::Row, true)?;
     }

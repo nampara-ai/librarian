@@ -16,6 +16,7 @@ mod geom;
 mod guide;
 mod judge;
 mod lattice;
+mod legend;
 mod marks;
 mod numbering;
 mod outline;
@@ -829,6 +830,10 @@ impl Role {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Cell {
+    /// A repeated chart key is a reference to a printed header in this row.
+    /// The referenced column alone owns the words, text and styling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legend_col: Option<u32>,
     pub row: u32,
     pub col: u32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
@@ -1073,8 +1078,14 @@ impl Document {
                 .iter_mut()
                 .flat_map(|figure| &mut figure.parts),
         ) {
+            // Do not let removal of illegal word references turn an invalid
+            // grid into an apparently valid projection.
+            let valid = element.legend_owners().is_ok();
             element.words.clear();
             for cell in &mut element.cells {
+                if !valid {
+                    cell.legend_col = None;
+                }
                 cell.words.clear();
             }
         }
