@@ -243,7 +243,7 @@ impl<'a> Crew<'a> {
             outputs,
             staging,
             settings: Settings {
-                runtime_files: Default::default(),
+                inputs: Default::default(),
                 root: request.root.into(),
                 pdfium: request.pdfium.map(Into::into),
                 options: request.options,
@@ -269,8 +269,8 @@ impl<'a> Crew<'a> {
         }
     }
 
-    pub fn using(mut self, files: std::collections::BTreeMap<String, String>) -> Self {
-        self.settings.runtime_files = files;
+    pub fn using(mut self, inputs: super::runtime::Inputs) -> Self {
+        self.settings.inputs = inputs;
         self
     }
 
@@ -854,7 +854,7 @@ impl<'a> Crew<'a> {
             }
             Reply::Kept => {
                 if let Some(held) = self.workers[at].held.take() {
-                    heard.done.push((held.item, self.kept(held.item)));
+                    heard.done.push((held.item, self.kept(&held)));
                 }
             }
             Reply::Done(record) => {
@@ -870,13 +870,23 @@ impl<'a> Crew<'a> {
         Ok(())
     }
 
-    fn kept(&self, item: usize) -> Result<Parsed, ReadError> {
-        let item = &self.items[item];
+    fn kept(&self, held: &Held) -> Result<Parsed, ReadError> {
+        let item = &self.items[held.item];
         let record = self.ledger.settled(&item.source);
         let mut record = record
             .cloned()
             .ok_or_else(|| "The earlier result is missing".to_owned())?;
+        // The ledger describes how the files were made. This run
+        // rechecked the source and both outputs without parsing them.
         record.kept = true;
+        record.attempts = self
+            .trouble
+            .get(&held.item)
+            .map_or(1, |t| t.losses.len() as u32 + 1);
+        record.open_ms = 0.;
+        record.extract_ms = 0.;
+        record.layout_ms = 0.;
+        record.total_ms = held.since.elapsed().as_secs_f64() * 1e3;
         record.source.clone_from(&item.source);
         record.markdown = self.request.output.map(|folder| item.markdown(folder));
         record.json = self.request.output.map(|folder| item.layout(folder));

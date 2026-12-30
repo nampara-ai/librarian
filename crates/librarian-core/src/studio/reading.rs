@@ -191,6 +191,7 @@ fn inline(out: &mut String, text: &str, style: u8, isolated: bool, at_start: boo
 fn ordinal(text: &str) -> Option<(&str, &str)> {
     let (digits, body) = text.split_once(". ")?;
     if digits.len() > 9
+        || (digits.len() > 1 && digits.starts_with('0'))
         || digits.is_empty()
         || body.trim().is_empty()
         || !digits.bytes().all(|c| c.is_ascii_digit())
@@ -200,11 +201,31 @@ fn ordinal(text: &str) -> Option<(&str, &str)> {
     Some((digits, body.trim_start()))
 }
 
+// A separately recovered selection can precede a printed number. Only
+// strip a number from the editable text if it will be the emitted marker.
+fn selection_prefix<'a>(map: &'a SourceMap, block: &Block, text: &str) -> Option<&'a str> {
+    let slot = block.marker?;
+    let page = map
+        .input
+        .pages
+        .get(block.element.page.checked_sub(1)? as usize)?;
+    let word = page.words.get(slot as usize)?;
+    let mark = word.text.trim();
+    let after_label = ordinal(text).map_or(text, |(_, body)| body);
+    (word.excluded.is_none()
+        && mark.chars().count() == 1
+        && mark.starts_with(selection)
+        && !after_label.starts_with(selection))
+    .then_some(mark)
+}
+
 /// Item text after the label that the Markdown marker replaces. Always a
 /// suffix of the trimmed text, so style offsets can be shifted to match.
-fn item_body<'a>(b: &Block, text: &'a str) -> &'a str {
+fn item_body<'a>(map: &SourceMap, b: &Block, text: &'a str) -> &'a str {
     let text = text.trim();
-    if let Some((_, body)) = ordinal(text) {
+    if let Some((_, body)) = ordinal(text)
+        && selection_prefix(map, b, text).is_none()
+    {
         return body;
     }
     let mut chars = text.chars();
@@ -285,7 +306,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
         && b.layer == Layer::Contents
         && e.spans.is_empty()
         && (!b.edited || super::contents::locators::appended(map, b))
-        && let Some(row) = super::contents::compact_leader(item_body(b, &e.text))
+        && let Some(row) = super::contents::compact_leader(item_body(map, b, &e.text))
     {
         return literal_line(&row, true);
     }
@@ -300,7 +321,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
             text.push(' ');
         }
         let part = if e.role == Role::ListItem {
-            item_body(block, &e.text)
+            item_body(map, block, &e.text)
         } else {
             e.text.trim()
         };
@@ -1064,8 +1085,8 @@ fn project_linked(
     let mut blocks = map.blocks.iter().enumerate().peekable();
     let mut paragraph = Vec::new();
     let mut expected: Option<&str> = None;
-    // Column where the text of each open list item starts, outermost first.
-    let mut columns: Vec<usize> = Vec::new();
+    // For each list depth retain the body column and last printed ordinal.
+    let mut columns: Vec<(usize, Option<u32>)> = Vec::new();
     let mut table_link = None;
     for p in &map.input.pages {
         if !reading && only_page.is_none_or(|n| n == p.number) {
@@ -1107,7 +1128,7 @@ fn project_linked(
                 out.push_str("\n\n");
                 paragraph.clear();
             }
-            if e.role != Role::ListItem {
+            if !matches!(e.role, Role::ListItem | Role::Picture) {
                 columns.clear();
             }
             let mut body = match e.role {
@@ -1137,33 +1158,26 @@ fn project_linked(
                 Role::Code => code(&e.text),
                 Role::Table => table(b, p, reading, &mut table_link, cell_asset),
                 Role::ListItem => {
-                    // Older projections may have retained a printed selection
-                    // only as a separate source slot. Emit it exactly once.
-                    let shape = b
-                        .marker
-                        .and_then(|i| p.words.get(i as usize))
-                        .map(|w| w.text.trim())
-                        .filter(|mark| {
-                            mark.chars().count() == 1
-                                && mark.starts_with(selection)
-                                && !text.starts_with(selection)
-                        });
-                    let label = ordinal(text)
+                    let shape = selection_prefix(map, b, text);
+                    let number = ordinal(text)
                         .filter(|_| shape.is_none())
-                        .map_or_else(|| "-".to_owned(), |(number, _)| format!("{number}."));
+                        .and_then(|(digits, _)| digits.parse::<u32>().ok());
+                    let label = number.map_or_else(|| "-".to_owned(), |n| format!("{n}."));
                     let depth = usize::from(b.indent.unwrap_or(0)).min(6).min(columns.len());
-                    // A nested list that starts above one cannot interrupt its
-                    // parent's paragraph. Keep the blank line in that case.
-                    let tight = depth < columns.len()
-                        || label == "-"
-                        || label.trim_start_matches('0') == "1.";
-                    if !columns.is_empty() && tight {
+                    let start = columns[..depth].last().map_or(0, |&(column, _)| column);
+                    // CommonMark counts siblings from the first ordinal even
+                    // across blank lines. Terminate a discontinuous list at
+                    // its own depth, outside the linked passage ranges.
+                    let previous = columns.get(depth).and_then(|&(_, n)| n);
+                    if previous.zip(number).is_some_and(|(prev, n)| prev + 1 != n) {
+                        let _ = write!(out, "{:start$}<!-- -->\n\n", "");
+                    } else if !columns.is_empty()
+                        && (depth < columns.len() || number.is_none_or(|n| n == 1))
+                    {
                         out.pop();
                     }
-                    // Nest under the parent's text, whatever its marker width.
                     columns.truncate(depth);
-                    let start = columns.last().copied().unwrap_or(0);
-                    columns.push(start + label.len() + 1);
+                    columns.push((start + label.len() + 1, number));
                     let content = if let Some(&j) = list_tails.get(&index) {
                         let tail = &map.blocks[j];
                         paragraph.push((e, b));
@@ -1192,6 +1206,10 @@ fn project_linked(
                 figure_words(&mut body, b, p, reading);
             }
             if !body.trim().is_empty() {
+                // An omitted illustration did not interrupt the list.
+                if e.role == Role::Picture {
+                    columns.clear();
+                }
                 let single = [(e, b)];
                 let sources = if paragraph.is_empty() {
                     &single[..]
@@ -1201,6 +1219,7 @@ fn project_linked(
                 emit(&mut out, body.trim_end(), sources);
                 out.push_str("\n\n");
                 if let Some(note) = deferred.get(&index) {
+                    columns.clear();
                     let sources = [(&note.element, *note)];
                     emit(&mut out, &render(&sources), &sources);
                     out.push_str("\n\n");
