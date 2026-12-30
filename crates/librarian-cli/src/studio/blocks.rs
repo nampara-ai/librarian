@@ -36,10 +36,22 @@ pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: &Path
             Err(err) => return report(terminal, "Cannot open Studio project", err),
         };
         cursor.page = cursor.page.min(snapshot.map.input.pages.len() as u32);
-        if !view(terminal, library, &snapshot, &mut cursor)? {
-            return Ok(());
-        }
-        next = snapshot.refresh();
+        // A successful native commit already loaded and validated the project
+        // under the write lock. A later writer can still advance the journal.
+        // The next commit must use this exact revision or fail as stale.
+        next = match view(terminal, library, &snapshot, &mut cursor)? {
+            EditorStep::Exit => return Ok(()),
+            EditorStep::Saved(saved)
+                if saved.base_digest() == snapshot.base_digest()
+                    && matches!(
+                        (snapshot.session_binding(), saved.session_binding()),
+                        (Ok(before), Ok(after)) if before == after
+                    ) =>
+            {
+                Ok(*saved)
+            }
+            EditorStep::Saved(_) | EditorStep::Reopen => snapshot.refresh(),
+        };
     }
 }
 
@@ -196,8 +208,19 @@ fn jump_to_section(
     Ok(true)
 }
 
+enum EditorStep {
+    Exit,
+    Reopen,
+    Saved(Box<Project>),
+}
+
 // Build the visible projection once per page, not on each input poll.
-fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Cursor) -> Result<bool> {
+fn view(
+    t: &mut DefaultTerminal,
+    library: &Path,
+    p: &Project,
+    cursor: &mut Cursor,
+) -> Result<EditorStep> {
     // Keep the original exclusion boundary even if the project disappears during apply.
     let root = p.path().canonicalize()?;
     let count = p.map.input.pages.len() as u32;
@@ -228,7 +251,7 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                 search.current = None;
             }
             let result = match k.code {
-                KeyCode::Esc => return Ok(false),
+                KeyCode::Esc => return Ok(EditorStep::Exit),
                 KeyCode::Left | KeyCode::Right => {
                     let next = if k.code == KeyCode::Left {
                         cursor.page.saturating_sub(1).max(1)
@@ -331,8 +354,8 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                     }
                     continue;
                 }
-                KeyCode::Char('u') => p.undo_edit().map(|next| next.version),
-                KeyCode::Char('r') => p.redo_edit().map(|next| next.version),
+                KeyCode::Char('u') => p.undo_edit(),
+                KeyCode::Char('r') => p.redo_edit(),
                 code if ui::activate(code) => {
                     let Some(b) = selected else { continue };
                     match action(t, library, p, &page, cursor.index, b, search.active()) {
@@ -351,7 +374,7 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                             };
                             let mut patch = p.template();
                             patch.changes.push(change);
-                            let applied = p.save_patch(patch).map(|next| next.version);
+                            let applied = p.save_patch(patch);
                             if let (Err(err), Some(text)) = (&applied, draft) {
                                 draft_notice(
                                     t,
@@ -366,7 +389,7 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                                     Mode::Recover(&root),
                                 )?;
                                 cursor.anchor = Some(b.element.id.clone());
-                                return Ok(true);
+                                return Ok(EditorStep::Reopen);
                             }
                             applied
                         }
@@ -391,11 +414,14 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                 }
             };
             // Even a failed commit can require reopening. Never rebase or retry an edit.
-            if let Err(e) = result {
-                report(t, "Studio · reopening project", e)?;
-            }
             cursor.anchor = selected.map(|b| b.element.id.clone());
-            return Ok(true);
+            return match result {
+                Ok(next) => Ok(EditorStep::Saved(Box::new(next))),
+                Err(e) => {
+                    report(t, "Studio · reopening project", e)?;
+                    Ok(EditorStep::Reopen)
+                }
+            };
         }
     }
 }
