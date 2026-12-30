@@ -4,6 +4,54 @@
 use image::{DynamicImage, GenericImageView};
 use librarian_core::layout::{Exclusion, Origin, PageInput, Rect, Word};
 
+// A grid edge may be a segment, so an area intersection misses it.
+// Check the actual sampled window and the full printed token, including
+// the gaps between hidden slots. A surrounding frame can be harmless.
+pub(super) fn clear_sample(page: &PageInput, area: Rect, budget: &mut usize) -> Option<()> {
+    if !area.finite()
+        || area.w <= 0.
+        || area.h <= 0.
+        || page.omitted_printable_widgets.unwrap_or(0) > 0
+    {
+        return None;
+    }
+    let items = page
+        .overlays
+        .as_ref()
+        .map_or(&[][..], |s| s.items.as_slice());
+    for n in [
+        page.rules.len(),
+        page.frames.len(),
+        page.links.len(),
+        items.len(),
+    ] {
+        *budget = budget.checked_sub(n)?;
+    }
+    let touches = |r: Rect| {
+        !r.finite()
+            || r.w < 0.
+            || r.h < 0.
+            || (r.x <= area.right()
+                && r.right() >= area.x
+                && r.y <= area.bottom()
+                && r.bottom() >= area.y)
+    };
+    if page.rules.iter().any(|r| touches(*r))
+        || page.frames.iter().any(|r| {
+            touches(*r)
+                && !(r.x < area.x
+                    && r.right() > area.right()
+                    && r.y < area.y
+                    && r.bottom() > area.bottom())
+        })
+        || page.links.iter().any(|l| touches(l.rect))
+        || items.iter().any(|item| item.bbox.is_none_or(touches))
+    {
+        return None;
+    }
+    Some(())
+}
+
 struct Patch {
     rows: Vec<Vec<bool>>,
 }
@@ -30,6 +78,13 @@ impl Patch {
             return None;
         }
         *budget = budget.checked_sub(((right - x) * (bottom - y)) as usize)?;
+        let sampled = Rect::from_edges(
+            x as f32 / sx,
+            y as f32 / sy,
+            right as f32 / sx,
+            bottom as f32 / sy,
+        );
+        clear_sample(page, r.union(&sampled), budget)?;
         let rows = (y..bottom)
             .map(|v| {
                 (x..right)
@@ -223,14 +278,7 @@ fn choose(
         gap - 0.1 * r.h,
         1.4 * r.h,
     );
-    *budget = budget.checked_sub(page.rules.len())?;
-    if page
-        .rules
-        .iter()
-        .any(|line| line.intersection_area(&area) > 0.)
-    {
-        return None;
-    }
+
     Patch::read(page, image, area, budget)?
         .underscore()
         .then_some(2)

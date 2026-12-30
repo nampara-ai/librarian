@@ -13,6 +13,7 @@ fn printed_mark(
     image: &DynamicImage,
     i: usize,
     target: usize,
+    body: Rect,
     budget: &mut usize,
 ) -> bool {
     use image::GenericImageView;
@@ -29,21 +30,7 @@ fn printed_mark(
     }
     *budget -= page.words.len();
     let region = mark.grow(0.15 * em);
-    if *budget < page.rules.len() {
-        return false;
-    }
-    *budget -= page.rules.len();
-    if page.rules.iter().any(|r| r.intersection_area(&region) > 0.)
-        || page.words.iter().enumerate().any(|(j, w)| {
-            j != i
-                && j != i - 1
-                && j != target
-                && w.excluded.is_none()
-                && region.intersection_area(&w.bbox) > 0.
-        })
-    {
-        return false;
-    }
+
     let (sx, sy) = (
         image.width() as f32 / page.width,
         image.height() as f32 / page.height,
@@ -59,6 +46,34 @@ fn printed_mark(
     {
         return false;
     }
+    let sample = Rect::from_edges(
+        x0 as f32 / sx,
+        y0 as f32 / sy,
+        x1 as f32 / sx,
+        y1 as f32 / sy,
+    );
+    let whole = body.union(&region).union(&seen.bbox).union(&sample);
+    let cost = page
+        .images
+        .len()
+        .saturating_add(((x1 - x0) * (y1 - y0)) as usize);
+    let Some(rest) = budget.checked_sub(cost) else {
+        return false;
+    };
+    *budget = rest;
+    if !page
+        .images
+        .iter()
+        .any(|r| r.contains_center(&body) && r.contains_center(&mark))
+        || super::identifiers::clear_sample(page, whole, budget).is_none()
+        || page.words.iter().enumerate().any(|(j, w)| {
+            j != i && j != target && w.excluded.is_none() && whole.intersection_area(&w.bbox) > 0.
+        })
+    {
+        return false;
+    }
+    let mut top = y1;
+    let mut bottom = y0;
     let mut start = x1;
     let mut end = x0;
     let mut dots = 0;
@@ -68,10 +83,16 @@ fn printed_mark(
         for y in y0..y1 {
             let [r, g, b, a] = image.get_pixel(x, y).0;
             if a >= 224 && r.max(g).max(b) < 140 {
+                top = top.min(y);
+                bottom = bottom.max(y);
                 dark += 1;
                 let u = (x as f32 + 0.5) / sx;
                 let v = (y as f32 + 0.5) / sy;
-                if u <= seen.bbox.right() && v >= seen.bbox.y && v <= seen.bbox.bottom() {
+                if u >= seen.bbox.x
+                    && u <= seen.bbox.right()
+                    && v >= seen.bbox.y
+                    && v <= seen.bbox.bottom()
+                {
                     inside += 1;
                 }
             }
@@ -87,6 +108,10 @@ fn printed_mark(
         dots += dark;
     }
     dots >= 3
+        && top > y0
+        && bottom + 1 < y1
+        && (bottom - top + 1) as f32 <= (mark.h + 0.12 * em) * sy
+        && ((top as f32 + bottom as f32 + 1.) * 0.5 / sy - mark.cy()).abs() <= 0.12 * em
         && inside * 2 >= dots
         && start > x0
         && end + 1 < x1
@@ -111,11 +136,26 @@ fn shared_stem(page: &PageInput, i: usize, target: u32, claims: &[u8]) -> Option
     let slots = page.words.get(start..i)?;
     let stem = slots.last()?;
     let mut prefix = read.text.strip_suffix(mark.text.as_str())?;
+    if slots.len() > 1 {
+        // Never concatenate two standalone numbers or adjacent fields. Only
+        // the initial group may lack a comma. Later slots must start on one.
+        if prefix.len() > 32 || slots[1..].iter().any(|w| !w.text.starts_with(',')) {
+            return None;
+        }
+        let mut groups = prefix.split(',');
+        let first = groups.next()?;
+        if !(1..=3).contains(&first.len())
+            || !first.bytes().all(|v| v.is_ascii_digit())
+            || groups.any(|g| g.len() != 3 || !g.bytes().all(|v| v.is_ascii_digit()))
+        {
+            return None;
+        }
+    }
     let abbrev = mark.text == ","
-        && stem
-            .text
-            .strip_suffix('.')
-            .is_some_and(|s| s.chars().count() >= 2 && s.chars().all(char::is_alphabetic));
+        && slots.len() == 1
+        && stem.text.strip_suffix('.').is_some_and(|s| {
+            (2..=8).contains(&s.chars().count()) && s.chars().all(char::is_alphabetic)
+        });
     if !stem.text.ends_with(char::is_alphanumeric) && !abbrev {
         return None;
     }
@@ -209,12 +249,15 @@ pub(super) fn shared_marks(page: &mut PageInput, image: &DynamicImage) {
             && (read.bbox.x - combined.x).abs() <= 0.2 * em
             && (read.bbox.right() - combined.right()).abs() <= 0.2 * em
             && read.bbox.overlap_y(&combined) >= 0.7 * combined.h.max(read.bbox.h)
-            && printed_mark(page, image, i, j, &mut budget)
+            && printed_mark(page, image, i, j, body, &mut budget)
         {
             page.words[i].excluded = Some(Exclusion::OcrConflict(target));
+            claims[j] = claims[j].saturating_add(1);
         }
     }
-    super::identifiers::protect(page, image, &claims, &mut budget);
+    // Dense punctuation must not spend the identifier pass's evidence budget.
+    let mut identifier_budget = 1_000_000usize;
+    super::identifiers::protect(page, image, &claims, &mut identifier_budget);
 }
 
 fn letters(text: &str) -> usize {
