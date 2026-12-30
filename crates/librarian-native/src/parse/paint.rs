@@ -182,6 +182,18 @@ fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Extent> {
     Extent::of(display, [a, b, c, d])
 }
 
+// A missing or ambiguous clip supplies no negative evidence. Use
+// the same padded, outward-rounded window as the cover inspection.
+pub(super) fn outside_clip(object: &PdfPageObject<'_>, display: Display, rect: Rect) -> bool {
+    display.verified_bounds
+        && display.upright
+        && display.rotation == 0
+        && rect.finite()
+        && rect.w >= 0.
+        && rect.h >= 0.
+        && clip_bounds(object, display).is_some_and(|clip| clip.clear_of(rect))
+}
+
 // Many table generators paint a set of narrow, widely separated rules
 // in one operation. Its outer bounds may span the whole table. Both fill
 // rules are confined to the union of the individual closed contours.

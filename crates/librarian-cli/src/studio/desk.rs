@@ -57,7 +57,7 @@ pub(super) fn error(t: &mut Term, e: anyhow::Error) -> Result<()> {
     )
 }
 
-fn display(p: &Path) -> String {
+pub(super) fn display(p: &Path) -> String {
     match p.to_str().filter(|name| typed_path(name)) {
         Some(name) => name.to_owned(),
         None => format!("{p:?}"),

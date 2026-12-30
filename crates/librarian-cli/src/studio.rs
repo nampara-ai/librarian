@@ -384,8 +384,19 @@ impl batch::Batch {
                 writeln!(
                     out,
                     "Saved {}\nEdit with librarian studio desk or inspect blocks.json and the two schemas.",
-                    report.project.display()
+                    desk::display(&report.project)
                 )?;
+                if code == 0 && report.reader.is_none() && !report.pixels_only && report.words > 0 {
+                    writeln!(
+                        out,
+                        "For a missing chart or table, preview layout in Desk → Reread locally → Structure.\n\
+                         For the CLI, replace PROJECT with the saved path and N with a page number.\n\
+                         librarian studio reread PROJECT --mode structure --pages N --plan-only\n\
+                         If N is in structure_pages, replace --plan-only with\n\
+                         --output NEW_PROJECT --revision {}",
+                        report.version.revision
+                    )?;
+                }
             }
         } else if json || code == 130 {
             emit(self)?;
@@ -398,18 +409,13 @@ impl batch::Batch {
                 self.failed.len()
             )?;
             for r in &self.completed {
-                writeln!(
-                    out,
-                    "{} · {} pages",
-                    crate::ui::clean(&r.project.to_string_lossy()),
-                    r.pages
-                )?;
+                writeln!(out, "{} · {} pages", desk::display(&r.project), r.pages)?;
             }
             for err in &self.failed {
                 writeln!(
                     io::stderr().lock(),
                     "{} · {}",
-                    crate::ui::clean(&err.source.to_string_lossy()),
+                    desk::display(&err.source),
                     crate::ui::clean(&err.message)
                 )?;
             }
