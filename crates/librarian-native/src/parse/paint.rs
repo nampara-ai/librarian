@@ -228,6 +228,9 @@ fn contours(
 const MAX_OBJECTS: usize = 100_000;
 const MAX_PAIRS: usize = 8_000_000;
 const MAX_WINDOWS: usize = 96;
+// A full check can render five times on each background. Charge only
+// the actual views, with the same per-inspection render and pixel ceilings.
+const MAX_VIEWS: usize = MAX_WINDOWS * 10;
 const MAX_PIXELS: usize = 24_000_000;
 
 // Render just the object and a small surrounding margin. No unbounded
@@ -236,6 +239,7 @@ fn confirmed(
     page: &PdfPage<'_>,
     run: &CoveredRun,
     number: u32,
+    views: &mut usize,
     remaining: &mut usize,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
@@ -260,6 +264,7 @@ fn confirmed(
             .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
         let mut view = || -> Result<blake3::Hash> {
             check()?;
+            *views = views.checked_sub(1).with_context(limit)?;
             *remaining = remaining.checked_sub(pixels).with_context(limit)?;
             let bitmap = page.render_with_config(&config)?;
             ensure!(
@@ -439,6 +444,40 @@ impl Owners<'_> {
     }
 }
 
+// A page pixel changing when text is muted is insufficient. Text
+// painted the same color as its background can cover a light speck.
+// Demand a visible edge whose contrast falls when the glyph is muted.
+// Use a stable adjacent sample, allowing for a 2x antialiasing fringe.
+fn printed_edge(before: &[u8], muted: &[u8], stride: usize, pixel: usize) -> bool {
+    const CONTRAST: u8 = 8;
+    let start = 4 * pixel;
+    if !(start..start + 3).any(|i| before[i].abs_diff(muted[i]) >= CONTRAST) {
+        return false;
+    }
+    let height = before.len() / 4 / stride;
+    let x = pixel % stride;
+    let y = pixel / stride;
+    let edge = |other: usize| {
+        let sample = other * 4;
+        (0..3).all(|c| before[sample + c].abs_diff(muted[sample + c]) <= 2)
+            && (0..3).any(|c| {
+                let i = start + c;
+                let j = sample + c;
+                before[i].abs_diff(muted[i]) >= CONTRAST
+                    && before[i]
+                        .abs_diff(before[j])
+                        .saturating_sub(muted[i].abs_diff(muted[j]))
+                        >= CONTRAST
+            })
+    };
+    (1..=2).any(|d| {
+        (x >= d && edge(pixel - d))
+            || (x + d < stride && edge(pixel + d))
+            || (y >= d && edge(pixel - d * stride))
+            || (y + d < height && edge(pixel + d * stride))
+    })
+}
+
 // Child bounds may be local to their form. Only consider the page-space
 // glyph boxes. Reversibly muting the exact child must change ink inside
 // every non-space glyph, including when a later fill intersects the form.
@@ -452,15 +491,61 @@ fn check_form_ink(
 ) -> Result<()> {
     use std::collections::BTreeMap;
     let limit = || JobIssue::CoverBudget(number);
+    // On the clipped retry, a later Form may also conceal direct text.
+    // Test direct glyphs in its footprint even when the Form itself has
+    // no text children. Unknown bounds implicate all earlier glyphs.
+    let mut forms = Vec::new();
+    let items = page.objects();
+    for i in 0..items.len() {
+        if i.is_multiple_of(512) {
+            check()?;
+        }
+        let obj = items.get(i)?;
+        // PDFium paints a Form by replaying its child list. Only a
+        // zero count proves the list is empty. An error is not zero.
+        if let PdfPageObject::XObjectForm(form) = &obj
+            && obj.is_active()?
+            && !form.is_empty()
+        {
+            let r = bounds(&obj, display)?;
+            let r = (r.finite() && r.w > 0. && r.h > 0.).then_some(r);
+            forms.push((i, r));
+        }
+    }
+    if forms.is_empty() {
+        return Ok(());
+    }
+    let sheet = (page.width().value * 2., page.height().value * 2.);
+    let mut pairs = MAX_PAIRS;
     let mut runs = BTreeMap::new();
-    for g in glyphs {
-        let Some(child) = g.owner.child else { continue };
+    for (i, g) in glyphs.iter().enumerate() {
+        if i.is_multiple_of(512) {
+            check()?;
+        }
+        let child = g.owner.child;
+        if child.is_none() && forms.last().is_none_or(|(n, _)| *n <= g.owner.root) {
+            continue;
+        }
         if char::from_u32(g.value).is_some_and(char::is_whitespace) {
             continue;
         }
         let [_, _, x, y, u, v, _] = g.metrics.map(f32::from_bits);
         let ink = display.rect([(x, y), (x, v), (u, v), (u, y)]);
         ensure!(ink.finite() && ink.w > 0. && ink.h > 0., Inconclusive);
+        if child.is_none() {
+            let later = &forms[forms.partition_point(|(n, _)| *n <= g.owner.root)..];
+            pairs = pairs.checked_sub(later.len()).ok_or_else(limit)?;
+            if later.iter().all(|(_, r)| {
+                r.is_some_and(|r| {
+                    r.right() < ink.x
+                        || r.x > ink.right()
+                        || r.bottom() < ink.y
+                        || r.y > ink.bottom()
+                })
+            }) {
+                continue;
+            }
+        }
         runs.entry((g.owner.root, child))
             .or_insert_with(Vec::new)
             .push(ink);
@@ -472,10 +557,11 @@ fn check_form_ink(
         check()?;
         let parent = page.objects().get(root)?;
         ensure!(parent.is_active()?, Inconclusive);
-        let PdfPageObject::XObjectForm(form) = parent else {
-            return Err(Inconclusive.into());
+        let object = match (parent, child) {
+            (PdfPageObject::XObjectForm(form), Some(i)) => form.get(i)?,
+            (object, None) => object,
+            _ => return Err(Inconclusive.into()),
         };
-        let object = form.get(child)?;
         ensure!(
             object.is_active()?
                 && matches!(&object, PdfPageObject::Text(t)
@@ -491,7 +577,7 @@ fn check_form_ink(
         let (w, h) = ((r - x) as i32, (b - y) as i32);
         ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), limit());
         let count = w as usize * h as usize;
-        pixels = pixels.checked_sub(3 * count).ok_or_else(limit)?;
+        pixels = pixels.checked_sub(4 * count).ok_or_else(limit)?;
         let config = PdfRenderConfig::new()
             .set_fixed_size(w, h)
             .clip(0, 0, w, h)
@@ -512,7 +598,9 @@ fn check_form_ink(
             let obj = guard.0.as_mut().ok_or(Inconclusive)?;
             obj.set_inactive()?;
             ensure!(!obj.is_active()?, Inconclusive);
-            render()
+            let muted = render()?;
+            ensure!(muted == render()?, Inconclusive);
+            Ok(muted)
         })();
         guard.restore()?;
         let muted = trial?;
@@ -536,6 +624,9 @@ fn check_form_ink(
                 .checked_sub((x1 - x0) * (y1 - y0))
                 .ok_or_else(limit)?;
             for row in y0..y1 {
+                if row.is_multiple_of(32) {
+                    check()?;
+                }
                 for depth in &mut coverage[row * stride + x0..row * stride + x1] {
                     *depth = depth.saturating_add(1);
                 }
@@ -543,14 +634,28 @@ fn check_form_ink(
             windows.push((x0, x1, y0, y1));
         }
         for (x0, x1, y0, y1) in windows {
-            ensure!(
-                (y0..y1).any(|row| (row * stride + x0..row * stride + x1).any(|px| {
-                    let start = px * 4;
-                    coverage[px] == 1
-                        && (start..start + 3).any(|i| before[i].abs_diff(muted[i]) >= 8)
-                })),
-                Inconclusive
-            );
+            let mut seen = false;
+            for row in y0..y1 {
+                if row.is_multiple_of(32) {
+                    check()?;
+                }
+                let py = y + row as f32;
+                if py < 2. || py + 3. > sheet.1 {
+                    continue;
+                }
+                if (x0..x1).any(|col| {
+                    let px = x + col as f32;
+                    let at = row * stride + col;
+                    px >= 2.
+                        && px + 3. <= sheet.0
+                        && coverage[at] == 1
+                        && printed_edge(&before, &muted, stride, at)
+                }) {
+                    seen = true;
+                    break;
+                }
+            }
+            ensure!(seen, Inconclusive);
         }
     }
     Ok(())
@@ -702,10 +807,8 @@ pub(super) fn visible_text<'p>(
     })?;
     check()?;
     ensure!(frame()? == before, Inconclusive);
-    if evidence.iter().any(|g| g.owner.child.is_some()) {
-        check_form_ink(page, display, &evidence, number, check)?;
-        ensure!(frame()? == before, Inconclusive);
-    }
+    check_form_ink(page, display, &evidence, number, check)?;
+    ensure!(frame()? == before, Inconclusive);
     // Read the *restored* page. All subsequent character references
     // are in the original PDFium coordinate and index space.
     let text = page.text()?;
@@ -792,7 +895,9 @@ pub(super) fn inspect(
     let mut groups: Vec<CoverGroup> = Vec::new();
     let mut pairs = MAX_PAIRS;
     let mut separations = MAX_PAIRS;
-    let mut windows = MAX_WINDOWS;
+    // The shortest possible decision uses original, muted and restored.
+    let mut candidates = MAX_VIEWS / 3;
+    let mut views = MAX_VIEWS;
     let mut pixels = MAX_PIXELS;
     let mut hits = Vec::new();
     let mut saw_text = false;
@@ -820,6 +925,9 @@ pub(super) fn inspect(
         }
         // Defer text geometry until there is a later, filled path.
         for j in cursor..i {
+            if j > cursor && (j - cursor).is_multiple_of(512) {
+                check()?;
+            }
             let prior = objects.get(j)?;
             if let PdfPageObject::Text(ref native) = prior
                 && native.is_visible()
@@ -844,6 +952,9 @@ pub(super) fn inspect(
         let mut clip = None;
         let mut parts = None;
         for (index, chunk) in text.chunks_mut(CoverGroup::SIZE).enumerate() {
+            if index > 0 && index.is_multiple_of(64) {
+                check()?;
+            }
             // Charge one query for a proven exclusion, or the full set of
             // comparisons. A dense page never costs more of its budget.
             if groups[index].excludes(rect) {
@@ -874,7 +985,7 @@ pub(super) fn inspect(
                         }
                     }
                     if run.fills.is_empty() {
-                        windows = windows.checked_sub(1).with_context(limit)?;
+                        candidates = candidates.checked_sub(1).with_context(limit)?;
                     }
                     ensure!(run.fills.len() < 16, limit());
                     run.fills.push(i);
@@ -886,8 +997,11 @@ pub(super) fn inspect(
         if run.fills.is_empty() {
             continue;
         }
-        match confirmed(page, &run, number, &mut pixels, check) {
-            Ok(true) => hits.push(run),
+        match confirmed(page, &run, number, &mut views, &mut pixels, check) {
+            Ok(true) => {
+                ensure!(hits.len() < MAX_WINDOWS, limit());
+                hits.push(run);
+            }
             Ok(false) => {}
             Err(error) if !hits.is_empty() && error.is::<NoInk>() => {
                 return Err(Inconclusive.into());
