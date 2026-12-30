@@ -1395,6 +1395,9 @@ fn read_stacked_fraction(
     stop: usize,
 ) -> Option<(usize, u32)> {
     let index = slash.index();
+    if pending.end_index != index || pending.clipped {
+        return None;
+    }
     let height = slash_box.h;
     let digit = |c: char, upper: bool| {
         c.to_digit(10).or_else(|| {
@@ -1421,13 +1424,17 @@ fn read_stacked_fraction(
             break;
         };
         let ch = chars.get(pos).ok()?;
-        let r = to_rect(ch.tight_bounds().ok()?);
-        let next = upper.unwrap_or(slash_box);
-        if ch.unicode_char() != Some(source)
-            || !aligned(r, upper)
-            || r.cx() >= next.cx()
-            || next.x - r.right() > 0.4 * height
+        let measured = ch.tight_bounds().ok()?;
+        if pos < pending.first_index
+            || ch.unicode_char() != Some(source)
+            || unpainted(ch.render_mode().ok()) != pending.hidden
+            || clip::away(&ch, measured)
         {
+            return None;
+        }
+        let r = to_rect(measured);
+        let next = upper.unwrap_or(slash_box);
+        if !aligned(r, upper) || r.cx() >= next.cx() || next.x - r.right() > 0.4 * height {
             break;
         }
         numerator.push(char::from_digit(value, 10)?);
@@ -1449,17 +1456,20 @@ fn read_stacked_fraction(
     let mut lower: Option<Rect> = None;
     let mut bounds = slash_box;
     let mut right = 0.0;
-    while pos < stop
-        && let Ok(ch) = chars.get(pos)
-    {
+    while pos < stop {
+        let ch = chars.get(pos).ok()?;
         let Some(value) = ch.unicode_char().and_then(|c| digit(c, false)) else {
             break;
         };
-        let r = to_rect(ch.tight_bounds().ok()?);
+        let glyph_box = ch.tight_bounds().ok()?;
+        let r = to_rect(glyph_box);
         let before = lower.unwrap_or(slash_box);
-        if unpainted(ch.render_mode().ok()) != pending.hidden
-            || clip::away(&ch) != pending.clipped
-            || !aligned(r, lower)
+        if unpainted(ch.render_mode().ok()) != pending.hidden || clip::away(&ch, glyph_box) {
+            // Never normalize a fraction from only a visible prefix of
+            // the denominator. Leave the original slots for normal reading.
+            return None;
+        }
+        if !aligned(r, lower)
             || r.cy() - upper.cy() < 0.18 * height
             || r.cx() <= before.cx()
             || r.x - before.right() > 0.4 * height
@@ -2582,7 +2592,7 @@ fn mine_pdf(
             let hidden = unpainted(mode);
             // Adjacent operators can use the same style and render mode but
             // different clipping paths. Don't inherit visibility from a prefix.
-            let clipped = clip::away(&character);
+            let clipped = clip::away(&character, bounds);
             if current
                 .as_ref()
                 .is_some_and(|p| p.hidden != hidden || p.clipped != clipped)
@@ -2715,7 +2725,8 @@ fn mine_pdf(
                     &character,
                     c,
                     current.as_ref().map_or(0, |p| p.text.len()),
-                    &to_rect,
+                    bounds,
+                    bbox,
                 )
             {
                 tabular_digits.push((words.len(), reading));

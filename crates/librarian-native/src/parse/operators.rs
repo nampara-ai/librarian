@@ -12,7 +12,7 @@ fn operator(c: char) -> Option<char> {
 }
 
 fn native(word: &Word) -> bool {
-    word.origin == Origin::Native
+    word.origin == Origin::Native && !word.hidden && word.excluded.is_none()
 }
 
 #[derive(Default, Clone)]

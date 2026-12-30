@@ -179,33 +179,7 @@ fn window(r: Rect) -> [f32; 4] {
 // background of a code sample). Prove separation only for a complete,
 // closed, four-sided clip. Leave other paths to the pixel check.
 fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Extent> {
-    let paths = object.get_clip_path()?;
-    if paths.len() != 1 {
-        return None;
-    }
-    let path = paths.get(0).ok()?;
-    if path.len() != 5 {
-        return None;
-    }
-    let mut vertices = [(0., 0.); 5];
-    for (i, point) in vertices.iter_mut().enumerate() {
-        let segment = path.get(i.try_into().ok()?).ok()?;
-        match (i, segment.segment_type()) {
-            (0, PdfPathSegmentType::MoveTo) | (1.., PdfPathSegmentType::LineTo) => {}
-            _ => return None,
-        }
-        let (x, y) = segment.point();
-        *point = (x.value, y.value);
-        // The binding also returns the origin on a failed point read.
-        if !x.value.is_finite() || !y.value.is_finite() || *point == (0., 0.) {
-            return None;
-        }
-    }
-    let [a, b, c, d, end] = vertices;
-    if a != end {
-        return None;
-    }
-    Extent::of(display, [a, b, c, d])
+    Extent::of(display, super::clip::corners(object)?)
 }
 
 // A missing or ambiguous clip supplies no negative evidence. Use
