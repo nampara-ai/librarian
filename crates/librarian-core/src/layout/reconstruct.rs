@@ -546,8 +546,111 @@ pub fn plans(
     }
 }
 
+// A centred folio can be only one normal line below the body. If flow
+// reconstruction absorbed it, the later margin-row pass cannot see it.
+// Require an isolated, native, bottommost counter on three consecutive
+// sheets, in the same face and position and advancing with physical order.
+fn bottom_counter(page: &PageInput) -> Option<(u32, i64, &Word)> {
+    if page.regions.is_some() || page.unopened {
+        return None;
+    }
+    let (slot, word) = page.words.iter().enumerate().find(|(_, w)| {
+        w.bbox.y > 0.89 * page.height
+            && w.origin == Origin::Native
+            && !w.hidden
+            && w.excluded.is_none()
+            && !w.rotated
+            && w.quarter_turns == 0
+            && w.bbox.finite()
+            && w.bbox.w > 0.
+            && w.bbox.h > 0.
+            && w.bbox.bottom() <= page.height
+            && w.size.is_finite()
+            && w.size > 0.
+            && w.size <= 0.03 * page.height
+            && (w.bbox.cx() - 0.5 * page.width).abs() <= 0.5 * w.size
+            && !w.text.is_empty()
+            && w.text.bytes().all(|b| b.is_ascii_digit())
+    })?;
+    let visible = in_flow(page);
+    let r = word.bbox;
+    if !visible(word)
+        || page
+            .words
+            .iter()
+            .enumerate()
+            .any(|(i, w)| i != slot && visible(w) && w.bbox.bottom() >= r.y)
+    {
+        return None;
+    }
+    let (false, value) = numeral(&word.text)? else {
+        return None;
+    };
+    Some((slot as u32, value, word))
+}
+
+fn flanked_counters(pages: &[&PageInput]) -> Vec<Option<u32>> {
+    let mut counters = vec![None; pages.len()];
+    if pages.len() < 3 {
+        return counters;
+    }
+    let observed = pages.iter().map(|p| bottom_counter(p)).collect::<Vec<_>>();
+    for (i, group) in observed.windows(3).enumerate() {
+        let [
+            Some((_, previous, left)),
+            Some((slot, n, word)),
+            Some((_, next, right)),
+        ] = group
+        else {
+            continue;
+        };
+        if previous + 1 == *n
+            && n + 1 == *next
+            && [i, i + 1]
+                .into_iter()
+                .all(|j| pages[j].number.checked_add(1) == Some(pages[j + 1].number))
+            && [left, right].into_iter().all(|other| {
+                word.font == other.font
+                    && (word.size - other.size).abs() <= 0.5
+                    && (word.bbox.cx() - other.bbox.cx()).abs() < 0.25 * word.size
+                    && (word.bbox.bottom() - other.bbox.bottom()).abs() < 0.25 * word.size
+            })
+        {
+            counters[i + 1] = Some(*slot);
+        }
+    }
+    counters
+}
+
+// Only split an exact, unstyled suffix from prose. Keep its original slot,
+// and leave independent margin rows, index entries, tables and figures alone.
+fn detach_counter(ctx: &Ctx, draft: &mut Draft, slot: u32) -> Option<Element> {
+    if draft.role != Role::Paragraph
+        || draft.complete_entry
+        || draft.stacked
+        || draft.words.len() < 2
+        || draft.words.last() != Some(&slot)
+    {
+        return None;
+    }
+    let word = ctx.word(slot);
+    let prefix = draft.text.strip_suffix(&word.text)?.strip_suffix(' ')?;
+    if prefix.is_empty() || draft.spans.iter().any(|s| s.end as usize > prefix.len()) {
+        return None;
+    }
+    draft.text.truncate(prefix.len());
+    draft.words.pop();
+    draft.bbox = union_all(draft.words.iter().map(|i| ctx.word(*i).bbox));
+    let mut e = element(ctx.page.number, Role::PageNumber, word.bbox);
+    e.text = word.text.clone();
+    e.words.push(slot);
+    e.font_size = word.size;
+    Some(e)
+}
+
 fn page_elements(
     ctx: &Ctx,
+    counter: Option<u32>,
     tally: &mut Tally,
     titles: Option<&super::bookmarks::Bookmarks<'_>>,
 ) -> PageResult {
@@ -1451,7 +1554,8 @@ fn page_elements(
         }
         match node {
             Node::Flow(words) => {
-                for draft in flow_with_bookmarks(ctx, &words, titles) {
+                for mut draft in flow_with_bookmarks(ctx, &words, titles) {
+                    let folio = counter.and_then(|slot| detach_counter(ctx, &mut draft, slot));
                     // The following column may open with a lowercase name. A
                     // completed index entry cannot continue as prose there.
                     flows.push(if draft.complete_entry {
@@ -1460,6 +1564,10 @@ fn page_elements(
                         flow as u32
                     });
                     elements.push(from_draft(number, draft, tally));
+                    if let Some(e) = folio {
+                        elements.push(e);
+                        flows.push(u32::MAX);
+                    }
                 }
             }
             Node::Table(mut table) => {
@@ -2516,10 +2624,11 @@ pub fn observe(
         })
         .collect();
     let bookmarks = super::bookmarks::by_page(&input.outline);
-    for (page, typed) in reading.iter().zip(typed) {
+    let counters = flanked_counters(&views);
+    for ((page, typed), counter) in reading.iter().zip(typed).zip(counters) {
         let view = optical::Flow::from(page);
         let ctx = view.context(if typed { &proportional } else { &fonts }, &stats);
-        let result = page_elements(&ctx, &mut tally, bookmarks.get(&page.number));
+        let result = page_elements(&ctx, counter, &mut tally, bookmarks.get(&page.number));
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
