@@ -180,6 +180,7 @@ pub struct ImageWork {
     pub reused_crops: usize,
     pub crop_us: u128,
     pub encode_us: u128,
+    /// Member writes and syncs. With two renderers some work may overlap rendering.
     pub install_us: u128,
 }
 

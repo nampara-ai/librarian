@@ -304,7 +304,7 @@ fn install(stage: &TempDir, temp: NamedTempFile, path: &Path, last: bool) -> Res
     Ok(())
 }
 
-pub(super) fn member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<()> {
+fn stage_member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
     let root = stage.path();
     let dir = parent(path);
     if dir != root {
@@ -313,7 +313,66 @@ pub(super) fn member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let mut temp = NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
-    install(stage, temp, path, false)
+    Ok(temp)
+}
+
+pub(super) fn member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<()> {
+    install(stage, stage_member(stage, path, bytes)?, path, false)
+}
+
+type AssetSink<'a> = dyn FnMut(&Path, &[u8]) -> Result<()> + 'a;
+
+/// The optional installer receives one open file at a time through a rendezvous.
+/// Rendering never queues image buffers. Always join before the private package
+/// can be inventoried, sealed, cleaned up or exposed to a reader.
+pub(super) fn write_assets(
+    stage: &TempDir,
+    parallel: bool,
+    render: impl FnOnce(&mut AssetSink<'_>) -> Result<()>,
+) -> Result<u128> {
+    use std::{sync::mpsc::sync_channel, thread, time::Instant};
+    let mut micros = 0;
+    thread::scope(|scope| {
+        let (send, receive) = sync_channel::<(NamedTempFile, PathBuf)>(0);
+        let install_next = move || -> Result<u128> {
+            let mut work = 0;
+            for (temp, path) in receive {
+                let start = Instant::now();
+                install(stage, temp, &path, false)?;
+                work += start.elapsed().as_micros();
+            }
+            Ok(work)
+        };
+        let worker = if parallel {
+            thread::Builder::new()
+                .name("edition-write".into())
+                .spawn_scoped(scope, install_next)
+                .ok()
+        } else {
+            None
+        };
+        let rendering = render(&mut |path, bytes| {
+            let start = Instant::now();
+            if worker.is_some() {
+                let temp = stage_member(stage, path, bytes)?;
+                micros += start.elapsed().as_micros();
+                send.send((temp, path.to_owned()))
+                    .map_err(|_| anyhow::anyhow!("Edition installer stopped"))?;
+            } else {
+                member(stage, path, bytes)?;
+                micros += start.elapsed().as_micros();
+            }
+            Ok(())
+        });
+        drop(send);
+        if let Some(worker) = worker {
+            micros += worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("Edition installer failed"))??;
+        }
+        rendering?;
+        Ok(micros)
+    })
 }
 
 // Every package ends with a mandatory root file, even without pictures.

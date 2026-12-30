@@ -1047,72 +1047,78 @@ impl Project {
                 region += 1;
                 progress(PublicationStep::Images { region, regions })
             };
-            for b in pictures {
-                let e = &b.element;
-                if let Some(cells) = symbols.get(e.id.as_str()) {
-                    for &studio::table_art::Symbol { row, col, crop } in cells {
-                        next_region()?;
-                        let started = std::time::Instant::now();
-                        let area = pages.crop(self, e.page, crop, None)?;
-                        pages.work.crop_us += started.elapsed().as_micros();
-                        let started = std::time::Instant::now();
-                        let plate = Render {
-                            trim: None,
-                            inspect: true,
-                        }
-                        .encode(area)?;
-                        pages.work.encode_us += started.elapsed().as_micros();
-                        if plate.detail.likely_blank {
+            let installation = storage::write_assets(
+                &stage,
+                self.parallel_images && regions > 1,
+                |write| {
+                    for b in pictures {
+                        let e = &b.element;
+                        if let Some(cells) = symbols.get(e.id.as_str()) {
+                            for &studio::table_art::Symbol { row, col, crop } in cells {
+                                next_region()?;
+                                let started = std::time::Instant::now();
+                                let area = pages.crop(self, e.page, crop, None)?;
+                                pages.work.crop_us += started.elapsed().as_micros();
+                                let started = std::time::Instant::now();
+                                let plate = Render {
+                                    trim: None,
+                                    inspect: true,
+                                }
+                                .encode(area)?;
+                                pages.work.encode_us += started.elapsed().as_micros();
+                                if plate.detail.likely_blank {
+                                    continue;
+                                }
+                                let name = format!("{}.cell.{row}.{col}.png", e.id);
+                                write(&assets.join(&name), &plate.bytes)?;
+                                let path = format!("assets/{name}");
+                                published.push(serde_json::json!({"block":e.id,"page":e.page,"row":row,"col":col,"path":path,"crop":crop,"png_blake3":plate.detail.png_blake3}));
+                                cell_paths.insert((e.id.as_str(), row, col), path);
+                            }
                             continue;
                         }
-                        let name = format!("{}.cell.{row}.{col}.png", e.id);
-                        let started = std::time::Instant::now();
-                        storage::member(&stage, &assets.join(&name), &plate.bytes)?;
-                        pages.work.install_us += started.elapsed().as_micros();
-                        let path = format!("assets/{name}");
-                        published.push(serde_json::json!({"block":e.id,"page":e.page,"row":row,"col":col,"path":path,"crop":crop,"png_blake3":plate.detail.png_blake3}));
-                        cell_paths.insert((e.id.as_str(), row, col), path);
-                    }
-                    continue;
-                }
-                next_region()?;
-                let bytes = if let Some(hash) = &e.image_asset {
-                    self.asset_bytes(hash)?
-                } else {
-                    let page = &self.map.input.pages[e.page as usize - 1];
-                    let crop = b.crop.context("Missing image source rectangle")?;
-                    let reading = edition == Edition::Reading && b.uses_automatic_crop();
-                    let mut render = Render {
-                        trim: if reading {
-                            captions.content(b, page, crop)
+                        next_region()?;
+                        let bytes = if let Some(hash) = &e.image_asset {
+                            self.asset_bytes(hash)?
                         } else {
-                            None
-                        },
-                        inspect: reading
-                            && e.text.is_empty()
-                            && page.words.is_empty()
-                            && crop.area() >= page.width * page.height * 0.95,
-                    };
-                    let started = std::time::Instant::now();
-                    let area = pages
-                        .crop(self, e.page, crop, render.trim.as_mut())
-                        .with_context(|| format!("Check the source crop on block {}", e.id))?;
-                    pages.work.crop_us += started.elapsed().as_micros();
-                    let started = std::time::Instant::now();
-                    let plate = render.encode(area)?;
-                    pages.work.encode_us += started.elapsed().as_micros();
-                    if plate.detail.likely_blank {
-                        blank.insert(e.id.as_str());
+                            let page = &self.map.input.pages[e.page as usize - 1];
+                            let crop = b.crop.context("Missing image source rectangle")?;
+                            let reading = edition == Edition::Reading && b.uses_automatic_crop();
+                            let mut render = Render {
+                                trim: if reading {
+                                    captions.content(b, page, crop)
+                                } else {
+                                    None
+                                },
+                                inspect: reading
+                                    && e.text.is_empty()
+                                    && page.words.is_empty()
+                                    && crop.area() >= page.width * page.height * 0.95,
+                            };
+                            let started = std::time::Instant::now();
+                            let area = pages
+                                .crop(self, e.page, crop, render.trim.as_mut())
+                                .with_context(|| {
+                                    format!("Check the source crop on block {}", e.id)
+                                })?;
+                            pages.work.crop_us += started.elapsed().as_micros();
+                            let started = std::time::Instant::now();
+                            let plate = render.encode(area)?;
+                            pages.work.encode_us += started.elapsed().as_micros();
+                            if plate.detail.likely_blank {
+                                blank.insert(e.id.as_str());
+                            }
+                            derivatives.insert(e.id.as_str(), plate.detail);
+                            plate.bytes
+                        };
+                        let name = format!("{}.png", e.id);
+                        write(&assets.join(&name), &bytes)?;
+                        paths.insert(e.id.as_str(), format!("assets/{name}"));
                     }
-                    derivatives.insert(e.id.as_str(), plate.detail);
-                    plate.bytes
-                };
-                let name = format!("{}.png", e.id);
-                let started = std::time::Instant::now();
-                storage::member(&stage, &assets.join(&name), &bytes)?;
-                pages.work.install_us += started.elapsed().as_micros();
-                paths.insert(e.id.as_str(), format!("assets/{name}"));
-            }
+                    Ok(())
+                },
+            )?;
+            pages.work.install_us = installation;
             if let Some(queue) = pages.ahead.take() {
                 queue.finish()?;
                 self.verified_source()?;
