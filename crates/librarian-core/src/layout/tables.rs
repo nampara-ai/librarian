@@ -10,6 +10,7 @@ pub(super) mod grouped;
 pub(super) mod ledger;
 pub mod open;
 pub(super) mod paint;
+mod painted_rows;
 mod paired_labels;
 pub(super) mod paired_rows;
 mod panels;
@@ -316,6 +317,9 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         return from_row_bands(ctx, grid, &inside);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
+    if let Some(records) = painted_rows::dated(ctx, &table) {
+        return Some(records);
+    }
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
@@ -355,6 +359,9 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
         return series::read(ctx, grid, &bands);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
+    if let Some(records) = painted_rows::dated(ctx, &table) {
+        return Some(records);
+    }
     if let Some(grouped) = siblings::read(ctx, grid, &table) {
         return Some(grouped);
     }
@@ -378,6 +385,10 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
 /// all records in a single tall band. Keep the drawn columns, and split that
 /// band only when numeric entries and a second column share repeated baselines.
 fn expand_data_bands(ctx: &Ctx, table: &mut TableNode) {
+    if let Some(records) = painted_rows::read(ctx, table) {
+        *table = records;
+        return;
+    }
     let mut rows = vec![Vec::new(); table.rows as usize];
     let mut spanning = vec![false; rows.len()];
     for cell in std::mem::take(&mut table.cells) {

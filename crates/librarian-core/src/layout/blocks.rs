@@ -1273,12 +1273,23 @@ pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
             w.origin == super::Origin::Native && !w.leftward && !w.rotated && !w.hidden && !w.reread
         })
         && ctx.word(last).text.chars().any(char::is_alphabetic)
-        && ctx
-            .word(*id)
-            .text
-            .strip_prefix('(')
-            .and_then(|s| s.strip_suffix(')'))
-            .is_some_and(|s| (1..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+        && {
+            let suffix = ctx.word(*id);
+            let label = ctx.word(last);
+            let digits =
+                |s: &str| (1..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+            suffix
+                .text
+                .strip_prefix('(')
+                .and_then(|s| s.strip_suffix(')'))
+                .is_some_and(digits)
+                || (digits(&suffix.text)
+                    && label.line == suffix.line
+                    && !label.ocr_typography()
+                    && !suffix.ocr_typography()
+                    && mark.bbox.x - body.bbox.right() <= 0.45 * body.size
+                    && !ctx.divided(label.bbox, suffix.bbox))
+        }
     {
         lines = vec![Line::build(ctx, words.to_vec())];
     }

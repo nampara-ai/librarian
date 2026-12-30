@@ -101,12 +101,43 @@ fn linked(piece: &str, label: &str, uri: &str, setting: Setting) -> String {
             && (piece == label
                 || piece.contains("<u>") && piece.replace("<u>", "").replace("</u>", "") == label)
     };
+    // Raw annotations remain in the layout. Promote only document anchors
+    // and the address families supported by our office readers. Never let a
+    // destination change a pipe-table boundary or close an HTML attribute.
+    if uri.chars().any(char::is_control)
+        || !(uri.starts_with('#')
+            || ["https://", "http://", "mailto:", "ftp://", "tel:"]
+                .iter()
+                .any(|prefix| {
+                    uri.len() > prefix.len()
+                        && uri
+                            .get(..prefix.len())
+                            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                }))
+    {
+        return piece.to_owned();
+    }
     if setting.html() {
-        format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
+        let target = escape_html(uri).replace('"', "&quot;");
+        format!("<a href=\"{target}\">{piece}</a>")
     } else if setting == Setting::Heading || printed() {
         piece.to_owned()
     } else {
-        format!("[{piece}]({uri})")
+        let mut target = String::with_capacity(uri.len());
+        for c in uri.chars() {
+            match c {
+                '|' => target.push_str("%7C"),
+                '\\' => target.push_str("%5C"),
+                ' ' => target.push_str("%20"),
+                '(' => target.push_str("%28"),
+                ')' => target.push_str("%29"),
+                '<' => target.push_str("%3C"),
+                '>' => target.push_str("%3E"),
+                '"' => target.push_str("%22"),
+                _ => target.push(c),
+            }
+        }
+        format!("[{piece}]({target})")
     }
 }
 
@@ -518,12 +549,12 @@ pub(crate) fn table(
         .unwrap_or(0);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
-    let written = |cell: &Cell, html: bool| {
+    let written = |cell: &Cell, text: &str, html: bool| {
         // Header status describes a cell's role. Only the recorded spans
         // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
         let spans = if options.styles { &cell.spans[..] } else { &[] };
-        projected(&cell.text, spans, 0, setting, options)
+        projected(text, spans, 0, setting, options)
     };
     let project_headers = options.reading_edition
         && header_rows > 0
@@ -536,7 +567,7 @@ pub(crate) fn table(
             }
         });
     if !project_headers && (spanning || header_rows > 1) {
-        return html_table(element, place, |cell| written(cell, true));
+        return html_table(element, place, |cell| written(cell, &cell.text, true));
     }
     let collapsed = if project_headers {
         header_rows as usize - 1
@@ -549,12 +580,19 @@ pub(crate) fn table(
     let mut grid = vec![vec![String::new(); cols]; rows - collapsed + blank_header];
     for (source, cell) in element.cells.iter().enumerate() {
         if project_headers && cell.header {
-            let label = cell
-                .text
+            // Spans address the original UTF-8 bytes. Replace line feeds
+            // one for one and collapse whitespace only after styling.
+            let flat;
+            let text = if cell.text.contains('\n') {
+                flat = cell.text.replace('\n', " ");
+                &flat
+            } else {
+                &cell.text
+            };
+            let label = written(cell, text, false)
                 .split_whitespace()
                 .collect::<Vec<_>>()
-                .join(" ")
-                .replace('|', "\\|");
+                .join(" ");
             for (column, slot) in grid[0]
                 .iter_mut()
                 .enumerate()
@@ -580,7 +618,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&written(cell, false));
+            slot.push_str(&written(cell, &cell.text, false));
         }
     }
     let mut out = String::new();
