@@ -4,6 +4,7 @@ mod bars;
 mod compare;
 mod facets;
 mod fields;
+mod listings;
 mod optical;
 mod panels;
 mod recovery;
@@ -316,18 +317,42 @@ struct PageResult {
     route: Route,
 }
 
-/// A numbered illustration interrupts the surrounding columns. Keep its
-/// panel rows and attached labels at the caption, retaining each source box.
-fn order_captioned_panels(
+/// Keep inset images beside their recognized text and illustrations by
+/// their captions. Preserve the word slots, image bounds and text flows.
+fn order_pictures(
     elements: &mut Vec<Element>,
     flows: &mut Vec<u32>,
     groups: &[(Rect, Rect)],
+    backgrounds: &[Rect],
     ctx: &Ctx,
 ) {
-    if groups.is_empty() {
+    // A full sheet is the page background. A small stamp, on the other
+    // hand, belongs by the reading it generated. Only attach an image to
+    // an OCR paragraph wholly inside it, starting in its upper half.
+    let small = |b: &Rect| b.area() < 0.1 * ctx.page.width * ctx.page.height;
+    let insets = backgrounds.len() <= 64 && backgrounds.iter().any(small);
+    if groups.is_empty() && !insets {
         return;
     }
     let mut order: Vec<_> = (0..elements.len()).map(|i| (i, 0i8, 0usize)).collect();
+    if insets {
+        for (i, b) in backgrounds.iter().enumerate().filter(|(_, b)| small(b)) {
+            if let Some(at) = elements.iter().position(|e| {
+                e.origin == Origin::Ocr
+                    && e.role == Role::Paragraph
+                    && e.bbox.area() > 0.
+                    && e.bbox.cy() < b.cy()
+                    && b.intersection_area(&e.bbox) >= 0.95 * e.bbox.area()
+                    && !e.words.is_empty()
+                    && e.words.iter().all(|&id| {
+                        let word = ctx.word(id);
+                        word.origin == Origin::Ocr && b.contains_center(&word.bbox)
+                    })
+            }) {
+                order[i] = (at, -1, 0);
+            }
+        }
+    }
     for &(group, label) in groups {
         let Some(caption) = elements
             .iter()
@@ -1554,6 +1579,9 @@ fn page_elements(
         table_boxes.push(table.bbox);
         atoms.push(Node::Table(table));
     }
+    // Keep native examples intact before a decorative path can claim their first rows.
+    listings::take(ctx, &mut available, &mut atoms);
+
     // Vector figures, with the words drawn inside them. A single shape that
     // holds running text is a panel or frame around content, not a figure:
     // left in, it would glue everything it surrounds into one picture.
@@ -1804,6 +1832,10 @@ fn page_elements(
                     }
                 }
             }
+            Node::Code(code) => {
+                elements.push(*code);
+                flows.push(u32::MAX);
+            }
             Node::Figure(rect, words) => {
                 let mut e = element(number, Role::Picture, rect);
                 let composed = figure_text(ctx, &words);
@@ -1897,7 +1929,13 @@ fn page_elements(
         }
     }
 
-    order_captioned_panels(&mut elements, &mut flows, &captioned_groups, ctx);
+    order_pictures(
+        &mut elements,
+        &mut flows,
+        &captioned_groups,
+        &backgrounds,
+        ctx,
+    );
     // 5. Routing: where would intelligence earn its cost on this page?
     let alnum: usize = page
         .words
@@ -2905,7 +2943,8 @@ pub fn observe(
     for ((page, typed), counter) in reading.iter().zip(typed).zip(counters) {
         let view = optical::Flow::from(page);
         let ctx = view.context(if typed { &proportional } else { &fonts }, &stats);
-        let result = page_elements(&ctx, counter, &mut tally, bookmarks.get(&page.number));
+        let mut result = page_elements(&ctx, counter, &mut tally, bookmarks.get(&page.number));
+        super::examples::notebook(&mut result.elements, &mut result.flows);
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
@@ -3090,6 +3129,8 @@ pub fn observe(
         elements[index].role = Role::Title;
     }
     super::outline::grade(&mut elements, page_count, title_index.is_some());
+
+    super::typewriter::callouts(&mut elements);
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())

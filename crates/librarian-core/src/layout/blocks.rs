@@ -82,6 +82,23 @@ struct Block {
     mono_prose: bool,
 }
 
+/// A fixed pitch is also common in form labels, counters and callouts.
+/// Keep the source lines intact. Only request a verbatim Markdown block
+/// with evidence from syntax, a measured indent grid, or the page layout.
+fn literal(ctx: &Ctx, block: &Block, text: &str) -> bool {
+    !block.indents.is_empty()
+        || super::typewriter::program_text(text)
+        || ctx.page.regions.as_ref().is_some_and(|regions| {
+            regions.iter().any(|region| {
+                region.kind == super::RegionKind::Code
+                    && block
+                        .lines
+                        .iter()
+                        .all(|line| region.bbox.contains_center(&line.bbox))
+            })
+        })
+}
+
 /// Take the first group with fixed line spacing and size. Font changes
 /// are allowed only when probing a detected code area.
 fn mono_run(lines: &[Line], pitch: f32, mixed: bool) -> &[Line] {
@@ -732,6 +749,77 @@ fn drop_cap(ctx: &Ctx, lines: &[Line], at: usize) -> Option<(std::ops::Range<usi
     Some((start..end, rows))
 }
 
+// Two independent blocks in a scanned masthead can appear as one
+// paragraph when both rows share a baseline. Require four separate OCR
+// lines, with two matching starts and a clear gutter on both rows.
+fn parallel_labels(ctx: &Ctx, block: &Block) -> Option<[Block; 2]> {
+    let [top, lower] = block.lines.as_slice() else {
+        return None;
+    };
+    let em = top.size.min(lower.size);
+    if block.stacked
+        || block.mono_prose
+        || !block.indents.is_empty()
+        || ctx.page.pdf_to_view.is_none()
+        || !em.is_finite()
+        || em <= 0.
+        || lower.bbox.bottom() > 0.25 * ctx.page.height
+        || !(0.65..=1.7).contains(&((lower.baseline - top.baseline) / em))
+    {
+        return None;
+    }
+    let halves = |line: &Line| {
+        if !(4..=16).contains(&line.words.len())
+            || line.words.iter().any(|&i| {
+                let w = ctx.word(i);
+                w.origin != Origin::Ocr
+                    || w.rotated
+                    || w.leftward
+                    || w.hidden
+                    || w.excluded.is_some()
+                    || !w.text.chars().all(char::is_alphabetic)
+            })
+        {
+            return None;
+        }
+        let mut runs = line
+            .words
+            .chunk_by(|&a, &b| ctx.word(a).line == ctx.word(b).line);
+        let (left, right) = (runs.next()?, runs.next()?);
+        if runs.next().is_some() || left.len() < 2 || right.len() < 2 {
+            return None;
+        }
+        Some([
+            Line::build(ctx, left.to_vec()),
+            Line::build(ctx, right.to_vec()),
+        ])
+    };
+    let [a, b] = halves(top)?;
+    let [c, d] = halves(lower)?;
+    let parts = [&a, &b, &c, &d];
+    if parts.iter().enumerate().any(|(i, line)| {
+        parts[..i]
+            .iter()
+            .any(|earlier| ctx.word(earlier.words[0]).line == ctx.word(line.words[0]).line)
+            || line.bbox.w < 3. * em
+            || line.size > 1.5 * em
+    }) || (a.baseline - b.baseline)
+        .abs()
+        .max((c.baseline - d.baseline).abs())
+        > 0.3 * em
+        || (a.bbox.x - c.bbox.x).abs().max((b.bbox.x - d.bbox.x).abs()) > 0.35 * em
+        || b.bbox.x.min(d.bbox.x) - a.bbox.right().max(c.bbox.right()) < em
+    {
+        return None;
+    }
+    Some([[a, c], [b, d]].map(|lines| Block {
+        lines: Vec::from(lines),
+        stacked: false,
+        indents: Vec::new(),
+        mono_prose: false,
+    }))
+}
+
 /// Split a column of words into paragraphs and classify each.
 pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
     flow_with_bookmarks(ctx, words, None)
@@ -960,13 +1048,18 @@ pub(super) fn flow_with_bookmarks(
 
     // Before composing text, keep source lines intact when the author
     // names every line as a separate destination. Never divide a partial match.
-    if !index && let Some(titles) = bookmarks {
+    if !index
+        && (bookmarks.is_some()
+            || blocks
+                .iter()
+                .any(|b| b.lines.len() == 2 && b.first().bbox.y < 0.25 * ctx.page.height))
+    {
         let mut separated = Vec::with_capacity(blocks.len());
         for block in blocks {
             if !block.stacked
                 && !block.mono_prose
                 && block.indents.is_empty()
-                && titles.separate(ctx, &block.lines)
+                && bookmarks.is_some_and(|titles| titles.separate(ctx, &block.lines))
             {
                 separated.extend(block.lines.into_iter().map(|line| Block {
                     lines: vec![line],
@@ -974,6 +1067,8 @@ pub(super) fn flow_with_bookmarks(
                     indents: Vec::new(),
                     mono_prose: false,
                 }));
+            } else if let Some(labels) = parallel_labels(ctx, &block) {
+                separated.extend(labels);
             } else {
                 separated.push(block);
             }
@@ -1086,7 +1181,11 @@ pub(super) fn flow_with_bookmarks(
         } else if opens_contents {
             Role::Heading
         } else if mono && chars >= 2 {
-            Role::Code
+            if literal(ctx, block, &text) {
+                Role::Code
+            } else {
+                Role::Paragraph
+            }
         } else if compact
             && scan_heading
             && text.chars().any(char::is_alphanumeric)

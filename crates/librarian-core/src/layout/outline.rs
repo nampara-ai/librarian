@@ -512,6 +512,101 @@ fn numbered_series(elements: &mut [Element]) {
     }
 }
 
+// An isolated capital on an index page can be smaller than a normal
+// title. Require two entries starting with it, and another such group
+// in alphabetical order. A column break may separate the groups.
+fn index_letters(elements: &mut [Element]) {
+    let mut last: Option<(usize, u8)> = None;
+    for i in 0..elements.len().saturating_sub(2) {
+        let line = &elements[i];
+        let [letter] = line.text.trim().as_bytes() else {
+            continue;
+        };
+        let letter = *letter;
+        let size = line.font_size;
+        if !letter.is_ascii_uppercase()
+            || !matches!(line.role, Role::Paragraph | Role::Heading)
+            || line.origin != Origin::Native
+            || line.evidence != Evidence::Layout
+            || line.continues
+            || size <= 0.
+            || line.bbox.h > 1.5 * size
+            || !(0.0..=2.0).contains(&((elements[i + 1].bbox.y - line.bbox.bottom()) / size))
+            || elements[i + 1..=i + 2].iter().any(|entry| {
+                entry.page != line.page
+                    || entry.origin != line.origin
+                    || entry.role != Role::Paragraph
+                    || entry.font_size <= 0.
+                    || size < entry.font_size * 1.2
+                    || (entry.bbox.x - line.bbox.x).abs() > 0.5 * size
+                    || entry.text.trim().len() < 4
+                    || !entry.text.trim().as_bytes()[0].eq_ignore_ascii_case(&letter)
+            })
+        {
+            continue;
+        }
+        let previous = last.replace((i, letter));
+        if let Some((j, prev)) = previous
+            && prev < letter
+            && elements[j].page == line.page
+            && (elements[j].font_size - size).abs() <= 0.1 * size
+        {
+            elements[i].role = Role::Heading;
+            elements[j].role = Role::Heading;
+        }
+    }
+}
+
+// A bold Roman section can run to several lines and end with a period.
+// Look for a fresh alphabetic list at the section's hanging indent,
+// optionally after one introductory paragraph. A numeral alone is ambiguous.
+fn roman_parent(
+    before: &Element,
+    section: &Element,
+    following: &[Element],
+    above: f32,
+    below: f32,
+) -> bool {
+    let size = section.font_size;
+    if section.role != Role::ListItem
+        || section.origin != Origin::Native
+        || (before.role == Role::ListItem && (before.bbox.x - section.bbox.x).abs() < 0.5 * size)
+        || above < 0.75
+        || !(0.5..=3.0).contains(&below)
+        || section.bbox.h > 4.5 * size
+        || !section
+            .text
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.strip_suffix('.'))
+            .is_some_and(roman)
+        || !covered(section, |span| span.bold)
+    {
+        return false;
+    }
+    let nested = |e: &Element| {
+        e.page == section.page && (1.0..=4.0).contains(&((e.bbox.x - section.bbox.x) / size))
+    };
+    let (items, start) = match following {
+        [intro, rest @ ..] if intro.role == Role::Paragraph && nested(intro) => {
+            (rest, intro.bbox.bottom())
+        }
+        _ => (following, section.bbox.bottom()),
+    };
+    let [first, second, ..] = items else {
+        return false;
+    };
+    first.role == Role::ListItem
+        && second.role == Role::ListItem
+        && nested(first)
+        && nested(second)
+        && (first.bbox.x - second.bbox.x).abs() < 0.5 * size
+        && (0.0..=3.0).contains(&((first.bbox.y - start) / size))
+        && (-0.25..=3.0).contains(&((second.bbox.y - first.bbox.bottom()) / size))
+        && first.text.starts_with("A. ")
+        && second.text.starts_with("B. ")
+}
+
 fn display_lines(elements: &mut [Element]) {
     for i in 1..elements.len().saturating_sub(1) {
         let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
@@ -531,7 +626,27 @@ fn display_lines(elements: &mut [Element]) {
         let above = (line.bbox.y - before.bbox.bottom()) / size;
         let below = (after.bbox.y - line.bbox.bottom()) / size;
         let text = line.text.trim();
-        if paragraph_intro(before, line, &elements[i + 1..], above, below) {
+        // A display line framed by two dashes is not an open bullet.
+        // Retain both printed marks and the emphasis in the paragraph.
+        if line.role == Role::ListItem
+            && before.role != Role::ListItem
+            && after.role == Role::Paragraph
+            && line.origin == Origin::Native
+            && (5..=100).contains(&text.chars().take(101).count())
+            && text.starts_with("- ")
+            && text.ends_with(" -")
+            && text.chars().filter(|c| c.is_alphabetic()).take(3).count() == 3
+            && above >= 0.4
+            && below >= 0.4
+            && size > after.font_size
+            && covered(line, |s| s.italic)
+        {
+            elements[i].role = Role::Paragraph;
+            continue;
+        }
+        if paragraph_intro(before, line, &elements[i + 1..], above, below)
+            || roman_parent(before, line, &elements[i + 1..], above, below)
+        {
             elements[i].role = Role::Heading;
             elements[i].level = None;
             continue;
@@ -582,7 +697,25 @@ fn display_lines(elements: &mut [Element]) {
             && numbered_line(&before.text).is_some_and(|n| n > 1)
             && numbered_line(&after.text) == Some(1)
             && after.text.chars().count() > chars * 2;
-        if headline || display || section || restart {
+        // Scan overlays can retain italics even when the type sizes are
+        // estimates. Require the same column on both sides of the line.
+        let italic_break = line.origin == Origin::Ocr
+            && line.role == Role::Paragraph
+            && before.role == Role::Paragraph
+            && after.role == Role::Paragraph
+            && (1.0..=3.0).contains(&above)
+            && below >= 0.5
+            && line.bbox.h <= 1.5 * size
+            && text.starts_with(char::is_uppercase)
+            && covered(line, |s| s.italic)
+            && [before, after].iter().all(|body| {
+                (body.bbox.cx() - line.bbox.cx()).abs() <= 0.5 * size
+                    && body.bbox.w > line.bbox.w
+                    && body.font_size <= 1.05 * size
+                    && body.text.chars().nth(3 * chars).is_some()
+                    && !covered(body, |s| s.italic)
+            });
+        if headline || display || section || restart || italic_break {
             elements[i].role = Role::Heading;
             elements[i].level = None;
         }
@@ -739,6 +872,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
         section_at_margin(elements);
     }
     title_groups(elements);
+    index_letters(elements);
     display_lines(elements);
     numbered_series(elements);
     let headings: Vec<usize> = (0..elements.len())
