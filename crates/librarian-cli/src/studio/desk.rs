@@ -4,7 +4,7 @@ use crate::ui;
 use anyhow::{Context, Result, ensure};
 use librarian_core::studio::Edition;
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, Engine, ExportOptions, Profile, Project, Recognize,
+    Backend, CacheMode, ChatMode, CleanOptions, Engine, ExportOptions, Profile, Project, Recognize,
     RereadMode, RereadOptions, RereadReport,
 };
 use ratatui::DefaultTerminal as Term;
@@ -360,7 +360,7 @@ pub(super) fn review(
 }
 
 #[cfg(feature = "rank-only")]
-fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
+fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile, ChatMode)>> {
     if menu(
         t,
         "Clean with AI · likelihood",
@@ -373,12 +373,12 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
     }
     let start = project.parent().unwrap_or(Path::new("."));
     ui::browse(t, start, false)?
-        .map(|model| crate::proof::likelihood(model, 3))
+        .map(|model| crate::proof::likelihood(model, 3).map(|(b, p)| (b, p, ChatMode::Automatic)))
         .transpose()
 }
 
 #[cfg(not(feature = "rank-only"))]
-fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
+fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile, ChatMode)>> {
     let bundled = crate::proof::bundled_ranker();
     let mut choices = vec![
         "Scored · Local GGUF with llama-server",
@@ -396,6 +396,8 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
             0
         }
     };
+    let small_chat = choices.len();
+    choices.push("Scored · Low memory · Local GGUF on CPU with one thread");
     let Some(mode) = menu(
         t,
         "Clean with AI · choose a runtime",
@@ -407,6 +409,11 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
         return Ok(None);
     };
     let start = project.parent().unwrap_or(Path::new("."));
+    let (mode, chat_mode) = if mode == small_chat {
+        (0, ChatMode::LowMemory)
+    } else {
+        (mode, ChatMode::Automatic)
+    };
     if mode != 1 {
         let Some(model) = ui::browse(t, start, false)? else {
             return Ok(None);
@@ -441,15 +448,21 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
             binary
         };
         if mode != 0 {
-            return crate::proof::likelihood(executable, model, 3).map(Some);
+            return crate::proof::likelihood(executable, model, 3)
+                .map(|(b, p)| Some((b, p, ChatMode::Automatic)));
         }
         return Ok(Some((
             Backend::Standalone {
                 model,
                 executable,
-                threads: 3,
+                threads: if chat_mode == ChatMode::LowMemory {
+                    1
+                } else {
+                    3
+                },
             },
             Profile::Scored,
+            chat_mode,
         )));
     }
     let Some(address) = ui::input(
@@ -552,6 +565,7 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
             revision,
         },
         profile,
+        ChatMode::Automatic,
     )))
 }
 
@@ -600,7 +614,7 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
     if !confirm_pending_ocr(t, &project, "Clean as a working copy")? {
         return Ok(());
     }
-    let Some((backend, profile)) = backend(t, path)? else {
+    let Some((backend, profile, chat_mode)) = backend(t, path)? else {
         return Ok(());
     };
     let Some(out) = destination(t, path, " - Reading")? else {
@@ -614,7 +628,10 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
         #[cfg(feature = "rank-only")]
         _ => anyhow::bail!("This build requires bundled librarian-rank"),
         #[cfg(not(feature = "rank-only"))]
-        Backend::Standalone { model, .. } => display(model),
+        Backend::Standalone { model, .. } => match chat_mode {
+            ChatMode::Automatic => display(model),
+            ChatMode::LowMemory => format!("Low-memory chat · {}", display(model)),
+        },
         #[cfg(not(feature = "rank-only"))]
         Backend::Service {
             model, endpoint, ..
@@ -688,7 +705,7 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
             .enable_all()
             .build()?;
         runtime.block_on(async {
-            let run = project.clean_with_progress(&lib, options, |p| {
+            let run = project.clean_with_chat_mode(&lib, options, chat_mode, |p| {
                 ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
                 let _ = tx.send(p.to_string());
                 Ok(())

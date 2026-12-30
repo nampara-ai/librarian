@@ -30,6 +30,17 @@ pub(super) const RANK_PROTOCOL: &str = "librarian.rank.v1";
 const MIN_DELTA: f64 = 6.0;
 const MIN_TOKEN_DELTA: f64 = 2.0;
 
+const LOW_MEMORY_ID: &str = "cpu-1024-64-v1";
+
+/// Resource policy for the standalone text helper only. Standalone
+/// vision, likelihood and private services have separate runtimes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatMode {
+    #[default]
+    Automatic,
+    LowMemory,
+}
+
 /// Selected by the caller. No part of this configuration comes from a PDF,
 /// its block map, an edition, or a cached model response.
 pub enum Backend {
@@ -143,6 +154,18 @@ pub struct CleanStages {
     pub commit: u128,
 }
 
+/// Work within the prepare stage. These are wall times. In a parallel
+/// audit, hashing may overlap with source checks. The wait is the tail
+/// spent joining the hash worker and is not an additional hash cost.
+#[derive(Default, Serialize)]
+pub struct PreparationWork {
+    pub parallel: bool,
+    pub audit_us: u128,
+    pub weights_us: u128,
+    pub executable_us: u128,
+    pub join_us: u128,
+}
+
 /// Image work within the illustrations stage. Microseconds are summed
 /// across regions so small crops remain measurable.
 #[derive(Default, Serialize)]
@@ -204,6 +227,7 @@ pub struct CleanReport {
     pub images: usize,
     pub elapsed_ms: u128,
     pub stages_ms: CleanStages,
+    pub preparation_work: PreparationWork,
     pub image_work: ImageWork,
 }
 
@@ -356,10 +380,13 @@ impl Backend {
         project: &Project,
         library: &Path,
         needed: bool,
+        work: &mut PreparationWork,
         mut progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<(String, Option<FileStamps>)> {
         if !needed {
+            let start = Instant::now();
             project.publication_checks(Some(library), &mut progress)?;
+            work.audit_us = start.elapsed().as_micros();
             return Ok((String::from("unused"), None));
         }
         let files = self.local_files()?;
@@ -370,16 +397,20 @@ impl Backend {
             !local || before.is_some(),
             "Cannot identify the selected model and runtime"
         );
+        work.parallel = project.parallel_audit && before.is_some();
         let mut audit = || -> Result<()> {
+            let start = Instant::now();
             project.publication_checks(Some(library), &mut progress)?;
+            work.audit_us = start.elapsed().as_micros();
             if local {
                 progress(PublicationStep::CheckingModel)?;
             }
             Ok(())
         };
         let stop = AtomicBool::new(false);
-        let digest = || self.fingerprint(files, &stop);
-        let identity = if project.parallel_audit && before.is_some() {
+        let digest =
+            || self.fingerprint(files, &stop, &mut work.weights_us, &mut work.executable_us);
+        let identity = if work.parallel {
             std::thread::scope(|scope| {
                 let hashing = std::thread::Builder::new()
                     .name("studio-model-hash".into())
@@ -388,7 +419,9 @@ impl Backend {
                 if checked.is_err() {
                     stop.store(true, Ordering::Relaxed);
                 }
+                let waiting = Instant::now();
                 let result = hashing.join();
+                work.join_us = waiting.elapsed().as_micros();
                 checked?;
                 result.map_err(|_| anyhow::anyhow!("Model check interrupted"))?
             })?
@@ -400,15 +433,25 @@ impl Backend {
         Ok((identity, before))
     }
 
-    fn fingerprint(&self, files: Option<[File; 2]>, stop: &AtomicBool) -> Result<String> {
+    fn fingerprint(
+        &self,
+        files: Option<[File; 2]>,
+        stop: &AtomicBool,
+        weights_us: &mut u128,
+        executable_us: &mut u128,
+    ) -> Result<String> {
         let local = |kind: &str, threads: u8| -> Result<String> {
             let [mut model, mut executable] = files.context("Missing local model files")?;
             let check = || {
                 ensure!(!stop.load(Ordering::Relaxed), "Model check stopped");
                 super::host::check()
             };
+            let start = Instant::now();
             let weights = crate::export::checked_stream_digest(&mut model, check)?;
+            *weights_us = start.elapsed().as_micros();
+            let start = Instant::now();
             let binary = crate::export::checked_stream_digest(&mut executable, check)?;
+            *executable_us = start.elapsed().as_micros();
             Ok(format!("{kind}:{weights}:{binary}:{threads}"))
         };
         Ok(match self {
@@ -457,7 +500,7 @@ impl Backend {
         }
     }
 
-    async fn start(&self) -> Result<(LocalClient, Option<Standalone>)> {
+    async fn start(&self, mode: ChatMode) -> Result<(LocalClient, Option<Standalone>)> {
         ensure!(
             !cfg!(feature = "rank-only"),
             "Model services are disabled in this build"
@@ -469,7 +512,7 @@ impl Backend {
                 model,
                 threads,
             } => {
-                let server = Standalone::start(executable, model, *threads).await?;
+                let server = Standalone::start(executable, model, *threads, mode).await?;
                 (
                     LocalClient::new(&server.endpoint(), "librarian", None, None)?,
                     Some(server),
@@ -760,9 +803,22 @@ impl Project {
 
     /// Report both the choice counters and operations outside model comparison.
     pub async fn clean_with_progress(
+        self,
+        library: &Path,
+        options: CleanOptions,
+        progress: impl FnMut(JobProgress) -> Result<()>,
+    ) -> Result<CleanReport> {
+        self.clean_with_chat_mode(library, options, ChatMode::Automatic, progress)
+            .await
+    }
+
+    /// Choose a smaller inference working set without changing the raw
+    /// reading, comparison protocol or decision acceptance rules.
+    pub async fn clean_with_chat_mode(
         mut self,
         library: &Path,
         options: CleanOptions,
+        mode: ChatMode,
         mut progress: impl FnMut(JobProgress) -> Result<()>,
     ) -> Result<CleanReport> {
         // Enforce the distribution policy before looking up a single saved
@@ -784,6 +840,10 @@ impl Project {
                 "Choose the bundled ranker, a local GGUF file and 1 to 64 threads"
             );
         }
+        ensure!(
+            mode == ChatMode::Automatic || matches!(&options.backend, Backend::Standalone { .. }),
+            "Low-memory chat requires a standalone llama-server"
+        );
         self.check_publication_policy(options.sensitive_copy)?;
         let mut meter = Meter::start();
         let direct = options.profile == Profile::Likelihood;
@@ -841,12 +901,21 @@ impl Project {
         meter.stages.plan = meter.clock.lap();
         update("prepare", 0, 0, None)?;
         super::host::check()?;
-        let (fingerprint, files) =
-            options
-                .backend
-                .prepare(&self, library, needs_backend, |step| {
-                    update("prepare", 0, 0, Some(step))
-                })?;
+        let mut preparation_work = PreparationWork::default();
+        let (fingerprint, files) = options.backend.prepare(
+            &self,
+            library,
+            needs_backend,
+            &mut preparation_work,
+            |step| update("prepare", 0, 0, Some(step)),
+        )?;
+        // Changing the context, placement or microbatch can change logits.
+        // Preserve the established key for the automatic runtime.
+        let fingerprint = if needs_backend && mode == ChatMode::LowMemory {
+            format!("{fingerprint}:{LOW_MEMORY_ID}")
+        } else {
+            fingerprint
+        };
         // Give an interrupted CLI job a cancellation point before cache use.
         tokio::task::yield_now().await;
         super::host::check()?;
@@ -889,6 +958,7 @@ impl Project {
             images: 0,
             elapsed_ms: 0,
             stages_ms: CleanStages::default(),
+            preparation_work,
             image_work: ImageWork::default(),
         };
         // Mutable aliases are only reusable within one project revision.
@@ -979,7 +1049,7 @@ impl Project {
                         check_files()?;
                         let (service, guard) = options
                             .backend
-                            .start()
+                            .start(mode)
                             .await
                             .context(options.backend.connection_issue())?;
                         client = Some(service);
@@ -1147,7 +1217,11 @@ impl Project {
                 serde_json::json!({"kind":"private_service","model":model,"revision":revision,"identity":"operator_declared"})
             }
             Backend::Standalone { .. } => {
-                serde_json::json!({"kind":"standalone","alias":"librarian","identity":"binary_and_weights_digest"})
+                let mut result = serde_json::json!({"kind":"standalone","alias":"librarian","identity":"binary_and_weights_digest"});
+                if mode == ChatMode::LowMemory {
+                    result["runtime"] = serde_json::Value::from(LOW_MEMORY_ID);
+                }
+                result
             }
             Backend::Ranker { .. } => {
                 serde_json::json!({"kind":"standalone","alias":"librarian-rank","identity":"binary_and_weights_digest"})
