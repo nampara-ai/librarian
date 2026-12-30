@@ -383,7 +383,10 @@ impl Bench {
             Some(Degradation::OcrUnavailable)
         } else if !unread_pages.is_empty() {
             Some(Degradation::OcrIncomplete)
-        } else if !job.look && requested.is_some() && parse::drawn(source) {
+        } else if !job.look && parse::drawn(source) {
+            // Drawing also checks for residual text and ink on native
+            // pages when OCR is off. A retry that skipped those checks
+            // must not supersede or become a complete resumable result.
             Some(Degradation::ReducedInspection)
         } else {
             None

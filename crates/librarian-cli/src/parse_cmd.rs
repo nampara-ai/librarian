@@ -168,7 +168,7 @@ impl Parsed {
                 "Some requested pages could not be opened or drawn for OCR.".to_owned()
             }
             Degradation::ReducedInspection => format!(
-                "{stopped} while drawing. The retry skipped the search for additional image text."
+                "{stopped} while drawing. The retry skipped visual checks for additional text and ink."
             ),
             Degradation::ReducedRetry => {
                 format!("{stopped}. The file was read again without OCR or structure models.")
@@ -523,7 +523,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 69;
+const PARSE_REVISION: u32 = 70;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
