@@ -78,7 +78,7 @@
     }
     function scopeFor(q, origin) {
       if (q.review === true && origin?.kind === 'manual') return 'manual';
-      if (origin?.kind === 'inspect_source' || origin?.held === 'recommend' || origin?.held === 'keep') return 'held';
+      if (origin?.both_require_review === true || origin?.kind === 'inspect_source' || origin?.held === 'recommend' || origin?.held === 'keep') return 'held';
       return null;
     }
     const inspections = new Map(); // Keyed by row object, independent of display order.
@@ -746,6 +746,9 @@
           }
         }
         const scope = scopeFor(q, origin);
+        if (origin?.both_require_review === true && !origin.held && origin.kind !== 'inspect_source') {
+          tags.append(node('span', 'rv-warn', 'Both readings need a source check.'));
+        }
         if (scope && disagreement(scope, i)) tags.append(node('span', 'rv-warn', 'OCR readers disagree'));
         for (const report of scope ? optical[scope].values() : []) {
           const evidence = report.questions[i + 1];

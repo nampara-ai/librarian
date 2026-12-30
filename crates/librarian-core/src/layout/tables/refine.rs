@@ -387,6 +387,55 @@ pub(super) fn columns_of(table: &TableNode) -> Vec<f32> {
     edges
 }
 
+// A gap between an amount and its unit can line up in several centered
+// labels. A divider through a printed heading needs independent tracks.
+// Whole values and labels on the same center line are evidence against it.
+fn one_axis(ctx: &Ctx, table: &TableNode, col: u32, at: f32) -> bool {
+    let mut heading = false;
+    let mut units = 0;
+    let mut amounts = 0;
+    for c in table
+        .cells
+        .iter()
+        .filter(|c| c.col == col && c.colspan == 1 && !c.words.is_empty())
+    {
+        if c.words.len() > 128 {
+            return false;
+        }
+        for line in lines_from(ctx, &c.words) {
+            let size = line.size.max(1.);
+            if (line.bbox.cx() - c.rect.cx()).abs() > 0.35 * size
+                || super::split_line(ctx, &line, 0.75).len() != 1
+            {
+                return false;
+            }
+            if c.header {
+                heading |= line.words.iter().any(|&id| {
+                    let w = ctx.word(id);
+                    w.bbox.x < at - 0.15 * size
+                        && w.bbox.right() > at + 0.15 * size
+                        && w.text.contains(char::is_alphabetic)
+                });
+            } else if line.bbox.x < at && line.bbox.right() > at {
+                let mut left = line
+                    .words
+                    .iter()
+                    .filter(|&&id| ctx.word(id).bbox.right() <= at);
+                let mut right = line.words.iter().filter(|&&id| ctx.word(id).bbox.x >= at);
+                if !left.any(|&id| ctx.word(id).text.contains(|c: char| c.is_ascii_digit()))
+                    || !right.any(|&id| ctx.word(id).text.contains(char::is_alphabetic))
+                {
+                    return false;
+                }
+                units += 1;
+            } else if value(&content(ctx, &line.words)) {
+                amounts += 1;
+            }
+        }
+    }
+    heading && units >= 2 && amounts >= 2
+}
+
 fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
     let body: Vec<Vec<Piece>> = table
         .cells
@@ -431,6 +480,7 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
             paired || sparse
         })
         .map(|found| found.0)
+        .filter(|&at| !table.ruled || !one_axis(ctx, table, col, at))
 }
 
 pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {

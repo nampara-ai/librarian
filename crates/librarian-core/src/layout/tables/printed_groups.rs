@@ -108,10 +108,62 @@ fn centered(ctx: &Ctx, cells: &[Cell], width: u32, under: Rect) -> Option<Cell> 
     })
 }
 
-fn repeated(ctx: &Ctx, upper: &[Cell], lower: &[Cell], cols: u32) -> Option<Vec<Cell>> {
-    if lower.len() != cols as usize - 1
+// A model can put a divider between adjacent words of one heading.
+// Only remove it when the page draws that divider through the repeated
+// labels below, starting underneath the heading's printed text.
+fn drawn_below(ctx: &Ctx, titles: &[Cell], labels: &[Cell]) -> bool {
+    if titles.len() == 1 {
+        return true;
+    }
+    let Some(ink) = titles
+        .iter()
+        .flat_map(|c| &c.words)
+        .map(|&i| ctx.word(i).bbox)
+        .reduce(|a, b| a.union(&b))
+    else {
+        return false;
+    };
+    if ink.h <= 0. || titles.len().saturating_mul(ctx.page.rules.len()) > 100_000 {
+        return false;
+    }
+    titles[1..].iter().all(|c| {
+        let Some(leaf) = labels.iter().find(|l| l.col == c.col) else {
+            return false;
+        };
+        let x = leaf.bbox.x;
+        let tolerance = (0.16 * leaf.bbox.w).min(ink.h);
+        if tolerance <= 0. || x <= ink.x || x >= ink.right() {
+            return false;
+        }
+        let mut found = false;
+        for r in &ctx.page.rules {
+            if r.w > 1.5 || r.h < 0.6 * ink.h || (r.cx() - x).abs() > tolerance {
+                continue;
+            }
+            if r.y < ink.bottom() - 0.15 * ink.h && r.bottom() > ink.y + 0.15 * ink.h {
+                return false;
+            }
+            found |= r.y >= ink.bottom() - 0.15 * ink.h
+                && r.y <= leaf.bbox.cy()
+                && r.bottom() >= leaf.bbox.cy();
+        }
+        found
+    })
+}
+
+fn repeated(
+    ctx: &Ctx,
+    upper: &[Cell],
+    lower: &[Cell],
+    cols: u32,
+    modelled: bool,
+) -> Option<Vec<Cell>> {
+    let base = if modelled { lower.first()?.col } else { 1 };
+    if base == 0
+        || base >= cols
+        || lower.len() != (cols - base) as usize
         || lower.iter().enumerate().any(|(i, c)| {
-            c.col as usize != i + 1
+            c.col as usize != i + base as usize
                 || c.rowspan != 1
                 || c.colspan != 1
                 || !c.header
@@ -134,7 +186,7 @@ fn repeated(ctx: &Ctx, upper: &[Cell], lower: &[Cell], cols: u32) -> Option<Vec<
     let mut output: Vec<Cell> = Vec::with_capacity(count);
     let mut anchored = false;
     for i in 0..count {
-        let start = 1 + (i * width) as u32;
+        let start = base + (i * width) as u32;
         let end = start + width as u32;
         let mut at = start;
         let mut n = 0;
@@ -152,6 +204,9 @@ fn repeated(ctx: &Ctx, upper: &[Cell], lower: &[Cell], cols: u32) -> Option<Vec<
         let below = &lower[i * width..(i + 1) * width];
         let under = below.iter().map(|c| c.bbox).reduce(|a, b| a.union(&b))?;
         let title = centered(ctx, &rest[..n], width as u32, under)?;
+        if modelled && !drawn_below(ctx, &rest[..n], below) {
+            return None;
+        }
         if output.iter().any(|prev| prev.text == title.text) {
             return None;
         }
@@ -281,9 +336,108 @@ fn measured_pair(
     Some((date, pair))
 }
 
+// A schedule can center a printed range over a run of smaller fields.
+// Keep a trailing, unlabelled slot in the span. The two endpoints, a
+// closed frame and the row-spanning neighbors all have to agree.
+fn range_heading(
+    ctx: &Ctx,
+    head: &[Cell],
+    leaves: &[Cell],
+) -> Option<(std::ops::Range<usize>, Cell)> {
+    let base = leaves.first()?.col as usize;
+    let end = base.checked_add(leaves.len())?;
+    if base == 0
+        || end >= head.len()
+        || leaves.len() < 3
+        || !head.iter().enumerate().all(|(i, c)| {
+            c.header
+                && c.col as usize == i
+                && c.colspan == 1
+                && c.rowspan == if (base..end).contains(&i) { 1 } else { 2 }
+        })
+        || leaves.iter().enumerate().any(|(i, c)| {
+            c.col as usize != base + i || c.rowspan != 1 || c.colspan != 1 || !clean(ctx, c)
+        })
+    {
+        return None;
+    }
+    let cells = &head[base..end];
+    if !cells.iter().all(|c| clean(ctx, c)) {
+        return None;
+    }
+    let ids: Vec<_> = cells.iter().flat_map(|c| c.words.iter().copied()).collect();
+    let [first, dash, last] = ids.as_slice() else {
+        return None;
+    };
+    let a = ctx.word(*first);
+    let b = ctx.word(*last);
+    let n = leaves.iter().take_while(|c| !c.words.is_empty()).count();
+    if n < 3
+        || leaves[n..].iter().any(|c| !c.words.is_empty())
+        || !matches!(ctx.word(*dash).text.as_str(), "-" | "–" | "—")
+        || a.text == b.text
+        || a.text != leaves[0].text
+        || b.text != leaves[n - 1].text
+        || leaves[..n].iter().enumerate().any(|(i, c)| {
+            leaves[..i].iter().any(|prev| prev.text == c.text)
+                || c.words.len() != 1
+                || !c.text.contains(|ch: char| ch.is_ascii_digit())
+        })
+    {
+        return None;
+    }
+    let lines = lines_from(ctx, &ids);
+    let [line] = lines.as_slice() else {
+        return None;
+    };
+    let mut xs: Vec<_> = leaves.iter().map(|c| c.bbox.x).collect();
+    xs.push(leaves.last()?.bbox.right());
+    let ys = [cells[0].bbox.y, leaves[0].bbox.y];
+    let frames = crate::layout::lattice::closed_cells(ctx.page, &xs, &ys);
+    let [frame] = frames.as_slice() else {
+        return None;
+    };
+    if frame.colspan as usize != leaves.len()
+        || line.words != ids
+        || split_line(ctx, line, 0.75).len() != 1
+        || (line.bbox.cx() - frame.rect.cx()).abs() > line.size.max(1.)
+        || !frame.rect.contains_center(&line.bbox)
+    {
+        return None;
+    }
+    let title = cell_text(ctx, &ids);
+    Some((
+        base..end,
+        Cell {
+            words: ids,
+            text: title.text,
+            spans: title.spans,
+            bbox: frame.rect,
+            colspan: frame.colspan,
+            ..cells[0].clone()
+        },
+    ))
+}
+
 pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
     if !(3..=32).contains(&t.cols) || t.rows < 4 || t.cells.len() > 50_000 {
         return;
+    }
+    if t.evidence == crate::layout::Evidence::Ruling {
+        let mid = t.cells.iter().take_while(|c| c.row == 0).count();
+        let end = mid + t.cells[mid..].iter().take_while(|c| c.row == 1).count();
+        if mid == t.cols as usize
+            && end > mid
+            && end - mid <= mid
+            && !t.cells[end..].iter().any(|c| c.row < 2 || c.header)
+            && let Some((span, title)) = range_heading(ctx, &t.cells[..mid], &t.cells[mid..end])
+        {
+            for c in &mut t.cells[mid..end] {
+                c.header = true;
+            }
+            t.cells.splice(span, [title]);
+            return;
+        }
     }
     let count = t.cells.iter().take_while(|c| c.header).count();
     if !(3..=192).contains(&count) || count == t.cells.len() {
@@ -305,17 +459,35 @@ pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
     if left == mid {
         return;
     }
+    let modelled = t.evidence == crate::layout::Evidence::Model;
+    if modelled {
+        let (a, b) = (&head[left], &head[mid]);
+        if a.col != 0
+            || b.col != 0
+            || a.colspan != b.colspan
+            || a.rowspan != 1
+            || b.rowspan != 1
+            || !a.words.is_empty()
+            || b.words.is_empty()
+            || !clean(ctx, b)
+        {
+            return;
+        }
+    }
     if head[left].col == 0 {
         left += 1
     }
     let right = mid + usize::from(head[mid].col == 0);
     let (upper, lower) = (&head[left..mid], &head[right..]);
+    if modelled && lower.first().is_none_or(|c| c.col != head[mid].colspan) {
+        return;
+    }
     if t.cols == 3 && t.evidence == crate::layout::Evidence::Layout {
         if let Some((date, pair)) = measured_pair(ctx, upper, lower, &t.cells[count..]) {
             t.cells.splice(right..count, pair);
             t.cells.splice(left..mid, [date]);
         }
-    } else if let Some(titles) = repeated(ctx, upper, lower, t.cols) {
+    } else if let Some(titles) = repeated(ctx, upper, lower, t.cols, modelled) {
         t.cells.splice(left..mid, titles);
     }
 }

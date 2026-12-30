@@ -236,6 +236,8 @@ A vertical column chart can look like a table full of empty cells. Studio checks
 
 ### Check a table cell
 
+**Printed table headings.** The reader checks where the printed dividers start and stop. A section label can span a closed band. A range can span smaller fields when both printed endpoints and the surrounding rows agree. A gap before a unit can stay inside a centered value. Inspect the PDF before using the inferred cells. The original word positions remain available.
+
 **Trace a saved cell.** Use `librarian studio trace-cell PROJECT --revision REV --page PAGE --block ID --row R --col C` to inspect a single table in a Studio project. Read `REV` from `version.revision` and `ID` from the table block in `studio inspect`. Pages start at one. Rows and columns start at zero. For a merged cell, use its upper-left address. The private JSON contains the saved text, source boxes, possible row label, section rows and local headings. A sign and its digits may occupy separate cells. Edits can change these associations. Check the source before relying on a value. The command leaves the project unchanged.
 
 The `trace.target` address identifies the cell. Each item in `trace.links` points to a related cell in that same table. The decimal in `trace.amount`, when present, leaves units as printed. For instance, a heading may specify thousands. Trace does not multiply the decimal. The table can have missing headings, an uncertain section or a unit on an earlier page. Inspect neighboring pages when a statement continues. Save a draft before tracing the new text.

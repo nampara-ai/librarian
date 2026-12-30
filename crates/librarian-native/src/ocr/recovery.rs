@@ -215,6 +215,58 @@ pub(crate) fn joint(image: &DynamicImage, packs: [&str; 2]) -> Result<Option<Vec
     Ok((mean(&words) >= 0.8).then_some(words))
 }
 
+// A specialist can mistake a word printed in a different script for a
+// number. Check the original location, not just a bag of digits. Only
+// restore a word when a single upright, confident Latin reading occupies
+// the same space. Do not raise the score used to choose a specialist.
+fn retain_number_slots(primary: &[OcrWord], proposed: &mut [OcrWord]) -> Option<()> {
+    fn number(text: &str) -> Option<&str> {
+        let digits = text.bytes().filter(u8::is_ascii_digit).take(3).count();
+        (digits == 3).then(|| {
+            text.trim_matches(|c: char| {
+                !c.is_alphanumeric()
+                    && !matches!(c, '+' | '-' | '−' | '(' | ')' | '%' | '$' | '£' | '€' | '₹')
+            })
+        })
+    }
+    fn aligns(word: &OcrWord, other: &OcrWord) -> bool {
+        let a = word.ink.unwrap_or(word.rect);
+        let b = other.ink.unwrap_or(other.rect);
+        (0..2).all(|i| {
+            let (u, v) = (a[i + 2], b[i + 2]);
+            let extent = (a[i] + u).min(b[i] + v) - a[i].max(b[i]);
+            u > 0. && v > 0. && extent >= 0.7 * u.max(v)
+        })
+    }
+
+    let mut claimed = std::collections::BTreeSet::new();
+    let mut budget = 1_000_000_usize;
+    for next in proposed {
+        let Some(amount) = number(&next.text) else {
+            continue;
+        };
+        budget = budget.checked_sub(primary.len())?;
+        let mut matches = primary.iter().enumerate().filter(|(_, w)| aligns(w, next));
+        let (i, old) = matches.next()?;
+        if matches.next().is_some() || !claimed.insert(i) || old.turn != 0 || next.turn != 0 {
+            return None;
+        }
+        if number(&old.text) == Some(amount) {
+            continue;
+        }
+        if !(0.95..=1.).contains(&old.score)
+            || old.text.len() < 3
+            || !old.text.bytes().all(|b| b.is_ascii_alphabetic())
+        {
+            return None;
+        }
+        let line = next.line;
+        next.clone_from(old);
+        next.line = line;
+    }
+    Some(())
+}
+
 pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrWord>> {
     if !eligible(primary) {
         return None;
@@ -230,12 +282,14 @@ pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrW
         if resolved_tesseract_language(pack).is_err() {
             continue;
         }
-        let Ok(words) = invoke(file.path(), &super::tsv_args(pack), 45).and_then(|s| parse_tsv(&s))
+        let Ok(mut words) =
+            invoke(file.path(), &super::tsv_args(pack), 45).and_then(|s| parse_tsv(&s))
         else {
             continue;
         };
         if let Some(score) = evidence(primary, &words, pack)
             && score > high
+            && retain_number_slots(primary, &mut words).is_some()
         {
             high = score;
             best = Some(words);

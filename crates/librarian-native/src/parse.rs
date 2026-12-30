@@ -660,7 +660,7 @@ fn regions_for(
 ) -> Vec<(Rect, bool)> {
     let legacy = pass == RasterPass::Legacy;
     let only_missing = pass == RasterPass::Studio { only_missing: true };
-    raster::placements(page, !legacy, legacy && reading)
+    let mut regions: Vec<_> = raster::placements(page, !legacy, legacy && reading)
         .into_iter()
         .map(|rect| {
             let selected = if selective {
@@ -670,7 +670,11 @@ fn regions_for(
             };
             (rect, reading && selected)
         })
-        .collect()
+        .collect();
+    if selective && reading {
+        raster::include_scan_strips(page, &mut regions);
+    }
+    regions
 }
 
 /// One-based page numbers with known work for a requested but unavailable

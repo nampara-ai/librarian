@@ -1,6 +1,7 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
 pub(super) mod annotated;
+mod band_labels;
 pub(super) mod bounds;
 pub(super) mod columns;
 pub(super) mod contents;
@@ -357,6 +358,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     }
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
+    band_labels::restore(ctx, grid, &mut table, &columns);
     drop_empty_tracks(&mut table);
     if table.cols == 1 {
         let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();

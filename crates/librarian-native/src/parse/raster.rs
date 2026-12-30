@@ -94,15 +94,55 @@ pub(super) fn select(page: &PageInput, region: Rect) -> bool {
     true
 }
 
+// A scan can be split into a page body and narrow images carrying a
+// letterhead or contact details. A few lines of live text elsewhere on the
+// page do not cover those strips. Only extend an already selected scan.
+pub(super) fn include_scan_strips(page: &PageInput, regions: &mut [(Rect, bool)]) {
+    let Some(&(body, _)) = regions
+        .iter()
+        .find(|(r, selected)| *selected && r.area() >= page.width * page.height * 0.5)
+    else {
+        return;
+    };
+    if body.w < 0.65 * page.width {
+        return;
+    }
+    let tolerance = page.width * 0.05;
+    for above in [true, false] {
+        let mut candidates = regions.iter_mut().filter(|(r, selected)| {
+            if *selected
+                || r.h > 0.12 * page.height
+                || (r.x - body.x).abs() > tolerance
+                || (r.right() - body.right()).abs() > tolerance
+            {
+                return false;
+            }
+            let gap = if above {
+                body.y - r.bottom()
+            } else {
+                r.y - body.bottom()
+            };
+            (0.0..=0.08 * page.height).contains(&gap)
+        });
+        if let Some((rect, selected)) = candidates.next()
+            && candidates.next().is_none()
+            && page.needs_reading(*rect)
+        {
+            *selected = true;
+        }
+    }
+}
+
 /// Route the original unread placements together, before any OCR changes
 /// the page. A suspect transcript still uses Studio's alternate readings.
 pub(crate) fn select_for_studio(
     page: &PageInput,
     unread: impl Iterator<Item = (usize, Rect)>,
 ) -> impl Iterator<Item = (usize, Rect)> {
-    let (slots, regions): (Vec<_>, Vec<_>) = unread
+    let (slots, mut regions): (Vec<_>, Vec<_>) = unread
         .map(|(slot, bbox)| (slot, (bbox, select(page, bbox))))
         .unzip();
+    include_scan_strips(page, &mut regions);
     let suspect = super::transcript::suspect(page, &regions);
     slots
         .into_iter()

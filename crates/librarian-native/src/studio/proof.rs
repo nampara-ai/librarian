@@ -917,9 +917,7 @@ impl Project {
             .map(|(i, q)| {
                 !q.review
                     && marks[i].is_none()
-                    && usage
-                        .as_ref()
-                        .is_some_and(|u| u.contested(q, true) && u.contested(q, false))
+                    && usage.as_ref().is_some_and(|u| u.both_require_review(q))
             })
             .collect();
         let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none() && !inspect[i];
