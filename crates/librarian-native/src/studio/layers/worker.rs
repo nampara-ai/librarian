@@ -292,6 +292,7 @@ impl Worker {
     ) -> Result<Option<DynamicImage>> {
         loop {
             host::check()?;
+            host::check_publication()?;
             match self.replies.recv_timeout(Duration::from_millis(100)) {
                 Ok((finished, result)) => {
                     // The local page may take longer than its neighbor. Time the
@@ -343,6 +344,7 @@ impl Worker {
         );
         loop {
             host::check()?;
+            host::check_publication()?;
             if let Some(status) = self.process.0.try_wait()? {
                 ensure!(
                     status.success(),
