@@ -202,13 +202,66 @@ fn anchor<'a>(text: &'a str, uri: Option<&str>) -> &'a str {
     }
 }
 
+/// Preserve one emphasized phrase around a raised or more strongly
+/// emphasized part. Both ends must carry exactly the enclosing marks.
+/// Do not join over a link, a retained line break or other styled content.
+fn emphasis(text: &str, spans: &[Span], from: usize, setting: Setting) -> usize {
+    let first = &spans[0];
+    let script = |s: &Span| s.superscript || s.subscript;
+    if setting != Setting::Prose
+        || (!first.italic && !first.bold)
+        || script(first)
+        || (first.start as usize) < from
+    {
+        return 1;
+    }
+    let mut end = first.start;
+    let mut nested = false;
+    let mut count = 1;
+    for (i, s) in spans.iter().take(48).enumerate() {
+        if s.link.is_some()
+            || s.code
+            || s.underline
+            || s.highlight
+            || s.strikeout
+            || (first.italic && !s.italic)
+            || (first.bold && !s.bold)
+        {
+            break;
+        }
+        let Some(gap) = text.get(end as usize..s.start as usize) else {
+            break;
+        };
+        let Some(part) = text.get(s.start as usize..s.end as usize) else {
+            break;
+        };
+        if !gap.chars().all(|c| matches!(c, ' ' | '\t' | '\u{a0}'))
+            || part.trim().is_empty()
+            || part.contains(['\r', '\n', '*', '`', '<', '>'])
+        {
+            break;
+        }
+        let inside = script(s) || (first.italic, first.bold) != (s.italic, s.bold);
+        nested |= inside;
+        if nested && !inside {
+            count = i + 1;
+        }
+        end = s.end;
+    }
+    count
+}
+
 fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
     let mut out = String::with_capacity(text.len() - from + spans.len() * 4);
     let mut cursor = from;
     let mut at = 0;
     while at < spans.len() {
         let span = &spans[at];
-        let joined = same_link(text, &spans[at..]);
+        let joined = if span.link.is_some() {
+            same_link(text, &spans[at..])
+        } else {
+            emphasis(text, &spans[at..], cursor, setting)
+        };
         let last = &spans[at + joined - 1];
         at += joined;
         let (start, end) = (
@@ -242,6 +295,18 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                     let from = start + lead;
                     let whole = &text[..from + core.len()];
                     linked(&dressed(whole, &inner, from, setting), core, uri, setting)
+                }
+                None if joined > 1 => {
+                    let mut inside = spans[at - joined..at].to_vec();
+                    for s in &mut inside {
+                        s.bold &= !span.bold;
+                        s.italic &= !span.italic;
+                    }
+                    // The first inner span now has no emphasis. Nested
+                    // phrases can only use the remaining mark.
+                    let from = start + lead;
+                    let content = dressed(&text[..from + core.len()], &inside, from, setting);
+                    wrapped(span, &content, setting, out.ends_with('*'))
                 }
                 None => {
                     let piece = wrapped(span, core, setting, false);

@@ -16,6 +16,7 @@ mod leftward;
 mod level;
 mod mixed;
 mod operators;
+mod overprint;
 mod paint;
 mod pictures;
 mod proof;
@@ -764,6 +765,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let requested = matches!(pass, RasterPass::Requested(_));
     let selective = pass == RasterPass::Requested(OcrSelection::Selective);
     let pass = if requested { RasterPass::Legacy } else { pass };
+    let mut repeated = Vec::new();
     let mut input = if pass == RasterPass::Pixels {
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
@@ -771,7 +773,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         // Mining precedes OCR and may itself need several renderings.
         // Keep the progress counter at zero until a page is complete.
         let mut last = Instant::now();
-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, &mut || {
+        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, &mut repeated, &mut || {
             if last.elapsed().as_millis() >= 100 {
                 progress(0, pages)?;
                 last = Instant::now();
@@ -990,20 +992,27 @@ pub(crate) fn parse_open<R: ReadRaster>(
     };
     unread_pages.sort_unstable();
     unread_pages.dedup();
+    if modelled.is_none() {
+        overprint::apply(&mut input.pages, std::mem::take(&mut repeated), &tilts);
+    }
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
         structure_pages =
             modelled.read(&usage, &pdf, &mut input, &document, &tilts, &mut progress)?;
-        if !structure_pages.is_empty() {
-            document = if modelled.vision.is_some() {
-                crate::structure::checked_readings(&mut input, |pages| {
-                    modelled.transcribe(&usage, &pdf, pages, &tilts, &mut progress)
-                })?
-            } else {
-                reconstruct(&input)?
-            };
+        // Selection and model inference use all the original words.
+        // Comparison against a vision transcript needs that same evidence
+        // throughout. Leave those imports uncollapsed.
+        if !structure_pages.is_empty() && modelled.vision.is_some() {
+            document = crate::structure::checked_readings(&mut input, |pages| {
+                modelled.transcribe(&usage, &pdf, pages, &tilts, &mut progress)
+            })?;
+        } else {
+            let adjusted = overprint::apply(&mut input.pages, repeated, &tilts);
+            if adjusted || !structure_pages.is_empty() {
+                document = reconstruct(&input)?;
+            }
         }
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
@@ -2214,7 +2223,10 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) 
 }
 
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_pdf(pdf, false, &mut || Ok(()))
+    let mut repeated = Vec::new();
+    let mut input = mine_pdf(pdf, false, &mut repeated, &mut || Ok(()))?;
+    overprint::apply(&mut input.pages, repeated, &HashMap::new());
+    Ok(input)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2313,6 +2325,7 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
 fn mine_pdf(
     pdf: &PdfDocument<'_>,
     studio: bool,
+    repeated: &mut Vec<overprint::Proof>,
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
@@ -2395,9 +2408,7 @@ fn mine_pdf(
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
-                if studio {
-                    ranges.push(p.first_index..p.end_index);
-                }
+                ranges.push(p.first_index..p.end_index);
                 cells.push(spacing::Cell {
                     bounds: p.cell,
                     first: p.first_index,
@@ -2753,6 +2764,7 @@ fn mine_pdf(
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+                ranges.clear();
             }
             // Treat a cut between adjacent words as a hard boundary,
             // including any whitespace synthesized beside it.
@@ -2781,6 +2793,11 @@ fn mine_pdf(
                         && matches!(c.is_generated(), Ok(false))
                 })
             });
+        }
+        // Spacing may have joined adjacent slots. Do not bind pre-join
+        // ranges to different words if a form later adds new slots.
+        if !studio && words.len() != ranges.len() {
+            ranges.clear();
         }
         forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {
@@ -2911,6 +2928,7 @@ fn mine_pdf(
                 word.superscript_start = None;
             }
         }
+        overprint::observe(&input, &chars, &ranges, repeated);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

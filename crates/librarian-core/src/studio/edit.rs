@@ -687,6 +687,25 @@ impl SourceMap {
             if blocks[idx].removed {
                 return Err(fail("Already removed"));
             }
+            // A second painting has different slot numbers, so a test
+            // for another block claiming the same slots cannot catch it.
+            // Removal of the keeper never turns those samples into text.
+            let selected = &blocks[idx];
+            if matches!(c, Change::Structure { .. })
+                && let Some(page) = self
+                    .input
+                    .pages
+                    .get(selected.element.page.wrapping_sub(1) as usize)
+                && slots(selected).any(|slot| {
+                    page.words
+                        .get(slot as usize)
+                        .is_some_and(crate::layout::Word::repeated_paint)
+                })
+            {
+                return Err(fail(
+                    "This block contains repeated print. Edit the visible reading or insert new text.",
+                ));
+            }
             if new_edits {
                 check_new_edit(&blocks, idx, c)?;
             }

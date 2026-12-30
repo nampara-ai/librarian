@@ -2,7 +2,9 @@ use image::{DynamicImage, GrayImage};
 use librarian_core::layout::{self, Font, Origin, PageInput, Rect, Word};
 use std::collections::BTreeMap;
 
+mod measure;
 mod stroke;
+mod weigh;
 
 pub const FACES: [(&str, bool, bool); 4] = [
     ("ocr", false, false),
@@ -204,6 +206,67 @@ fn barred(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x07FF | 0x08A0..=0x0A7F | 0xFB50..=0xFEFC)
 }
 
+fn area(word: &Word, gray: &GrayImage, sx: f32, sy: f32) -> [u32; 4] {
+    let far = |edge: f32, limit: u32| (edge.ceil() as u32).saturating_add(1).min(limit);
+    [
+        ((word.bbox.x * sx) as u32).saturating_sub(1),
+        ((word.bbox.y * sy) as u32).saturating_sub(1),
+        far(word.bbox.right() * sx, gray.width()),
+        far(word.bbox.bottom() * sy, gray.height()),
+    ]
+}
+
+// Compare each word with words of similar size on its page. Limit
+// both the total sample area and the number of neighborhoods.
+fn faces_from_ink(page: &PageInput, gray: &GrayImage) -> Vec<(usize, bool, bool)> {
+    use weigh::Look;
+    if !(20..=4096).contains(&page.words.len()) {
+        return Vec::new();
+    }
+    let mut remaining = 8_000_000_u64;
+    let (sx, sy) = (
+        gray.width() as f32 / page.width,
+        gray.height() as f32 / page.height,
+    );
+    let mut lines: BTreeMap<u32, Vec<Look>> = BTreeMap::new();
+    for (index, word) in page.words.iter().enumerate().filter(|(_, w)| read(w)) {
+        let count = |of: fn(char) -> bool| word.text.chars().filter(|c| of(*c)).count();
+        let letters = count(char::is_alphanumeric);
+        let area = area(word, gray, sx, sy);
+        if letters == 0 || area[0] >= area[2] || area[1] >= area[3] {
+            continue;
+        }
+        let size = (word.size * sy).max(1.);
+        let pixels = u64::from(area[2] - area[0]) * u64::from(area[3] - area[1]);
+        if !size.is_finite() || pixels > 262_144 || pixels > remaining {
+            return Vec::new();
+        }
+        remaining -= pixels;
+        if let Some(found) = measure::ink(gray, area).and_then(|ink| measure::measure(&ink, size)) {
+            lines.entry(word.line).or_default().push(Look {
+                word: index,
+                size,
+                letters,
+                capitals: count(char::is_uppercase) as f32 / letters as f32,
+                digits: count(char::is_numeric) as f32 / letters as f32,
+                dense: word.text.chars().any(dense),
+                width: word.bbox.w * sx / (letters as f32 * size),
+                found,
+            });
+        }
+    }
+    let mut lines: Vec<Vec<Look>> = lines.into_values().collect();
+    for looks in &mut lines {
+        looks.sort_by(|a, b| {
+            page.words[a.word]
+                .bbox
+                .x
+                .total_cmp(&page.words[b.word].bbox.x)
+        });
+    }
+    weigh::faces(&lines)
+}
+
 pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
     measure(page, image, first, stroke::Boxes::Recognized);
 }
@@ -214,20 +277,12 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
         gray.width() as f32 / page.width,
         gray.height() as f32 / page.height,
     );
+    let classified = faces_from_ink(page, &gray);
     let mut marks = Vec::new();
     let mut lines: BTreeMap<u32, Vec<Look>> = BTreeMap::new();
     for (index, word) in page.words.iter().enumerate().filter(|(_, w)| read(w)) {
         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
-        let area = [
-            ((word.bbox.x * sx) as u32).saturating_sub(1),
-            ((word.bbox.y * sy) as u32).saturating_sub(1),
-            ((word.bbox.right() * sx).ceil() as u32)
-                .saturating_add(1)
-                .min(gray.width()),
-            ((word.bbox.bottom() * sy).ceil() as u32)
-                .saturating_add(1)
-                .min(gray.height()),
-        ];
+        let area = area(word, &gray, sx, sy);
         if letters == 0 || area[0] >= area[2] || area[1] >= area[3] {
             continue;
         }
@@ -258,7 +313,26 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
                 .total_cmp(&page.words[b.word].bbox.x)
         });
     }
-    if let Some(bold) = stroke::bold(&lines, boxes) {
+    if !classified.is_empty() {
+        // A local shear can be an artifact of a skewed scan. Require
+        // agreement between the type model and the neighboring strokes
+        // before carrying italic emphasis into the transcript.
+        let mut leaning = vec![false; page.words.len()];
+        if stroke::bold(&lines, boxes).is_some() {
+            for looks in &lines {
+                for (look, italic) in looks
+                    .iter()
+                    .zip(spread(looks, |look| look.slant, 1.03, 0.97))
+                {
+                    leaning[look.word] = italic;
+                }
+            }
+        }
+        for (word, bold, italic) in classified {
+            page.words[word].font =
+                first + u32::from(bold) + 2 * u32::from(italic && leaning[word]);
+        }
+    } else if let Some(bold) = stroke::bold(&lines, boxes) {
         for (looks, bold) in lines.iter().zip(bold) {
             let italic = spread(looks, |look| look.slant, 1.03, 0.97);
             for ((look, bold), italic) in looks.iter().zip(bold).zip(italic) {

@@ -32,6 +32,9 @@ mod typewriter;
 
 pub use geom::Rect;
 pub use guide::table_extent;
+pub use judge::{
+    FACE as SCAN_FACE_FEATURES, bold as scan_weight_score, italic as scan_slant_score,
+};
 pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
@@ -70,6 +73,9 @@ pub enum Origin {
 #[serde(rename_all = "snake_case")]
 pub enum Exclusion {
     OcrConflict(u32),
+    /// Repeated drawing of glyphs in another native slot on this page.
+    /// The argument is the zero-based index of the full reading.
+    Coincident(u32),
     /// Nonprinting PDF words without a supported embedded OCR layer.
     Invisible,
     NoContrast,
@@ -81,7 +87,7 @@ pub enum Exclusion {
     Filled,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Word {
     /// Exceptions to the PDF text mapping. Verify these values against the print.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -165,6 +171,12 @@ impl Marks {
 }
 
 impl Word {
+    /// The slot records a second painting of another word. It is
+    /// evidence for that reading, never a second editable reading.
+    pub fn repeated_paint(&self) -> bool {
+        matches!(self.excluded, Some(Exclusion::Coincident(_)))
+    }
+
     /// Exclusion for lack of visible support is different from a competing
     /// optical observation, which may still be useful for comparison.
     pub fn lacks_visible_support(&self) -> bool {
@@ -348,7 +360,7 @@ pub struct Overlays {
 
 /// A painted digit recovered from a named, shape-equivalent tabular variant.
 /// The index refers to the source PDFium character, independent of word grouping.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GlyphReading {
     /// UTF-8 start of this digit in its owning word.
     pub byte: u32,
