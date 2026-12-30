@@ -266,6 +266,7 @@ impl Project {
     fn check_native_paint(
         &self,
         library: &Path,
+        snapshot: Option<&[u8]>,
         tick: &mut impl FnMut(u32) -> Result<()>,
     ) -> Result<()> {
         let mut slots = BTreeMap::<u32, BTreeSet<u32>>::new();
@@ -303,11 +304,12 @@ impl Project {
         host::check()?;
         let engine = crate::parse::pdfium(library, None)
             .context("Install the local PDFium engine to check for covered text")?;
-        let pdf = self.pdf(&engine)?;
+        let path = self.dir.join("source.pdf");
+        let pdf = self.open_render(&engine, &path, snapshot)?;
         for (n, indices) in slots {
             host::check()?;
             tick(n)?;
-            let page = pdf.pages().get((n - 1).try_into()?)?;
+            let page = pdf.document.pages().get((n - 1).try_into()?)?;
             crate::parse::check_overpaint(
                 &page,
                 &self.map.input.pages[n as usize - 1],
@@ -318,6 +320,7 @@ impl Project {
                 },
             )?;
         }
+        pdf.finish()?;
         self.verified_source()?;
         let _ = self.native_ink.set(key);
         Ok(())
@@ -352,10 +355,8 @@ impl Project {
         let engine = crate::parse::pdfium(library, None).with_context(|| format!(
             "Cannot check embedded OCR on page {first}. Install the local PDFium engine before exporting."
         ))?;
-        let document = match snapshot.as_deref() {
-            Some(bytes) => engine.load_pdf_from_byte_slice(bytes, None)?,
-            None => self.pdf(&engine)?,
-        };
+        let path = self.dir.join("source.pdf");
+        let source = self.open_render(&engine, &path, snapshot.as_ref().map(|s| s.as_slice()))?;
         let mut helper = snapshot
             .as_ref()
             .map(|bytes| worker::Worker::start(library, Arc::clone(bytes)))
@@ -368,7 +369,7 @@ impl Project {
             }
             let page = self
                 .inspect_ink(
-                    &mut PagePixels::new(&document, remote),
+                    &mut PagePixels::new(&source.document, remote),
                     number,
                     &indices,
                     &mut tick,
@@ -396,6 +397,7 @@ impl Project {
         }
         host::check()?;
         self.verified_source()?;
+        source.finish()?;
         let _ = self.layer_audit.set((key, report.clone()));
         Ok(report)
     }
@@ -428,8 +430,8 @@ impl Project {
         let Some(bytes) = self.ink_snapshot()? else {
             return separate(&mut tick);
         };
-        self.check_native_paint(library, &mut tick)?;
-        other.check_native_paint(library, &mut tick)?;
+        self.check_native_paint(library, Some(&bytes), &mut tick)?;
+        other.check_native_paint(library, Some(&bytes), &mut tick)?;
         other.verified_source()?;
         let engine = crate::parse::pdfium(library, None)?;
         let pdf = engine.load_pdf_from_byte_slice(&bytes, None)?;
@@ -511,7 +513,7 @@ impl Project {
                     .context("Cannot locate the local PDF engine")?
             }
         };
-        self.check_native_paint(root, &mut |n| tick(n, false))?;
+        self.check_native_paint(root, None, &mut |n| tick(n, false))?;
         let audit = self.audit_layers(root, |n| tick(n, true))?;
         audit.require_support()
     }
