@@ -252,12 +252,9 @@ impl ReadRaster for Reader {
     fn observe(&mut self, image: &image::DynamicImage) -> Result<crate::ocr::Observation> {
         match self {
             Reader::Paddle(engine) => {
-                let primary = engine.observe(image, || Ok(()))?.1;
-                if engine.multilingual
-                    && let Some(words) = crate::ocr::recovery::read(image, &primary.words)
-                {
-                    // The substitute reading did not use the same detector.
-                    return Ok(words.into());
+                let mut primary = engine.observe(image, || Ok(()))?.1;
+                if engine.multilingual {
+                    crate::ocr::recovery::refine(image, &mut primary);
                 }
                 Ok(primary)
             }

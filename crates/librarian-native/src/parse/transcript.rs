@@ -5,6 +5,179 @@ use anyhow::Result;
 use image::DynamicImage;
 use librarian_core::layout::{Exclusion, Origin, PageInput, Rect, Word};
 
+// Hidden word boxes can be shifted relative to the actual impression.
+// Use the already rendered page. Demand an isolated mark between the end
+// of the stem and the next glyph, within the fresh reading itself.
+fn printed_mark(
+    page: &PageInput,
+    image: &DynamicImage,
+    i: usize,
+    target: usize,
+    budget: &mut usize,
+) -> bool {
+    use image::GenericImageView;
+    let stem = &page.words[i - 1];
+    let mark = page.words[i].bbox;
+    let seen = &page.words[target];
+    let em = stem.size;
+    if !em.is_finite()
+        || !(0.9..=1.).contains(&seen.confidence)
+        || mark.x <= stem.bbox.right()
+        || *budget < page.words.len()
+    {
+        return false;
+    }
+    *budget -= page.words.len();
+    let region = mark.grow(0.15 * em);
+    if *budget < page.rules.len() {
+        return false;
+    }
+    *budget -= page.rules.len();
+    if page.rules.iter().any(|r| r.intersection_area(&region) > 0.)
+        || page.words.iter().enumerate().any(|(j, w)| {
+            j != i
+                && j != i - 1
+                && j != target
+                && w.excluded.is_none()
+                && region.intersection_area(&w.bbox) > 0.
+        })
+    {
+        return false;
+    }
+    let (sx, sy) = (
+        image.width() as f32 / page.width,
+        image.height() as f32 / page.height,
+    );
+    let x0 = ((stem.bbox.right() + mark.x) * 0.5 * sx).floor() as u32;
+    let x1 = (region.right() * sx).ceil() as u32;
+    let y0 = (region.y * sy).floor() as u32;
+    let y1 = (region.bottom() * sy).ceil() as u32;
+    if !(4..=96).contains(&x1.saturating_sub(x0))
+        || !(3..=96).contains(&y1.saturating_sub(y0))
+        || x1 > image.width()
+        || y1 > image.height()
+    {
+        return false;
+    }
+    let mut start = x1;
+    let mut end = x0;
+    let mut dots = 0;
+    let mut inside = 0;
+    for x in x0..x1 {
+        let mut dark = 0;
+        for y in y0..y1 {
+            let [r, g, b, a] = image.get_pixel(x, y).0;
+            if a >= 224 && r.max(g).max(b) < 140 {
+                dark += 1;
+                let u = (x as f32 + 0.5) / sx;
+                let v = (y as f32 + 0.5) / sy;
+                if u <= seen.bbox.right() && v >= seen.bbox.y && v <= seen.bbox.bottom() {
+                    inside += 1;
+                }
+            }
+        }
+        if dark == 0 {
+            continue;
+        }
+        if dots > 0 && x > end + 1 {
+            return false;
+        }
+        start = start.min(x);
+        end = x;
+        dots += dark;
+    }
+    dots >= 3
+        && inside * 2 >= dots
+        && start > x0
+        && end + 1 < x1
+        && (end - start + 1) as f32 <= 0.28 * em * sx
+        && ((start as f32 + end as f32 + 1.) * 0.5 / sx - mark.cx()).abs() <= 0.15 * em
+}
+
+// A hidden layer can store the punctuation in its own slot. OCR often
+// includes that same glyph at the end of a word. The ordinary overlap
+// test may miss the small mark, leaving a second copy in the reading.
+pub(super) fn shared_marks(page: &mut PageInput, image: &DynamicImage) {
+    let mut budget = 1_000_000usize;
+    if !page.has_hidden_ocr_layer()
+        || !page.covered_text.is_empty()
+        || page.overlays.as_ref().is_some_and(|s| {
+            !s.complete
+                || s.items
+                    .iter()
+                    .any(|a| a.kind == librarian_core::layout::OverlayKind::Redaction)
+        })
+        || page
+            .words
+            .iter()
+            .any(|w| matches!(w.excluded, Some(Exclusion::Covered | Exclusion::Filled)))
+    {
+        return;
+    }
+    let mut claims = vec![0u8; page.words.len()];
+    for word in &page.words {
+        if let Some(Exclusion::OcrConflict(target)) = word.excluded
+            && let Some(count) = claims.get_mut(target as usize)
+        {
+            *count = count.saturating_add(1);
+        }
+    }
+    for i in 1..page.words.len() {
+        let (stem, mark) = (&page.words[i - 1], &page.words[i]);
+        let Some(Exclusion::OcrConflict(target)) = stem.excluded else {
+            continue;
+        };
+        let j = target as usize;
+        let Some(read) = page.words.get(j) else {
+            continue;
+        };
+        if claims[j] != 1
+            || claims[i] != 0
+            || claims[i - 1] != 0
+            || stem.origin != Origin::Native
+            || mark.origin != Origin::Native
+            || !stem.hidden
+            || !mark.hidden
+            || stem.line != mark.line
+            || stem.font != mark.font
+            || mark.excluded.is_some()
+            || !matches!(mark.text.as_str(), "," | "." | ";" | ":")
+            || read.origin != Origin::Ocr
+            || read.hidden
+            || read.excluded.is_some()
+            || !stem.text.ends_with(char::is_alphanumeric)
+            || read.text.strip_prefix(stem.text.as_str()) != Some(mark.text.as_str())
+            || [stem, mark, read].iter().any(|w| {
+                w.rotated
+                    || !w.bbox.finite()
+                    || w.bbox.w <= 0.0
+                    || w.bbox.h <= 0.0
+                    || w.leftward
+                    || w.quarter_turns != 0
+                    || !w.scripts.is_empty()
+                    || w.superscript_start.is_some()
+                    || !w.marks.is_empty()
+            })
+        {
+            continue;
+        }
+        let em = stem.size;
+        let combined = stem.bbox.union(&mark.bbox);
+        if em > 0.0
+            && mark.bbox.w <= 0.35 * em
+            && mark.bbox.h <= 0.65 * em
+            && (-0.15..=0.4).contains(&((mark.bbox.x - stem.bbox.right()) / em))
+            && (stem.baseline - mark.baseline).abs() <= 0.12 * em
+            && (read.bbox.x - combined.x).abs() <= 0.2 * em
+            && (read.bbox.right() - combined.right()).abs() <= 0.2 * em
+            && read.bbox.overlap_y(&combined) >= 0.7 * combined.h.max(read.bbox.h)
+            && printed_mark(page, image, i, j, &mut budget)
+        {
+            page.words[i].excluded = Some(Exclusion::OcrConflict(target));
+        }
+    }
+}
+
 fn letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphanumeric()).count()
 }
@@ -437,6 +610,7 @@ pub(super) fn retry<R: ReadRaster + ?Sized>(
     ink::settle(&mut candidate.words, line);
     ink::style(&mut candidate, viewed, font);
     rows::level(&mut candidate, line, drawn);
+    shared_marks(&mut candidate, viewed);
     *page = candidate;
     Ok(Decision::Read {
         tilt: straight.map(|(_, angle)| angle),
