@@ -13,6 +13,7 @@ use pdfium_render::prelude::*;
 pub(super) struct CoveredRun {
     object: usize,
     rect: Rect,
+    search: Extent,
     fills: Vec<usize>,
 }
 
@@ -111,6 +112,31 @@ struct Extent {
     bottom: f32,
 }
 impl Extent {
+    // A clipped character may straddle an edge of a later fill. Use the
+    // portion inside the clip only for finding potential covers. The run
+    // keeps its original ink box for both pixel checks and source mapping.
+    // A missing or disjoint clip must not discard an existing candidate.
+    fn search_box(ink: Rect, clip: Option<Self>) -> Self {
+        let full = Self {
+            left: ink.x,
+            top: ink.y,
+            right: ink.right(),
+            bottom: ink.bottom(),
+        };
+        let Some(c) = clip else { return full };
+        let overlap = Self {
+            left: full.left.max(c.left),
+            top: full.top.max(c.top),
+            right: full.right.min(c.right),
+            bottom: full.bottom.min(c.bottom),
+        };
+        if overlap.right > overlap.left && overlap.bottom > overlap.top {
+            overlap
+        } else {
+            full
+        }
+    }
+
     fn of(display: Display, corners: [(f32, f32); 4]) -> Option<Self> {
         let mut result = Self {
             left: f32::MAX,
@@ -1039,20 +1065,20 @@ struct CoverGroup {
 impl CoverGroup {
     const SIZE: usize = 32;
 
-    fn new(r: Rect) -> Self {
+    fn new(r: Extent) -> Self {
         Self {
-            max_left: r.x,
-            max_top: r.y,
-            min_right: r.right(),
-            min_bottom: r.bottom(),
+            max_left: r.left,
+            max_top: r.top,
+            min_right: r.right,
+            min_bottom: r.bottom,
         }
     }
 
-    fn add(&mut self, r: Rect) {
-        self.max_left = self.max_left.max(r.x);
-        self.max_top = self.max_top.max(r.y);
-        self.min_right = self.min_right.min(r.right());
-        self.min_bottom = self.min_bottom.min(r.bottom());
+    fn add(&mut self, r: Extent) {
+        self.max_left = self.max_left.max(r.left);
+        self.max_top = self.max_top.max(r.top);
+        self.min_right = self.min_right.min(r.right);
+        self.min_bottom = self.min_bottom.min(r.bottom);
     }
 
     fn excludes(self, fill: Rect) -> bool {
@@ -1121,14 +1147,16 @@ pub(super) fn inspect(
             {
                 let ink = bounds(&prior, display)?;
                 if ink.finite() && ink.w > 0. && ink.h > 0. {
+                    let search = Extent::search_box(ink, clip_bounds(&prior, display));
                     if text.len().is_multiple_of(CoverGroup::SIZE) {
-                        groups.push(CoverGroup::new(ink));
+                        groups.push(CoverGroup::new(search));
                     } else {
-                        groups[text.len() / CoverGroup::SIZE].add(ink);
+                        groups[text.len() / CoverGroup::SIZE].add(search);
                     }
                     text.push(CoveredRun {
                         object: j,
                         rect: ink,
+                        search,
                         fills: Vec::new(),
                     });
                 }
@@ -1150,10 +1178,10 @@ pub(super) fn inspect(
             pairs = pairs.checked_sub(chunk.len()).with_context(limit)?;
             for run in chunk {
                 let r = run.rect;
-                if rect.x <= r.x
-                    && rect.y <= r.y
-                    && rect.right() >= r.right()
-                    && rect.bottom() >= r.bottom()
+                if rect.x <= run.search.left
+                    && rect.y <= run.search.top
+                    && rect.right() >= run.search.right
+                    && rect.bottom() >= run.search.bottom
                 {
                     if clip
                         .get_or_insert_with(|| clip_bounds(&obj, display))
