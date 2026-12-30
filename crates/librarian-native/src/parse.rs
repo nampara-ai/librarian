@@ -37,7 +37,10 @@ mod transcript;
 pub(crate) mod usage;
 pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
-pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
+pub(crate) use pictures::{
+    MAX_HEIGHT as IMAGE_HEIGHT, crop_region, crop_region_with_origin, render_page, render_target,
+    target_width as image_width, try_render_crop,
+};
 pub(crate) use refinement::{structure_for_studio, structure_skip};
 pub(crate) use scans::read_page_from_ink;
 

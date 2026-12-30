@@ -200,7 +200,7 @@ impl Project {
 
     // A small immutable snapshot lets both processes render exactly the same
     // verified bytes, even if another program writes to the open file.
-    fn ink_snapshot(&self) -> Result<Option<Arc<Zeroizing<Vec<u8>>>>> {
+    pub(super) fn ink_snapshot(&self) -> Result<Option<Arc<Zeroizing<Vec<u8>>>>> {
         let mut file = storage::regular(&self.dir.join("source.pdf"))?;
         let len = file.metadata()?.len();
         if len > worker::LIMIT {

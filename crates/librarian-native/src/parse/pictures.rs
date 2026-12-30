@@ -90,9 +90,9 @@ pub(super) fn clipped(rect: Rect, width: f32, height: f32) -> Option<Rect> {
     (r.finite() && r.w > 0. && r.h > 0.).then_some(r)
 }
 
-const MAX_HEIGHT: i32 = 4200;
+pub(crate) const MAX_HEIGHT: i32 = 4200;
 
-fn target_width(width: f32) -> i32 {
+pub(crate) fn target_width(width: f32) -> i32 {
     ((width / 72. * 200.) as i32).clamp(900, 2600)
 }
 
@@ -103,9 +103,12 @@ fn page_config(target: i32) -> PdfRenderConfig {
 }
 
 pub(crate) fn render_page(page: &PdfPage<'_>, width: f32) -> Result<DynamicImage> {
-    Ok(page
-        .render_with_config(&page_config(target_width(width)))?
-        .as_image()?)
+    render_target(page, target_width(width))
+}
+
+pub(crate) fn render_target(page: &PdfPage<'_>, target: i32) -> Result<DynamicImage> {
+    anyhow::ensure!((900..=2600).contains(&target), "Invalid publication width");
+    Ok(page.render_with_config(&page_config(target))?.as_image()?)
 }
 
 /// Use a smaller bitmap for a single export crop, or return None to render the page.

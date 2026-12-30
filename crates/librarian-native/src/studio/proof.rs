@@ -173,11 +173,18 @@ pub struct PreparationWork {
 #[derive(Default, Serialize)]
 pub struct ImageWork {
     pub page_renders: usize,
+    /// Full-page renders supplied by the isolated helper (a subset of page_renders).
+    #[serde(skip_serializing_if = "is_zero_count")]
+    pub helper_renders: usize,
     pub direct_crops: usize,
     pub reused_crops: usize,
     pub crop_us: u128,
     pub encode_us: u128,
     pub install_us: u128,
+}
+
+fn is_zero_count(value: &usize) -> bool {
+    *value == 0
 }
 
 pub(super) struct Meter {

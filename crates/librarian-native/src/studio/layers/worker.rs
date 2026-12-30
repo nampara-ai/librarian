@@ -1,8 +1,9 @@
 //! One optional PDFium process. It receives a sealed PDF and returns pixels,
 //! never words, a verdict or a filename from which to load project data.
 use super::{Request, host};
+use crate::parse;
 use anyhow::{Context, Result, bail, ensure};
-use image::GrayImage;
+use image::{DynamicImage, GrayImage, RgbaImage};
 use std::{
     io::{self, Read, Write},
     path::Path,
@@ -13,6 +14,28 @@ use std::{
 use zeroize::Zeroizing;
 
 const ARG: &str = "--studio-ink-worker-v1";
+const IMAGE_ARG: &str = "--studio-image-worker-v1";
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Ink,
+    Image,
+}
+
+impl Mode {
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Ink => ARG,
+            Self::Image => IMAGE_ARG,
+        }
+    }
+    fn failure(self) -> &'static str {
+        match self {
+            Self::Ink => "Second ink renderer failed. Retry with --audit-workers 1",
+            Self::Image => "Second image renderer failed. Retry with --image-workers 1",
+        }
+    }
+}
 pub(super) const LIMIT: u64 = 32 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -27,11 +50,16 @@ fn integer(reader: &mut impl Read) -> io::Result<u32> {
 #[doc(hidden)]
 pub fn ink_worker_if_requested() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
-    if args.next()?.as_os_str() != ARG {
+    let arg = args.next()?;
+    let mode = if arg == ARG {
+        Mode::Ink
+    } else if arg == IMAGE_ARG {
+        Mode::Image
+    } else {
         return None;
-    }
+    };
     Some(match (args.next(), args.next()) {
-        (Some(root), None) if serve(Path::new(&root)).is_ok() => ExitCode::SUCCESS,
+        (Some(root), None) if serve(Path::new(&root), mode).is_ok() => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
     })
 }
@@ -67,7 +95,7 @@ fn commands() -> Result<mpsc::Receiver<Option<Request>>> {
     Ok(rx)
 }
 
-fn serve(root: &Path) -> Result<()> {
+fn serve(root: &Path, mode: Mode) -> Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let len = integer(&mut input)?;
@@ -88,7 +116,22 @@ fn serve(root: &Path) -> Result<()> {
         let Some(request) = requests.recv()? else {
             return Ok(());
         };
-        let pixels = request.render(&pdf)?;
+        let pixels = match mode {
+            Mode::Ink => DynamicImage::ImageLuma8(request.render(&pdf)?),
+            Mode::Image => {
+                ensure!(
+                    request.edge == parse::IMAGE_HEIGHT as u32,
+                    "Invalid image height"
+                );
+                let page = pdf.pages().get((request.page - 1).try_into()?)?;
+                let image = parse::render_target(&page, request.target.try_into()?)?;
+                ensure!(
+                    image.as_rgba8().is_some(),
+                    "Expected full color publication page"
+                );
+                image
+            }
+        };
         for n in [
             request.page,
             request.target,
@@ -98,7 +141,7 @@ fn serve(root: &Path) -> Result<()> {
         ] {
             output.write_all(&n.to_le_bytes())?;
         }
-        output.write_all(pixels.as_raw())?;
+        output.write_all(pixels.as_bytes())?;
         output.flush()?;
     }
 }
@@ -115,24 +158,29 @@ impl Drop for Process {
 
 pub(super) struct Worker {
     process: Process,
+    mode: Mode,
     commands: mpsc::SyncSender<Option<Request>>,
-    replies: mpsc::Receiver<(Instant, Result<Option<GrayImage>>)>,
+    replies: mpsc::Receiver<(Instant, Result<Option<DynamicImage>>)>,
     pending: Option<(Request, Instant)>,
 }
 
 impl Worker {
     pub(super) fn start(root: &Path, bytes: Arc<Zeroizing<Vec<u8>>>) -> Result<Self> {
+        Self::start_for(root, bytes, Mode::Ink)
+    }
+
+    fn start_for(root: &Path, bytes: Arc<Zeroizing<Vec<u8>>>, mode: Mode) -> Result<Self> {
         host::check()?;
         let mut process = Process(
             Command::new(std::env::current_exe()?)
                 .env_clear()
-                .arg(ARG)
+                .arg(mode.flag())
                 .arg(root)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .context("Cannot start the second ink renderer. Retry with --audit-workers 1")?,
+                .context(mode.failure())?,
         );
         host::check()?;
         let mut input = process.0.stdin.take().context("Missing worker input")?;
@@ -144,7 +192,7 @@ impl Worker {
         std::thread::Builder::new()
             .name("ink-pipe".into())
             .spawn(move || {
-                let run = || -> Result<Option<GrayImage>> {
+                let run = || -> Result<Option<DynamicImage>> {
                     input.write_all(&u32::try_from(bytes.len())?.to_le_bytes())?;
                     input.write_all(blake3::hash(&bytes).as_bytes())?;
                     input.write_all(&bytes)?;
@@ -155,22 +203,32 @@ impl Worker {
                             input.write_all(&n.to_le_bytes())?;
                         }
                         for n in fields {
-                            ensure!(integer(&mut output)? == n, "Mismatched ink response");
+                            ensure!(integer(&mut output)? == n, "Mismatched raster response");
                         }
                         let (w, h) = (integer(&mut output)?, integer(&mut output)?);
                         ensure!(
                             (1..=request.target).contains(&w) && (1..=request.edge).contains(&h),
-                            "Invalid ink raster dimensions"
+                            "Invalid page raster dimensions"
                         );
-                        let mut pixels = GrayImage::new(w, h);
-                        output.read_exact(pixels.as_mut())?;
+                        let pixels = match mode {
+                            Mode::Ink => {
+                                let mut raster = GrayImage::new(w, h);
+                                output.read_exact(raster.as_mut())?;
+                                DynamicImage::ImageLuma8(raster)
+                            }
+                            Mode::Image => {
+                                let mut raster = RgbaImage::new(w, h);
+                                output.read_exact(raster.as_mut())?;
+                                DynamicImage::ImageRgba8(raster)
+                            }
+                        };
                         if send.send((Instant::now(), Ok(Some(pixels)))).is_err() {
                             return Ok(None);
                         }
                     }
                     input.write_all(&0u32.to_le_bytes())?;
                     drop(input);
-                    ensure!(output.read(&mut [0])? == 0, "Extra ink response");
+                    ensure!(output.read(&mut [0])? == 0, "Extra raster response");
                     Ok(None)
                 };
                 let done = run();
@@ -178,6 +236,7 @@ impl Worker {
             })?;
         Ok(Self {
             process,
+            mode,
             commands,
             replies,
             pending: None,
@@ -185,12 +244,12 @@ impl Worker {
     }
 
     pub(super) fn request(&mut self, request: Request) -> Result<()> {
-        ensure!(self.pending.is_none(), "Overlapping ink requests");
+        ensure!(self.pending.is_none(), "Overlapping raster requests");
         host::check()?;
         let issued = Instant::now();
         self.commands
             .try_send(Some(request))
-            .map_err(|_| anyhow::anyhow!("Ink worker unavailable"))?;
+            .map_err(|_| anyhow::anyhow!("Page renderer unavailable"))?;
         self.pending = Some((request, issued));
         Ok(())
     }
@@ -199,7 +258,7 @@ impl Worker {
         &self,
         start: Instant,
         mut poll: impl FnMut() -> Result<()>,
-    ) -> Result<Option<GrayImage>> {
+    ) -> Result<Option<DynamicImage>> {
         loop {
             host::check()?;
             match self.replies.recv_timeout(Duration::from_millis(100)) {
@@ -208,14 +267,13 @@ impl Worker {
                     // helper's reply, not how long it sits ready in the queue.
                     ensure!(
                         finished.saturating_duration_since(start) < TIMEOUT,
-                        "Ink renderer timed out"
+                        "Page renderer timed out"
                     );
-                    return result
-                        .context("Second ink renderer failed. Retry with --audit-workers 1");
+                    return result.context(self.mode.failure());
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Lost the ink renderer"),
+                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Lost the page renderer"),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    ensure!(start.elapsed() < TIMEOUT, "Ink renderer timed out");
+                    ensure!(start.elapsed() < TIMEOUT, "Page renderer timed out");
                     poll()?;
                 }
             }
@@ -229,24 +287,71 @@ impl Worker {
     ) -> Result<GrayImage> {
         let (expected, issued) = self.pending.take().context("Missing ink request")?;
         ensure!(expected == request, "Unexpected ink page");
-        self.receive(issued, poll)?.context("Missing ink page")
+        match self.receive(issued, poll)? {
+            Some(DynamicImage::ImageLuma8(pixels)) => Ok(pixels),
+            _ => bail!("Missing ink page"),
+        }
     }
 
     pub(super) fn finish(mut self) -> Result<()> {
-        ensure!(self.pending.is_none(), "Incomplete ink response");
+        ensure!(self.pending.is_none(), "Incomplete raster response");
         let issued = Instant::now();
         self.commands
             .try_send(None)
-            .map_err(|_| anyhow::anyhow!("Lost the ink renderer"))?;
-        ensure!(self.receive(issued, || Ok(()))?.is_none(), "Extra ink page");
+            .map_err(|_| anyhow::anyhow!("Lost the page renderer"))?;
+        ensure!(
+            self.receive(issued, || Ok(()))?.is_none(),
+            "Extra raster page"
+        );
         loop {
             host::check()?;
             if let Some(status) = self.process.0.try_wait()? {
-                ensure!(status.success(), "Ink renderer exited unsuccessfully");
+                ensure!(status.success(), "Page renderer exited unsuccessfully");
                 return Ok(());
             }
-            ensure!(issued.elapsed() < TIMEOUT, "Ink renderer did not exit");
+            ensure!(issued.elapsed() < TIMEOUT, "Page renderer did not exit");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+// Publication has a distinct process mode. It cannot accept ink probes or
+// receive arbitrary rectangles, project paths, editing or output operations.
+pub(in crate::studio) struct Images(Worker);
+impl Images {
+    pub(in crate::studio) fn start(root: &Path, bytes: Arc<Zeroizing<Vec<u8>>>) -> Result<Self> {
+        Worker::start_for(root, bytes, Mode::Image).map(Self)
+    }
+    fn full(page: u32, width: f32) -> Request {
+        Request {
+            page,
+            target: parse::image_width(width) as u32,
+            edge: parse::IMAGE_HEIGHT as u32,
+        }
+    }
+    pub(in crate::studio) fn prefetch(&mut self, page: u32, width: f32) -> Result<()> {
+        self.0.request(Self::full(page, width))
+    }
+    pub(in crate::studio) fn take(
+        &mut self,
+        page: u32,
+        width: f32,
+    ) -> Result<Option<DynamicImage>> {
+        let Some((expected, issued)) = self.0.pending.take() else {
+            return Ok(None);
+        };
+        ensure!(
+            expected == Self::full(page, width),
+            "Unexpected publication page"
+        );
+        let raster = self
+            .0
+            .receive(issued, || Ok(()))?
+            .context("Missing publication page")?;
+        ensure!(raster.as_rgba8().is_some(), "Unexpected publication raster");
+        Ok(Some(raster))
+    }
+    pub(in crate::studio) fn finish(self) -> Result<()> {
+        self.0.finish()
     }
 }

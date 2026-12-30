@@ -241,6 +241,8 @@ Studio stops `studio export` and `studio clean` by default for redaction marks, 
 
 On forms and marked pages, compare `edition.md` and its pictures with the PDF. `text.md` can omit answers, handwritten marks and signatures. Review the coverage lists in `receipt.json` for annotations, hidden text risks and incomplete inspections. The project retains the original PDF. Text under a mark can appear in an export. Treat all outputs as sensitive. [Coverage details](docs/PARSING_FOUNDATION.md#form-and-annotation-coverage)
 
+For `studio clean` and `studio export`, `--image-workers 2` lets a second local PDFium process prepare the next full page of illustrations. The default is `--image-workers 1`. The extra process needs page reuse, a PDF no larger than 32 MiB and at least two page runs with a later full-page job. It consumes additional memory. The main process handles direct crops, encodes images, checks the project and saves the edition. `helper_renders` counts full pages supplied by the extra process. The option is independent of `--audit-workers` and model threads. If the image helper fails, publication stops. Retry with one renderer and a new output folder.
+
 For a multi-page PDF with embedded OCR, `studio audit`, `studio clean` and `studio export` accept `--audit-workers 2` to run two local ink renderers. The default is one. The extra renderer uses more memory and only runs on PDFs up to 32 MiB.
 
 Check uncertain text against the PDF even when Studio reports no structural findings. The [PDF Studio guide](docs/PDF_STUDIO.md) covers all Studio commands and file formats. To connect an editor, use `studio session draft.librarian` and the [session protocol](docs/STUDIO_SESSION.md).
