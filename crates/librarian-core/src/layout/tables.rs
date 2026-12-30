@@ -9,6 +9,7 @@ pub(super) mod continuation;
 pub(super) mod framed;
 pub(super) mod grouped;
 pub(super) mod ledger;
+pub(super) mod narrow;
 pub mod open;
 pub(super) mod paint;
 mod painted_rows;

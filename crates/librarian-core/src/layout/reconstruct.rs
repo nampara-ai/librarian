@@ -265,6 +265,9 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     // Classify headers on the original grid. Separating a section label
     // from its first record can remove support for a multi-row heading.
     super::tables::printed_groups::restore(ctx, &mut e);
+    if table.ruled && !table.modelled {
+        super::tables::narrow::restore(ctx, &mut e);
+    }
     if !table.modelled {
         super::tables::paired_rows::separate(ctx, &mut e);
     }
@@ -2530,7 +2533,98 @@ pub(super) fn supported_header(table: &Element) -> bool {
             }))
 }
 
-fn continuing_columns(first: &Element, second: &Element, heights: &HashMap<u32, f32>) -> bool {
+// The first row below a page break can look like a heading. A
+// consecutive printed key in the same column is stronger evidence than
+// the alphabetic content of the other cells. Still require aligned tracks.
+fn numbered_records(first: &Element, second: &Element) -> bool {
+    if first.evidence != Evidence::Layout
+        || second.evidence != Evidence::Layout
+        || first.cols < 3
+        || first.rows < 4
+        || second.rows < 3
+        || second.cells.iter().any(|c| c.header && c.row != 0)
+    {
+        return false;
+    }
+    fn edge(t: &Element, start: u32) -> Option<u32> {
+        let mut value: Option<u32> = None;
+        let mut next = start;
+        for c in t
+            .cells
+            .iter()
+            .filter(|c| c.col == 0 && (start..start + 3).contains(&c.row))
+        {
+            let text = c.text.trim();
+            if c.row != next
+                || c.colspan != 1
+                || c.rowspan != 1
+                || (c.row != 0 && c.header)
+                || text.starts_with('0')
+                || !text.bytes().all(|v| v.is_ascii_digit())
+            {
+                return None;
+            }
+            let n = text.parse::<u32>().ok()?;
+            if (1800..=2199).contains(&n)
+                || value.is_some_and(|prev| prev.checked_add(1) != Some(n))
+            {
+                return None;
+            }
+            next += 1;
+            value = Some(n);
+        }
+        value.filter(|_| next == start + 3)
+    }
+    let (Some(left), Some(right)) = (edge(first, first.rows - 3), edge(second, 0)) else {
+        return false;
+    };
+    left.checked_add(3) == Some(right)
+        && second
+            .cells
+            .iter()
+            .filter(|c| {
+                c.row == 0
+                    && c.col > 0
+                    && c.colspan == 1
+                    && c.rowspan == 1
+                    && c.text.contains(char::is_alphabetic)
+            })
+            .take(2)
+            .count()
+            == 2
+}
+
+// Matching gutters are weak evidence when the two sides print different
+// periods over the same measures. A lone date (a lease, maturity or
+// reporting date in a title) does not define a comparison axis.
+pub(super) fn incompatible_periods(left: &Element, right: &Element) -> bool {
+    fn periods(table: &Element) -> Option<Vec<(u32, u32, u16)>> {
+        let mut rows = BTreeMap::<_, Vec<_>>::new();
+        for c in table.cells.iter().filter(|c| c.header) {
+            let label = c.text.trim();
+            if label.len() == 4
+                && let Ok(year @ 1800..=2199) = label.parse::<u16>()
+            {
+                rows.entry(c.row)
+                    .or_default()
+                    .push((c.col, c.colspan, year));
+            }
+        }
+        let mut labels = rows
+            .into_values()
+            .find(|row| row.windows(2).any(|w| w[0].2 != w[1].2))?;
+        labels.sort_unstable();
+        Some(labels)
+    }
+    periods(left).is_some_and(|a| periods(right).is_some_and(|b| a != b))
+}
+
+fn continuing_columns(
+    first: &Element,
+    second: &Element,
+    heights: &HashMap<u32, f32>,
+    numbered: bool,
+) -> bool {
     fn labels(c: &Cell) -> (u32, u32, u32, u32, &str) {
         (c.row, c.col, c.rowspan, c.colspan, &c.text)
     }
@@ -2552,11 +2646,14 @@ fn continuing_columns(first: &Element, second: &Element, heights: &HashMap<u32, 
             .count()
             >= 2
     };
-    if repeated && !(supported_header(first) && supported_header(second)) {
+    if !repeated && incompatible_periods(first, second) {
         return false;
     }
-    if !repeated
-        && ((labelled(first) && labelled(second))
+    if repeated && !numbered && !(supported_header(first) && supported_header(second)) {
+        return false;
+    }
+    if (!repeated || numbered)
+        && ((!numbered && labelled(first) && labelled(second))
             || heights
                 .get(&first.page)
                 .is_some_and(|h| first.bbox.bottom() < 0.65 * h)
@@ -3024,9 +3121,16 @@ pub fn observe(
             && first.cols >= 2
             && (first.bbox.x - second.bbox.x).abs() <= 0.04 * first.bbox.w.max(1.0) + 6.0
             && (first.bbox.w - second.bbox.w).abs() <= 0.1 * first.bbox.w.max(1.0)
-            && continuing_columns(first, second, &heights)
         {
-            elements[a].continues = true;
+            let numbered = numbered_records(first, second);
+            if continuing_columns(first, second, &heights, numbered) {
+                elements[a].continues = true;
+                if numbered {
+                    for c in elements[b].cells.iter_mut().filter(|c| c.row == 0) {
+                        c.header = false;
+                    }
+                }
+            }
         }
     }
 

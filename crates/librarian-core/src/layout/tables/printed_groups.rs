@@ -1,6 +1,7 @@
 //! A heading centered over repeated subcolumns can be cut into
 //! separate cells by vertical rules. Reassemble only a single printed
 //! phrase with a complete, identical sequence of labels below it.
+//! Painted bands with an independent scale also mark grouped headings.
 //! The existing columns determine the candidate widths.
 use super::{Ctx, Element, Rect, lines_from, split_line};
 use crate::layout::{Cell, Origin, blocks::cell_text};
@@ -445,6 +446,131 @@ fn range_heading(
     ))
 }
 
+// In some ruled schedules two painted bands specify the header. The top
+// one stops at the stub. The next one covers the stub and an entire
+// sequence of numbers or adjacent intervals. Neither is a data row.
+fn scale_heading(
+    ctx: &Ctx,
+    head: &[Cell],
+    lower: &[Cell],
+) -> Option<(std::ops::Range<usize>, Cell)> {
+    let n = head.len();
+    if n < 5
+        || lower.len() != n
+        || head[0].words.is_empty()
+        || lower[0].words.is_empty()
+        || !head[0].text.chars().any(char::is_alphabetic)
+        || !lower[0].text.chars().any(char::is_alphabetic)
+        || head.iter().zip(lower).enumerate().any(|(i, (a, b))| {
+            !a.header
+                || (i > 0 && b.words.is_empty())
+                || [a, b].iter().any(|c| {
+                    c.col as usize != i
+                        || c.rowspan != 1
+                        || c.colspan != 1
+                        || c.legend_col.is_some()
+                        || !clean(ctx, c)
+                        || !c.bbox.finite()
+                        || c.bbox.h <= 0.
+                        || c.bbox.w <= 0.
+                })
+                || (a.bbox.x - b.bbox.x).abs() > 0.6
+                || (a.bbox.right() - b.bbox.right()).abs() > 0.6
+        })
+    {
+        return None;
+    }
+    let mut headings = head[1..].iter().filter(|c| !c.words.is_empty());
+    let title = headings.next()?;
+    if headings.next().is_some()
+        || !title.text.chars().any(char::is_alphabetic)
+        || title.text.chars().any(char::is_numeric)
+    {
+        return None;
+    }
+    let left = head[1].bbox;
+    let top = left.union(&head.last()?.bbox);
+    let bottom = lower[0].bbox.union(&lower.last()?.bbox);
+    let painted = |r: Rect| {
+        ctx.page.fills.iter().any(|f| {
+            f.finite()
+                && (f.x - r.x).abs() <= 0.6
+                && (f.right() - r.right()).abs() <= 0.6
+                && (f.y - r.y).abs() <= 0.6
+                && (f.bottom() - r.bottom()).abs() <= 0.6
+        })
+    };
+    if (top.bottom() - bottom.y).abs() > 0.6
+        || !painted(top)
+        || !painted(bottom)
+        || ctx.page.rules.iter().any(|r| {
+            r.h > 0.6 * top.h
+                && r.w < 1.
+                && r.cx() > top.x + 0.6
+                && r.cx() < top.right() - 0.6
+                && r.y < top.cy()
+                && r.bottom() > top.cy()
+        })
+    {
+        return None;
+    }
+    let lines = lines_from(ctx, &title.words);
+    let [line] = lines.as_slice() else {
+        return None;
+    };
+    if line.words != title.words
+        || !top.contains_center(&line.bbox)
+        || split_line(ctx, line, 0.78).len() != 1
+        || (line.bbox.cx() - top.cx()).abs() > line.size.max(1.)
+    {
+        return None;
+    }
+    let number = |t: &str| {
+        if t.bytes().all(|b| b.is_ascii_digit()) {
+            t.parse::<u32>().ok()
+        } else {
+            None
+        }
+    };
+    let mut last = None;
+    let mut intervals = None;
+    for c in &lower[1..] {
+        let mut s = c.text.as_str();
+        if c.col as usize == n - 1 {
+            s = s.strip_suffix('+').unwrap_or(s);
+        }
+        let (first, end) = match s.split_once(['-', '–']) {
+            Some((a, b)) => (a.trim_end(), Some(b.trim_start())),
+            None => (s, None),
+        };
+        let value = number(first)?;
+        if *intervals.get_or_insert(end.is_some()) != end.is_some() {
+            return None;
+        }
+        last = Some(if let Some(stop) = end {
+            let stop = number(stop)?;
+            if stop <= value || last.is_some_and(|v| v != value) {
+                return None;
+            }
+            stop
+        } else {
+            if last.is_some_and(|v| v >= value) {
+                return None;
+            }
+            value
+        });
+    }
+    Some((
+        1..n,
+        Cell {
+            col: 1,
+            colspan: (n - 1) as u32,
+            bbox: top,
+            ..title.clone()
+        },
+    ))
+}
+
 pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
     if !(3..=32).contains(&t.cols) || t.rows < 4 || t.cells.len() > 50_000 {
         return;
@@ -457,6 +583,7 @@ pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
             && end - mid <= mid
             && !t.cells[end..].iter().any(|c| c.row < 2 || c.header)
             && let Some((span, title)) = range_heading(ctx, &t.cells[..mid], &t.cells[mid..end])
+                .or_else(|| scale_heading(ctx, &t.cells[..mid], &t.cells[mid..end]))
         {
             for c in &mut t.cells[mid..end] {
                 c.header = true;

@@ -538,7 +538,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 73;
+const PARSE_REVISION: u32 = 74;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(

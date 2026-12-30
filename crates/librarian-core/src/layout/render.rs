@@ -804,7 +804,11 @@ fn render(
                     break;
                 }
                 let repeated = headers(next);
-                if repeated != header && (header_rows > 1 || repeated.iter().any(|c| c.0 > 0)) {
+                if repeated != header
+                    && (header_rows > 1
+                        || repeated.iter().any(|c| c.0 > 0)
+                        || reconstruct::incompatible_periods(element, next))
+                {
                     break;
                 }
                 if repeated == header
