@@ -270,17 +270,19 @@ fn sensitive(a: &str, b: &str) -> bool {
             .any(protected)
 }
 
+const CONTEXT_CHARS: usize = 72;
+
 fn context(text: &str, start: usize, end: usize) -> (String, String) {
     let prefix = &text[..start];
     let tail = &text[end..];
     let left = prefix
         .char_indices()
         .rev()
-        .nth(72)
+        .nth(CONTEXT_CHARS)
         .map_or(prefix, |(i, c)| &prefix[i + c.len_utf8()..]);
     let right = tail
         .char_indices()
-        .nth(72)
+        .nth(CONTEXT_CHARS)
         .map_or(tail, |(i, _)| &tail[..i]);
     (left.to_owned(), right.to_owned())
 }

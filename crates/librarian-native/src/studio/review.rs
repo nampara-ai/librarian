@@ -351,11 +351,17 @@ fn check_cache_labels(
     reused: Option<u64>,
 ) {
     let (mut fresh, mut cached, mut minimum_calls) = (0u64, 0u64, 0u64);
-    let complete = origins.iter().flatten().all(|g| {
+    let mut complete = true;
+    let mut unlabeled = 0u64;
+    let mut unlabeled_votes = 0u64;
+    for g in origins.iter().flatten() {
         let cost = match g.kind {
             GuidanceKind::Votes => 2,
             GuidanceKind::Likelihood => 1,
-            _ => return g.cached.is_none(),
+            _ => {
+                complete &= g.cached.is_none();
+                continue;
+            }
         };
         match g.cached {
             Some(true) => cached += 1,
@@ -363,22 +369,43 @@ fn check_cache_labels(
                 fresh += 1;
                 minimum_calls += cost;
             }
-            None => return false,
+            None => {
+                complete = false;
+                unlabeled += 1;
+                unlabeled_votes += u64::from(cost == 2);
+            }
         }
-        true
-    });
+    }
+    let reported = |key: &str| coverage.and_then(|c| c.get(key)?.as_u64());
+    let fresh_count = reported("fresh_comparisons");
+    let cached_count = reported("cached_comparisons");
     if complete
         && reused == Some(cached)
         && calls.is_some_and(|n| n >= minimum_calls)
-        && coverage.is_some_and(|c| {
-            c["fresh_comparisons"].as_u64() == Some(fresh)
-                && c["cached_comparisons"].as_u64() == Some(cached)
-        })
+        && fresh_count == Some(fresh)
+        && cached_count == Some(cached)
     {
         return;
     }
+    // Missing legacy labels do not discredit a recommendation. Explicit
+    // totals must still make the evidenced comparisons possible. Give
+    // unlabeled two-call votes first claim on available cache hits.
+    let hits = cached_count.into_iter().chain(reused).min();
+    let available = hits.map_or(unlabeled, |n| n.saturating_sub(cached));
+    let required_fresh = unlabeled.saturating_sub(available);
+    let required_calls = minimum_calls + required_fresh + unlabeled_votes.saturating_sub(available);
+    let inconsistent = hits.is_some_and(|n| n < cached)
+        || calls.is_some_and(|n| n < required_calls)
+        || fresh_count.is_some_and(|n| n < fresh + required_fresh)
+        || fresh_count.zip(calls).is_some_and(|(n, sent)| n > sent)
+        || cached_count.zip(reused).is_some_and(|(n, used)| n != used)
+        || (complete
+            && (fresh_count.is_some_and(|n| n != fresh) || hits.is_some_and(|n| n != cached)));
     for g in origins.iter_mut().flatten() {
         g.cached = None;
+        if inconsistent && g.batch == Some(BatchEvidence::Supported) {
+            g.batch = Some(BatchEvidence::Insufficient);
+        }
     }
 }
 
