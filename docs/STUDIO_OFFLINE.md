@@ -258,6 +258,8 @@ Keep the existing workflow in parallel. Require a named reviewer to check each c
 
 Clean and rereads with `focused`, `missing`, `all` or `--scan-pages` can reuse project caches. `--fresh` skips reuse and saves new results. `--no-cache` disables cache reads and writes. Existing data stays in place. Selective and Structure always run without caches and reject `--fresh` even when planning. Protect `observations`, `decisions`, `.marker-cache` and any older `renders` as document material.
 
+A completed fresh comparison can retire the previous decision even when the model abstains or a required score is missing. For chat, Studio saves up to 16 changed decisions at a time under the project lock. Each update targets only the entry observed before that comparison. A cooperative stop can save completed comparisons. A failed exchange or a forced exit can leave earlier entries in place. Repeat with `--fresh` to recompute them.
+
 Studio renders published source crops from the checked project PDF without a disk cache. It can reuse one rendered page in memory. On `studio export`, `--no-cache` drops that page after each crop. The exported image files remain on disk.
 
 After cancellation or interruption, check for completed projects and cached results before retrying. Temporary output folders sit beside destinations. Standalone chat uses a private mode `0700` folder under `/tmp` for its socket, home and temporary files. Vision and the ranker each get an individual temporary working folder. A crash can leave files behind. Check for running workers before handling leftovers under local retention rules. Studio provides no secure erasure guarantee.

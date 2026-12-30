@@ -1,7 +1,7 @@
 //! Reusable choices contain no document text. Each key covers the source
 //! digest, backend fingerprint, protocol, profile, exact question and both
 //! request bodies. Mutable service aliases also require the project revision.
-use super::{rank::Score, storage};
+use super::storage;
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -126,26 +126,20 @@ impl Cache {
         Ok(serde_json::from_slice(raw).ok())
     }
 
-    pub(super) fn read<T: DeserializeOwned>(&self, input: &[u8]) -> Result<Option<T>> {
-        if self.fresh {
-            return Ok(None);
-        }
-        let Some(file) = self.entry(input)? else {
-            return Ok(None);
-        };
-        self.decode(input, &file)
-    }
-
     // Capture the missed entry on the same handle we inspected. A hit needs
     // neither a stamp nor a writer lock. Fresh never uses the saved value.
-    pub(super) fn lookup_score(&self, input: &[u8]) -> Result<(Option<Score>, Option<Stamp>)> {
+    pub(super) fn lookup<T: DeserializeOwned>(
+        &self,
+        input: &[u8],
+        valid: impl FnOnce(&T) -> bool,
+    ) -> Result<(Option<T>, Option<Stamp>)> {
         let Some(file) = self.entry(input)? else {
             return Ok((None, None));
         };
         if !self.fresh
-            && let Some(score) = self.decode(input, &file)?.filter(Score::valid)
+            && let Some(value) = self.decode(input, &file)?.filter(valid)
         {
-            return Ok((Some(score), None));
+            return Ok((Some(value), None));
         }
         Ok((None, Some(stamp(&file)?)))
     }
@@ -165,22 +159,17 @@ impl Cache {
         Ok(temp)
     }
 
-    pub(super) fn save<T: Serialize>(&self, input: &[u8], value: &T) -> Result<()> {
-        self.temp(&self.encode(input, value)?)?
-            .persist(self.file(input))?;
-        Ok(())
-    }
-
-    // Keep only the hashed destination and the usual checksummed score.
-    pub(super) fn stage_score(
+    // Keep the hashed destination and encoded decision only. An abstention
+    // may retire the old value in fresh mode, but never becomes a hit.
+    pub(super) fn stage<T: Serialize>(
         &mut self,
         input: &[u8],
         before: Option<Stamp>,
-        score: Option<&Score>,
+        value: Option<&T>,
     ) -> Result<()> {
-        if score.is_some() || (self.fresh && before.is_some()) {
+        if value.is_some() || (self.fresh && before.is_some()) {
             let path = self.file(input);
-            let bytes = score.map(|s| self.encode(input, s)).transpose()?;
+            let bytes = value.map(|s| self.encode(input, s)).transpose()?;
             self.pending.push(Pending {
                 path,
                 before,
@@ -190,13 +179,13 @@ impl Cache {
         Ok(())
     }
 
-    pub(super) fn has_pending_scores(&self) -> bool {
-        !self.pending.is_empty()
+    pub(super) fn pending(&self) -> usize {
+        self.pending.len()
     }
 
     // Called under the current project's exclusive snapshot lock. There is
     // no project lock held while the scorer runs.
-    pub(super) fn commit_scores(&mut self) -> Result<()> {
+    pub(super) fn commit(&mut self) -> Result<()> {
         storage::check_dir(&self.dir)?;
         for change in std::mem::take(&mut self.pending) {
             let temp = change.bytes.as_deref().map(|b| self.temp(b)).transpose()?;
