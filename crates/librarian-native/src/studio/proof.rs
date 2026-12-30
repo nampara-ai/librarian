@@ -226,7 +226,10 @@ pub(super) struct Vote {
 
 impl Vote {
     fn reusable(&self, profile: Profile) -> bool {
-        matches!(self.answer, Answer::A | Answer::B)
+        // Older chat receipts can contain usable-looking answers without
+        // a confirmed model ID. Neither resume nor batch can rely on them.
+        self.model_confirmed
+            && matches!(self.answer, Answer::A | Answer::B)
             && match profile {
                 Profile::Scored => self.margin.is_some_and(|m| (0.0..=100.0).contains(&m)),
                 Profile::Portable | Profile::Structured => self.margin.is_none(),

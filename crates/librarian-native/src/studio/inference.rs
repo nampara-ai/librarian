@@ -364,11 +364,11 @@ fn decode(bytes: &[u8], mode: Mode, requested: &str) -> Result<Reply> {
         "Local server reported a completion error; check model availability and context size"
     );
     ensure!(
-        completion.model.as_deref().is_none_or(|m| m == requested),
-        "Local service reported a different model. Check the selected model ID or alias."
+        completion.model.as_deref() == Some(requested),
+        "The local service must return the selected model ID or alias in every completion."
     );
     let mut reply = Reply {
-        model_confirmed: completion.model.is_some(),
+        model_confirmed: true,
         content: String::new(),
         margin: None,
         input_tokens: completion.usage.as_ref().and_then(|u| u.prompt_tokens),
