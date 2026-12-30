@@ -1241,7 +1241,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
         };
         last = n;
         let result = match n {
-            0 => blocks::run(t, library, path),
+            0 => blocks::run(t, library, p),
             1 => review(t, library, path, None, None),
             2 => clean(t, library, path, p),
             3 => {
