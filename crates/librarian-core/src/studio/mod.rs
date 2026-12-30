@@ -46,7 +46,7 @@ pub use reading::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-pub use signals::{Finding, Reason};
+pub use signals::{Finding, FindingTarget, Reason};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
 pub enum Format {
@@ -267,6 +267,22 @@ impl Block {
             && self.element.image_asset.is_none()
             && self.crop.is_some()
             && (!self.edited || self.automatic_crop)
+    }
+
+    /// Source word slots claimed by the text, table cells or a separate
+    /// list marker. The same slot can occur in both a cell and the block.
+    pub fn source_slots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.element
+            .words
+            .iter()
+            .copied()
+            .chain(
+                self.element
+                    .cells
+                    .iter()
+                    .flat_map(|cell| cell.words.iter().copied()),
+            )
+            .chain(self.marker)
     }
 
     pub fn visible(&self) -> bool {

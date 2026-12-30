@@ -346,6 +346,89 @@ impl Pages<'_> {
 }
 
 impl Project {
+    /// Render a question from original page slots, even if its block moved.
+    /// Neither a proposed reading nor its coordinates can supply the image.
+    pub fn question_image(
+        &self,
+        library: &Path,
+        sheet: &super::ReviewSheet,
+        index: usize,
+    ) -> Result<image::GrayImage> {
+        self.check_sheet(sheet)?;
+        let q = sheet
+            .questions
+            .get(index)
+            .context("Question outside this review")?;
+        let number = q.page.checked_sub(1).context("Page numbers start at one")?;
+        let page = self
+            .map
+            .input
+            .pages
+            .get(number as usize)
+            .filter(|p| p.number == q.page)
+            .context("Question outside this PDF")?;
+        ensure!(!sensitive(page), "This page requires private inspection.");
+        let owner = self
+            .map
+            .blocks
+            .iter()
+            .find(|b| b.visible() && b.element.page == q.page && b.element.id == q.block)
+            .context("The original word location is unavailable.")?;
+        ensure!(
+            !q.words.is_empty()
+                && q.words.len() <= 128
+                && page.width.is_finite()
+                && page.height.is_finite()
+                && page.width > 0.
+                && page.height > 0.,
+            "No bounded source location. Inspect the full page."
+        );
+        let mut region: Option<librarian_core::layout::Rect> = None;
+        for slot in &q.words {
+            let word = page
+                .words
+                .get(*slot as usize)
+                .filter(|w| w.excluded.is_none() && owner.element.words.contains(slot))
+                .context("Question no longer belongs to this block.")?;
+            let r = word.bbox;
+            ensure!(
+                r.finite()
+                    && r.w > 0.
+                    && r.h > 0.
+                    && r.right().is_finite()
+                    && r.bottom().is_finite()
+                    && r.right() > 0.
+                    && r.bottom() > 0.
+                    && r.x < page.width
+                    && r.y < page.height,
+                "Missing word geometry. Inspect the full page."
+            );
+            region = Some(region.map_or(r, |prev| prev.union(&r)));
+        }
+        let rect = region.context("Missing source location")?;
+        // Include punctuation and a little paper around a line. Do not use
+        // edited bounds or fall back silently to a whole page.
+        let area = rect.grow((rect.h * 0.2).clamp(1., 6.));
+        self.with_current(false, || {
+            let engine = parse::pdfium(library, None)?;
+            let source_path = self.dir.join("source.pdf");
+            let pdf = self.open_render(&engine, &source_path, None)?;
+            let crop = {
+                let source = pdf.document.pages().get(i32::try_from(number)?)?;
+                if let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area) {
+                    crop
+                } else {
+                    let image = parse::render_page(&source, page.width)?;
+                    parse::crop_region_with_origin(&image, page.width, page.height, area)
+                        .context("Question lies outside the original page.")?
+                        .0
+                }
+            };
+            pdf.finish()?;
+            Ok(crop.into_luma8())
+        })
+    }
+
     /// Set a publication limit independently of OCR and audit work. Callers
     /// opting into two must dispatch ink_worker_if_requested before startup.
     pub fn with_image_workers(mut self, workers: u8) -> Result<Self> {

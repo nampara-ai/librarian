@@ -5,6 +5,7 @@ mod comparison;
 mod decide;
 pub(crate) mod desk;
 pub(crate) mod job;
+mod original;
 pub(crate) mod reread;
 mod session;
 mod transcript;

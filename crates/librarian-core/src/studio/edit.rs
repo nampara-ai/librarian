@@ -541,20 +541,6 @@ fn split_geometry(
     Ok((cut, project(left)?, project(right)?))
 }
 
-fn slots(b: &Block) -> impl Iterator<Item = u32> + '_ {
-    b.element
-        .words
-        .iter()
-        .copied()
-        .chain(
-            b.element
-                .cells
-                .iter()
-                .flat_map(|cell| cell.words.iter().copied()),
-        )
-        .chain(b.marker)
-}
-
 fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
     let block = &blocks[idx];
     let fail = |why: &str| EditError(format!("Block {} · {why}", block.element.id));
@@ -573,7 +559,7 @@ fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
         }
         Change::Structure { .. } if !block.visible() && block.element.role != Role::Picture => {
             // Inspect the current candidate: an earlier change may have released or claimed slots.
-            let claimed: std::collections::HashSet<_> = slots(block).collect();
+            let claimed: std::collections::HashSet<_> = block.source_slots().collect();
             if !claimed.is_empty()
                 && blocks
                     .iter()
@@ -585,7 +571,7 @@ fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
                             && b.element.page == block.element.page
                             && (b.visible() || (!b.removed && b.layer == Layer::Running))
                     })
-                    .flat_map(|(_, b)| slots(b))
+                    .flat_map(|(_, b)| b.source_slots())
                     .any(|slot| claimed.contains(&slot))
             {
                 return Err(fail(
@@ -704,7 +690,7 @@ impl SourceMap {
                     .input
                     .pages
                     .get(selected.element.page.wrapping_sub(1) as usize)
-                && slots(selected).any(|slot| {
+                && selected.source_slots().any(|slot| {
                     page.words
                         .get(slot as usize)
                         .is_some_and(crate::layout::Word::repeated_paint)
