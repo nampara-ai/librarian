@@ -38,6 +38,25 @@ impl Drop for Muted<'_> {
     }
 }
 
+/// Mute a glyph's own drawing operation, including when it belongs to a
+/// Form. Restoration failures take precedence over a failed inspection.
+pub(super) fn without_text<T>(
+    text: PdfPageTextObject<'_>,
+    inspect: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let object = PdfPageObject::Text(text);
+    ensure!(object.is_active()?, Inconclusive);
+    let mut guard = Muted(Some(object));
+    let trial = (|| {
+        let object = guard.0.as_mut().ok_or(Inconclusive)?;
+        object.set_inactive()?;
+        ensure!(!object.is_active()?, Inconclusive);
+        inspect()
+    })();
+    guard.restore()?;
+    trial
+}
+
 fn without<T>(
     page: &PdfPage<'_>,
     indices: &[usize],
@@ -232,6 +251,89 @@ const MAX_WINDOWS: usize = 96;
 // the actual views, with the same per-inspection render and pixel ceilings.
 const MAX_VIEWS: usize = MAX_WINDOWS * 10;
 const MAX_PIXELS: usize = 24_000_000;
+
+// On dense pages reuse a reference and its restoration across a short
+// run of neighbours. Never mute two text objects at once. A change must
+// show a printed edge inside the tested object's own on-page footprint.
+// Everything else still needs its ordinary isolated inspection.
+const STRIP: usize = 4;
+fn printed_runs(
+    page: &PdfPage<'_>,
+    runs: &[CoveredRun],
+    number: u32,
+    views: &mut usize,
+    pixels: &mut usize,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<[bool; STRIP]> {
+    let mut seen = [false; STRIP];
+    if runs.len() < 2 {
+        return Ok(seen);
+    }
+    let area = runs
+        .iter()
+        .map(|run| run.rect)
+        .reduce(|a, b| a.union(&b))
+        .ok_or(Inconclusive)?;
+    let [x, y, r, b] = window(area);
+    let (w, h) = ((r - x) as i32, (b - y) as i32);
+    if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
+        return Ok(seen);
+    }
+    let size = w as usize * h as usize;
+    // Widely separated objects can form a very large rectangle. Cap both
+    // temporary rasters together at 2 MiB, then fall back to single crops.
+    if size > 256 * 1024 {
+        return Ok(seen);
+    }
+    let limit = || JobIssue::CoverBudget(number);
+    let sheet = (page.width().value * 2., page.height().value * 2.);
+    let config = PdfRenderConfig::new()
+        .set_clear_color(PdfColor::WHITE)
+        .set_fixed_size(w, h)
+        .clip(0, 0, w, h)
+        .render_form_data(false)
+        .limit_render_image_cache_size(true)
+        .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
+    let mut render = || -> Result<Vec<u8>> {
+        check()?;
+        *views = views.checked_sub(1).ok_or_else(limit)?;
+        *pixels = pixels.checked_sub(size).ok_or_else(limit)?;
+        let bitmap = page.render_with_config(&config)?;
+        ensure!(bitmap.width() == w && bitmap.height() == h, Inconclusive);
+        let bytes = bitmap.as_rgba_bytes();
+        ensure!(bytes.len() == 4 * size, Inconclusive);
+        Ok(bytes)
+    };
+    let base = render()?;
+    for (run, found) in runs.iter().zip(&mut seen) {
+        let ink = run.rect;
+        let x0 = (ink.x * 2. - x).floor() as usize;
+        let x1 = (ink.right() * 2. - x).ceil() as usize;
+        let y0 = (ink.y * 2. - y).floor() as usize;
+        let y1 = (ink.bottom() * 2. - y).ceil() as usize;
+        if x1 > w as usize
+            || y1 > h as usize
+            || !matches!(page.objects().get(run.object)?,
+            PdfPageObject::Text(t) if t.render_mode()==PdfPageTextRenderMode::FilledUnstroked)
+        {
+            continue;
+        }
+        let trial = without(page, &[run.object], &mut render)?;
+        *found = (y0..y1).any(|row| {
+            let py = y + row as f32;
+            py >= 2.
+                && py + 3. <= sheet.1
+                && (x0..x1).any(|col| {
+                    let px = x + col as f32;
+                    px >= 2.
+                        && px + 3. <= sheet.0
+                        && printed_edge(&base, &trial, w as usize, row * w as usize + col)
+                })
+        });
+    }
+    ensure!(base == render()?, Inconclusive);
+    Ok(seen)
+}
 
 // Render just the object and a small surrounding margin. No unbounded
 // page bitmap, no disk image, no dependency on fonts or OCR outside PDFium.
@@ -895,8 +997,9 @@ pub(super) fn inspect(
     let mut groups: Vec<CoverGroup> = Vec::new();
     let mut pairs = MAX_PAIRS;
     let mut separations = MAX_PAIRS;
-    // The shortest possible decision uses original, muted and restored.
-    let mut candidates = MAX_VIEWS / 3;
+    // A full shared window uses one reference, one render per object
+    // and one restoration. Charge all extra work to the same balances.
+    let mut candidates = MAX_VIEWS / (STRIP + 2) * STRIP;
     let mut views = MAX_VIEWS;
     let mut pixels = MAX_PIXELS;
     let mut hits = Vec::new();
@@ -993,10 +1096,19 @@ pub(super) fn inspect(
             }
         }
     }
-    for run in text {
-        if run.fills.is_empty() {
-            continue;
+    text.retain(|run| !run.fills.is_empty());
+    if text.len() > MAX_VIEWS / 3 {
+        for group in text.chunks_mut(STRIP) {
+            let seen = printed_runs(page, group, number, &mut views, &mut pixels, check)?;
+            for (run, printed) in group.iter_mut().zip(seen) {
+                if printed {
+                    run.fills.clear();
+                }
+            }
         }
+        text.retain(|run| !run.fills.is_empty());
+    }
+    for run in text {
         match confirmed(page, &run, number, &mut views, &mut pixels, check) {
             Ok(true) => {
                 ensure!(hits.len() < MAX_WINDOWS, limit());

@@ -303,14 +303,20 @@ fn style_boundary(edits: &[TextEdit], pos: usize, is_start: bool) -> Option<usiz
     Some(edit.new_end + pos.checked_sub(edit.end)?)
 }
 
-fn update_text(e: &mut crate::layout::Element, after: &str) -> Result<()> {
+// Paragraph and cell spans both address UTF-8 bytes in the current reading.
+// Keep the old text for the journal without changing the source word anchors.
+fn replace_styled(
+    current: &mut String,
+    spans: &mut Vec<crate::layout::Span>,
+    after: &str,
+) -> Result<String> {
     let value = text(after)?;
-    if !e.spans.is_empty() && value != e.text {
-        let old = e.text.as_str();
+    if !spans.is_empty() && value != *current {
+        let old = current.as_str();
         let outer = trimmed_edit(old, &value, 0, 0);
         let local = local_edits(old, &value, &outer);
         let edits = local.as_deref().unwrap_or(std::slice::from_ref(&outer));
-        e.spans.retain_mut(|span| {
+        spans.retain_mut(|span| {
             let (a, b) = (span.start as usize, span.end as usize);
             if b <= a || old.get(a..b).is_none() {
                 return false;
@@ -326,8 +332,7 @@ fn update_text(e: &mut crate::layout::Element, after: &str) -> Result<()> {
             end > start
         });
     }
-    e.text = value;
-    Ok(())
+    Ok(std::mem::replace(current, value))
 }
 
 fn positions(blocks: &[Block]) -> HashMap<String, usize> {
@@ -859,7 +864,7 @@ impl SourceMap {
                     if &e.text != before {
                         return Err(fail("Text changed since selection. Refresh and retry"));
                     }
-                    update_text(e, after)?;
+                    replace_styled(&mut e.text, &mut e.spans, after)?;
                     block.edited = true;
                 }
                 Change::Cell {
@@ -887,7 +892,7 @@ impl SourceMap {
                     if &cell.text != before {
                         return Err(fail("Cell changed since selection. Refresh and retry"));
                     }
-                    let original = std::mem::replace(&mut cell.text, text(after)?);
+                    let original = replace_styled(&mut cell.text, &mut cell.spans, after)?;
                     if track {
                         block.original_cells.entry((*row, *col)).or_insert(original);
                     }
