@@ -37,6 +37,15 @@ fn menu(
     )
 }
 
+fn confirm(t: &mut Term, title: &str, hint: &str, labels: &[&str]) -> Result<Option<usize>> {
+    ui::confirm(
+        t,
+        title,
+        hint,
+        &labels.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+    )
+}
+
 pub(super) fn error(t: &mut Term, e: anyhow::Error) -> Result<()> {
     if e.is::<ui::SaveExit>() {
         return Err(e);
@@ -420,12 +429,11 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
             let Some(binary) = ui::browse(t, start, false)? else {
                 return Ok(None);
             };
-            if menu(
+            if confirm(
                 t,
                 "Confirm executable",
                 &display(&binary),
                 &["Go back", "Run this trusted program"],
-                0,
             )? != Some(1)
             {
                 return Ok(None);
@@ -559,12 +567,11 @@ fn internal_copy(t: &mut Term, project: &Project, output: &Path) -> Result<Optio
         display(output)
     );
     Ok(
-        match menu(
+        match confirm(
             t,
             "Check sensitive content",
             &hint,
             &["Back to project", "Continue with a sensitive working copy"],
-            0,
         )? {
             Some(1) => Some(true),
             _ => None,
@@ -581,12 +588,11 @@ fn confirm_pending_ocr(t: &mut Term, project: &Project, action: &str) -> Result<
         "{}\nText may be incomplete. Choose Reread locally to try OCR first.",
         super::pending_ocr_notice(&pages)
     );
-    Ok(menu(
+    Ok(confirm(
         t,
         "Unread image regions",
         &hint,
         &["Back to project", action],
-        0,
     )? == Some(1))
 }
 
@@ -622,21 +628,20 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
             "A reusable local decision cache may be written in the original project.\n{target}\nPublish to {}.",
             display(&out)
         );
-        match menu(
+        match confirm(
             t,
             "Clean with AI",
             &hint,
             &[
+                "Back",
                 "Run or resume",
                 "Recompute decisions and cache them",
                 "Run without cache",
-                "Back",
             ],
-            0,
         )? {
-            Some(0) => CacheMode::Reuse,
-            Some(1) => CacheMode::Fresh,
-            Some(2) => CacheMode::Off,
+            Some(1) => CacheMode::Reuse,
+            Some(2) => CacheMode::Fresh,
+            Some(3) => CacheMode::Off,
             _ => return Ok(()),
         }
     };
@@ -653,12 +658,11 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
                 ui::clean(endpoint)
             )
         };
-        if menu(
+        if confirm(
             t,
             "Clean with AI · confirm service",
             &hint,
             &["Back to project", "Send excerpts and clean"],
-            0,
         )? != Some(1)
         {
             return Ok(());
@@ -1112,7 +1116,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         display(&output)
     );
     let cache = if supports_cache(mode) {
-        match menu(
+        match confirm(
             t,
             "Confirm local reread",
             &summary,
@@ -1122,7 +1126,6 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
                 "Reread fresh and update cache",
                 "Reread without cache",
             ],
-            0,
         )? {
             Some(1) => CacheMode::Reuse,
             Some(2) => CacheMode::Fresh,
@@ -1130,12 +1133,11 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             _ => return Ok(None),
         }
     } else {
-        if menu(
+        if confirm(
             t,
             "Confirm local reread",
             &summary,
             &["Back", "Reread and open new project"],
-            0,
         )? != Some(1)
         {
             return Ok(None);

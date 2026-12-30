@@ -219,27 +219,35 @@ fn confirm(terminal: &mut DefaultTerminal, prompt: &str) -> Result<bool> {
     let mut scroll = 0u16;
     loop {
         let mut max_scroll = 0;
-        terminal.draw(|f| {
-            let mut keys = vec![("y", "Yes"), ("n/Esc", "Back")];
-            if theme::rows(prompt, f.area().width) > f.area().height.saturating_sub(4) {
-                keys.push(("PgUp/PgDn", "Scroll"));
-            }
-            let area = theme::frame(f, "Proof sheet · Confirm", &keys);
-            max_scroll = theme::rows(prompt, area.width).saturating_sub(area.height);
-            scroll = scroll.min(max_scroll);
-            f.render_widget(
-                Paragraph::new(prompt)
-                    .scroll((scroll, 0))
-                    .style(theme::strong())
-                    .wrap(Wrap { trim: false }),
-                area,
-            );
-        })?;
-        if let Some(key) = ui::key()? {
+        let mut visible = false;
+        let drawn = terminal
+            .draw(|f| {
+                let mut keys = vec![("y", "Yes"), ("n/Esc", "Back")];
+                if theme::rows(prompt, f.area().width) > f.area().height.saturating_sub(4) {
+                    keys.push(("PgUp/PgDn", "Scroll"));
+                }
+                let area = theme::frame(f, "Proof sheet · Confirm", &keys);
+                if area.width < 24 || area.height < 3 {
+                    ui::enlarge(f);
+                    return;
+                }
+                visible = true;
+                max_scroll = theme::rows(prompt, area.width).saturating_sub(area.height);
+                scroll = scroll.min(max_scroll);
+                f.render_widget(
+                    Paragraph::new(prompt)
+                        .scroll((scroll, 0))
+                        .style(theme::strong())
+                        .wrap(Wrap { trim: false }),
+                    area,
+                );
+            })?
+            .area;
+        if let Some(key) = ui::stable_key(terminal, drawn)? {
             match key.code {
                 KeyCode::PageDown => scroll = scroll.saturating_add(1).min(max_scroll),
                 KeyCode::PageUp => scroll = scroll.saturating_sub(1),
-                KeyCode::Char('y') if key.modifiers.is_empty() => return Ok(true),
+                KeyCode::Char('y') if visible && key.modifiers.is_empty() => return Ok(true),
                 KeyCode::Esc | KeyCode::Char('n') => return Ok(false),
                 _ => {}
             }
@@ -815,7 +823,8 @@ fn select(
         }
         keys.push(("Esc", "Back"));
         let mut max_scroll = 0;
-        terminal.draw(|f| {
+        let mut visible = false;
+        let drawn = terminal.draw(|f| {
             let title = sheet.optical_evidence.as_ref().map(|scan| {
                 format!(
                     "Proof sheet · Scan OCR differences shown for {} of {total} choices",
@@ -860,6 +869,11 @@ fn select(
                 Constraint::Min(1),
             ])
             .areas(area);
+            if area.width < 24 || body.height < 3 || status.is_empty() {
+                ui::enlarge(f);
+                return;
+            }
+            visible = true;
             if limited {
                 f.render_widget(
                     Paragraph::new(coverage_line).wrap(Wrap { trim: false }),
@@ -938,9 +952,13 @@ fn select(
                     .scroll((scroll, 0)),
                 body,
             );
-        })?;
-        let Some(key) = ui::key()? else { continue };
-        if !(key.modifiers - KeyModifiers::SHIFT).is_empty() {
+        })?.area;
+        let Some(key) = ui::stable_key(terminal, drawn)? else {
+            continue;
+        };
+        if (!visible && key.code != KeyCode::Esc)
+            || !(key.modifiers - KeyModifiers::SHIFT).is_empty()
+        {
             continue;
         }
         match key.code {

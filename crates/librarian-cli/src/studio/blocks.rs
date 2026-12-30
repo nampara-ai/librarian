@@ -734,12 +734,11 @@ impl Flow {
 }
 
 fn confirm_discard(t: &mut DefaultTerminal) -> Result<bool> {
-    match ui::choose(
+    match ui::confirm(
         t,
         "Discard draft?",
         "Discarding closes this draft without saving a copy. Esc or Ctrl+S returns to it.",
         &["Keep draft open".into(), "Discard draft".into()],
-        0,
     ) {
         Ok(choice) => Ok(choice == Some(1)),
         Err(e) if e.is::<ui::SaveExit>() => Ok(false),
@@ -1192,12 +1191,11 @@ fn action(
             None
         }
         "Remove from reading order" => {
-            let confirm = ui::choose(
+            let confirm = ui::confirm(
                 t,
                 "Remove block?",
                 &description,
                 &["Keep block".into(), "Remove · can undo".into()],
-                0,
             )?;
             (confirm == Some(1)).then_some(Change::Remove { id })
         }
