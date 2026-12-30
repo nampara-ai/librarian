@@ -682,6 +682,40 @@ pub fn markdown_with_sources(
 pub fn markdown_with_locations(
     document: &Document,
     options: RenderOptions,
+    record: impl FnMut(std::ops::Range<usize>, &Element),
+    tables: Option<&mut Vec<TableProjection>>,
+) -> String {
+    render(document, options, &[], record, tables)
+}
+
+/// Retain the printed break glyph when a visible header or footer interrupts
+/// a continued word. Pass the original pages used to reconstruct this document.
+pub fn markdown_with_pages(
+    document: &Document,
+    options: RenderOptions,
+    pages: &[PageInput],
+) -> String {
+    render(document, options, pages, |_, _| {}, None)
+}
+
+fn removed_hyphen(element: &Element, pages: &[PageInput]) -> Option<char> {
+    let page = pages.get(element.page.checked_sub(1)? as usize)?;
+    if page.number != element.page || ends_with_break_hyphen(&element.text) {
+        return None;
+    }
+    let word = page.words.get(*element.words.last()? as usize)?;
+    if !ends_with_break_hyphen(&word.text) {
+        return None;
+    }
+    let glyph = word.text.chars().next_back()?;
+    let stem = word.text.strip_suffix(glyph)?;
+    element.text.ends_with(stem).then_some(glyph)
+}
+
+fn render(
+    document: &Document,
+    options: RenderOptions,
+    pages: &[PageInput],
     mut record: impl FnMut(std::ops::Range<usize>, &Element),
     mut tables: Option<&mut Vec<TableProjection>>,
 ) -> String {
@@ -898,7 +932,10 @@ pub fn markdown_with_locations(
             Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
             _ => piece,
         };
-        if joining {
+        // Reconstruction links body text across omitted furniture. Printed
+        // page numbers and running heads need their own paragraph and marker.
+        let join = joining && !element.role.furniture();
+        if join {
             if !tight && !solid(&out, &piece) {
                 out.push(' ');
             }
@@ -916,12 +953,23 @@ pub fn markdown_with_locations(
         // not consume a page marker. Keep comments out of source ranges.
         if options.page_markers && element.page != page {
             page = element.page;
-            if !joining {
+            if !join {
                 out.push_str(&format!("<!-- page {page} -->\n\n"));
             }
         }
         let start = out.len();
         out.push_str(&piece);
+        if element.tight
+            && element.continues
+            && options.furniture
+            && sequence[index + 1..]
+                .iter()
+                .find(|e| e.role != Role::Hidden)
+                .is_some_and(|e| e.role.furniture())
+            && let Some(glyph) = removed_hyphen(element, pages)
+        {
+            out.push(glyph);
+        }
         if !slots.is_empty()
             && let Some(index) = tables.as_deref_mut()
         {
