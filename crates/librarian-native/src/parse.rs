@@ -2400,18 +2400,27 @@ fn mine_pdf(
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
-        let (text, clip_reading) = if let Some(trigger) = retry_clipped {
-            let (checked, n) = paint::visible_text(&page, display, number, trigger, check)
-                .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
-            (checked, Some(n))
+        let (text, clip_reading, verified_count) = if let Some(trigger) = retry_clipped {
+            let (checked, n, count) =
+                paint::visible_text(&page, display, number, trigger, check)
+                    .with_context(|| format!("Cannot complete the cover check on page {number}"))?;
+            (checked, Some(n), Some(count))
         } else {
             let Ok(text) = page.text() else {
                 pages.push(unopened(pdf, index));
                 continue;
             };
-            (text, None)
+            (text, None, None)
         };
+        // Clipped character slots refer to the exact restored PDFium view.
+        // A changed count invalidates every omission, including at the tail.
+        if verified_count.is_some_and(|n| usize::try_from(text.len()).ok() != Some(n)) {
+            return Err(paint::Inconclusive.into());
+        }
         let chars = text.chars();
+        if verified_count.is_some_and(|n| chars.len() != n) {
+            return Err(paint::Inconclusive.into());
+        }
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
