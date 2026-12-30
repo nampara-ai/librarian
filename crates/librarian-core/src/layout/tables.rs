@@ -294,6 +294,9 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
     if cells.len() >= 12 && filled * 5 < cells.len() {
         return None;
     }
+    if filled == 2 && extra_left.is_none() && page_frame(ctx, grid, &cells) {
+        return None;
+    }
     Some(TableNode {
         bbox: match extra_left {
             Some(left) => {
@@ -308,6 +311,38 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
         modelled: false,
         confidence: if grid.ambiguous { 0.55 } else { 0.95 },
     })
+}
+
+/// A divided masthead above one page-sized prose region has no column
+/// relationships in its body. Keep the words for the paragraph and list
+/// readers when the layout detector independently sees running text.
+fn page_frame(ctx: &Ctx, grid: &Grid, cells: &[TableCell]) -> bool {
+    use super::RegionKind;
+
+    if grid.rows != 2 || grid.cols < 2 || grid.bbox.w < 0.7 * ctx.page.width {
+        return false;
+    }
+    let Some(body) = cells.iter().find(|c| c.row == 1 && c.colspan == grid.cols) else {
+        return false;
+    };
+    if body.rect.h < 0.65 * ctx.page.height || body.rect.h < 0.8 * grid.bbox.h {
+        return false;
+    }
+    let Some(regions) = &ctx.page.regions else {
+        return false;
+    };
+    let mut paragraphs = 0;
+    for region in regions {
+        if !body.rect.contains_center(&region.bbox) {
+            continue;
+        }
+        match region.kind {
+            RegionKind::Table | RegionKind::Form | RegionKind::KeyValueRegion => return false,
+            RegionKind::Text | RegionKind::ListItem => paragraphs += 1,
+            _ => {}
+        }
+    }
+    paragraphs >= 3 && written_across(lines_from(ctx, &body.words).iter(), body.rect.w)
 }
 
 /// Fill a drawn grid with the words that lie inside its cells.

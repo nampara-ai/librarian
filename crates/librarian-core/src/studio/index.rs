@@ -407,6 +407,18 @@ fn append_column(
 ) {
     let right = quantile(col.iter().map(|r| r.end).collect(), 0.95);
     let indent = 0.6 * h;
+    // Check the local column for the ordinary subentry indent. A deeper
+    // hanging line can finish the reference above, but a first indent often
+    // starts an independent subject and must stay separate.
+    let middle = col
+        .iter()
+        .filter(|r| {
+            let inset = (r.x - left) / h;
+            (1.1..=2.65).contains(&inset) && located(r)
+        })
+        .take(3)
+        .count()
+        == 3;
     let mut prior: Option<(Row, bool)> = None;
     let mut awaiting_page = false;
     for mut row in col {
@@ -426,11 +438,20 @@ fn append_column(
             // A hanging wrap can be deeper than the next subentry. Width
             // alone cannot carry an entry back out by a whole indent.
             let retreat = p.x - row.x >= indent;
+            let hanging = middle
+                && !*complete
+                && !p.see()
+                && (row.x - left) >= 2.85 * h
+                && (row.x - p.x) >= 0.9 * h
+                && (row.x - left) <= 5.5 * h
+                && p.end - p.x >= 9.0 * h
+                && p.end - left >= 0.53 * (right - left)
+                && located(&row);
             join = !divider
                 && !p.divider()
                 && row.y - p.y <= 2.6 * h
                 && (indented || page)
-                && (open || page || group || (full && !retreat && !*complete));
+                && (open || page || group || hanging || (full && !retreat && !*complete));
         }
         awaiting_page = join && group && row.text.trim_end_matches([',', ';', '.']).ends_with(')');
         let complete = located(&row);

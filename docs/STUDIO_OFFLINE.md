@@ -190,7 +190,7 @@ This section applies only to the standard kit. To run local chat voting on the s
 
 `scored` requires token log probabilities. With `--model-file` alone, Studio selects likelihood when the sibling ranker is available and otherwise defaults to scored chat. Restricted Studio checks for helpers beside the CLI. Supply the absolute path of an approved executable to select another one.
 
-For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID.
+For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID. Each chat completion must be a JSON object with that exact ID or configured alias in `model`. Missing, null or mismatched IDs stop the request. Older pairs lacking confirmation remain available for inspection, but cannot satisfy a cache lookup or batch acceptance. A matching ID does not verify the service’s model weights. Check the approved deployment separately. The local likelihood ranker has no chat endpoint.
 
 ```sh
 "$app/librarian" studio clean raw.librarian --output service \
@@ -257,6 +257,8 @@ Keep the existing workflow in parallel. Require a named reviewer to check each c
 ## Retain and protect working files
 
 Clean and rereads with `focused`, `missing`, `all` or `--scan-pages` can reuse project caches. `--fresh` skips reuse and saves new results. `--no-cache` disables cache reads and writes. Existing data stays in place. Selective and Structure always run without caches and reject `--fresh` even when planning. Protect `observations`, `decisions`, `.marker-cache` and any older `renders` as document material.
+
+A completed fresh comparison can retire the previous decision even when the model abstains or a required score is missing. For chat, Studio saves up to 16 changed decisions at a time under the project lock. Each update targets only the entry observed before that comparison. A cooperative stop can save completed comparisons. A failed exchange or a forced exit can leave earlier entries in place. Repeat with `--fresh` to recompute them.
 
 Studio renders published source crops from the checked project PDF without a disk cache. It can reuse one rendered page in memory. On `studio export`, `--no-cache` drops that page after each crop. The exported image files remain on disk.
 

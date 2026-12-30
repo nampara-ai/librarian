@@ -226,7 +226,10 @@ pub(super) struct Vote {
 
 impl Vote {
     fn reusable(&self, profile: Profile) -> bool {
-        matches!(self.answer, Answer::A | Answer::B)
+        // Older chat receipts can contain usable-looking answers without
+        // a confirmed model ID. Neither resume nor batch can rely on them.
+        self.model_confirmed
+            && matches!(self.answer, Answer::A | Answer::B)
             && match profile {
                 Profile::Scored => self.margin.is_some_and(|m| (0.0..=100.0).contains(&m)),
                 Profile::Portable | Profile::Structured => self.margin.is_none(),
@@ -706,7 +709,7 @@ async fn compare_ranked(
         super::rank::render(&q.left, &q.alternative, &q.right)?,
     ))?;
     let before = if let Some(cache) = cache.as_deref() {
-        let (saved, before) = cache.lookup_score(&key)?;
+        let (saved, before) = cache.lookup(&key, Score::valid)?;
         if let Some(score) = saved {
             report.cached += 1;
             return Ok(Some(score));
@@ -734,7 +737,7 @@ async fn compare_ranked(
     }
     if let Some(cache) = cache {
         check_files()?;
-        cache.stage_score(&key, before, score.as_ref())?;
+        cache.stage(&key, before, score.as_ref())?;
     }
     Ok(score)
 }
@@ -961,13 +964,12 @@ impl Project {
                 let requests = [false, true].map(|flip| request(model, q, flip, options.profile));
                 let key = serde_json::to_vec(&(q, &requests))?;
                 let reusable = |pair: &[Vote; 2]| pair.iter().all(|v| v.reusable(options.profile));
-                if let Some(saved) = cache
+                let (saved, before) = cache
                     .as_ref()
-                    .map(|c| c.read(&key))
+                    .map(|c| c.lookup(&key, reusable))
                     .transpose()?
-                    .flatten()
-                    .filter(reusable)
-                {
+                    .unwrap_or_default();
+                if let Some(saved) = saved {
                     report.cached += 1;
                     Some(saved)
                 } else {
@@ -986,21 +988,24 @@ impl Project {
                     let client = client.as_ref().context("No local model")?;
                     attempted += 1;
                     let normal = vote(&self, &options, client, &requests[0], &mut report).await?;
-                    if matches!(normal.answer, Answer::Invalid | Answer::Abstain) {
+                    let pair = if matches!(normal.answer, Answer::Invalid | Answer::Abstain) {
                         first_only = Some(normal);
                         None
                     } else {
                         let reversed =
                             vote(&self, &options, client, &requests[1], &mut report).await?;
-                        let pair = [normal, reversed];
-                        if reusable(&pair)
-                            && let Some(cache) = &cache
-                        {
-                            check_files()?;
-                            cache.save(&key, &pair)?;
+                        Some([normal, reversed])
+                    };
+                    if let Some(cache) = &mut cache {
+                        check_files()?;
+                        // A completed fresh abstention supersedes an old vote too.
+                        // Batch the source and journal recheck across comparisons.
+                        cache.stage(&key, before, pair.as_ref().filter(|pair| reusable(pair)))?;
+                        if cache.pending() >= 16 {
+                            self.with_current(true, || cache.commit())?;
                         }
-                        Some(pair)
                     }
+                    pair
                 }
             };
             let disposition = match first_only
@@ -1108,12 +1113,12 @@ impl Project {
         // A failed exchange returns above, even if shutdown would see no child.
         if let Some(worker) = ranker {
             worker.shutdown().await.context(JobIssue::Runtime)?;
-            if let Some(cache) = &mut cache
-                && cache.has_pending_scores()
-            {
-                check_files()?;
-                self.with_current(true, || cache.commit_scores())?;
-            }
+        }
+        if let Some(cache) = &mut cache
+            && cache.pending() > 0
+        {
+            check_files()?;
+            self.with_current(true, || cache.commit())?;
         }
         progress_result?;
         drop(client);
