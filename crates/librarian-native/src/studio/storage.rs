@@ -220,7 +220,7 @@ pub(super) fn parent(path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
-pub(super) fn stage(output: &Path) -> Result<TempDir> {
+pub(super) fn check_destination(output: &Path) -> Result<()> {
     ensure!(
         output.file_name().is_some() && !output.try_exists()?,
         super::JobIssue::Destination(format!(
@@ -228,6 +228,36 @@ pub(super) fn stage(output: &Path) -> Result<TempDir> {
             output.display()
         ))
     );
+    // Resolve links before checking the inventory boundary. Walk up the
+    // missing suffix without creating so much as a directory in an edition.
+    // A parent jump through a missing component cannot be resolved safely.
+    let mut dir = parent(output);
+    while !dir.try_exists()? {
+        ensure!(
+            dir.file_name().is_some(),
+            super::JobIssue::Destination(
+                "Choose an output folder without unresolved parent components".into()
+            )
+        );
+        dir = parent(dir);
+    }
+    let existing = dir.canonicalize()?;
+    for at in existing.ancestors() {
+        // Both names are mandatory even for a transcript with no images.
+        // Do not read possibly unrelated, private or damaged receipts.
+        ensure!(
+            !(at.join("receipt.json").try_exists()? && at.join("text.md").try_exists()?),
+            super::JobIssue::Destination(format!(
+                "Choose an output folder outside the saved edition at {}",
+                at.display()
+            ))
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn stage(output: &Path) -> Result<TempDir> {
+    check_destination(output)?;
     fs::create_dir_all(parent(output))?;
     let dir = tempfile::Builder::new()
         .prefix(".librarian-")
