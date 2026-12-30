@@ -105,30 +105,12 @@ fn prepare(terminal: &mut ratatui::DefaultTerminal, root: &Path, draft: &Draft) 
         )?;
         return Ok(false);
     }
-    let need = needed(draft);
-    let missing = assets::missing(&engines, &need);
-    if missing.is_empty() {
-        return Ok(true);
-    }
-    // Keep an offline installation offline. A previous choice or saved
-    // form never authorizes a download for this parse.
-    if ui::choose(
+    crate::onboarding::ensure_engines(
         terminal,
-        "Missing local components",
-        &format!(
-            "Missing engine folders: {}.\nYou can supply the engines offline or download the required files.\nAn OCR download also includes script readers. Documents stay here.",
-            missing.join(", ")
-        ),
-        &[
-            "Stay offline and return to Parse".into(),
-            "Download engine files and continue".into(),
-        ],
-        0,
-    )? != Some(1)
-    {
-        return Ok(false);
-    }
-    crate::onboarding::ensure_engines(terminal, root, &need)
+        root,
+        &needed(draft),
+        crate::onboarding::EngineUse::Parse,
+    )
 }
 
 fn needed(draft: &Draft) -> Vec<&'static str> {

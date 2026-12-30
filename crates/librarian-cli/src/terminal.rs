@@ -1534,12 +1534,18 @@ pub(crate) fn start_worker(
         };
         (required, wanted && !ocr)
     };
-    if !required.is_empty() && !onboarding::ensure_engines(t, &library.root, required)? {
-        app.message = "The queue was not started: the local engines are not installed.".into();
+    if (!required.is_empty()
+        && !onboarding::ensure_engines(t, &library.root, required, onboarding::EngineUse::Queue)?)
+        || (ocr_wanted
+            && !onboarding::ensure_engines(
+                t,
+                &library.root,
+                assets::ALL,
+                onboarding::EngineUse::OptionalOcr,
+            )?)
+    {
+        app.message = "Queue paused. Press q to start it when ready.".into();
         return Ok(());
-    }
-    if ocr_wanted && !assets::missing(&library.root.join("engines"), assets::ALL).is_empty() {
-        onboarding::offer_ocr(t, &library.root)?;
     }
     let log = std::fs::OpenOptions::new()
         .create(true)
