@@ -140,7 +140,7 @@ mod reread;
 mod squares;
 mod storage;
 pub use reread::{PageRead, ReadRegion, RereadMode, RereadOptions, RereadPlan, RereadReport};
-pub use storage::{CleanParent, Project, Revision};
+pub use storage::{CleanParent, Project, Revision, check_output_folder};
 
 /// Current contracts for editors. Project-side schemas describe the version
 /// at creation and can predate additive operations in a later worker.

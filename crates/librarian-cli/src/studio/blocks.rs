@@ -1025,6 +1025,7 @@ fn write_draft(root: &Path, path: &Path, text: &str) -> Result<()> {
         "Choose a location outside the project"
     );
     let out = parent.join(path.file_name().context("Expected a filename")?);
+    librarian_native::studio::check_output_folder(&parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
@@ -1665,7 +1666,9 @@ fn preview(
         "Choose a location outside the project"
     );
     let out = parent.join(path.file_name().context("Expected a filename")?);
+    librarian_native::studio::check_output_folder(&parent)?;
     let preview = p.preview_with_info(library, page, 1600, id)?;
+    librarian_native::studio::check_output_folder(&parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(&preview.png)?;
     temp.as_file().sync_all()?;

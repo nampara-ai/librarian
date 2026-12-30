@@ -496,6 +496,9 @@ pub(crate) fn execute_selected(
     mut progress: impl FnMut(&str),
     mut each: impl FnMut(&FileResult),
 ) -> Result<Outcome> {
+    if let Some(folder) = request.output {
+        librarian_native::studio::check_output_folder(folder)?;
+    }
     if let Some(folder) = request.output
         && !folder.is_dir()
     {

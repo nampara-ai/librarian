@@ -220,19 +220,35 @@ pub(super) fn parent(path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
+fn occupied(path: &Path) -> io::Result<Option<fs::FileType>> {
+    match fs::symlink_metadata(path) {
+        Ok(m) => Ok(Some(m.file_type())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub(super) fn check_destination(output: &Path) -> Result<()> {
     ensure!(
-        output.file_name().is_some() && !output.try_exists()?,
+        output.file_name().is_some() && occupied(output)?.is_none(),
         super::JobIssue::Destination(format!(
-            "Choose a new output directory. {} already exists or is invalid",
+            "Choose a new output path. {} already exists or is invalid",
             output.display()
         ))
     );
-    // Resolve links before checking the inventory boundary. Walk up the
-    // missing suffix without creating so much as a directory in an edition.
-    // A parent jump through a missing component cannot be resolved safely.
-    let mut dir = parent(output);
-    while !dir.try_exists()? {
+    check_output_folder(parent(output))
+}
+
+/// Before writing a derivative or even a temporary file, check the
+/// destination's existing ancestors. Both the project and the edition
+/// depend on a closed inventory. Never follow or parse marker files.
+pub fn check_output_folder(folder: &Path) -> Result<()> {
+    let mut dir = if folder.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        folder
+    };
+    while occupied(dir)?.is_none() {
         ensure!(
             dir.file_name().is_some(),
             super::JobIssue::Destination(
@@ -242,13 +258,28 @@ pub(super) fn check_destination(output: &Path) -> Result<()> {
         dir = parent(dir);
     }
     let existing = dir.canonicalize()?;
+    ensure!(
+        existing.is_dir(),
+        super::JobIssue::Destination(format!(
+            "Choose a folder. {} is not a directory",
+            dir.display()
+        ))
+    );
     for at in existing.ancestors() {
-        // Both names are mandatory even for a transcript with no images.
-        // Do not read possibly unrelated, private or damaged receipts.
+        let marker = |name: &str| -> io::Result<bool> {
+            Ok(occupied(&at.join(name))?.is_some_and(|k| k.is_file() || k.is_symlink()))
+        };
         ensure!(
-            !(at.join("receipt.json").try_exists()? && at.join("text.md").try_exists()?),
+            !(marker("receipt.json")? && marker("text.md")?),
             super::JobIssue::Destination(format!(
-                "Choose an output folder outside the saved edition at {}",
+                "Choose a folder outside {}. It contains both receipt.json and text.md and may be a saved edition.",
+                at.display()
+            ))
+        );
+        ensure!(
+            !(marker(MAP)? && marker(LOG)? && marker("source.pdf")?),
+            super::JobIssue::Destination(format!(
+                "Choose an output folder outside the project at {}",
                 at.display()
             ))
         );
@@ -259,6 +290,7 @@ pub(super) fn check_destination(output: &Path) -> Result<()> {
 pub(super) fn stage(output: &Path) -> Result<TempDir> {
     check_destination(output)?;
     fs::create_dir_all(parent(output))?;
+    check_destination(output)?;
     let dir = tempfile::Builder::new()
         .prefix(".librarian-")
         .tempdir_in(parent(output))?;
@@ -288,6 +320,7 @@ pub(super) fn finish_checked(
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     sync_dir(dir.path())?;
+    check_destination(output)?;
     check()?;
     // Last reversible boundary. After the rename always report the commit.
     super::host::check()?;

@@ -69,6 +69,12 @@ pub(crate) fn stderr_unavailable(error: &anyhow::Error) -> bool {
 }
 
 pub(crate) fn code(error: &anyhow::Error) -> &'static str {
+    if matches!(
+        error.downcast_ref::<librarian_native::NativeError>(),
+        Some(librarian_native::NativeError::PublishedNotDurable { .. })
+    ) {
+        return "not_durable";
+    }
     if let Some(project) = error.downcast_ref::<ProjectError>() {
         return match project {
             ProjectError::Busy => "busy",

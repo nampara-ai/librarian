@@ -1316,6 +1316,13 @@ impl Action {
                 block,
             } => {
                 let p = Project::open(&project)?;
+                ensure!(
+                    output.to_str().is_some(),
+                    "Choose a UTF-8 path for the preview receipt"
+                );
+                librarian_native::studio::check_output_folder(
+                    output.parent().context("Choose a preview file")?,
+                )?;
                 let preview = p.preview_with_info(root, page, width, block.as_deref())?;
                 librarian_native::write_new_file(&output, &preview.png)?;
                 emit(
@@ -1350,6 +1357,10 @@ impl Action {
                 sensitive_copy,
             } => {
                 let root = root.to_owned();
+                ensure!(
+                    output.to_str().is_some(),
+                    "Choose a UTF-8 path for the export receipt"
+                );
                 let (output, pending, images, sensitive, version) = render_worker(move |stop| {
                 let p = open_bound(&project, project_binding.as_deref())?
                     .with_audit_workers(audit_workers)?
