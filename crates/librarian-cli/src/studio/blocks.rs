@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use crossterm::event::{KeyCode, KeyModifiers};
 use librarian_core::{
     layout::{Rect, Role},
-    studio::{Block, Change},
+    studio::{Block, Change, Layer, MAX_CHANGES},
 };
 use librarian_native::studio::{PageView, Project, ProjectError};
 use ratatui::{
@@ -13,7 +13,7 @@ use ratatui::{
     text::Line,
     widgets::{Paragraph, Wrap},
 };
-use std::{io::Write, path::Path};
+use std::{collections::BTreeSet, io::Write, path::Path};
 
 struct Cursor {
     page: u32,
@@ -217,6 +217,109 @@ enum EditorStep {
     Saved(Box<Project>),
 }
 
+fn role_picker(
+    t: &mut DefaultTerminal,
+    description: &str,
+    level: Option<u8>,
+) -> Result<Option<(Role, Option<u8>)>> {
+    let mut roles = vec!["Paragraph".to_owned()];
+    roles.extend((1..=6).map(|n| format!("Heading {n}")));
+    let choice = ui::choose(
+        t,
+        "Text role",
+        description,
+        &roles,
+        usize::from(level.unwrap_or(0)).min(6),
+    )?;
+    Ok(choice.map(|n| {
+        if n == 0 {
+            (Role::Paragraph, None)
+        } else {
+            (Role::Heading, Some(n as u8))
+        }
+    }))
+}
+
+fn can_mark(b: &Block) -> bool {
+    b.visible()
+        && b.layer == Layer::Content
+        && matches!(b.element.role, Role::Paragraph | Role::Heading)
+}
+
+fn marked_roles(
+    t: &mut DefaultTerminal,
+    project: &Project,
+    marks: &BTreeSet<String>,
+) -> Result<Option<Vec<Change>>> {
+    let selected: Vec<_> = project
+        .map
+        .blocks
+        .iter()
+        .filter(|b| marks.contains(&b.element.id))
+        .collect();
+    let Some(first) = selected.first() else {
+        ui::notice(
+            t,
+            "Text role",
+            "Press m to mark paragraphs or headings first.",
+        )?;
+        return Ok(None);
+    };
+    ensure!(
+        selected.len() == marks.len() && selected.iter().all(|b| can_mark(b)),
+        "Selection changed"
+    );
+    let prompt = format!(
+        "{} marked blocks · choose a shared role, then review changes.",
+        marks.len()
+    );
+    let Some((role, level)) = role_picker(t, &prompt, first.element.level)? else {
+        return Ok(None);
+    };
+    let label = |level: Option<u8>| {
+        level.map_or_else(|| "Paragraph".to_string(), |n| format!("Heading {n}"))
+    };
+    let mut changes = Vec::new();
+    let mut preview = String::new();
+    let mut pages = BTreeSet::new();
+    for block in selected {
+        let e = &block.element;
+        if (e.role, e.level) == (role, level) {
+            continue;
+        }
+        pages.insert(e.page);
+        let from = label(e.level);
+        preview.push_str(&format!(
+            "\nPage {} · {} · {from} · {}",
+            e.page,
+            snippet(&e.id, 32),
+            snippet(&e.text, 64)
+        ));
+        changes.push(Change::Structure {
+            id: e.id.clone(),
+            role,
+            level,
+        });
+    }
+    if changes.is_empty() {
+        ui::notice(t, "Text role", "All marked blocks already have this role.")?;
+        return Ok(None);
+    }
+    let target = label(level);
+    let summary = format!(
+        "Change {} → {target} · pages affected {} · unchanged {}\nUndo restores the entire set. Changing a role clears its paragraph join.\n{preview}",
+        changes.len(),
+        pages.len(),
+        marks.len() - changes.len(),
+    );
+    let choices = [
+        "Keep editing".to_owned(),
+        format!("Apply {target} in one revision"),
+    ];
+    let confirm = ui::confirm(t, "Review marked blocks", &summary, &choices)?;
+    Ok((confirm == Some(1)).then_some(changes))
+}
+
 // Build the visible projection once per page, not on each input poll.
 fn view(
     t: &mut DefaultTerminal,
@@ -228,6 +331,9 @@ fn view(
     let root = p.path().canonicalize()?;
     let count = p.map.input.pages.len() as u32;
     let mut search = Search::default();
+    // Marks belong only to this immutable revision. Never carry them through
+    // a commit, failed publication or refresh of a replaced project.
+    let mut marks = BTreeSet::new();
     'page: loop {
         let mut page = p.page(cursor.page, false)?;
         page.blocks.retain(|b| b.visible());
@@ -239,7 +345,7 @@ fn view(
         }
         cursor.index = cursor.index.min(blocks.len().saturating_sub(1));
         loop {
-            let stride = draw(t, &page, count, cursor, &search)?;
+            let stride = draw(t, &page, count, cursor, &search, &marks)?;
             let Some(k) = ui::key()? else { continue };
             if !KeyModifiers::SHIFT.contains(k.modifiers) {
                 continue;
@@ -254,7 +360,48 @@ fn view(
                 search.current = None;
             }
             let result = match k.code {
+                KeyCode::Esc if !marks.is_empty() => {
+                    marks.clear();
+                    continue;
+                }
                 KeyCode::Esc => return Ok(EditorStep::Exit),
+                KeyCode::Char('m') => {
+                    let Some(b) = selected else { continue };
+                    if !can_mark(b) {
+                        ui::notice(
+                            t,
+                            "Mark block",
+                            "Only body paragraphs and headings can share a text role.",
+                        )?;
+                    } else if !marks.remove(&b.element.id) {
+                        if marks.len() == MAX_CHANGES {
+                            ui::notice(
+                                t,
+                                "Mark block",
+                                "This selection fills one revision. Apply it or clear the marks first.",
+                            )?;
+                        } else {
+                            marks.insert(b.element.id.clone());
+                        }
+                    }
+                    continue;
+                }
+                KeyCode::Char('u' | 'r') if !marks.is_empty() => {
+                    ui::notice(
+                        t,
+                        "Selection active",
+                        "Press Esc to clear marks before undo or redo.",
+                    )?;
+                    continue;
+                }
+                code if code == KeyCode::Char('b') || (!marks.is_empty() && ui::activate(code)) => {
+                    let Some(changes) = marked_roles(t, p, &marks)? else {
+                        continue;
+                    };
+                    let mut patch = p.template();
+                    patch.changes = changes;
+                    p.save_patch(patch)
+                }
                 KeyCode::Left | KeyCode::Right => {
                     let next = if k.code == KeyCode::Left {
                         cursor.page.saturating_sub(1).max(1)
@@ -447,6 +594,7 @@ fn draw(
     count: u32,
     cursor: &Cursor,
     search: &Search,
+    marks: &BTreeSet<String>,
 ) -> Result<usize> {
     let mut stride = 1;
     let blocks = &page.blocks;
@@ -457,10 +605,21 @@ fn draw(
         ("/ ?", "find fwd/back"),
         ("n/N", "next/prev"),
         ("p", "page PNG"),
-        ("u/r", "undo/redo"),
-        ("Esc", "back"),
+        ("m", "mark"),
+        ("b", "text role"),
+        (
+            "Esc",
+            if marks.is_empty() {
+                "back"
+            } else {
+                "clear marks"
+            },
+        ),
         ("Ctrl+S", "save & exit"),
     ];
+    if marks.is_empty() {
+        keys.insert(6, ("u/r", "undo/redo"));
+    }
     if !blocks.is_empty() {
         keys.splice(
             0..0,
@@ -468,7 +627,14 @@ fn draw(
                 ("↑↓/Tab/⇧Tab", "block"),
                 ("PgUp/Dn", "jump"),
                 ("Home/End", "limits"),
-                ("Enter/Space", "actions"),
+                (
+                    "Enter/Space",
+                    if marks.is_empty() {
+                        "actions"
+                    } else {
+                        "marked roles"
+                    },
+                ),
             ],
         );
     }
@@ -489,6 +655,11 @@ fn draw(
             blocks.len(),
             snippet(&page.version.revision, 10)
         );
+        let header = if marks.is_empty() {
+            header
+        } else {
+            format!("{} marked · b role · Esc clear · {header}", marks.len())
+        };
         f.render_widget(Paragraph::new(header).style(theme::accent()), parts[0]);
         let Some(b) = blocks.get(cursor.index) else {
             f.render_widget(Paragraph::new("No visible blocks on this page."), parts[1]);
@@ -509,8 +680,9 @@ fn draw(
                 let e = &block.element;
                 let active = i == cursor.index;
                 let mark = if active { '›' } else { ' ' };
+                let checked = if marks.contains(&e.id) { '*' } else { ' ' };
                 let line = Line::from(format!(
-                    "{mark}{:>4} {:<12} {}",
+                    "{mark}{checked}{:>4} {:<12} {}",
                     i + 1,
                     e.role.name(),
                     snippet(&e.text, 120)
@@ -1135,24 +1307,9 @@ fn action(
             })
         }
         "Heading or paragraph" => {
-            let mut roles = vec!["Paragraph".to_owned()];
-            roles.extend((1..=6).map(|n| format!("Heading {n}")));
-            let Some(n) = ui::choose(
-                t,
-                "Text role",
-                &description,
-                &roles,
-                usize::from(e.level.unwrap_or(0)).min(6),
-            )?
-            else {
+            let Some((role, level)) = role_picker(t, &description, e.level)? else {
                 return Ok(None);
             };
-            let role = if n == 0 {
-                Role::Paragraph
-            } else {
-                Role::Heading
-            };
-            let level = (n != 0).then_some(n as u8);
             (role != e.role || level != e.level).then_some(Change::Structure { id, role, level })
         }
         "Place or resize" => rectangle(t, false, e.bbox)?

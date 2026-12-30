@@ -455,7 +455,11 @@ impl Bench {
             }
             return Ok(Reply::Failed(error));
         }
-        let markdown = layout::markdown(&parsed.document, self.settings.options);
+        let markdown = layout::markdown_with_pages(
+            &parsed.document,
+            self.settings.options,
+            &parsed.input.pages,
+        );
         record.markdown_blake3 = Some(blake3::hash(markdown.as_bytes()).to_hex().to_string());
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;
         if let Some(place) = &job.layout {

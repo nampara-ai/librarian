@@ -39,7 +39,7 @@ mod variants;
 use crate::layout::{
     Document, DocumentInput, Element, Evidence, Origin, PageInput, Rect, Role, Stats,
 };
-pub use edit::{Change, EditError, Patch, PatchFormat, digest};
+pub use edit::{Change, EditError, MAX_CHANGES, Patch, PatchFormat, digest};
 pub use reading::{
     Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, hyphen_changes, line_joins, markdown,
     markdown_filtered, markdown_with_cells, page_markdown, page_markdown_ranges, text_markdown,

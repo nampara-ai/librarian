@@ -408,7 +408,7 @@ impl History {
             match event {
                 Event::Apply { changes } => {
                     ensure!(
-                        !changes.is_empty() && changes.len() <= 16_384,
+                        !changes.is_empty() && changes.len() <= librarian_core::studio::MAX_CHANGES,
                         "Invalid project revision"
                     );
                     active.push(i);

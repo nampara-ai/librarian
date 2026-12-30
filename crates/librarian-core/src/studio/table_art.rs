@@ -11,7 +11,12 @@ pub(super) fn grid_text_matches(e: &Element) -> bool {
     let mut text = e.text.as_str();
     for (i, c) in e.cells.iter().enumerate() {
         if i > 0 {
-            let sep = if c.col == 0 { "\n" } else { " | " };
+            // A row-spanning label may already own column zero on this row.
+            let sep = if e.cells[i - 1].row != c.row {
+                "\n"
+            } else {
+                " | "
+            };
             let Some(rest) = text.strip_prefix(sep) else {
                 return false;
             };

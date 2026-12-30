@@ -40,7 +40,7 @@ pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
-    markdown_with_sources,
+    markdown_with_pages, markdown_with_sources,
 };
 
 pub(crate) use text::ends_with_break_hyphen;
