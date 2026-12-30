@@ -4,12 +4,14 @@ use crate::{theme, ui};
 use anyhow::{Result, ensure};
 use crossterm::event::KeyCode;
 use image::{GrayImage, imageops};
+use librarian_native::studio::{Project, ReviewSheet};
 use ratatui::{
     DefaultTerminal, Frame,
     layout::{Constraint, Layout, Rect},
     style::Color,
     widgets::Paragraph,
 };
+use std::path::Path;
 
 fn display(f: &mut Frame<'_>, area: Rect, image: &GrayImage, zoom: u32, pan: &mut (u32, u32)) {
     if area.is_empty() {
@@ -64,82 +66,119 @@ fn display(f: &mut Frame<'_>, area: Rect, image: &GrayImage, zoom: u32, pan: &mu
     }
 }
 
+// Stay in the active proof-sheet filter, including a single repeated pair.
+// Retain at most one crop. Never move the sheet onto an unseen question.
 pub(super) fn show(
     terminal: &mut DefaultTerminal,
-    image: &GrayImage,
-    page: u32,
-    number: usize,
-    current: &str,
-    proposed: &str,
-) -> Result<()> {
-    ensure!(
-        image.width() > 0 && image.height() > 0,
-        "Empty source detail"
-    );
+    project: &Project,
+    library: &Path,
+    sheet: &ReviewSheet,
+    indices: &[usize],
+    start: usize,
+) -> Result<usize> {
+    let mut cursor = start;
+    let mut last = start;
     let mut zoom = 1u32;
-    let center = (image.width() / 2, image.height() / 2);
-    let mut pan = center;
-    let keys = [
-        ("+/−", "Zoom"),
-        ("Arrows", "Pan"),
-        ("0", "Fit"),
-        ("Esc", "Back"),
-    ];
-    let current = format!("Current   {}", ui::clean(current));
-    let proposed = format!("Option    {}", ui::clean(proposed));
-    loop {
-        let size = terminal.size()?;
-        terminal.draw(|f| {
-            let title = format!("Original · Page {page} · Question {number} · {zoom}×");
-            let area = theme::frame(f, &title, &keys);
-            if area.width < 24 || area.height < 6 {
-                f.render_widget(Paragraph::new("Enlarge terminal or Esc"), area);
-                return;
+    'pages: loop {
+        let number = indices[cursor];
+        let q = &sheet.questions[number];
+        let image = match project.question_image(library, sheet, number) {
+            Ok(image) => image,
+            Err(error) => {
+                super::desk::error(terminal, error)?;
+                return Ok(last);
             }
-            let [paper, a, b, tip] = Layout::vertical([
-                Constraint::Min(1),
-                Constraint::Length(1),
-                Constraint::Length(1),
-                Constraint::Length(1),
-            ])
-            .areas(area);
-            display(f, paper, image, zoom, &mut pan);
-            f.render_widget(Paragraph::new(current.as_str()).style(theme::strong()), a);
-            f.render_widget(Paragraph::new(proposed.as_str()).style(theme::accent()), b);
-            f.render_widget(
-                Paragraph::new("Read only · For finer detail, Esc then p saves the page.")
-                    .style(theme::muted()),
-                tip,
-            );
-        })?;
+        };
+        ensure!(
+            image.width() > 0 && image.height() > 0,
+            "Empty source detail"
+        );
+        let page = q.page;
+        let number = number + 1;
+        let center = (image.width() / 2, image.height() / 2);
+        let mut pan = center;
+        let keys = [
+            ("+/−", "Zoom"),
+            ("Arrows", "Pan"),
+            ("0", "Fit"),
+            ("Esc", "Back"),
+        ];
+        let current = format!("Current   {}", ui::clean(&q.current));
+        let proposed = format!("Option    {}", ui::clean(&q.alternative));
+        let tip_text = if indices.len() > 1 {
+            format!(
+                "Read only · {}/{} · [ ] or PgUp/PgDn to browse · Esc to #{}",
+                cursor + 1,
+                indices.len(),
+                number
+            )
+        } else {
+            "Read only · For finer detail, Esc then p saves the page.".to_owned()
+        };
         loop {
-            let Some(key) = ui::key()? else {
-                if terminal.size()? != size {
-                    break;
+            let size = terminal.size()?;
+            let mut visible = false;
+            terminal.draw(|f| {
+                let title = format!("Original · Page {page} · Question {number} · {zoom}×");
+                let area = theme::frame(f, &title, &keys);
+                if area.width < 24 || area.height < 6 {
+                    f.render_widget(Paragraph::new("Enlarge terminal or Esc"), area);
+                    return;
                 }
-                continue;
-            };
-            let dx = (image.width() / (zoom * 4)).max(1);
-            let dy = (image.height() / (zoom * 4)).max(1);
-            match key.code {
-                KeyCode::Esc | KeyCode::Char('v') => return Ok(()),
-                KeyCode::Char('0') => {
-                    zoom = 1;
-                    pan = center;
-                }
-                KeyCode::Char('+' | '=') if zoom < 8 => {
-                    zoom *= 2;
-                }
-                KeyCode::Char('-') if zoom > 1 => {
-                    zoom /= 2;
-                }
-                KeyCode::Left => pan.0 = pan.0.saturating_sub(dx),
-                KeyCode::Right => pan.0 = pan.0.saturating_add(dx),
-                KeyCode::Up => pan.1 = pan.1.saturating_sub(dy),
-                KeyCode::Down => pan.1 = pan.1.saturating_add(dy),
-                _ => continue,
+                visible = true;
+                let [paper, a, b, tip] = Layout::vertical([
+                    Constraint::Min(1),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                ])
+                .areas(area);
+                display(f, paper, &image, zoom, &mut pan);
+                f.render_widget(Paragraph::new(current.as_str()).style(theme::strong()), a);
+                f.render_widget(Paragraph::new(proposed.as_str()).style(theme::accent()), b);
+                f.render_widget(Paragraph::new(tip_text.as_str()).style(theme::muted()), tip);
+            })?;
+            if visible {
+                last = cursor;
             }
-            break;
+            loop {
+                let Some(key) = ui::key()? else {
+                    if terminal.size()? != size {
+                        break;
+                    }
+                    continue;
+                };
+                let dx = (image.width() / (zoom * 4)).max(1);
+                let dy = (image.height() / (zoom * 4)).max(1);
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('v') => return Ok(last),
+                    _ if !visible => continue,
+                    KeyCode::PageUp | KeyCode::Char('[') if cursor > 0 => {
+                        cursor -= 1;
+                        continue 'pages;
+                    }
+                    KeyCode::PageDown | KeyCode::Char(']') if cursor + 1 < indices.len() => {
+                        cursor += 1;
+                        continue 'pages;
+                    }
+                    KeyCode::Char('0') => {
+                        zoom = 1;
+                        pan = center;
+                    }
+                    KeyCode::Char('+' | '=') if zoom < 8 => {
+                        zoom *= 2;
+                    }
+                    KeyCode::Char('-') if zoom > 1 => {
+                        zoom /= 2;
+                    }
+                    KeyCode::Left => pan.0 = pan.0.saturating_sub(dx),
+                    KeyCode::Right => pan.0 = pan.0.saturating_add(dx),
+                    KeyCode::Up => pan.1 = pan.1.saturating_sub(dy),
+                    KeyCode::Down => pan.1 = pan.1.saturating_add(dy),
+                    _ => continue,
+                }
+                break;
+            }
         }
     }
 }
