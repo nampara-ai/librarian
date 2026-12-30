@@ -130,7 +130,7 @@ pub(crate) mod runtime;
 pub mod supervisor;
 pub use proof::{
     Backend, ChatMode, CleanCoverage, CleanOptions, CleanReport, CleanStages, ImageWork,
-    JobProgress, Profile, Progress,
+    JobProgress, PreparationWork, Profile, Progress,
 };
 mod reread;
 mod squares;
