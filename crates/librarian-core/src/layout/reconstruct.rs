@@ -550,12 +550,12 @@ pub fn plans(
 // reconstruction absorbed it, the later margin-row pass cannot see it.
 // Require an isolated, native, bottommost counter on three consecutive
 // sheets, in the same face and position and advancing with physical order.
-fn bottom_counter(page: &PageInput) -> Option<(u32, i64, &Word)> {
+fn bottom_counter(page: &PageInput, floor: f32) -> Option<(u32, i64, &Word)> {
     if page.regions.is_some() || page.unopened {
         return None;
     }
     let (slot, word) = page.words.iter().enumerate().find(|(_, w)| {
-        w.bbox.y > 0.89 * page.height
+        w.bbox.y > floor * page.height
             && w.origin == Origin::Native
             && !w.hidden
             && w.excluded.is_none()
@@ -594,7 +594,10 @@ fn flanked_counters(pages: &[&PageInput]) -> Vec<Option<u32>> {
     if pages.len() < 3 {
         return counters;
     }
-    let observed = pages.iter().map(|p| bottom_counter(p)).collect::<Vec<_>>();
+    let observed = pages
+        .iter()
+        .map(|p| bottom_counter(p, 0.89))
+        .collect::<Vec<_>>();
     for (i, group) in observed.windows(3).enumerate() {
         let [
             Some((_, previous, left)),
@@ -620,6 +623,85 @@ fn flanked_counters(pages: &[&PageInput]) -> Vec<Option<u32>> {
         }
     }
     counters
+}
+
+// Short runs of appendix leaves may move the printed number vertically.
+// Only promote already separate, isolated paragraphs. Require two adjacent
+// established folios on each side and one continuous physical sequence.
+// A recovered number can never supply evidence for another recovery.
+fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
+    if pages.len() < 5 {
+        return;
+    }
+    struct Counter<'a> {
+        index: usize,
+        page: u32,
+        value: i64,
+        word: &'a Word,
+        confirmed: bool,
+    }
+    let mut at = 0;
+    let ends: Vec<_> = pages
+        .iter()
+        .map(|&page| {
+            let start = at;
+            while at < elements.len() && elements[at].page == page.number {
+                at += 1;
+            }
+            let e = elements[start..at].last()?;
+            if !matches!(e.role, Role::PageNumber | Role::Paragraph)
+                || e.words.len() != 1
+                || e.text.len() > 5
+                || !e.text.bytes().all(|c| c.is_ascii_digit())
+                || e.bbox.y <= 0.86 * page.height
+                || !e.spans.is_empty()
+                || e.origin != Origin::Native
+            {
+                return None;
+            }
+            let (slot, value, word) = bottom_counter(page, 0.86)?;
+            if slot != e.words[0] || e.text != word.text || !word.marks.is_empty() {
+                return None;
+            }
+            let confirmed = e.role == Role::PageNumber;
+            if !confirmed {
+                let visible = in_flow(page);
+                if page.words.iter().enumerate().any(|(i, w)| {
+                    i != slot as usize
+                        && visible(w)
+                        && w.bbox.bottom() > word.bbox.y - 2. * word.size
+                }) {
+                    return None;
+                }
+            }
+            Some(Counter {
+                index: at - 1,
+                page: page.number,
+                value,
+                word,
+                confirmed,
+            })
+        })
+        .collect();
+    for width in 5..=7 {
+        for group in ends.windows(width) {
+            let Some(first) = &group[0] else { continue };
+            if group.iter().enumerate().all(|(i, item)| {
+                item.as_ref().is_some_and(|c| {
+                    c.confirmed == (i < 2 || i >= width - 2)
+                        && first.page.checked_add(i as u32) == Some(c.page)
+                        && first.value + i as i64 == c.value
+                        && first.word.font == c.word.font
+                        && (first.word.size - c.word.size).abs() <= 0.5
+                        && (first.word.bbox.cx() - c.word.bbox.cx()).abs() < 0.25 * c.word.size
+                })
+            }) {
+                for c in group[2..width - 2].iter().flatten() {
+                    elements[c.index].role = Role::PageNumber;
+                }
+            }
+        }
+    }
 }
 
 // Only split an exact, unstyled suffix from prose. Keep its original slot,
@@ -2663,6 +2745,7 @@ pub fn observe(
         }
     }
 
+    shifted_folios(&views, &mut elements);
     let sheets: HashMap<u32, (f32, f32)> = input
         .pages
         .iter()
