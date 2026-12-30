@@ -3,6 +3,7 @@ pub(crate) mod history;
 mod ledger;
 mod memory;
 mod plan;
+mod runtime;
 mod worker;
 
 use anyhow::{Context, Result, bail};
@@ -530,8 +531,6 @@ pub(crate) fn execute_selected(
 // Changes in output semantics can precede a package or schema version bump.
 const PARSE_REVISION: u32 = 70;
 
-// Stamp the files the parser can actually select. Include optional readers and
-// missing assets. Do this once per resumable batch, never per document.
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
         path.is_file(),
@@ -539,43 +538,6 @@ fn runtime_digest(path: &Path) -> Result<String> {
         path.display()
     );
     librarian_native::export::file_digest(path)
-}
-
-fn visual_runtimes(request: &Request<'_>) -> Result<BTreeMap<String, Option<String>>> {
-    use librarian_native::assets;
-    let mut values = BTreeMap::new();
-    let library = request
-        .pdfium
-        .map(Path::to_owned)
-        .or_else(|| parse::pdfium_engine(request.root).ok());
-    values.insert(
-        "pdfium".into(),
-        library.as_deref().map(runtime_digest).transpose()?,
-    );
-    let root = request.root.join("engines");
-    let mut add = |folder: &str, name: &str| -> Result<()> {
-        let path = assets::locate(&root, folder, name).ok();
-        let digest = path.as_deref().map(runtime_digest).transpose()?;
-        values.insert(format!("{folder}/{name}"), digest);
-        Ok(())
-    };
-    if request.structure.is_some() || request.ocr.is_some() {
-        add("onnxruntime", assets::runtime_name())?;
-    }
-    if request.ocr.is_some() {
-        for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
-            add(folder, "inference.onnx")?;
-            add(folder, "inference.yml")?;
-        }
-    }
-    if request.structure.is_some() {
-        for folder in assets::STRUCTURE {
-            if *folder != "onnxruntime" {
-                add(folder, "model.onnx")?;
-            }
-        }
-    }
-    Ok(values)
 }
 
 fn work(
@@ -616,15 +578,9 @@ fn work(
         settings.push("careful tables".into());
     }
     let resumable = request.output.is_some() && sources.iter().any(|path| parse::drawn(path));
-    let mut runtime_files = BTreeMap::new();
-    if resumable {
-        let available = visual_runtimes(request)?;
-        settings.push(serde_json::to_value(&available)?);
-        runtime_files.extend(
-            available
-                .into_iter()
-                .filter_map(|(key, pin)| pin.map(|digest| (key, digest))),
-        );
+    let mut inputs = runtime::Inputs::measure(request, resumable)?;
+    if request.output.is_some() {
+        settings.push(serde_json::to_value(&inputs.digests)?);
     }
     let mut selected_server = None;
     if request.careful.lines || request.careful.tables {
@@ -637,7 +593,7 @@ fn work(
             if let Some(binary) = selected_server.as_deref() {
                 let digest = runtime_digest(binary)?;
                 settings.push(serde_json::json!({"server":digest}));
-                runtime_files.insert("vision/server".into(), digest);
+                inputs.digests.insert("vision/server".into(), digest);
             }
         }
         settings.push("vision source checks v7".into());
@@ -709,7 +665,7 @@ fn work(
         workers,
         room,
     )
-    .using(runtime_files)
+    .using(inputs)
     .consulting(
         service
             .as_ref()

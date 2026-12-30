@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 
-pub const ARG: &str = "--parse-worker-v1-complete";
+pub const ARG: &str = "--parse-worker-v2-complete";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -68,8 +68,7 @@ impl From<Spot> for PathBuf {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
-    #[serde(default)]
-    pub runtime_files: std::collections::BTreeMap<String, String>,
+    pub(super) inputs: super::runtime::Inputs,
     pub root: Spot,
     pub pdfium: Option<Spot>,
     pub options: RenderOptions,
@@ -242,9 +241,12 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
     librarian_native::config::read_distribution()?;
     let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
     settings.spread.apply();
+    let root = PathBuf::from(settings.root.clone());
+    let explicit = settings.pdfium.clone().map(PathBuf::from);
+    settings.inputs.verify(&root, explicit.as_deref())?;
     reply(&Reply::Ready);
     let mut bench = Bench {
-        root: settings.root.clone().into(),
+        root,
         settings,
         reader: None,
         modelled: None,
@@ -403,7 +405,8 @@ impl Bench {
         });
         let files = self
             .settings
-            .runtime_files
+            .inputs
+            .digests
             .iter()
             .filter(|(name, _)| {
                 let folder = name.split('/').next().unwrap_or_default();

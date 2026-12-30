@@ -243,7 +243,7 @@ impl<'a> Crew<'a> {
             outputs,
             staging,
             settings: Settings {
-                runtime_files: Default::default(),
+                inputs: Default::default(),
                 root: request.root.into(),
                 pdfium: request.pdfium.map(Into::into),
                 options: request.options,
@@ -269,8 +269,8 @@ impl<'a> Crew<'a> {
         }
     }
 
-    pub fn using(mut self, files: std::collections::BTreeMap<String, String>) -> Self {
-        self.settings.runtime_files = files;
+    pub fn using(mut self, inputs: super::runtime::Inputs) -> Self {
+        self.settings.inputs = inputs;
         self
     }
 
