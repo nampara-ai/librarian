@@ -1643,6 +1643,16 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
+                // Work in page coordinates only. A chart can carry the
+                // other panel's dashed keys behind a disjoint clip. Such
+                // keys cannot strike or underline the text here. Keep all
+                // overpaint candidates above for independent verification.
+                if depth == 0
+                    && ((rect.h <= 1.5 && rect.w >= 4.) || (rect.w <= 1.5 && rect.h >= 4.))
+                    && paint::outside_clip(&object, *display, rect)
+                {
+                    continue;
+                }
                 if rect.h <= 1.5 && rect.w >= 4.0 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;

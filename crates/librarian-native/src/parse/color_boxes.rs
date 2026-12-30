@@ -171,13 +171,37 @@ impl Paint {
                 .take(12)
                 .count()
                 == 12;
+        // Several bars per paint operation with decimal labels
+        // can be horizontal comparisons. Request the same bounded
+        // pixel confirmation even without a square legend.
+        let decimal_panels = self
+            .squares
+            .iter()
+            .filter(|m| {
+                let r = m.paint.bbox;
+                m.subpath == 2 && r.h >= 4. && r.w > r.h
+            })
+            .nth(1)
+            .is_some()
+            && words
+                .iter()
+                .filter(visible)
+                .filter(|w| {
+                    w.text.strip_prefix("0.").is_some_and(|dec| {
+                        (3..=6).contains(&dec.len()) && dec.bytes().all(|b| b.is_ascii_digit())
+                    })
+                })
+                .nth(5)
+                .is_some();
         let mut observed = Vec::new();
         let mut survey = Vec::new();
         if !self.full
             && !self.neutral_full
             && !self.squares.is_empty()
-            && (12..=LIMIT).contains(&total)
+            && (8..=LIMIT).contains(&total)
+            && (total >= 12 || decimal_panels)
             && (unit_in_title
+                || decimal_panels
                 || words
                     .iter()
                     .filter(visible)
@@ -186,6 +210,7 @@ impl Paint {
                     .count()
                     == 6)
             && (unit_in_title
+                || decimal_panels
                 || marks
                     .clone()
                     .filter(|m| {

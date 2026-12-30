@@ -2,10 +2,12 @@
 //! declared headings, heading levels, continuation) and exact accounting.
 mod bars;
 mod compare;
+mod facets;
 mod fields;
 mod optical;
 mod panels;
 mod recovery;
+mod scales;
 mod stacked;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
@@ -966,7 +968,27 @@ fn page_elements(
 
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
-    let grids = grids(page, &captions);
+    let mut grids = grids(page, &captions);
+    if let Some(regions) = &page.regions {
+        // Decide before joining grids, measuring records or fitting ruled
+        // tables. Independent table assignments keep their existing priority.
+        grids.retain(|g| {
+            if g.rows_only || g.rows < 4 || g.cols < 4 {
+                return true;
+            }
+            let area = g.bbox.area();
+            !regions.iter().any(|r| {
+                r.kind == RegionKind::Picture
+                    && r.bbox.area() < 0.6 * page_area
+                    && r.bbox.area() >= 0.0015 * page_area
+                    && r.bbox.intersection_area(&g.bbox) >= 0.95 * area
+            }) || regions.iter().any(|r| {
+                (r.spelled() || r.tabular())
+                    && r.bbox.intersection_area(&g.bbox) > 0.5 * area.min(r.bbox.area())
+            }) || figure_caption(&g.bbox) == Some(false)
+                || !scales::plot(page, g, &available)
+        });
+    }
     let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
@@ -3174,6 +3196,7 @@ pub fn observe(
     // reconstruction and cross-page continuation independent of them.
     panels::expand(&mut elements, &input.pages, &page_index, &input.fonts);
     bars::expand(&mut elements, &input.pages, &page_index);
+    facets::expand(&mut elements, &input.pages, &page_index, &input.fonts);
     let mut chars_out = 0u64;
     for e in &elements {
         let Some(&page) = page_index.get(&e.page) else {

@@ -128,13 +128,10 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
     paint.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     let first = paint[0].bbox;
     let last = paint.last()?.bbox;
-    if first.h < 2.
-        || paint
-            .iter()
-            .any(|c| (first.x - c.bbox.x).abs() > 0.65 || (first.h - c.bbox.h).abs() > 0.65)
-    {
+    if first.h < 2. || paint.iter().any(|c| (first.x - c.bbox.x).abs() > 0.65) {
         return None;
     }
+    let uneven = paint.iter().any(|c| (first.h - c.bbox.h).abs() > 0.65);
     let mut gaps = paint.windows(2).enumerate().map(|(i, pair)| {
         let gap = pair[1].bbox.y - pair[0].bbox.bottom();
         ((i + 1).is_multiple_of(k), gap)
@@ -149,15 +146,42 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
             (-0.5..=0.25 * first.h).contains(&gap)
         }
     });
-    if !compact {
+    if !compact || uneven {
         let mark = |c: &ColorBox| pic.bbox.contains_center(&c.bbox).then_some((c.bbox, c.rgb));
+        if !paint
+            .iter()
+            .zip(keys.iter().cycle())
+            .all(|(bar, key)| bar.rgb == key.rgb)
+            || !page
+                .color_boxes
+                .iter()
+                .filter_map(mark)
+                .eq(page.rendered_boxes.iter().filter_map(mark))
+        {
+            return None;
+        }
+    }
+    // Some exporters snap shared edges to a coarse grid. Accept a
+    // one-point spread only for independently confirmed touching
+    // groups. Never relax the spacing and thickness checks together.
+    if uneven {
+        let min = paint.iter().map(|b| b.bbox.h).min_by(f32::total_cmp)?;
+        let max = paint.iter().map(|b| b.bbox.h).max_by(f32::total_cmp)?;
+        if max - min > 1.0_f32.min(0.15 * min)
+            || !gaps.all(|(boundary, gap)| {
+                if boundary {
+                    gap >= 0.5 * max
+                } else {
+                    gap.abs() <= 0.1
+                }
+            })
+        {
+            return None;
+        }
+    } else if !compact {
         let spacing = paint[1].bbox.y - first.bottom();
         if spacing <= 0.25 * first.h
             || spacing > 0.5 * first.h
-            || !paint
-                .iter()
-                .zip(keys.iter().cycle())
-                .all(|(bar, key)| bar.rgb == key.rgb)
             || !gaps.all(|(boundary, gap)| {
                 if boundary {
                     gap >= spacing + 0.5 * first.h
@@ -165,11 +189,6 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
                     (gap - spacing).abs() <= 0.65
                 }
             })
-            || !page
-                .color_boxes
-                .iter()
-                .filter_map(mark)
-                .eq(page.rendered_boxes.iter().filter_map(mark))
         {
             return None;
         }
