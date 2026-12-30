@@ -146,24 +146,125 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize], measure:
     populated * 2 >= body.len() / cols && supported
 }
 
-// A date can sit across several measures, with the year and day over
-// different columns. Recover the span from the original closed header
-// before any text or numeric splitter has assigned individual words.
-fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<usize> {
-    let (titles, labels) = head.split_at(head.len().checked_sub(cols)?);
-    if labels
+fn years(ctx: &Ctx, cells: &[TableCell]) -> bool {
+    let year = |c: &TableCell| {
+        let [id] = c.words.as_slice() else {
+            return None;
+        };
+        let text = &ctx.word(*id).text;
+        if text.len() != 4 || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse::<u32>()
+            .ok()
+            .filter(|n| (1000..=2999).contains(n))
+    };
+    let mut order = None;
+    cells.len() >= 2
+        && cells.windows(2).all(|w| {
+            let (Some(x), Some(y)) = (year(&w[0]), year(&w[1])) else {
+                return false;
+            };
+            let direction = x.cmp(&y);
+            x != y && *order.get_or_insert(direction) == direction
+        })
+}
+
+// Year labels can sit above or below a group. Retain asymmetric groups
+// when their outer measure labels repeat and real rules define each span.
+fn printed_years(ctx: &Ctx, groups: &[TableCell], labels: &[TableCell]) -> bool {
+    let mut start = 0;
+    let mut prior = None;
+    let reverse = years(ctx, groups);
+    for group in groups {
+        if group.col as usize != start + 1 || group.colspan < 2 || group.words.is_empty() {
+            return false;
+        }
+        let end = start + group.colspan as usize;
+        let Some(fields) = labels.get(start..end) else {
+            return false;
+        };
+        if fields.iter().any(|c| c.words.is_empty()) {
+            return false;
+        }
+        if reverse {
+            let name = |c: &TableCell| {
+                c.words
+                    .iter()
+                    .map(|&id| ctx.word(id).text.as_str())
+                    .collect::<Vec<_>>()
+            };
+            let pair = (name(&fields[0]), name(&fields[fields.len() - 1]));
+            if pair.0 == pair.1 || prior.as_ref().is_some_and(|v| v != &pair) {
+                return false;
+            }
+            prior = Some(pair);
+        } else if !years(ctx, fields) {
+            return false;
+        }
+        start = end;
+    }
+    start == labels.len()
+}
+
+// The columns over the first painted row must be explicit. A left
+// label can span both heading rows, and adjacent years can each sit
+// above a single identical measure or a repeating set of measures.
+fn measure_start(ctx: &Ctx, head: &[TableCell], cols: usize, depth: u32) -> Option<usize> {
+    let row = depth - 2;
+    let head = if row == 0 {
+        head
+    } else {
+        let (title, rest) = head.split_first()?;
+        if title.row != 0
+            || title.col != 0
+            || title.rowspan != 1
+            || title.colspan as usize != cols
+            || title.words.is_empty()
+        {
+            return None;
+        }
+        rest
+    };
+    let stub = usize::from(head.first().is_some_and(|c| {
+        c.row == row && c.col == 0 && c.rowspan == 2 && c.colspan == 1 && !c.words.is_empty()
+    }));
+    let (titles, labels) = head.split_at(head.len().checked_sub(cols - stub)?);
+    if labels.iter().enumerate().any(|(i, c)| {
+        c.row != row + 1 || c.rowspan != 1 || c.colspan != 1 || c.col as usize != i + stub
+    }) || titles
         .iter()
         .enumerate()
-        .any(|(i, c)| c.row != 1 || c.rowspan != 1 || c.colspan != 1 || c.col as usize != i)
-    {
-        return None;
-    }
-    if titles.iter().any(|c| c.row != 0 || c.rowspan != 1)
+        .any(|(i, c)| c.row != row || c.rowspan != 1 + u32::from(i < stub))
         || titles.iter().map(|c| c.colspan as usize).sum::<usize>() != cols
     {
         return None;
     }
-    let mut groups = titles.iter().filter(|c| c.colspan > 1);
+
+    if stub == 1 && printed_years(ctx, &titles[1..], labels) {
+        return Some(1);
+    }
+    if row != 0 {
+        return None;
+    }
+    // A single title across the entire table can also precede a complete
+    // line of named columns. This is distinct from an empty spacer band.
+    if let [title] = titles
+        && stub == 0
+        && title.col == 0
+        && cols >= 3
+        && title
+            .words
+            .iter()
+            .any(|&id| ctx.font(id).is_some_and(|f| f.bold))
+        && labels.iter().all(|c| !c.words.is_empty())
+    {
+        return Some(1);
+    }
+    let mut groups = titles
+        .iter()
+        .skip(stub)
+        .filter(|c| stub == 1 || c.colspan > 1);
     let first = groups.next()?;
     if first.col == 0 || first.col + first.colspan >= cols as u32 {
         return None;
@@ -188,7 +289,7 @@ fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<usize> {
             return None;
         }
         next += c.colspan;
-        let fields = labels.get(c.col as usize..next as usize)?;
+        let fields = labels.get((c.col as usize).checked_sub(stub)?..next as usize - stub)?;
         if fields.iter().any(|leaf| leaf.words.is_empty()) {
             return None;
         }
@@ -201,7 +302,7 @@ fn periods(ctx: &Ctx, head: &[TableCell], cols: usize) -> Option<usize> {
                     .collect()
             })
             .collect();
-        if names.windows(2).all(|w| w[0] == w[1])
+        if (names.len() > 1 && names.windows(2).all(|w| w[0] == w[1]))
             || pattern.as_ref().is_some_and(|same| same != &names)
         {
             return None;
@@ -229,13 +330,31 @@ fn contains(ctx: &Ctx, cell: &TableCell) -> bool {
 
 // Preserve both levels of the original header before generic column
 // or row splitters can remove blank cells or divide period captions.
-pub(super) fn dated(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
-    if table.cols < 5 || table.rows < 3 || !table.cells.iter().any(|c| c.row == 0 && c.colspan > 1)
+pub(super) fn headed(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
+    if table.cols < 3
+        || table.rows < 3
+        || !table
+            .cells
+            .iter()
+            .any(|c| c.row == 0 && (c.colspan > 1 || c.rowspan == 2))
     {
         return None;
     }
-    let mut out = split(ctx, table, 2)?;
-    let n = out.cells.partition_point(|c| c.row < 2);
+    let depth = if table
+        .cells
+        .iter()
+        .any(|c| c.row == 0 && c.colspan == table.cols)
+        && table
+            .cells
+            .iter()
+            .any(|c| c.row == 1 && c.col == 0 && c.rowspan == 2)
+    {
+        3
+    } else {
+        2
+    };
+    let mut out = split(ctx, table, depth)?;
+    let n = out.cells.partition_point(|c| c.row < depth);
     if !out.cells.iter().all(|c| contains(ctx, c)) {
         return None;
     }
@@ -270,8 +389,9 @@ fn split(ctx: &Ctx, table: &TableNode, header: u32) -> Option<TableNode> {
         }
         if rect.bottom() <= rows[0].y + EDGE {
             if c.row >= header
-                || c.rowspan != 1
-                || (c.row + 1 == header && (rect.bottom() - rows[0].y).abs() > EDGE)
+                || c.rowspan == 0
+                || c.rowspan > header - c.row
+                || (c.row + c.rowspan == header && (rect.bottom() - rows[0].y).abs() > EDGE)
             {
                 return None;
             }
@@ -320,8 +440,8 @@ fn split(ctx: &Ctx, table: &TableNode, header: u32) -> Option<TableNode> {
     }
     let body = body.into_iter().collect::<Option<Vec<_>>>()?;
     // A numeric stub or a level number cannot establish a dated measure.
-    let measure = if header == 2 {
-        periods(ctx, &head, cols)?
+    let measure = if header >= 2 {
+        measure_start(ctx, &head, cols, header)?
     } else {
         1
     };

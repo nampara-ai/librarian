@@ -213,6 +213,7 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
 
 fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
     super::tables::annotated::restore(ctx, &mut table);
+    super::tables::rates::reunite(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
