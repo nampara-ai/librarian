@@ -354,6 +354,12 @@ fn vote_margin(content: &str, logs: &Value) -> Option<Option<f64>> {
 }
 
 fn decode(bytes: &[u8], mode: Mode, requested: &str) -> Result<Reply> {
+    // Serde can deserialize a struct from a positional array. The local
+    // protocol requires a named model field in a completion object.
+    ensure!(
+        bytes.trim_ascii_start().starts_with(b"{"),
+        "The local service must return a JSON completion object"
+    );
     let completion: Completion = serde_json::from_slice(bytes).map_err(|_| {
         anyhow!(
             "Expected a non-streaming chat completion; check the local endpoint and response format"

@@ -190,7 +190,7 @@ This section applies only to the standard kit. To run local chat voting on the s
 
 `scored` requires token log probabilities. With `--model-file` alone, Studio selects likelihood when the sibling ranker is available and otherwise defaults to scored chat. Restricted Studio checks for helpers beside the CLI. Supply the absolute path of an approved executable to select another one.
 
-For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID. Each chat completion must return that exact ID or configured alias in `model`. Missing, null or mismatched IDs stop the request. Older pairs lacking confirmation remain available for inspection, but cannot satisfy a cache lookup or batch acceptance. A matching ID does not verify the service’s model weights. Check the approved deployment separately. The local likelihood ranker has no chat endpoint.
+For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID. Each chat completion must be a JSON object with that exact ID or configured alias in `model`. Missing, null or mismatched IDs stop the request. Older pairs lacking confirmation remain available for inspection, but cannot satisfy a cache lookup or batch acceptance. A matching ID does not verify the service’s model weights. Check the approved deployment separately. The local likelihood ranker has no chat endpoint.
 
 ```sh
 "$app/librarian" studio clean raw.librarian --output service \
