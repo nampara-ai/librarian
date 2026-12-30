@@ -1532,6 +1532,7 @@ struct Drawn {
     drawings: Vec<Rect>,
     outlined: Vec<Rect>,
     colors: color_boxes::Paint,
+    object_path: [u32; 9],
     tints: Vec<Rect>,
     paths: usize,
 }
@@ -1563,7 +1564,8 @@ fn walk<'a>(
     drawn: &mut Drawn,
     depth: usize,
 ) {
-    for object in objects {
+    for (ordinal, object) in objects.enumerate() {
+        drawn.object_path[depth] = ordinal as u32;
         // Bounds are reported in the parent's space.
         let bounds = |chain: &[PdfMatrix]| -> Option<Rect> {
             let quad = object.bounds().ok()?.to_rect();
@@ -1710,7 +1712,9 @@ fn walk<'a>(
                             drawn.tints.push(rect);
                         }
                         if maybe_rectangles {
-                            drawn.colors.accept(contours, rect, &c);
+                            drawn
+                                .colors
+                                .accept(contours, rect, &c, &drawn.object_path, depth + 1);
                         }
                     }
                 }
@@ -2850,7 +2854,8 @@ fn mine_pdf(
                 words[i].excluded = Some(Exclusion::Covered);
             }
         }
-        let (color_boxes, rendered_boxes) = drawn.colors.finish(&page, display, &words);
+        let (color_boxes, rendered_boxes, paint_observations) =
+            drawn.colors.finish(&page, display, &words);
         let mut input = PageInput {
             regions: None,
             number,
@@ -2875,6 +2880,7 @@ fn mine_pdf(
             drawings: drawn.drawings,
             color_boxes,
             rendered_boxes,
+            paint_observations,
             outlined: drawn.outlined,
             residue: None,
             frames: added.fills,
