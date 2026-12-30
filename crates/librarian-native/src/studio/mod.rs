@@ -88,6 +88,10 @@ pub enum ProjectError {
         "PNG {0} was installed but the final check failed. No history edit was made. Reopen the intended project and check the image before retrying."
     )]
     ImagePublished(blake3::Hash),
+    #[error(
+        "Published {0} but could not confirm durability. Check the saved output before retrying"
+    )]
+    DirectoryPublished(String),
 }
 
 #[cfg(target_os = "macos")]

@@ -294,12 +294,8 @@ pub(super) fn finish_checked(
     publish_directory(dir.path(), output)
         .with_context(|| format!("Cannot publish {}. Choose an unused name", output.display()))?;
     let _ = dir.keep();
-    sync_dir(parent(output)).with_context(|| {
-        format!(
-            "Published {} but could not confirm durability. Check the saved output before retrying",
-            output.display()
-        )
-    })
+    sync_dir(parent(output))
+        .with_context(|| super::ProjectError::DirectoryPublished(output.display().to_string()))
 }
 
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
