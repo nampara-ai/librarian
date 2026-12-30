@@ -77,7 +77,13 @@ fn commands() -> Result<mpsc::Receiver<Option<Request>>> {
             loop {
                 let page = read();
                 if page == 0 {
-                    let _ = tx.send(None);
+                    if tx.send(None).is_ok() {
+                        // Keep watching during PDFium teardown. The parent
+                        // retains the write end until the child closes stdout.
+                        // EOF here means the parent itself has gone away.
+                        let _ = read();
+                        std::process::exit(1);
+                    }
                     break;
                 }
                 if tx
@@ -227,8 +233,10 @@ impl Worker {
                         }
                     }
                     input.write_all(&0u32.to_le_bytes())?;
-                    drop(input);
+                    // Only process exit closes the helper's stdout. Dropping
+                    // stdin first would disarm owner monitoring too early.
                     ensure!(output.read(&mut [0])? == 0, "Extra raster response");
+                    drop(input);
                     Ok(None)
                 };
                 let done = run();
@@ -267,13 +275,20 @@ impl Worker {
                     // helper's reply, not how long it sits ready in the queue.
                     ensure!(
                         finished.saturating_duration_since(start) < TIMEOUT,
-                        "Page renderer timed out"
+                        "Page renderer timed out. {}",
+                        self.mode.failure()
                     );
                     return result.context(self.mode.failure());
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Lost the page renderer"),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("Lost the page renderer. {}", self.mode.failure())
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    ensure!(start.elapsed() < TIMEOUT, "Page renderer timed out");
+                    ensure!(
+                        start.elapsed() < TIMEOUT,
+                        "Page renderer timed out. {}",
+                        self.mode.failure()
+                    );
                     poll()?;
                 }
             }
@@ -306,10 +321,18 @@ impl Worker {
         loop {
             host::check()?;
             if let Some(status) = self.process.0.try_wait()? {
-                ensure!(status.success(), "Page renderer exited unsuccessfully");
+                ensure!(
+                    status.success(),
+                    "Page renderer exited unsuccessfully. {}",
+                    self.mode.failure()
+                );
                 return Ok(());
             }
-            ensure!(issued.elapsed() < TIMEOUT, "Page renderer did not exit");
+            ensure!(
+                issued.elapsed() < TIMEOUT,
+                "Page renderer did not exit. {}",
+                self.mode.failure()
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }

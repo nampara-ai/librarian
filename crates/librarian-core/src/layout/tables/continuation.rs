@@ -188,7 +188,8 @@ pub(in crate::layout) fn leading(
                     w.rotated
                         || (word_baseline(w) - y).abs() > 0.3 * em
                         || if i < heading {
-                            !w.text.chars().any(char::is_alphabetic)
+                            super::missing_measurement(&w.text)
+                                || !w.text.chars().any(char::is_alphabetic)
                         } else {
                             !numeric(id)
                         }
@@ -289,6 +290,16 @@ pub(in crate::layout) fn leading(
         }
         key.push(row[..at].to_vec());
         fields.push(row[at..].to_vec());
+    }
+    // Do not borrow the label from a different line to justify a blank
+    // or missing-value record between the heading and the numeric rows.
+    if (0..heading).any(|row| {
+        let mut ids = key[row].iter().chain(&fields[row]);
+        !ids.clone()
+            .any(|&id| word(id).text.chars().any(char::is_alphabetic))
+            || ids.any(|&id| super::missing_measurement(&word(id).text))
+    }) {
+        return None;
     }
     for col in [&key, &fields] {
         let mut label = col[..heading].iter().flatten();

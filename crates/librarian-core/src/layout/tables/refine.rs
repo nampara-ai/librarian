@@ -542,13 +542,17 @@ fn heading_rows(table: &TableNode) -> u32 {
 
 fn wrapped(ctx: &Ctx, table: &TableNode, row: u32) -> bool {
     let line = |at: u32| table.cells.iter().filter(move |c| c.row == at);
-    if line(row)
-        .chain(line(row + 1))
-        .any(|c| c.colspan > 1 || c.rowspan > 1)
-        || table
-            .cells
-            .iter()
-            .any(|c| c.row < row && c.row + c.rowspan > row)
+    // A measurement marked unavailable still occupies its own row.
+    if line(row).chain(line(row + 1)).any(|c| {
+        c.colspan > 1
+            || c.rowspan > 1
+            || c.words
+                .iter()
+                .any(|&id| super::missing_measurement(&ctx.word(id).text))
+    }) || table
+        .cells
+        .iter()
+        .any(|c| c.row < row && c.row + c.rowspan > row)
     {
         return false;
     }

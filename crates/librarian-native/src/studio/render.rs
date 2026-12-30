@@ -243,11 +243,29 @@ impl Ahead {
     }
 }
 
+// Hold the inspected descriptor until PDFium has released its reader.
+// Checking only a later digest can miss an in-place change and restoration.
+#[must_use = "finish the render before accepting its output"]
+pub(super) struct VerifiedPdf<'a> {
+    pub(super) document: PdfDocument<'a>,
+    inspection: Option<crate::export::Inspection<'a>>,
+}
+impl VerifiedPdf<'_> {
+    pub(super) fn finish(self) -> Result<()> {
+        drop(self.document);
+        if let Some(inspection) = self.inspection {
+            inspection.finish()?;
+        }
+        Ok(())
+    }
+}
+
 // Only reuse a page rendered from this export's verified PDF stream.
 struct Pages<'a> {
     engine: &'a std::cell::OnceCell<Pdfium>,
     library: &'a Path,
-    document: Option<PdfDocument<'a>>,
+    document: Option<VerifiedPdf<'a>>,
+    source_path: &'a Path,
     source: Option<&'a [u8]>,
     ahead: Option<Ahead>,
     current: Option<(u32, image::DynamicImage)>,
@@ -291,13 +309,11 @@ impl Pages<'_> {
                         let _ = engine.set(parse::pdfium(self.library, None)?);
                     }
                     let engine = engine.get().context("Missing PDF renderer")?;
-                    self.document = Some(match self.source {
-                        Some(bytes) => engine.load_pdf_from_byte_slice(bytes, None)?,
-                        None => project.pdf(engine)?,
-                    });
+                    self.document =
+                        Some(project.open_render(engine, self.source_path, self.source)?);
                 }
                 let pdf = self.document.as_ref().context("Missing source document")?;
-                let source = pdf.pages().get(i32::try_from(index)?)?;
+                let source = pdf.document.pages().get(i32::try_from(index)?)?;
                 if support.as_ref().is_none_or(|s| !s.needs_context())
                     && may_use_window(project, number, &self.crop_counts)
                     && let Some(crop) =
@@ -339,6 +355,33 @@ impl Project {
         );
         self.parallel_images = workers == 2;
         Ok(self)
+    }
+
+    /// Bytes come from ink_snapshot after checking this project's source
+    /// digest. Streaming is bound to both the original handle and the path.
+    pub(super) fn open_render<'a>(
+        &self,
+        engine: &'a Pdfium,
+        path: &'a Path,
+        snapshot: Option<&'a [u8]>,
+    ) -> Result<VerifiedPdf<'a>> {
+        match snapshot {
+            Some(bytes) => Ok(VerifiedPdf {
+                document: engine.load_pdf_from_byte_slice(bytes, None)?,
+                inspection: None,
+            }),
+            None => {
+                let (inspection, reader) = crate::export::Inspection::open(
+                    path,
+                    &self.version.source_blake3,
+                    super::host::check,
+                )?;
+                Ok(VerifiedPdf {
+                    document: engine.load_pdf_from_reader(reader, None)?,
+                    inspection: Some(inspection),
+                })
+            }
+        }
     }
 
     pub(super) fn pdf<'a>(&self, engine: &'a Pdfium) -> Result<PdfDocument<'a>> {
@@ -874,7 +917,9 @@ impl Project {
                 }),
                 None => None,
             };
+            let source_path = self.dir.join("source.pdf");
             let mut pages = Pages {
+                source_path: &source_path,
                 crop_counts,
                 ahead,
                 source: snapshot.as_ref().map(|bytes| bytes.as_slice()),
@@ -964,6 +1009,9 @@ impl Project {
             if let Some(queue) = pages.ahead.take() {
                 queue.finish()?;
                 self.verified_source()?;
+            }
+            if let Some(document) = pages.document {
+                document.finish()?;
             }
             meter.images = pages.work;
         }

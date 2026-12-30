@@ -14,7 +14,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use librarian_core::studio::{Edition, Patch};
 use librarian_native::studio::{
     Engine, ExportOptions, JobIssue, JobProgress, PATCH_LIMIT, Progress, Project, PublicationStep,
-    Recognize, Revision, restricted,
+    Recognize, Revision, host, restricted,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -203,8 +203,14 @@ pub(crate) fn progress_step(phase: &'static str, step: PublicationStep) -> JobPr
     }
 }
 
-async fn import_worker<T: Send + 'static>(
+async fn render_worker<T: Send + 'static>(
     work: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    job_worker(move |stop| host::with_interrupt(stop.clone(), || work(stop))).await
+}
+
+async fn job_worker<T: Send + 'static>(
+    work: impl FnOnce(&std::sync::Arc<AtomicBool>) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     use std::sync::Arc;
     use std::task::Poll;
@@ -213,7 +219,7 @@ async fn import_worker<T: Send + 'static>(
     let initial = std::future::poll_fn(|cx| Poll::Ready(shutdown.as_mut().poll(cx))).await;
     let listening = initial.is_pending();
     if let Poll::Ready(status) = initial {
-        status.context("Cannot register import shutdown listener")?;
+        status.context("Cannot register shutdown listener")?;
     }
     let stop = Arc::new(AtomicBool::new(!listening));
     let worker_stop = Arc::clone(&stop);
@@ -223,11 +229,11 @@ async fn import_worker<T: Send + 'static>(
         signal = &mut shutdown, if listening => {
             stop.store(true, Ordering::Release);
             let result = worker.await;
-            signal.context("Import shutdown listener failed")?;
+            signal.context("Shutdown listener failed")?;
             result
         }
     };
-    result.context("Import worker failed")?
+    result.context("Studio worker failed")?
 }
 
 impl Rip {
@@ -238,7 +244,7 @@ impl Rip {
         );
         let root = root.to_owned();
         let (report, single) =
-            import_worker(move |stop| self.import(&root, json, job_errors, stop)).await?;
+            job_worker(move |stop| self.import(&root, json, job_errors, stop)).await?;
         // Stop reasons take precedence over individual failures. A stopped
         // import can itself contain a failed outcome with a private path.
         if job_errors && report.exit_code() != 0 {
@@ -1160,12 +1166,11 @@ impl Action {
             }
             Self::DarkRegions { project, page } => {
                 let root = root.to_owned();
-                let report = import_worker(move |stop| {
+                let report = render_worker(move |_| {
                     let p = Project::open(&project)?;
-                    p.dark_regions(&root, &page, |_| {
-                        ensure!(!stop.load(Ordering::Acquire), "Review cancelled");
-                        Ok(())
-                    })
+                    let report = p.dark_regions(&root, &page, |_| host::check())?;
+                    host::check()?;
+                    Ok(report)
                 })
                 .await?;
                 emit(&report)?;
@@ -1178,12 +1183,9 @@ impl Action {
                 include_alignment,
             } => {
                 let root = root.to_owned();
-                let (version, report, optical) = import_worker(move |stop| {
+                let (version, report, optical) = render_worker(move |_| {
                     let p = Project::open(&project)?.with_audit_workers(audit_workers)?;
-                    let poll = |_| {
-                        ensure!(!stop.load(Ordering::Acquire), "Audit cancelled");
-                        Ok(())
-                    };
+                    let poll = |_| host::check();
                     let optical = if let Some(path) = against {
                         let other = Project::open(&path)?;
                         Some(p.compare_layers(&other, include_alignment, poll)?)
@@ -1191,6 +1193,7 @@ impl Action {
                         None
                     };
                     let audit = p.audit_layers(&root, poll)?;
+                    host::check()?;
                     Ok((p.version, audit, optical))
                 })
                 .await?;
@@ -1339,6 +1342,8 @@ impl Action {
                 no_cache,
                 sensitive_copy,
             } => {
+                let root = root.to_owned();
+                let (output, pending, images, sensitive, version) = render_worker(move |stop| {
                 let p = open_bound(&project, project_binding.as_deref())?
                     .with_audit_workers(audit_workers)?
                     .with_image_workers(image_workers)?;
@@ -1359,9 +1364,9 @@ impl Action {
                     "{}. Text may be incomplete. Run studio reread and export the resulting project.",
                     pending_ocr_notice(&pending)
                 );
-                let mut send = progress_writer(None);
+                let mut send = progress_writer(Some(stop));
                 let images = p.publish_with_progress(
-                    root,
+                    &root,
                     &output,
                     ExportOptions {
                         edition: mode,
@@ -1370,15 +1375,19 @@ impl Action {
                         sensitive_copy,
                     },
                     |step| {
+                        host::check()?;
                         if progress {
                             send(&progress_step("publish", step))?;
                         }
-                        Ok(())
+                        host::check()
                     },
                 )?;
+                    // The rename is authoritative even if a signal arrives during final sync.
+                    Ok((output, pending, images, p.sensitive_pages(), p.version))
+                }).await?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(
-                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"sensitive_pages":p.sensitive_pages(),"sensitive_copy":sensitive_copy,"version":p.version}),
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
                 )?;
                 return Ok(0);
             }
