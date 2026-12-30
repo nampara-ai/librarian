@@ -557,7 +557,7 @@ The command `librarian budget` does the same from the command line. See section 
 
 ### 5.4 Parse PDFs
 
-Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine. Reading scanned pages also needs the OCR engine, unless Tesseract is installed, and the local models for tables and headings are files of their own. What the chosen options need, and is neither supplied with the program nor installed in the workspace, is downloaded and verified when "Parse now" is first chosen for a document that uses these engines or for a folder. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
+Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine. Reading scanned pages also needs the OCR engine, unless Tesseract is installed, and the local models for tables and headings are files of their own. When required components are missing, **Parse now** offers to return offline or download and verify the missing engines. A missing vision model returns you to the form. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
 
 | Field | Meaning |
 | --- | --- |
@@ -567,14 +567,14 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 | Keep headers, footers and page numbers | Keeps them in the Markdown |
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
-| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1) |
+| Local OCR | Choose Off or one of four local reading modes (section 6.1) |
 | Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |
 
 After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file started last. Esc stops the run after the files in hand; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, the number of files that had been parsed before, any note on a file, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
 
-The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--ocr=careful`, `--structure=routed` and `--structure=careful` are also on the command line only.
+The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--structure=routed` and `--structure=careful` are also on the command line only.
 
 ### 5.5 Clean documents with AI
 
@@ -1141,6 +1141,8 @@ Under a right-aligned heading, a row label followed by at least two distinct yea
 The reader captures the word and insertion byte after deciding whether a space, line break or change in visibility starts a new word. A skipped PDF character or a supplementary character can otherwise change which of two identical symbols receives a digit. The reported byte addresses the corrected UTF-8 word. The source index continues to address the original PDF text layer.
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+
+In the terminal, press **a** on Home, then open **Local OCR**. The choices are **Off**, **Standard**, **Selective**, **Multilingual** and **Careful**. The saved form remembers the choice. A saved check mark from an earlier version means **Standard**. Press Esc in the picker to keep the old choice. With missing engines, **Stay offline and return to Parse** is selected first. Only **Download engine files and continue** requests installation. Prepare the vision files for **Careful** separately. It also needs a local `llama-server`. **Multilingual** requires Paddle, Tesseract, `osd` and a supported language pack.
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it generally skips small images. When reading a large scan, it also checks for a separate, aligned strip above or below it that lacks text coverage. This can recover a letterhead or contact details. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 

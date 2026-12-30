@@ -353,6 +353,9 @@ Esc                                          Back
 
 FORMS (Parse PDFs, Clean documents)
 
+Parse → Local OCR  Choose Off, Standard, Selective, Multilingual or Careful.
+Missing engines    Return offline or choose to download. Esc goes back.
+
 Up / Down / Left / Right / Tab / Shift+Tab   Move
 Enter / Space      Activate a button, toggle or path field
 Ctrl+B             Browse from the source or destination field

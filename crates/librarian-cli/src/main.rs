@@ -443,7 +443,8 @@ enum ConfigCommand {
     /// defaults.
     Reset,
 }
-#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum OcrEffort {
     Selective,
     Multilingual,
