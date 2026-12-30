@@ -2862,6 +2862,11 @@ fn mine_pdf(
             .append(&mut forms::unframe(&form, &mut drawn.rules));
         let mut covered_text = Vec::new();
         let mut overlays = studio.then(|| pdf_overlays(&page, display, width, OverlayScope::All));
+        // Both readers retain the source slots. A filled path may cover
+        // only part of a text object (for example three fields in a row),
+        // so the object-level check cannot stand in for the pixel check.
+        let mut covers = drawn.overpaint;
+        covers.extend_from_slice(&drawn.fills);
         if let Some(survey) = &mut overlays {
             let mut remaining = 2_000_000;
             for run in paint::inspect(&page, display, number, check)? {
@@ -2873,8 +2878,6 @@ fn mine_pdf(
             covered_text.sort_by_key(|r| r.object);
             // Annotation rectangles are only candidates. Require the actual
             // page pixels to be uniform before excluding a covered word.
-            let mut covers = drawn.fills.clone();
-            covers.append(&mut drawn.overpaint);
             covers.extend(
                 survey
                     .items
@@ -2889,11 +2892,11 @@ fn mine_pdf(
                     })
                     .filter_map(|a| a.bbox),
             );
-            for i in covered_slots(&page, number, width, height, &words, &covers, |_, w| {
-                w.excluded.is_none()
-            })? {
-                words[i].excluded = Some(Exclusion::Covered);
-            }
+        }
+        for i in covered_slots(&page, number, width, height, &words, &covers, |_, w| {
+            w.excluded.is_none()
+        })? {
+            words[i].excluded = Some(Exclusion::Covered);
         }
         let (color_boxes, rendered_boxes, paint_observations) =
             drawn.colors.finish(&page, display, &words);

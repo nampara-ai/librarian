@@ -2,6 +2,73 @@
 //! separate a heading when the printed column labels delimit both sides.
 use super::{Ctx, Line, Rect, TableCell, TableNode, lines_from, union_all};
 
+// A continued schedule may start with a record or its trailing prose.
+// A local section divider and a matching record on the other side
+// distinguish a carried paragraph from a wrapped column name.
+pub(super) fn carried_records(ctx: &Ctx, table: &TableNode) -> bool {
+    if table.rows < 3 || table.cols < 3 {
+        return false;
+    }
+    let bold = |id: &u32| ctx.font(*id).is_some_and(|f| f.bold);
+    let divider = |c: &TableCell| {
+        c.col == 0
+            && c.colspan == table.cols
+            && c.rowspan == 1
+            && !c.words.is_empty()
+            && c.words.iter().all(bold)
+    };
+    let Some(band) = table.cells.iter().find(|c| c.row < 2 && divider(c)) else {
+        return false;
+    };
+    let (left, right) = if band.row == 0 {
+        // A spanning title over a real header is common. Require another
+        // matching divider further down, each followed by body type.
+        let Some(next) = table.cells.iter().find(|c| c.row > 1 && divider(c)) else {
+            return false;
+        };
+        if ctx.word(next.words[0]).font != ctx.word(band.words[0]).font {
+            return false;
+        }
+        (1, next.row + 1)
+    } else {
+        (0, 2)
+    };
+    let record = |row, fragment: bool| {
+        let mut cells = table.cells.iter().filter(|c| c.row == row);
+        let key = cells.next()?;
+        if key.col != 0 || key.colspan != 1 || key.rowspan != 1 {
+            return None;
+        }
+        if key.words.is_empty() {
+            if !fragment || cells.clone().filter(|c| !c.words.is_empty()).count() != 1 {
+                return None;
+            }
+        } else if key.words.len() > 16
+            || !key.words.iter().all(bold)
+            || lines_from(ctx, &key.words).len() != 1
+        {
+            return None;
+        }
+        let prose = cells.max_by_key(|c| c.words.len())?;
+        let first = ctx.word(*prose.words.first()?);
+        (prose.colspan == 1
+            && prose.rowspan == 1
+            && (12..=512).contains(&prose.words.len())
+            && !bold(&prose.words[0])
+            && prose.words.iter().all(|id| {
+                let w = ctx.word(*id);
+                w.font == first.font
+                    && w.origin == crate::layout::Origin::Native
+                    && !w.hidden
+                    && !w.rotated
+                    && !w.reread
+            })
+            && lines_from(ctx, &prose.words).len() >= 4)
+            .then_some((prose.col, first.font))
+    };
+    record(right, false).is_some_and(|key| record(left, left == 0) == Some(key))
+}
+
 fn marked(ctx: &Ctx, line: &Line) -> bool {
     line.words.iter().all(|&id| ctx.word(id).marks.underline)
 }

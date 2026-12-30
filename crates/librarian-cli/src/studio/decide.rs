@@ -779,6 +779,9 @@ fn select(
             keys.push(("i", "Inspect pair"));
         }
         if index.is_some() {
+            if !unresolved {
+                keys.push(("v", "View print"));
+            }
             keys.push(("p", "Save original page PNG"));
         }
         if count > 1 {
@@ -977,6 +980,24 @@ fn select(
             KeyCode::Esc => {
                 if selected.indices.is_empty() || discard(terminal, selected.indices.len())? {
                     return Ok(());
+                }
+                continue;
+            }
+            KeyCode::Char('v') if !unresolved && key.modifiers.is_empty() => {
+                let Some(i) = index else {
+                    continue;
+                };
+                let q = &sheet.questions[i];
+                match project.question_image(library, sheet, i) {
+                    Ok(image) => super::original::show(
+                        terminal,
+                        &image,
+                        q.page,
+                        i + 1,
+                        &q.current,
+                        &q.alternative,
+                    )?,
+                    Err(error) => super::desk::error(terminal, error)?,
                 }
                 continue;
             }

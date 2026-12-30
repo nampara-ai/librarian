@@ -71,17 +71,14 @@ impl Drop for CachedFrame {
 }
 
 pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
-    use librarian_core::layout::{Exclusion, OverlayKind};
+    use librarian_core::layout::OverlayKind;
     page.overlays.as_ref().is_none_or(|survey| {
         !survey.complete
             || survey
                 .items
                 .iter()
                 .any(|item| item.kind == OverlayKind::Redaction)
-    }) || page
-        .words
-        .iter()
-        .any(|w| w.excluded == Some(Exclusion::Covered))
+    }) || page.has_covered_text()
 }
 
 // A content digest alone cannot distinguish a replacement with identical bytes.
@@ -177,14 +174,22 @@ pub(super) struct ReviewFiles<'a> {
     pub recommended: usize,
 }
 
+#[derive(Default)]
+struct CropPlan {
+    regions: usize,
+    needs_page: bool,
+}
+
 // Keep potential direct crops on the local renderer. Even a one-pixel
 // change in a publication would make its recorded digest misleading.
-fn may_use_window(project: &Project, number: u32, counts: &HashMap<u32, usize>) -> bool {
+fn may_use_window(project: &Project, number: u32, counts: &HashMap<u32, CropPlan>) -> bool {
     let index = number.saturating_sub(1) as usize;
     let Some(page) = project.map.input.pages.get(index) else {
         return false;
     };
-    counts.get(&number) == Some(&1)
+    counts
+        .get(&number)
+        .is_some_and(|plan| plan.regions == 1 && !plan.needs_page)
         && !page.images.is_empty()
         && page
             .overlays
@@ -211,7 +216,7 @@ impl Ahead {
     fn next(
         &mut self,
         project: &Project,
-        counts: &HashMap<u32, usize>,
+        counts: &HashMap<u32, CropPlan>,
         number: u32,
         width: f32,
     ) -> Result<Option<image::DynamicImage>> {
@@ -270,7 +275,7 @@ struct Pages<'a> {
     ahead: Option<Ahead>,
     current: Option<(u32, image::DynamicImage)>,
     reuse_page: bool,
-    crop_counts: HashMap<u32, usize>,
+    crop_counts: HashMap<u32, CropPlan>,
     work: super::proof::ImageWork,
 }
 
@@ -346,6 +351,89 @@ impl Pages<'_> {
 }
 
 impl Project {
+    /// Render a question from original page slots, even if its block moved.
+    /// Neither a proposed reading nor its coordinates can supply the image.
+    pub fn question_image(
+        &self,
+        library: &Path,
+        sheet: &super::ReviewSheet,
+        index: usize,
+    ) -> Result<image::GrayImage> {
+        self.check_sheet(sheet)?;
+        let q = sheet
+            .questions
+            .get(index)
+            .context("Question outside this review")?;
+        let number = q.page.checked_sub(1).context("Page numbers start at one")?;
+        let page = self
+            .map
+            .input
+            .pages
+            .get(number as usize)
+            .filter(|p| p.number == q.page)
+            .context("Question outside this PDF")?;
+        ensure!(!sensitive(page), "This page requires private inspection.");
+        let owner = self
+            .map
+            .blocks
+            .iter()
+            .find(|b| b.visible() && b.element.page == q.page && b.element.id == q.block)
+            .context("The original word location is unavailable.")?;
+        ensure!(
+            !q.words.is_empty()
+                && q.words.len() <= 128
+                && page.width.is_finite()
+                && page.height.is_finite()
+                && page.width > 0.
+                && page.height > 0.,
+            "No bounded source location. Inspect the full page."
+        );
+        let mut region: Option<librarian_core::layout::Rect> = None;
+        for slot in &q.words {
+            let word = page
+                .words
+                .get(*slot as usize)
+                .filter(|w| w.excluded.is_none() && owner.element.words.contains(slot))
+                .context("Question no longer belongs to this block.")?;
+            let r = word.bbox;
+            ensure!(
+                r.finite()
+                    && r.w > 0.
+                    && r.h > 0.
+                    && r.right().is_finite()
+                    && r.bottom().is_finite()
+                    && r.right() > 0.
+                    && r.bottom() > 0.
+                    && r.x < page.width
+                    && r.y < page.height,
+                "Missing word geometry. Inspect the full page."
+            );
+            region = Some(region.map_or(r, |prev| prev.union(&r)));
+        }
+        let rect = region.context("Missing source location")?;
+        // Include punctuation and a little paper around a line. Do not use
+        // edited bounds or fall back silently to a whole page.
+        let area = rect.grow((rect.h * 0.2).clamp(1., 6.));
+        self.with_current(false, || {
+            let engine = parse::pdfium(library, None)?;
+            let source_path = self.dir.join("source.pdf");
+            let pdf = self.open_render(&engine, &source_path, None)?;
+            let crop = {
+                let source = pdf.document.pages().get(i32::try_from(number)?)?;
+                if let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area) {
+                    crop
+                } else {
+                    let image = parse::render_page(&source, page.width)?;
+                    parse::crop_region_with_origin(&image, page.width, page.height, area)
+                        .context("Question lies outside the original page.")?
+                        .0
+                }
+            };
+            pdf.finish()?;
+            Ok(crop.into_luma8())
+        })
+    }
+
     /// Set a publication limit independently of OCR and audit work. Callers
     /// opting into two must dispatch ink_worker_if_requested before startup.
     pub fn with_image_workers(mut self, workers: u8) -> Result<Self> {
@@ -880,7 +968,8 @@ impl Project {
         {
             fs::create_dir(&assets)?;
             let engine = std::cell::OnceCell::new();
-            let mut crop_counts = HashMap::<u32, usize>::new();
+            let captions = super::captions::Captions::new(&self.map.blocks);
+            let mut crop_counts = HashMap::<u32, CropPlan>::new();
             let mut regions = 0;
             let mut runs = std::collections::VecDeque::new();
             for b in pictures.clone() {
@@ -889,10 +978,29 @@ impl Project {
                 let count = symbols
                     .get(e.id.as_str())
                     .map_or(usize::from(e.image_asset.is_none()), Vec::len);
+                let plan = crop_counts.entry(e.page).or_default();
+                plan.regions += count;
                 if self.parallel_images && reuse_page && count > 0 && runs.back() != Some(&e.page) {
                     runs.push_back(e.page);
+                    // A caption check can require pixels below the source
+                    // rectangle. This forces a whole page even for a single
+                    // picture. Never move a possible direct crop to a worker.
+                    if plan.regions == 1
+                        && e.role == Role::Picture
+                        && let Some(crop) = b.crop
+                    {
+                        let page = &self.map.input.pages[e.page as usize - 1];
+                        plan.needs_page = (crop.x <= 0.
+                            && crop.y <= 0.
+                            && crop.right() >= page.width
+                            && crop.bottom() >= page.height)
+                            || (edition == Edition::Reading
+                                && b.uses_automatic_crop()
+                                && captions
+                                    .content(b, page, crop)
+                                    .is_some_and(|c| c.needs_context()));
+                    }
                 }
-                *crop_counts.entry(e.page).or_default() += count;
                 regions += symbols.get(e.id.as_str()).map_or(1, Vec::len);
             }
             // The serial path continues to stream. The two renderers must
@@ -939,7 +1047,6 @@ impl Project {
                 region += 1;
                 progress(PublicationStep::Images { region, regions })
             };
-            let captions = super::captions::Captions::new(&self.map.blocks);
             for b in pictures {
                 let e = &b.element;
                 if let Some(cells) = symbols.get(e.id.as_str()) {

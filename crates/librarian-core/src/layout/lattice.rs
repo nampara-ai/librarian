@@ -204,6 +204,32 @@ fn implied(breaks: &[(f32, f32)], own: &[Stroke], across: &[Stroke]) -> Vec<(f32
     out
 }
 
+// A border can end at a merged field while the perpendicular rules
+// still break on every track. Where a printed segment ends on two
+// actual crossings, keep its extent. A nearby label underline or the
+// edge of a separate grid does not establish either crossing.
+fn partial_edge(at: f32, lo: f32, hi: f32, parallel: &[Stroke], transverse: &[Stroke]) -> bool {
+    let crosses = |position: f32| {
+        let start = transverse.partition_point(|s| s.at < position - SNAP);
+        transverse[start..]
+            .iter()
+            .take_while(|s| s.at <= position + SNAP)
+            .any(|s| s.drawn && s.from <= at + SNAP && s.to >= at - SNAP)
+    };
+    let start = parallel.partition_point(|s| s.at < at - SNAP);
+    parallel[start..]
+        .iter()
+        .take_while(|s| s.at <= at + SNAP)
+        .any(|s| {
+            s.drawn
+                && s.from >= lo - SNAP
+                && s.to <= hi + SNAP
+                && (s.from > lo + 2. * SNAP || s.to < hi - 2. * SNAP)
+                && crosses(s.from)
+                && crosses(s.to)
+        })
+}
+
 fn find(parent: &mut [usize], mut node: usize) -> usize {
     while parent[node] != node {
         parent[node] = parent[parent[node]];
@@ -496,8 +522,10 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     // Vertical borders that break at the same heights imply row edges between
     // them, and likewise for horizontal borders and column edges.
     if h_breaks.len() + v_breaks.len() <= 2000 {
-        let rows = implied(&v_breaks, &vertical, &horizontal);
-        let columns = implied(&h_breaks, &horizontal, &vertical);
+        let mut rows = implied(&v_breaks, &vertical, &horizontal);
+        let mut columns = implied(&h_breaks, &horizontal, &vertical);
+        rows.retain(|&(y, left, right)| !partial_edge(y, left, right, &horizontal, &vertical));
+        columns.retain(|&(x, top, bottom)| !partial_edge(x, top, bottom, &vertical, &horizontal));
         let physical = horizontal.len();
         for (y, left, right) in rows {
             let cap = |direction: f32| {

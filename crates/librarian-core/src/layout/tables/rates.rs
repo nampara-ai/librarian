@@ -354,6 +354,129 @@ fn attach(ctx: &Ctx, left: &TableNode, right: &TableNode) -> Option<TableNode> {
     Some(result)
 }
 
+// A long list of codes can cross the predicted divider. Move its tail
+// only if every row supplies a separate, right-aligned decimal value.
+// An actual printed border or a label touching a value takes priority.
+pub(in crate::layout) fn reunite(ctx: &Ctx, t: &mut TableNode) {
+    if !t.modelled
+        || t.ruled
+        || t.cols != 2
+        || !(3..=128).contains(&t.rows)
+        || t.cells.len() != t.rows as usize * 2
+        || t.cells.iter().enumerate().any(|(i, c)| {
+            c.row as usize != i / 2 || c.col as usize != i % 2 || c.rowspan != 1 || c.colspan != 1
+        })
+    {
+        return;
+    }
+    let mut entries = 0;
+    let mut settled = 0;
+    let mut left = f32::NEG_INFINITY;
+    let mut right = f32::INFINITY;
+    let mut edge = None;
+    let mut em = 0_f32;
+    for [a, b] in t.cells.as_chunks::<2>().0 {
+        if a.header && b.header && entries == 0 {
+            for &id in &a.words {
+                left = left.max(ctx.word(id).bbox.right());
+            }
+            for &id in &b.words {
+                right = right.min(ctx.word(id).bbox.x);
+            }
+            continue;
+        }
+        let Some((&last, tail)) = b.words.split_last() else {
+            return;
+        };
+        let value = ctx.word(last);
+        let Some((unit, part)) = value.text.trim_end_matches('%').split_once('.') else {
+            return;
+        };
+        let Some(&end) = a.words.last() else {
+            return;
+        };
+        if a.header
+            || b.header
+            || unit.is_empty()
+            || !(2..=4).contains(&part.len())
+            || !unit.bytes().chain(part.bytes()).all(|x| x.is_ascii_digit())
+            || !(value.size >= 1. && value.size.is_finite())
+            || a.words.iter().chain(&b.words).any(|&i| {
+                let w = ctx.word(i);
+                w.origin != crate::layout::Origin::Native
+                    || w.rotated
+                    || w.hidden
+                    || w.leftward
+                    || w.reread
+                    || !w.bbox.finite()
+                    || (w.baseline - value.baseline).abs() > 0.2 * value.size
+            })
+        {
+            return;
+        }
+        let stop = *edge.get_or_insert(value.bbox.right());
+        if (stop - value.bbox.right()).abs() > 0.5 * value.size {
+            return;
+        }
+        entries += 1;
+        em = em.max(value.size);
+        right = right.min(value.bbox.x);
+        for &i in a.words.iter().chain(tail) {
+            left = left.max(ctx.word(i).bbox.right());
+        }
+        if tail.is_empty() {
+            settled += 1;
+            continue;
+        }
+        // Confirm a single uninterrupted list across the predicted cut.
+        let mut previous = ctx.word(end);
+        for &id in tail {
+            let word = ctx.word(id);
+            let gap = word.bbox.x - previous.bbox.right();
+            if previous.font != word.font
+                || !previous.text.ends_with(',')
+                || !(-0.05 * value.size..=0.7 * value.size).contains(&gap)
+                || !word.text.chars().any(|c| c.is_ascii_digit())
+                || !word
+                    .text
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || b",-/".contains(&c))
+            {
+                return;
+            }
+            previous = word;
+        }
+    }
+    if settled < 2 || settled == entries || right - left < 2. * em {
+        return;
+    }
+    let mid = (left + right) * 0.5;
+    if t.cells.iter().any(|c| {
+        if c.col == 0 {
+            c.rect.x >= left
+        } else {
+            c.rect.right() <= right
+        }
+    }) || ctx.page.rules.iter().any(|r| {
+        r.h >= em
+            && r.w <= 1.5
+            && r.bottom() > t.bbox.y
+            && r.y < t.bbox.bottom()
+            && r.cx() >= t.cells[1].rect.x - 1.
+            && r.cx() <= right
+    }) {
+        return;
+    }
+    for [a, b] in t.cells.as_chunks_mut::<2>().0 {
+        if !b.header && b.words.len() > 1 {
+            a.words.extend(b.words.drain(..b.words.len() - 1));
+        }
+        a.rect.w = mid - a.rect.x;
+        b.rect.w = b.rect.right() - mid;
+        b.rect.x = mid;
+    }
+}
+
 pub(in crate::layout) fn join(ctx: &Ctx, left: &mut TableNode, right: &TableNode) -> bool {
     if let Some(full) = attach(ctx, left, right) {
         *left = full;

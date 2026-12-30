@@ -213,6 +213,7 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
 
 fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
     super::tables::annotated::restore(ctx, &mut table);
+    super::tables::rates::reunite(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
@@ -1957,6 +1958,10 @@ fn page_elements(
     {
         raise(&mut tier, Tier::Review);
         reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
+    }
+    if page.has_covered_text() {
+        raise(&mut tier, Tier::Review);
+        reasons.push("A filled area covers source text. Check the visible page and keep the source evidence private.".to_owned());
     }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {

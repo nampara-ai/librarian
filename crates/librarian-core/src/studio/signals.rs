@@ -45,6 +45,115 @@ pub struct Finding {
     pub words: Vec<u32>,
 }
 
+/// A current destination for an original extraction finding. The count
+/// covers only the part of that finding routed to this destination.
+/// No block means the operator must inspect the page before selecting text.
+#[derive(Debug, Clone, Copy)]
+pub struct FindingTarget<'a> {
+    pub page: u32,
+    pub block: Option<&'a str>,
+    pub count: usize,
+}
+
+impl super::SourceMap {
+    /// Resolve the original evidence against this revision. Splits, joins
+    /// and removals change ownership while the findings stay immutable.
+    /// A unique destination is a navigation hint, never edit permission.
+    pub fn finding_targets<'a>(&'a self, entries: &[&'a Finding]) -> Vec<FindingTarget<'a>> {
+        use std::collections::{BTreeMap, BTreeSet};
+        enum Owner<'a> {
+            Unseen,
+            Unique(&'a str),
+            Shared,
+        }
+        let supported = |f: &Finding| {
+            matches!(
+                f.reason,
+                Reason::LowConfidence | Reason::RaisedMark | Reason::ConflictingReadings
+            ) && !f.words.is_empty()
+                && f.words.len() == f.count
+        };
+        let host = |f: &Finding, slot: u32| {
+            let words = &self.input.pages.get(f.page.checked_sub(1)? as usize)?.words;
+            let exclusion = words.get(slot as usize)?.excluded;
+            match (f.reason, exclusion) {
+                (Reason::ConflictingReadings, Some(Exclusion::OcrConflict(other))) => words
+                    .get(other as usize)?
+                    .excluded
+                    .is_none()
+                    .then_some(other),
+                (Reason::LowConfidence | Reason::RaisedMark, None) => Some(slot),
+                _ => None,
+            }
+        };
+
+        // Limit the index to requested slots and tables, even for a book.
+        let mut owners = BTreeMap::new();
+        let mut tables = BTreeSet::new();
+        for &f in entries {
+            if supported(f) {
+                for &slot in &f.words {
+                    if let Some(word) = host(f, slot) {
+                        owners.insert((f.page, word), Owner::Unseen);
+                    }
+                }
+            }
+        }
+        let needs_tables = entries.iter().any(|f| f.reason == Reason::AmbiguousTable);
+        if needs_tables || !owners.is_empty() {
+            for b in self.blocks.iter().filter(|b| b.visible()) {
+                let e = &b.element;
+                let id = e.id.as_str();
+                if needs_tables && e.role == Role::Table {
+                    tables.insert((e.page, id));
+                }
+                if !owners.is_empty() {
+                    for word in b.source_slots() {
+                        if let Some(owner) = owners.get_mut(&(e.page, word)) {
+                            match owner {
+                                Owner::Unseen => *owner = Owner::Unique(id),
+                                Owner::Unique(first) if *first != id => *owner = Owner::Shared,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut targets = Vec::with_capacity(entries.len());
+        for &f in entries {
+            let page = f.page;
+            if !supported(f) {
+                let block = f.block.as_deref().filter(|&id| {
+                    f.reason == Reason::AmbiguousTable
+                        && f.words.is_empty()
+                        && tables.contains(&(page, id))
+                });
+                targets.push(FindingTarget {
+                    page,
+                    block,
+                    count: f.count,
+                });
+                continue;
+            }
+            let mut counts = BTreeMap::new();
+            for &slot in &f.words {
+                let target = host(f, slot).and_then(|word| match owners.get(&(page, word)) {
+                    Some(Owner::Unique(id)) => Some(*id),
+                    _ => None,
+                });
+                *counts.entry(target).or_insert(0) += 1;
+            }
+            targets.extend(counts.into_iter().map(|(block, count)| FindingTarget {
+                page,
+                block,
+                count,
+            }));
+        }
+        targets
+    }
+}
+
 pub(super) fn assess(
     input: &DocumentInput,
     blocks: &[Block],

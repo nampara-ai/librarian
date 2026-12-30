@@ -128,6 +128,8 @@ pub struct Parsed {
     /// Source review separate from operational OCR failures.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blank_text_previews: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered_text_pages: Vec<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -209,16 +211,19 @@ impl Parsed {
     }
 
     fn appearance_note(&self) -> Option<String> {
-        let page = self.blank_text_previews.first()?;
-        let count = self.blank_text_previews.len();
-        let where_seen = if count > 1 {
-            format!("{count} pages, starting at page {page}")
-        } else {
-            format!("page {page}")
+        let location = |pages: &[u32]| match pages {
+            [] => None,
+            [page] => Some(format!("page {page}")),
+            [page, ..] => Some(format!("{} pages, starting at page {page}", pages.len())),
         };
-        Some(format!(
-            "The preview was blank despite text on {where_seen}. Check the original in a second viewer."
-        ))
+        let mut notes = Vec::new();
+        if let Some(place) = location(&self.covered_text_pages) {
+            notes.push(format!("Filled areas cover source text on {place}. Check the visible page and keep the PDF and word data private."));
+        }
+        if let Some(place) = location(&self.blank_text_previews) {
+            notes.push(format!("The preview was blank despite text on {place}. Check the original in a second viewer."));
+        }
+        (!notes.is_empty()).then(|| notes.join(" "))
     }
 
     fn line(&self) -> serde_json::Value {
@@ -258,6 +263,7 @@ impl Parsed {
             "degradation": self.degradation,
             "unread_pages": self.unread_pages,
             "blank_text_previews": self.blank_text_previews,
+            "covered_text_pages": self.covered_text_pages,
             "note": self.note,
             "source": self.source.display().to_string(),
             "pages": self.pages,
@@ -294,6 +300,8 @@ pub struct PreservedRead {
     degradation: Degradation,
     unread_pages: Vec<u32>,
     blank_text_previews: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    covered_text_pages: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -335,6 +343,7 @@ impl ReadError {
                 degradation,
                 unread_pages: record.unread_pages,
                 blank_text_previews: record.blank_text_previews,
+                covered_text_pages: record.covered_text_pages,
             })),
         }
     }
@@ -529,7 +538,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 70;
+const PARSE_REVISION: u32 = 73;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(

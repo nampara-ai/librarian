@@ -17,7 +17,7 @@ use std::{collections::BTreeSet, io::Write, path::Path};
 
 struct Cursor {
     page: u32,
-    index: usize,
+    index: Option<usize>,
     anchor: Option<String>,
     query: String,
     reason: Option<&'static str>,
@@ -32,7 +32,7 @@ pub(super) fn run(
 ) -> Result<()> {
     let mut cursor = Cursor {
         page: 1,
-        index: 0,
+        index: Some(0),
         anchor: None,
         query: String::new(),
         reason: None,
@@ -195,89 +195,6 @@ fn finding_name(reason: librarian_core::studio::Reason) -> &'static str {
     }
 }
 
-// Conflict records can refer to one evidence block for the entire
-// page. Follow only explicit links to unique visible word owners. A
-// second possible owner leaves the reading at page level.
-fn conflict_host(p: &Project, page: u32, slot: u32) -> Option<u32> {
-    use librarian_core::layout::Exclusion;
-    let words = &p.map.input.pages.get(page.checked_sub(1)? as usize)?.words;
-    let Exclusion::OcrConflict(host) = words.get(slot as usize)?.excluded? else {
-        return None;
-    };
-    words.get(host as usize)?.excluded.is_none().then_some(host)
-}
-
-fn destinations<'a>(
-    p: &'a Project,
-    entries: &[&'a librarian_core::studio::Finding],
-) -> Vec<(u32, Option<&'a str>, usize)> {
-    use librarian_core::studio::Reason;
-    use std::collections::BTreeMap;
-    enum Owner<'a> {
-        Unseen,
-        Unique(&'a str),
-        Shared,
-    }
-    let mut hosts = BTreeMap::new();
-    for f in entries
-        .iter()
-        .filter(|f| f.reason == Reason::ConflictingReadings)
-    {
-        for &slot in &f.words {
-            if let Some(host) = conflict_host(p, f.page, slot) {
-                hosts.insert((f.page, host), Owner::Unseen);
-            }
-        }
-    }
-    let mut visible = BTreeSet::new();
-    for b in p.map.blocks.iter().filter(|b| b.visible()) {
-        let e = &b.element;
-        let id = e.id.as_str();
-        visible.insert((e.page, id));
-        if !hosts.is_empty() {
-            for &slot in &e.words {
-                if let Some(owner) = hosts.get_mut(&(e.page, slot)) {
-                    match owner {
-                        Owner::Unseen => *owner = Owner::Unique(id),
-                        Owner::Unique(first) if *first != id => *owner = Owner::Shared,
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-    let mut locations = Vec::with_capacity(entries.len());
-    for f in entries {
-        let direct = f
-            .block
-            .as_deref()
-            .filter(|&id| visible.contains(&(f.page, id)));
-        if direct.is_some()
-            || f.reason != Reason::ConflictingReadings
-            || f.words.is_empty()
-            || f.words.len() != f.count
-        {
-            locations.push((f.page, direct, f.count));
-            continue;
-        }
-        let mut counts = BTreeMap::new();
-        for &slot in &f.words {
-            let target =
-                conflict_host(p, f.page, slot).and_then(|host| match hosts.get(&(f.page, host)) {
-                    Some(Owner::Unique(id)) => Some(*id),
-                    _ => None,
-                });
-            *counts.entry(target).or_insert(0) += 1;
-        }
-        locations.extend(
-            counts
-                .into_iter()
-                .map(|(target, count)| (f.page, target, count)),
-        );
-    }
-    locations
-}
-
 fn jump_to_finding(
     t: &mut DefaultTerminal,
     p: &Project,
@@ -317,9 +234,10 @@ fn jump_to_finding(
         let mut exact = None;
         let mut nearest = u32::MAX;
         let mut first = 0;
-        let locations = destinations(p, entries);
+        let locations = p.map.finding_targets(entries);
         let mut labels = Vec::with_capacity(locations.len());
-        for (j, &(page, target, count)) in locations.iter().enumerate() {
+        for (j, location) in locations.iter().enumerate() {
+            let (page, target, count) = (location.page, location.block, location.count);
             let delta = page.abs_diff(cursor.page);
             if delta < nearest {
                 first = j;
@@ -339,16 +257,17 @@ fn jump_to_finding(
         let Some(j) = ui::choose(
             t,
             &format!("Studio · {name}"),
-            "One finding can span several blocks. Page only opens at the start of a page. Press p in Blocks to save a page PNG.",
+            "One finding can span several blocks. Page only leaves text unselected. Press p in Blocks to save a page PNG.",
             &labels,
             exact.unwrap_or(first),
         )?
         else {
             continue;
         };
-        let (page, target, count) = locations[j];
+        let location = locations[j];
+        let (page, target, count) = (location.page, location.block, location.count);
         cursor.page = page;
-        cursor.index = 0;
+        cursor.index = None;
         cursor.anchor = target.map(str::to_owned);
         cursor.reason = Some(name);
         let scope = if cursor.anchor.is_some() {
@@ -419,6 +338,7 @@ fn jump_to_section(
     let s = &sections[index];
     cursor.page = s.page;
     cursor.anchor = Some(s.block_id.to_owned());
+    cursor.arrival = None;
     Ok(true)
 }
 
@@ -549,20 +469,23 @@ fn view(
         let mut page = p.page(cursor.page, false)?;
         page.blocks.retain(|b| b.visible());
         let blocks = &page.blocks;
-        if let Some(id) = cursor.anchor.take()
-            && let Some(i) = blocks.iter().position(|b| b.element.id == id)
-        {
-            cursor.index = i;
+        if let Some(id) = cursor.anchor.take() {
+            cursor.index = blocks.iter().position(|b| b.element.id == id);
+            if cursor.index.is_none() {
+                cursor.arrival = Some("Previous block unavailable · choose a block".to_owned());
+            }
         }
-        cursor.index = cursor.index.min(blocks.len().saturating_sub(1));
+        cursor.index = cursor.index.filter(|&i| i < blocks.len());
         loop {
             let stride = draw(t, &page, count, cursor, &search, &marks)?;
             let Some(k) = ui::key()? else { continue };
             if !KeyModifiers::SHIFT.contains(k.modifiers) {
                 continue;
             }
-            cursor.arrival = None;
-            let selected = blocks.get(cursor.index).copied();
+            if cursor.index.is_some() {
+                cursor.arrival = None;
+            }
+            let selected = cursor.index.and_then(|i| blocks.get(i)).copied();
             if ui::movement(k.code).is_some()
                 || matches!(
                     k.code,
@@ -577,6 +500,7 @@ fn view(
                     continue;
                 }
                 KeyCode::Esc => return Ok(EditorStep::Exit),
+                code if selected.is_none() && ui::activate(code) => continue,
                 KeyCode::Char('m') => {
                     let Some(b) = selected else { continue };
                     if !can_mark(b) {
@@ -622,7 +546,8 @@ fn view(
                     };
                     if next != cursor.page {
                         cursor.page = next;
-                        cursor.index = 0;
+                        cursor.index = Some(0);
+                        cursor.arrival = None;
                         continue 'page;
                     }
                     continue;
@@ -646,7 +571,8 @@ fn view(
                         Ok(Some(n)) => {
                             search.current = None;
                             cursor.page = n as u32;
-                            cursor.index = 0;
+                            cursor.index = Some(0);
+                            cursor.arrival = None;
                             continue 'page;
                         }
                         Ok(None) => (),
@@ -704,17 +630,18 @@ fn view(
                         if selected.is_some_and(|b| b.element.id == e.id) {
                             continue;
                         }
-                        cursor.index = blocks.partition_point(|b| b.element.order < e.order);
+                        let index = blocks.partition_point(|b| b.element.order < e.order);
+                        cursor.index = Some(index);
+                        cursor.arrival = None;
                         ensure!(
-                            blocks
-                                .get(cursor.index)
-                                .is_some_and(|b| b.element.id == e.id),
+                            blocks.get(index).is_some_and(|b| b.element.id == e.id),
                             "Search result missing from page"
                         );
                         continue;
                     }
                     cursor.page = e.page;
                     cursor.anchor = Some(e.id.clone());
+                    cursor.arrival = None;
                     continue 'page;
                 }
                 KeyCode::Char('p') => {
@@ -726,8 +653,10 @@ fn view(
                 KeyCode::Char('u') => p.undo_edit(),
                 KeyCode::Char('r') => p.redo_edit(),
                 code if ui::activate(code) => {
-                    let Some(b) = selected else { continue };
-                    match action(t, library, p, &page, cursor.index, b, search.active()) {
+                    let (Some(index), Some(b)) = (cursor.index, selected) else {
+                        continue;
+                    };
+                    match action(t, library, p, &page, index, b, search.active()) {
                         Ok(Some(change)) => {
                             // apply consumes the patch and may fail even after publication.
                             let draft = match &change {
@@ -782,15 +711,26 @@ fn view(
                     }
                 }
                 code => {
-                    let last = blocks.len().saturating_sub(1);
-                    cursor.index = match code {
+                    if blocks.is_empty() {
+                        continue;
+                    }
+                    let last = blocks.len() - 1;
+                    let index = match code {
                         KeyCode::Home => 0,
                         KeyCode::End => last,
-                        KeyCode::PageUp => cursor.index.saturating_sub(stride),
-                        KeyCode::PageDown => (cursor.index + stride).min(last),
-                        _ => ui::movement(code)
-                            .map_or(cursor.index, |d| ui::advance(cursor.index, d, blocks.len())),
+                        KeyCode::PageUp => cursor.index.map_or(last, |i| i.saturating_sub(stride)),
+                        KeyCode::PageDown => cursor.index.map_or(0, |i| (i + stride).min(last)),
+                        _ => {
+                            let Some(d) = ui::movement(code) else {
+                                continue;
+                            };
+                            cursor.index.map_or(if d < 0 { last } else { 0 }, |i| {
+                                ui::advance(i, d, blocks.len())
+                            })
+                        }
                     };
+                    cursor.index = Some(index);
+                    cursor.arrival = None;
                     continue;
                 }
             };
@@ -848,8 +788,14 @@ fn draw(
                 ("PgUp/Dn", "jump"),
                 ("Home/End", "limits"),
                 (
-                    "Enter/Space",
-                    if marks.is_empty() {
+                    if cursor.index.is_none() {
+                        "↓"
+                    } else {
+                        "Enter/Space"
+                    },
+                    if cursor.index.is_none() {
+                        "select first"
+                    } else if marks.is_empty() {
                         "actions"
                     } else {
                         "marked roles"
@@ -884,14 +830,15 @@ fn draw(
             format!("{} marked · b role · Esc clear · {header}", marks.len())
         };
         f.render_widget(Paragraph::new(header).style(theme::accent()), parts[0]);
-        let Some(b) = blocks.get(cursor.index) else {
+        if blocks.is_empty() {
             f.render_widget(Paragraph::new("No visible blocks on this page."), parts[1]);
             return;
-        };
+        }
         let rows = usize::from(parts[1].height.saturating_sub(2));
         stride = rows.max(1);
         let first = cursor
             .index
+            .unwrap_or(0)
             .saturating_sub(rows / 2)
             .min(blocks.len().saturating_sub(rows));
         let lines: Vec<_> = blocks
@@ -901,7 +848,7 @@ fn draw(
             .take(rows)
             .map(|(i, block)| {
                 let e = &block.element;
-                let active = i == cursor.index;
+                let active = Some(i) == cursor.index;
                 let mark = if active { '›' } else { ' ' };
                 let checked = if marks.contains(&e.id) { '*' } else { ' ' };
                 let line = Line::from(format!(
@@ -921,6 +868,15 @@ fn draw(
             Paragraph::new(lines).block(theme::pane("Reading order", true)),
             parts[1],
         );
+        let Some(b) = cursor.index.and_then(|i| blocks.get(i)) else {
+            f.render_widget(
+                Paragraph::new("Use ↓ or ↑ to select a block. Press p for the page image.")
+                    .wrap(Wrap { trim: false })
+                    .block(theme::pane("No block selected", false)),
+                parts[2],
+            );
+            return;
+        };
         let e = &b.element;
         let r = e.bbox;
         let detail = match e.role {

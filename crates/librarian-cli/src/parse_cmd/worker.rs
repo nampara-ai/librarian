@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 
-pub const ARG: &str = "--parse-worker-v2-complete";
+pub const ARG: &str = "--parse-worker-v3";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -444,6 +444,13 @@ impl Bench {
                 .pages
                 .iter()
                 .filter(|p| p.blank_text_preview)
+                .map(|p| p.number)
+                .collect(),
+            covered_text_pages: parsed
+                .input
+                .pages
+                .iter()
+                .filter(|p| p.has_covered_text())
                 .map(|p| p.number)
                 .collect(),
             ..Parsed::default()

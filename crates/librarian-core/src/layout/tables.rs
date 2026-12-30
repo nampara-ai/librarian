@@ -353,7 +353,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         return from_row_bands(ctx, grid, &inside);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
-    if let Some(records) = painted_rows::dated(ctx, &table) {
+    if let Some(records) = painted_rows::headed(ctx, &table) {
         return Some(records);
     }
     let columns = refine::columns_of(&table);
@@ -396,7 +396,7 @@ pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Tab
         return series::read(ctx, grid, &bands);
     }
     let mut table = ruled(ctx, grid, available, inside)?;
-    if let Some(records) = painted_rows::dated(ctx, &table) {
+    if let Some(records) = painted_rows::headed(ctx, &table) {
         return Some(records);
     }
     if let Some(grouped) = siblings::read(ctx, grid, &table) {
@@ -707,6 +707,12 @@ fn drop_empty_tracks(table: &mut TableNode) {
 }
 
 fn mark_header(ctx: &Ctx, table: &mut TableNode) {
+    if sections::carried_records(ctx, table) {
+        for cell in &mut table.cells {
+            cell.header = false;
+        }
+        return;
+    }
     // A second band with an empty label cell and parenthesized unit labels
     // qualifies the column names above it, even when it has its own ruling.
     let second: Vec<_> = table.cells.iter().filter(|c| c.row == 1).collect();

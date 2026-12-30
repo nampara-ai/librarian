@@ -695,6 +695,13 @@ impl PageInput {
         }
     }
 
+    /// Includes evidence retained outside the reading, even after local OCR.
+    pub fn has_covered_text(&self) -> bool {
+        self.words
+            .iter()
+            .any(|w| w.excluded == Some(Exclusion::Covered))
+    }
+
     /// Scope native hidden text once, before OCR can mistake proximity for
     /// confirmation. Preserve every original slot, including any more specific
     /// exclusion. Legacy extraction outside Studio keeps its own policy.
