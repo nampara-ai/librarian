@@ -490,9 +490,47 @@ pub fn execute(
     execute_selected(request, None, progress, each)
 }
 
+pub(crate) enum Selection {
+    Files(Vec<PathBuf>),
+    Folder(plan::Found),
+}
+
+impl Selection {
+    // Preflight must describe the exact set the user is about to parse.
+    // Discover it once, before installing engines or creating a destination.
+    pub(super) fn folder(
+        source: &Path,
+        recursive: bool,
+        destination: &Path,
+        stop: &AtomicBool,
+    ) -> Result<Self> {
+        librarian_native::studio::check_output_folder(destination)?;
+        let existing = destination.try_exists()?.then_some(destination);
+        anyhow::ensure!(
+            existing.is_none_or(Path::is_dir),
+            "Choose a folder for the output"
+        );
+        let found = plan::collect(source, recursive, existing, || stop.load(Ordering::Relaxed))?;
+        anyhow::ensure!(
+            !found.files.is_empty(),
+            "No files that can be parsed were found in {}",
+            source.display()
+        );
+        Ok(Self::Folder(found))
+    }
+
+    pub(super) fn needs_reader(&self) -> bool {
+        let files = match self {
+            Self::Files(files) => files,
+            Self::Folder(folder) => &folder.files,
+        };
+        files.iter().any(|path| parse::drawn(path))
+    }
+}
+
 pub(crate) fn execute_selected(
     request: &Request<'_>,
-    selected: Option<Vec<PathBuf>>,
+    selected: Option<Selection>,
     mut progress: impl FnMut(&str),
     mut each: impl FnMut(&FileResult),
 ) -> Result<Outcome> {
@@ -513,18 +551,28 @@ pub(crate) fn execute_selected(
     }
     let mut others = BTreeMap::new();
     let mut base = None;
-    let sources = if let Some(files) = selected {
+    let sources = if let Some(Selection::Files(files)) = selected {
         anyhow::ensure!(
             !files.is_empty() && files.iter().all(|path| parse::readable(path)),
             "Select files of a kind that can be parsed"
         );
         files
-    } else if request.source.is_dir() {
+    } else if request.source.is_dir() || selected.is_some() {
         if request.output.is_none() {
             bail!("Parsing a folder needs an output folder");
         }
         base = Some(request.source);
-        let found = plan::collect(request.source, request.recursive, request.output)?;
+        let found = if let Some(Selection::Folder(found)) = selected {
+            anyhow::ensure!(
+                request.source.is_dir(),
+                "The source folder changed before parsing"
+            );
+            found
+        } else {
+            plan::collect(request.source, request.recursive, request.output, || {
+                request.stopping()
+            })?
+        };
         others = found.others;
         if found.files.is_empty() {
             bail!(
