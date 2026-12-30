@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
 
+/// Upper bound for one all-or-nothing revision, including saved journal entries.
+pub const MAX_CHANGES: usize = 16_384;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
 pub enum PatchFormat {
     #[serde(rename = "librarian.patch.v1")]
@@ -605,7 +608,7 @@ impl SourceMap {
         committed: impl IntoIterator<Item = &'a Change>,
         changes: &'a [Change],
     ) -> Result<Vec<Block>> {
-        if changes.is_empty() || changes.len() > 16_384 {
+        if changes.is_empty() || changes.len() > MAX_CHANGES {
             return Err(EditError(
                 "Choose between 1 and 16,384 changes per revision".into(),
             ));
