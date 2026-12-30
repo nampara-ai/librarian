@@ -157,6 +157,8 @@ Treat `stored_unverified` as a value to check against the source image. The repo
 
 Omit the project to open a project folder, import one PDF or import a folder. Move with Up/Down or Tab/Shift+Tab. Enter or Space activates a menu choice. In the browser, Enter opens a folder or selects a file. Space selects the folder. Esc goes back. Typed paths need the full path without shell expansion. Choose recognition, the reader when needed and the destination. For a batch, choose whether to include subfolders and open a saved project from the results.
 
+For Studio confirmations with **N reset**, use the arrows and Enter. The first choice makes no change. N restores that choice. Space and typing cannot select an action. If the warning spans several screens, use PgDn to review it to the end before confirming. A resize resets the selection. Esc goes back.
+
 | Project action | Controls and result |
 | --- | --- |
 | Inspect and edit blocks | Left/Right changes page. `s` opens the section list. `g` goes to a page. Up/Down or Tab/Shift+Tab moves by block. Page Up/Down jumps through the list. Home/End goes to either end. `/` and `?` search forward and backward. `n` and `N` repeat. `p` saves a page PNG. |

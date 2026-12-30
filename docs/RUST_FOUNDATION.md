@@ -612,6 +612,8 @@ On Unix, disconnecting the terminal closes the interactive process. Background q
 | PgUp, PgDn | Scroll the text above the list |
 | Esc | Back |
 
+For Studio confirmations with **N reset**, use the arrows and Enter. The first choice makes no change. N restores that choice. Space and typing cannot select an action. If the warning spans several screens, use PgDn to review it to the end before confirming. A resize resets the selection. Esc goes back.
+
 **Forms** (Parse PDFs, Clean documents with AI).
 
 | Key | Action |

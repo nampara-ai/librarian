@@ -139,6 +139,33 @@ pub fn key() -> Result<Option<KeyEvent>> {
         _ => Ok(None),
     }
 }
+// A timeout has no effect on a static sheet. Avoid rebuilding every line while
+// the operator reads. Never apply a key to controls drawn for a different size.
+pub fn stable_key(
+    terminal: &ratatui::DefaultTerminal,
+    drawn: ratatui::layout::Rect,
+) -> Result<Option<KeyEvent>> {
+    loop {
+        let pressed = key()?;
+        let now = terminal.size()?;
+        if now.width != drawn.width || now.height != drawn.height {
+            return Ok(None);
+        }
+        if pressed.is_some() {
+            return Ok(pressed);
+        }
+    }
+}
+
+pub fn enlarge(f: &mut ratatui::Frame<'_>) {
+    let area = f.area();
+    f.render_widget(ratatui::widgets::Clear, area);
+    f.render_widget(
+        Paragraph::new("Enlarge terminal\nEsc to go back").style(theme::warning()),
+        area,
+    );
+}
+
 fn back(key: KeyEvent) -> bool {
     key.code == KeyCode::Esc
 }
@@ -150,7 +177,14 @@ pub fn choose(
     labels: &[String],
     initial: usize,
 ) -> Result<Option<usize>> {
-    choose_impl(terminal, title, description, labels, initial, false)
+    choose_impl(
+        terminal,
+        title,
+        description,
+        labels,
+        initial,
+        ChoiceMode::List,
+    )
 }
 pub fn expand_path(value: &str) -> PathBuf {
     // Only paired outer quotes are syntax. Apostrophes and spaces in a path
@@ -183,7 +217,14 @@ pub fn path_form(
     labels: &[String],
     initial: usize,
 ) -> Result<Option<usize>> {
-    choose_impl(terminal, title, description, labels, initial, true)
+    choose_impl(
+        terminal,
+        title,
+        description,
+        labels,
+        initial,
+        ChoiceMode::Paths,
+    )
 }
 
 /// One row of a list. Text after "  · " is secondary and drawn muted; a
@@ -214,14 +255,44 @@ fn row(label: &str) -> Line<'static> {
     Line::from(spans)
 }
 
+/// The first choice must leave the project and its outputs unchanged.
+/// Typing cannot filter it away or select an affirmative answer.
+pub fn confirm(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    labels: &[String],
+) -> Result<Option<usize>> {
+    choose_impl(terminal, title, description, labels, 0, ChoiceMode::Confirm)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ChoiceMode {
+    List,
+    Paths,
+    Confirm,
+}
+
 fn choose_impl(
     terminal: &mut ratatui::DefaultTerminal,
     title: &str,
     description: &str,
     labels: &[String],
     initial: usize,
-    paths: bool,
+    mode: ChoiceMode,
 ) -> Result<Option<usize>> {
+    let paths = mode == ChoiceMode::Paths;
+    let confirm = mode == ChoiceMode::Confirm;
+    let required_width = if confirm {
+        labels
+            .iter()
+            .map(|label| row(label).width() + 4)
+            .max()
+            .unwrap_or(0)
+            .max(32)
+    } else {
+        0
+    };
     let mut selected = initial.min(labels.len().saturating_sub(1));
     let mut query = String::new();
     let mut description_scroll = 0u16;
@@ -236,7 +307,16 @@ fn choose_impl(
             selected = visible.first().copied().unwrap_or(0);
         }
         let few = labels.len() <= 7;
-        let keys: &[(&str, &str)] = if paths {
+        let keys: &[(&str, &str)] = if confirm {
+            &[
+                ("↑↓", "move"),
+                ("Enter", "choose"),
+                ("N", "reset"),
+                ("Esc", "back"),
+                ("PgUp/PgDn", "review"),
+                ("Ctrl+S", "save & exit"),
+            ]
+        } else if paths {
             &[
                 ("↑↓", "move"),
                 ("Enter", "activate"),
@@ -265,69 +345,108 @@ fn choose_impl(
                 ]
             }
         };
-        terminal.draw(|f| {
-            let body = theme::frame(f, title, keys);
-            let description = theme::hang(description, body.width);
-            let description = description.as_str();
-            let wanted = if description.is_empty() {
-                0
-            } else {
-                theme::rows(description, body.width) + 1
-            };
-            // The list keeps at least five rows; the text above it gets the rest.
-            let room = body.height.saturating_sub(5.min(body.height));
-            let text_rows = wanted.min(room);
-            let overflow = wanted > text_rows;
-            // The list is as tall as its items, up to the room that is left.
-            let list_rows = (visible.len() as u16 + 2)
-                .max(3)
-                .min(body.height.saturating_sub(text_rows));
-            let areas = Layout::vertical([
-                Constraint::Length(text_rows),
-                Constraint::Length(list_rows),
-                Constraint::Min(0),
-            ])
-            .split(body);
-            f.render_widget(
-                Paragraph::new(description)
-                    .wrap(Wrap { trim: false })
-                    .scroll((description_scroll, 0)),
-                areas[0],
-            );
-            let items = visible
-                .iter()
-                .map(|i| ListItem::new(row(&labels[*i])))
-                .collect::<Vec<_>>();
-            let mut state = ListState::default();
-            state.select(visible.iter().position(|i| *i == selected));
-            let heading = if !query.is_empty() {
-                format!("Filter: {query}")
-            } else if overflow {
-                "Choose · PgDn shows more text above".into()
-            } else {
-                "Choose".into()
-            };
-            f.render_stateful_widget(
-                List::new(items)
-                    .highlight_symbol("› ")
-                    .highlight_style(theme::selected())
-                    .block(theme::pane(&heading, true)),
-                areas[1],
-                &mut state,
-            );
-        })?;
-        let Some(k) = key()? else {
+        let mut ready = !confirm;
+        let mut scroll_step = 5;
+        let mut more = false;
+        let drawn = terminal
+            .draw(|f| {
+                let body = theme::frame(f, title, keys);
+                let description = theme::hang(description, body.width);
+                let description = description.as_str();
+                let paragraph = Paragraph::new(description).wrap(Wrap { trim: false });
+                let rows = if description.is_empty() {
+                    0
+                } else {
+                    u16::try_from(paragraph.line_count(body.width)).unwrap_or(u16::MAX)
+                };
+                let wanted = rows.saturating_add(u16::from(rows > 0));
+                // Show every confirmation choice. Ordinary lists keep five rows.
+                let list_min = if confirm {
+                    u16::try_from(labels.len())
+                        .unwrap_or(u16::MAX)
+                        .saturating_add(2)
+                } else {
+                    5
+                };
+                let room = body.height.saturating_sub(list_min);
+                if confirm {
+                    if usize::from(body.width) < required_width
+                        || body.height < list_min.saturating_add(rows.min(3))
+                    {
+                        enlarge(f);
+                        return;
+                    }
+                    ready = true;
+                    scroll_step = room.clamp(1, 5);
+                }
+                let text_rows = wanted.min(room);
+                // The blank line between text and choices is not scrollable.
+                // Recheck after a resize, even if no navigation key was pressed.
+                let limit = rows.saturating_sub(text_rows);
+                description_scroll = description_scroll.min(limit);
+                more = confirm && description_scroll < limit;
+                // The list is as tall as its items, up to the room that is left.
+                let list_rows = (visible.len() as u16 + 2)
+                    .max(3)
+                    .min(body.height.saturating_sub(text_rows));
+                let areas = Layout::vertical([
+                    Constraint::Length(text_rows),
+                    Constraint::Length(list_rows),
+                    Constraint::Min(0),
+                ])
+                .split(body);
+                f.render_widget(paragraph.scroll((description_scroll, 0)), areas[0]);
+                let items = visible
+                    .iter()
+                    .map(|i| ListItem::new(row(&labels[*i])))
+                    .collect::<Vec<_>>();
+                let mut state = ListState::default();
+                state.select(visible.iter().position(|i| *i == selected));
+                let heading = if more {
+                    "PgDn to review before confirming".into()
+                } else if !query.is_empty() {
+                    format!("Filter: {query}")
+                } else if limit > 0 {
+                    "Choose · PgUp/PgDn scroll text".into()
+                } else {
+                    "Choose".into()
+                };
+                f.render_stateful_widget(
+                    List::new(items)
+                        .highlight_symbol("› ")
+                        .highlight_style(theme::selected())
+                        .block(theme::pane(&heading, true)),
+                    areas[1],
+                    &mut state,
+                );
+            })?
+            .area;
+        let pressed = if confirm {
+            stable_key(terminal, drawn)?
+        } else {
+            key()?
+        };
+        let Some(k) = pressed else {
+            if confirm {
+                selected = 0;
+                description_scroll = 0;
+            }
             continue;
         };
         if back(k) {
             return Ok(None);
         }
+        if !ready || (confirm && matches!(k.code, KeyCode::Char('n' | 'N'))) {
+            selected = 0;
+            description_scroll = 0;
+            continue;
+        }
         if k.code == KeyCode::PageDown {
-            description_scroll = description_scroll.saturating_add(5);
+            description_scroll = description_scroll.saturating_add(scroll_step);
             continue;
         }
         if k.code == KeyCode::PageUp {
-            description_scroll = description_scroll.saturating_sub(5);
+            description_scroll = description_scroll.saturating_sub(scroll_step);
             continue;
         }
         if paths && selected < 2 {
@@ -349,11 +468,13 @@ fn choose_impl(
                 selected = visible[advance(i, delta, visible.len())];
             }
         } else if activate(k.code) && !visible.is_empty() {
-            return Ok(Some(selected));
+            if !confirm || (k.code == KeyCode::Enter && (selected == 0 || !more)) {
+                return Ok(Some(selected));
+            }
         } else if k.code == KeyCode::Backspace {
             query.pop();
         } else if let KeyCode::Char(c) = k.code
-            && !paths
+            && mode == ChoiceMode::List
             && !k
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
