@@ -162,12 +162,34 @@ impl Drop for Process {
     }
 }
 
+struct Pipe(Option<std::thread::JoinHandle<()>>);
+
+impl Pipe {
+    fn finish(&mut self) -> Result<()> {
+        if let Some(thread) = self.0.take() {
+            thread
+                .join()
+                .map_err(|_| anyhow::anyhow!("Page renderer pipe panicked"))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
+}
+
 pub(super) struct Worker {
     process: Process,
     mode: Mode,
     commands: mpsc::SyncSender<Option<Request>>,
     replies: mpsc::Receiver<(Instant, Result<Option<DynamicImage>>)>,
     pending: Option<(Request, Instant)>,
+    // Fields drop in declaration order. Kill and reap the renderer and
+    // disconnect both channels before joining a blocked reader or writer.
+    pipe: Pipe,
 }
 
 impl Worker {
@@ -195,7 +217,7 @@ impl Worker {
         let (send, replies) = mpsc::sync_channel(1);
         // Only this thread does blocking pipe I/O. It owns no PDFium objects.
         // One command at a time bounds both the queue and the image storage.
-        std::thread::Builder::new()
+        let pipe = std::thread::Builder::new()
             .name("ink-pipe".into())
             .spawn(move || {
                 let run = || -> Result<Option<DynamicImage>> {
@@ -248,6 +270,7 @@ impl Worker {
             commands,
             replies,
             pending: None,
+            pipe: Pipe(Some(pipe)),
         })
     }
 
@@ -326,7 +349,7 @@ impl Worker {
                     "Page renderer exited unsuccessfully. {}",
                     self.mode.failure()
                 );
-                return Ok(());
+                return self.pipe.finish();
             }
             ensure!(
                 issued.elapsed() < TIMEOUT,
