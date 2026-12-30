@@ -19,11 +19,27 @@ use std::{
     io::Read,
     path::Path,
     sync::Arc,
+    time::Instant,
 };
 use zeroize::Zeroizing;
 
 const PREVIEW: u32 = 640;
 const DETAIL: u32 = 1600;
+
+/// Caller time inside the source audit. Reading a helper result measures
+/// only waiting and transfer here, not CPU time concurrent with other work.
+#[derive(Default, Serialize)]
+pub struct SourceWork {
+    pub paint_us: u128,
+    pub ink_us: u128,
+    pub ink_reused: bool,
+    pub previews: usize,
+    pub helper_previews: usize,
+    pub preview_us: u128,
+    pub details: usize,
+    pub detail_us: u128,
+    pub support_us: u128,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct LayerAudit {
@@ -169,6 +185,7 @@ impl Project {
         number: u32,
         indices: &BTreeSet<u32>,
         tick: &mut impl FnMut(u32) -> Result<()>,
+        work: &mut SourceWork,
     ) -> Result<PageAudit> {
         let input = &self.map.input.pages[number as usize - 1];
         let boxes: Vec<_> = indices
@@ -181,12 +198,25 @@ impl Project {
                 tick(number)?;
             }
             let request = self.ink_request(number, edge)?;
+            let remote = pixels.remote.is_some();
+            let start = Instant::now();
             let preview = pixels.get(request, || tick(number))?;
+            if edge == PREVIEW {
+                work.preview_us += start.elapsed().as_micros();
+                work.previews += 1;
+                work.helper_previews += usize::from(remote);
+            } else {
+                work.detail_us += start.elapsed().as_micros();
+                work.details += 1;
+            }
+            let start = Instant::now();
+            let support = support::measure(preview, input.width, input.height, &boxes);
+            work.support_us += start.elapsed().as_micros();
             Ok(PageAudit {
                 page: number,
                 words: boxes.len(),
                 longest_edge: preview.width().max(preview.height()),
-                support: support::measure(preview, input.width, input.height, &boxes),
+                support,
             })
         };
         let first = measure(PREVIEW)?;
@@ -331,7 +361,16 @@ impl Project {
     pub fn audit_layers(
         &self,
         library: &Path,
+        tick: impl FnMut(u32) -> Result<()>,
+    ) -> Result<LayerAudit> {
+        self.measured_layers(library, tick, &mut SourceWork::default())
+    }
+
+    fn measured_layers(
+        &self,
+        library: &Path,
         mut tick: impl FnMut(u32) -> Result<()>,
+        work: &mut SourceWork,
     ) -> Result<LayerAudit> {
         let slots = self.layer_slots()?;
         let mut report = LayerAudit::new(slots.len());
@@ -344,6 +383,7 @@ impl Project {
             && key == *seen
         {
             self.verified_source()?;
+            work.ink_reused = true;
             return Ok(cached.clone());
         }
         tick(first)?;
@@ -373,6 +413,7 @@ impl Project {
                     number,
                     &indices,
                     &mut tick,
+                    work,
                 )
                 .with_context(|| {
                     format!("Cannot finish the embedded OCR check on page {number}")
@@ -446,7 +487,13 @@ impl Project {
                 if let Some(indices) = slots.get(&number) {
                     audit.record(
                         project
-                            .inspect_ink(&mut pixels, number, indices, &mut tick)
+                            .inspect_ink(
+                                &mut pixels,
+                                number,
+                                indices,
+                                &mut tick,
+                                &mut SourceWork::default(),
+                            )
                             .with_context(|| {
                                 format!("Cannot finish the embedded OCR check on page {number}")
                             })?,
@@ -470,14 +517,14 @@ impl Project {
         library: Option<&Path>,
         mut tick: impl FnMut(u32) -> Result<()>,
     ) -> Result<()> {
-        self.walk_layers(library, |page, _| tick(page))
+        self.walk_layers(library, |page, _| tick(page)).map(|_| ())
     }
 
     pub(super) fn publication_checks(
         &self,
         library: Option<&Path>,
         mut report: impl FnMut(super::PublicationStep) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<SourceWork> {
         use super::PublicationStep;
         let pages = self.map.input.pages.len();
         let mut previous = None;
@@ -502,7 +549,7 @@ impl Project {
         &self,
         library: Option<&Path>,
         mut tick: impl FnMut(u32, bool) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<SourceWork> {
         let fallback;
         let root = match library {
             Some(root) => root,
@@ -513,8 +560,16 @@ impl Project {
                     .context("Cannot locate the local PDF engine")?
             }
         };
+        let start = Instant::now();
         self.check_native_paint(root, None, &mut |n| tick(n, false))?;
-        let audit = self.audit_layers(root, |n| tick(n, true))?;
-        audit.require_support()
+        let mut work = SourceWork {
+            paint_us: start.elapsed().as_micros(),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let audit = self.measured_layers(root, |n| tick(n, true), &mut work)?;
+        audit.require_support()?;
+        work.ink_us = start.elapsed().as_micros();
+        Ok(work)
     }
 }

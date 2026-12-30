@@ -192,7 +192,7 @@ impl Reread {
 
 /// Register before starting work. The multithreaded runtime drives signal
 /// delivery while synchronous readers poll at page or region boundaries.
-fn check_stop(mut shutdown: Pin<&mut impl Future<Output = Result<()>>>) -> Result<()> {
+pub(crate) fn check_stop(mut shutdown: Pin<&mut impl Future<Output = Result<()>>>) -> Result<()> {
     librarian_native::studio::host::check()?;
     let mut cx = std::task::Context::from_waker(Waker::noop());
     if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {

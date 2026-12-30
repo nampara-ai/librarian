@@ -984,20 +984,24 @@ fn select(
                 continue;
             }
             KeyCode::Char('v') if !unresolved && key.modifiers.is_empty() => {
-                let Some(i) = index else {
+                if index.is_none() {
                     continue;
-                };
-                let q = &sheet.questions[i];
-                match project.question_image(library, sheet, i) {
-                    Ok(image) => super::original::show(
-                        terminal,
-                        &image,
-                        q.page,
-                        i + 1,
-                        &q.current,
-                        &q.alternative,
-                    )?,
-                    Err(error) => super::desk::error(terminal, error)?,
+                }
+                let next = super::original::show(
+                    terminal,
+                    project,
+                    library,
+                    sheet,
+                    &view.indices,
+                    cursor,
+                )?;
+                if next != cursor {
+                    if pair_anchor.is_some() {
+                        paired.cursor = next;
+                    } else {
+                        views[filter].cursor = next;
+                    }
+                    scroll = 0;
                 }
                 continue;
             }

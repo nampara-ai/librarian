@@ -22,6 +22,31 @@ pub fn with_interrupt<T>(
     })
 }
 
+type FinalCheck = Box<dyn FnMut() -> anyhow::Result<()> + Send>;
+
+tokio::task_local! {
+    static FINAL_CHECK: std::cell::RefCell<FinalCheck>;
+}
+
+/// Keep a nonblocking cancellation probe available during synchronous
+/// publication, when the outer async caller cannot poll its stop branch.
+/// The probe runs once per edition under the project locks. It must never
+/// wait for I/O, call back into the project or report progress.
+pub async fn with_publication_check<F: Future>(
+    check: impl FnMut() -> anyhow::Result<()> + Send + 'static,
+    job: F,
+) -> F::Output {
+    FINAL_CHECK
+        .scope(std::cell::RefCell::new(Box::new(check)), job)
+        .await
+}
+
+pub(super) fn check_publication() -> anyhow::Result<()> {
+    FINAL_CHECK
+        .try_with(|check| check.borrow_mut()())
+        .unwrap_or(Ok(()))
+}
+
 static STOPPED: OnceLock<fn() -> bool> = OnceLock::new();
 
 /// Install once, before starting any work. The probe must never block or read data.

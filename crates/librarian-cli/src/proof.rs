@@ -431,6 +431,14 @@ impl Clean {
             chat_mode,
             report,
         );
+        // A second listener stays armed across the final synchronous export.
+        // Polling the selector's own listener here would replace its waker.
+        let mut before_rename = Box::pin(shutdown_signal());
+        reread::check_stop(before_rename.as_mut())?;
+        let job = librarian_native::studio::host::with_publication_check(
+            move || reread::check_stop(before_rename.as_mut()),
+            job,
+        );
         tokio::pin!(job);
         let result = tokio::select! {
             biased;
