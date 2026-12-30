@@ -79,6 +79,7 @@ pub(crate) fn code(error: &anyhow::Error) -> &'static str {
             ProjectError::Published(_)
             | ProjectError::MarksPublished(_)
             | ProjectError::InspectionsPublished(_)
+            | ProjectError::DirectoryPublished(_)
             | ProjectError::ImagePublished(_) => "not_durable",
         };
     }

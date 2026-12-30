@@ -869,10 +869,7 @@ impl Project {
             Profile::Scored => SCORED_PROTOCOL,
             Profile::Portable | Profile::Structured => PROTOCOL,
         };
-        ensure!(
-            !options.output.try_exists()?,
-            JobIssue::Destination("Use a new directory for the reading edition".into())
-        );
+        storage::check_destination(&options.output)?;
         ensure!(
             options
                 .page

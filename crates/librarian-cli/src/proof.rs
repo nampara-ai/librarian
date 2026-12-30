@@ -435,8 +435,18 @@ impl Clean {
         // Polling the selector's own listener here would replace its waker.
         let mut before_rename = Box::pin(shutdown_signal());
         reread::check_stop(before_rename.as_mut())?;
+        // Image helpers can wait synchronously for a reply or process exit.
+        // Latch cancellation so no error path can poll a completed listener.
+        let mut stopped = false;
         let job = librarian_native::studio::host::with_publication_check(
-            move || reread::check_stop(before_rename.as_mut()),
+            move || {
+                if stopped {
+                    anyhow::bail!(JobIssue::Cancelled("Local job stopped"));
+                }
+                let status = reread::check_stop(before_rename.as_mut());
+                stopped = status.is_err();
+                status
+            },
             job,
         );
         tokio::pin!(job);

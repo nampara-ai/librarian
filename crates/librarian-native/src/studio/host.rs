@@ -30,8 +30,9 @@ tokio::task_local! {
 
 /// Keep a nonblocking cancellation probe available during synchronous
 /// publication, when the outer async caller cannot poll its stop branch.
-/// The probe runs once per edition under the project locks. It must never
-/// wait for I/O, call back into the project or report progress.
+/// The probe runs while waiting for a renderer and once under the
+/// project locks before publication. It must tolerate repeated polls and
+/// never wait for I/O, call back into the project or report progress.
 pub async fn with_publication_check<F: Future>(
     check: impl FnMut() -> anyhow::Result<()> + Send + 'static,
     job: F,

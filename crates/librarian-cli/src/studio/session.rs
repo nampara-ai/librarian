@@ -406,6 +406,9 @@ impl Session<'_> {
                 "Inspection status changed. Reload the review.",
             ),
             // Image staging is a separate job. Only a record write has a committed token.
+            Some(ProjectError::DirectoryPublished(_)) => {
+                return json!({"code":"not_durable","outcome":"committed","message":"The output folder was published. Check the saved copy before trying again."});
+            }
             Some(ProjectError::ImagePublished(_)) => {
                 self.blocked = true;
                 (
