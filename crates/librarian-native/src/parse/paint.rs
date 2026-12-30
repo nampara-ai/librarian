@@ -38,6 +38,25 @@ impl Drop for Muted<'_> {
     }
 }
 
+/// Mute a glyph's own drawing operation, including when it belongs to a
+/// Form. Restoration failures take precedence over a failed inspection.
+pub(super) fn without_text<T>(
+    text: PdfPageTextObject<'_>,
+    inspect: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let object = PdfPageObject::Text(text);
+    ensure!(object.is_active()?, Inconclusive);
+    let mut guard = Muted(Some(object));
+    let trial = (|| {
+        let object = guard.0.as_mut().ok_or(Inconclusive)?;
+        object.set_inactive()?;
+        ensure!(!object.is_active()?, Inconclusive);
+        inspect()
+    })();
+    guard.restore()?;
+    trial
+}
+
 fn without<T>(
     page: &PdfPage<'_>,
     indices: &[usize],

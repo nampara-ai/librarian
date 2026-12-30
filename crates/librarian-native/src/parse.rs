@@ -18,6 +18,7 @@ mod mixed;
 mod operators;
 mod overprint;
 mod paint;
+mod pale_overlap;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
@@ -2766,6 +2767,7 @@ fn mine_pdf(
         flush(&mut current, &mut words, line);
 
         let blank_text_preview = check_pale_text(&page, width, height, &mut words, &pale);
+        pale_overlap::inspect(&page, &chars, &mut words, &ranges, &pale, check)?;
         tabular::bind(&mut words, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
