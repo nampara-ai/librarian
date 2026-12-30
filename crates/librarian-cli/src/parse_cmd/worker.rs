@@ -446,6 +446,13 @@ impl Bench {
                 .filter(|p| p.blank_text_preview)
                 .map(|p| p.number)
                 .collect(),
+            covered_text_pages: parsed
+                .input
+                .pages
+                .iter()
+                .filter(|p| p.has_covered_text())
+                .map(|p| p.number)
+                .collect(),
             ..Parsed::default()
         };
         record.note = record.limitation(job.retry_limit);

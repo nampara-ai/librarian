@@ -71,17 +71,14 @@ impl Drop for CachedFrame {
 }
 
 pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
-    use librarian_core::layout::{Exclusion, OverlayKind};
+    use librarian_core::layout::OverlayKind;
     page.overlays.as_ref().is_none_or(|survey| {
         !survey.complete
             || survey
                 .items
                 .iter()
                 .any(|item| item.kind == OverlayKind::Redaction)
-    }) || page
-        .words
-        .iter()
-        .any(|w| w.excluded == Some(Exclusion::Covered))
+    }) || page.has_covered_text()
 }
 
 // A content digest alone cannot distinguish a replacement with identical bytes.
