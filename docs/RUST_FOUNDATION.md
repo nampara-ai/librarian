@@ -1136,6 +1136,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Clipped chart text.** On the single-page reading path, Librarian can retry a group of up to eight direct text objects when the group, its children and the printed characters lie entirely outside the group’s own clip. It checks the page before, during and after omission, then requires independently visible ink for each retained nonspace character in a Form. An ambiguous result still stops the reading. This retry never authorizes edits to a Studio project.
 
+**Index continuations.** Within a column with an established subentry indent, a deeper hanging line can finish a long entry that lacks a reference. A complete entry or a cross-reference keeps its boundary. The original word addresses stay in reading order.
+
 **Revision checks.** Librarian keeps a split only if its normal line reader confirms an underline on one side and a strike on the other in the expected order. If any pair is ambiguous, the page keeps the original word boundaries. Each accepted piece keeps its own range of original characters for subsequent checks.
 
 **Printed revisions.** During PDF parsing, when a deletion touches an insertion inside a word, Librarian can separate the two at a measured glyph boundary. It requires a meeting underline and strike, matching native characters and distinct ink on each side. Both printed strings stay in reading order. This does not accept the revision or change the original Studio map.
