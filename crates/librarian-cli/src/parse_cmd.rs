@@ -547,7 +547,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 86;
+const PARSE_REVISION: u32 = 87;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
@@ -595,13 +595,17 @@ fn work(
     if request.careful.tables {
         settings.push("careful tables".into());
     }
-    let resumable = request.output.is_some() && sources.iter().any(|path| parse::drawn(path));
+    let visual = sources.iter().any(|path| parse::drawn(path));
+    let resumable = request.output.is_some() && visual;
     let mut inputs = runtime::Inputs::measure(request, resumable)?;
     if request.output.is_some() {
         settings.push(serde_json::to_value(&inputs.digests)?);
     }
     let mut selected_server = None;
-    if request.careful.lines || request.careful.tables {
+    let careful = visual && (request.careful.lines || request.careful.tables);
+    let mixed = careful && sources.iter().any(|path| !parse::drawn(path));
+    let mut unavailable = None;
+    if careful {
         use librarian_native::assets;
         if resumable {
             selected_server = request
@@ -609,9 +613,14 @@ fn work(
                 .map(Path::to_path_buf)
                 .or_else(librarian_native::studio::standalone_binary);
             if let Some(binary) = selected_server.as_deref() {
-                let digest = runtime_digest(binary)?;
-                settings.push(serde_json::json!({"server":digest}));
-                inputs.digests.insert("vision/server".into(), digest);
+                match runtime_digest(binary) {
+                    Ok(digest) => {
+                        settings.push(serde_json::json!({"server":digest}));
+                        inputs.digests.insert("vision/server".into(), digest);
+                    }
+                    Err(error) if mixed => unavailable = Some(format!("{error:#}")),
+                    Err(error) => return Err(error),
+                }
             }
         }
         settings.push("vision source checks v7".into());
@@ -649,20 +658,29 @@ fn work(
         (None, None) => bail!("No place to write results"),
     };
     let mut room = memory::available().map(|room| room / 10 * 9);
-    let service = (request.careful.lines || request.careful.tables)
-        && items.iter().any(|item| parse::drawn(&item.source));
-    let service = service
-        .then(|| {
-            progress("Starting the careful reader");
-            room = room.map(|bytes| bytes.saturating_sub(VISION_ROOM));
-            let cores = std::thread::available_parallelism().map_or(2, usize::from);
-            Service::start(
-                &request.root.join("engines"),
-                selected_server.as_deref().or(request.server),
-                cores,
-            )
-        })
-        .transpose()?;
+    // A local vision startup failure affects drawn inputs only. Keep
+    // runtime verification and publication errors fatal for the batch.
+    let service = if careful && unavailable.is_none() {
+        progress("Starting the careful reader");
+        let cores = std::thread::available_parallelism().map_or(2, usize::from);
+        match Service::start(
+            &request.root.join("engines"),
+            selected_server.as_deref().or(request.server),
+            cores,
+        ) {
+            Ok(service) => {
+                room = room.map(|bytes| bytes.saturating_sub(VISION_ROOM));
+                Some(service)
+            }
+            Err(error) if mixed => {
+                unavailable = Some(format!("{error:#}"));
+                None
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
     // If we cannot measure headroom, grant one worker its baseline
     // allowance. This cannot admit a second worker or extra page models.
     let room = room.unwrap_or_else(|| crew::need(request, &items));
@@ -689,7 +707,7 @@ fn work(
             .as_ref()
             .map(|service| service.endpoint().to_owned()),
     )
-    .run(progress, each)?;
+    .run(progress, each, unavailable)?;
     outcome.destination = request.output.map(Path::to_owned);
     outcome.seconds = started.elapsed().as_secs_f64();
     // Read only the successful attempt, never an interrupted predecessor.
