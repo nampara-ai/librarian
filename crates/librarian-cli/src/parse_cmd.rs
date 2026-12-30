@@ -227,6 +227,11 @@ impl Parsed {
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
+            if self.kept
+                && let Some(timing) = line.get_mut("timing_ms")
+            {
+                timing["reuse"] = self.total_ms.into();
+            }
             // Emit only after publication. The summary inside the layout
             // cannot contain a digest of the file being serialized.
             for (key, digest) in [
@@ -841,8 +846,13 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         if folder_input {
             tell(&outcome);
         } else if let Some(file) = outcome.files.first() {
+            let action = if file.kept {
+                "Verified and reused"
+            } else {
+                "Parsed"
+            };
             println!(
-                "Parsed {} pages ({} words) in {:.0} ms on this computer",
+                "{action} {} pages ({} words) in {:.0} ms on this computer",
                 file.pages, file.words, file.total_ms
             );
             println!("Elements: {}", counts(&file.roles));
@@ -851,7 +861,8 @@ pub fn run(request: Request<'_>) -> Result<u8> {
                 println!("Pages read by local OCR: {}", file.ocr_pages);
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
-                println!("Wrote {}", path.display());
+                let verb = if file.kept { "Reused" } else { "Wrote" };
+                println!("{verb} {}", path.display());
             }
         }
     }
@@ -872,7 +883,7 @@ fn tell(outcome: &Outcome) {
     }
     println!("Pages: {}", routing_words(&outcome.routing()));
     if let Some(folder) = &outcome.destination {
-        println!("Wrote results to {}", folder.display());
+        println!("Results in {}", folder.display());
     }
     let degraded = outcome.degraded();
     if degraded > 0 {

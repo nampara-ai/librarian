@@ -169,7 +169,7 @@ fn results(
             .iter()
             .map(|file| {
                 format!(
-                    "{}  ·  {} page{}  ·  {:.0} ms",
+                    "{}  ·  {} page{}  ·  {}{:.0} ms",
                     file.markdown
                         .as_ref()
                         .unwrap_or(&file.source)
@@ -178,6 +178,11 @@ fn results(
                         .to_string_lossy(),
                     file.pages,
                     if file.pages == 1 { "" } else { "s" },
+                    if file.kept {
+                        "verified and reused in "
+                    } else {
+                        ""
+                    },
                     file.total_ms
                 )
             })
