@@ -324,6 +324,7 @@
           const held = report.withheld_keeps + report.withheld_recommendations;
           detail.push(`Completed ${compared} of ${report.eligible} eligible comparisons. ${report.manual_only} questions required manual review.`);
           if (report.human_kept || report.human_deferred) detail.push(`Your review decisions kept ${report.human_kept} readings and deferred ${report.human_deferred}.`);
+          if (report.inspect_source) detail.push(`Sent straight to review because neither choice could be confirmed · ${report.inspect_source}`);
           if (held) detail.push(`Both readings were plausible in ${held} cases. Check them against the page.`);
           if (report.pages_needing_ocr) detail.push(`Pages still needing OCR in this project · ${report.pages_needing_ocr}`);
         }

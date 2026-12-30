@@ -127,6 +127,8 @@ pub struct CleanCoverage {
     pub manual_only: usize,
     pub human_kept: usize,
     pub human_deferred: usize,
+    /// Neither decision can pass the language check. No model contact.
+    pub inspect_source: usize,
     pub eligible: usize,
     pub fresh_comparisons: usize,
     pub cached_comparisons: usize,
@@ -287,6 +289,8 @@ struct Held {
 #[derive(Serialize)]
 struct Assessment<'a> {
     question: &'a Question,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unscored: Option<&'static str>,
     /// Only a completed comparison can be fresh or reused.
     #[serde(skip_serializing_if = "Option::is_none")]
     cached: Option<bool>,
@@ -896,7 +900,22 @@ impl Project {
             mark_revision == options.mark_revision,
             super::ProjectError::MarksChanged
         );
-        let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none();
+        // No backend, cache hit or reversed vote can authorize a choice if
+        // both directions require inspection under the final publication rule.
+        // Keep the original question identity and its full document context.
+        let inspect: Vec<bool> = plan
+            .questions
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                !q.review
+                    && marks[i].is_none()
+                    && usage
+                        .as_ref()
+                        .is_some_and(|u| u.contested(q, true) && u.contested(q, false))
+            })
+            .collect();
+        let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none() && !inspect[i];
         let needs_backend = plan.questions.iter().enumerate().any(eligible);
         meter.stages.plan = meter.clock.lap();
         update("prepare", 0, 0, None)?;
@@ -1129,6 +1148,8 @@ impl Project {
                     super::Mark::Keep => coverage.human_kept += 1,
                     super::Mark::Later => coverage.human_deferred += 1,
                 }
+            } else if inspect[i] {
+                coverage.inspect_source += 1;
             } else {
                 coverage.eligible += 1;
                 if disposition.is_none() && compared {
@@ -1163,6 +1184,7 @@ impl Project {
             }
             reviews.push(Assessment {
                 question: q,
+                unscored: inspect[i].then_some("both_require_review"),
                 cached,
                 human_mark,
                 votes,

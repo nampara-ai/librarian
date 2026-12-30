@@ -93,7 +93,9 @@ In [Librarian Studio for Mac](docs/STUDIO_MAC.md), choose **Reread** and **Revie
 
 The review records whether each completed model comparison was new or reused at cleanup. In the Mac review panel, **Held for review** groups model preferences with no current human mark. Older editions can omit the cache detail.
 
-Use `studio check-held PROJECT --edition EDITION --plan-only` to see which PDF pages contain open model holds. Omit `--plan-only` to check those pages with fresh local OCR. This read-only check leaves the proposal and all review decisions alone.
+Use `studio check-held PROJECT --edition EDITION --plan-only` to see which PDF pages contain open holds. Omit `--plan-only` to check those pages with fresh local OCR. This read-only check leaves the proposal and all review decisions alone.
+
+If both possible selections would be held for a source check, `studio clean` skips that comparison and leaves the question open. `coverage.inspect_source` counts these questions separately from eligible comparisons and manual-only questions. `review.json` records `unscored` as `both_require_review`. The saved assessment has no model preference. The session origin is `inspect_source`. These questions appear under **Held for review** and in the default `studio check-held` scope.
 
 In `studio check-held` reports, a `no_distinct_match` result can carry a `reason`. The value `matches_current` means the OCR word matched the current text at a reciprocal, conflict-free location. The location uses the zero-based `original` and `optical` word slots. The value `ambiguous` includes conflicting or overlapping readings. The value `unlocated` means no usable position or counterpart. A nearby split fragment can prevent a match. This check uses the measured ink of upright words when available. A missing sighting stays unlocated even if the source already records a conflict. An older result without this field is unresolved. Repeating the same OCR reader does not independently verify the word. The command never accepts a change.
 
