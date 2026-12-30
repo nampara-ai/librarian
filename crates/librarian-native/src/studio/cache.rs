@@ -123,6 +123,21 @@ impl Cache {
         if digest != self.checksum(input, raw).as_bytes() {
             return Ok(None);
         }
+        // Serde can also build a struct from an array of fields in declaration
+        // order. Accept only the named score and named vote pair we write and
+        // can replay. Decode the original bytes so duplicate fields still fail.
+        let Ok(json) = serde_json::from_slice::<serde_json::Value>(raw) else {
+            return Ok(None);
+        };
+        if !json.is_object()
+            && !json.as_array().is_some_and(|v| {
+                v.len() == 2
+                    && v.iter()
+                        .all(|vote| matches!(vote["answer"].as_str(), Some("a" | "b")))
+            })
+        {
+            return Ok(None);
+        }
         Ok(serde_json::from_slice(raw).ok())
     }
 

@@ -290,6 +290,8 @@ struct Audit {
 struct Assessment {
     question: Value,
     unscored: Option<Value>,
+    readings: Option<Value>,
+    alternative_mean_log_odds: Option<Value>,
     cached: Option<Value>,
     disposition: Option<super::proof::Abstention>,
     decision: Disposition,
@@ -334,6 +336,8 @@ impl Assessment {
                 && self.votes.is_none()
                 && self.likelihood.is_none()
                 && self.held.is_none()
+                && self.readings.is_none()
+                && self.alternative_mean_log_odds.is_none()
                 && self.first_only.is_none()
             {
                 GuidanceKind::InspectSource
@@ -358,7 +362,8 @@ impl Assessment {
                 }
             }
             (None, Some(score))
-                if super::rank::Score::deserialize(score).is_ok_and(|s| s.valid()) =>
+                if score.is_object()
+                    && super::rank::Score::deserialize(score).is_ok_and(|s| s.valid()) =>
             {
                 GuidanceKind::Likelihood
             }
@@ -696,9 +701,17 @@ impl Project {
                         && (entry.disposition.is_none() || entry.decision == Disposition::Review),
                     "The saved review differs from this version of the plan. Run cleanup again."
                 );
+                let kind = entry.origin(q.review, comparisons_possible);
+                // A receipt checks the saved bytes. It cannot make a
+                // skipped comparison and a model decision consistent.
+                if entry.unscored.as_ref().and_then(Value::as_str) == Some("both_require_review") {
+                    ensure!(
+                        matches!(kind, GuidanceKind::InspectSource),
+                        "Conflicting evidence in a skipped source check. Run cleanup again."
+                    );
+                }
                 decisions[i] = Some(entry.decision);
                 history[i] = entry.human_mark;
-                let kind = entry.origin(q.review, comparisons_possible);
                 let batch = (entry.decision == Disposition::Recommend).then(|| {
                     if !matches!(kind, GuidanceKind::Votes | GuidanceKind::Likelihood)
                         || entry.held.is_some()
