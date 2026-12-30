@@ -72,6 +72,8 @@ On macOS or Linux, run `studio verify-kit KIT --sha256 HASH` from a trusted inst
 
 **Link destinations.** The layout keeps the original annotation. Markdown can link a label to a document anchor, web address, email, FTP address or telephone number. Other targets and addresses containing control characters contribute only the printed label. Delimiters in a target stay inside the exported link.
 
+**Printed table headings.** The reader checks where the printed dividers start and stop. A section label can span a closed band. A range can span smaller fields when both printed endpoints and the surrounding rows agree. A gap before a unit can stay inside a centered value. Inspect the PDF before using the inferred cells. The original word positions remain available.
+
 **Merged table export.** Default Markdown preserves grouped headings as HTML. In styled reading Markdown, each projected heading keeps the measured emphasis, link labels and raised references of the cells in its path. Plain text still omits inline styling. For a pipe table with no recorded headings, a blank heading in Markdown keeps the first observation in the body. It has no source address. Display rows for these records start at one while the first stored row remains zero. Large tables in page order are written in one traversal. An out-of-order table retains the source order within each row. Both paths keep the original cell addresses, including the repeated headings of joined pages.
 
 **Saving results in the terminal.** If the last step cannot save `parse-history.json`, choose **View results** to inspect the completed run, or **Retry saving history** to add it without parsing again. Keep the results folder even if history cannot be saved.
