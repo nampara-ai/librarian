@@ -163,6 +163,7 @@ pub struct CleanStages {
 pub struct PreparationWork {
     pub parallel: bool,
     pub audit_us: u128,
+    pub source: super::SourceWork,
     pub weights_us: u128,
     pub executable_us: u128,
     pub join_us: u128,
@@ -397,7 +398,7 @@ impl Backend {
     ) -> Result<(String, Option<FileStamps>)> {
         if !needed {
             let start = Instant::now();
-            project.publication_checks(Some(library), &mut progress)?;
+            work.source = project.publication_checks(Some(library), &mut progress)?;
             work.audit_us = start.elapsed().as_micros();
             return Ok((String::from("unused"), None));
         }
@@ -412,7 +413,7 @@ impl Backend {
         work.parallel = project.parallel_audit && before.is_some();
         let mut audit = || -> Result<()> {
             let start = Instant::now();
-            project.publication_checks(Some(library), &mut progress)?;
+            work.source = project.publication_checks(Some(library), &mut progress)?;
             work.audit_us = start.elapsed().as_micros();
             if local {
                 progress(PublicationStep::CheckingModel)?;

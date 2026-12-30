@@ -832,7 +832,7 @@ impl Project {
         progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<()> {
         self.check_publication_policy(sensitive_copy)?;
-        self.publication_checks(library, progress)
+        self.publication_checks(library, progress).map(|_| ())
     }
 
     pub(super) fn check_publication_policy(&self, sensitive_copy: bool) -> Result<()> {

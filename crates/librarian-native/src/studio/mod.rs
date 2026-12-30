@@ -102,7 +102,7 @@ mod layers;
 mod support;
 #[doc(hidden)]
 pub use layers::worker::ink_worker_if_requested;
-pub use layers::{DarkRegionAudit, LayerAudit};
+pub use layers::{DarkRegionAudit, LayerAudit, SourceWork};
 mod captions;
 mod plates;
 mod review;
