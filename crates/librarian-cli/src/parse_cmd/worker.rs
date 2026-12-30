@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 
-pub const ARG: &str = "--parse-worker-v2-complete";
+pub const ARG: &str = "--parse-worker-v3";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
