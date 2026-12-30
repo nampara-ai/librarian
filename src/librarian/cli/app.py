@@ -10,8 +10,9 @@ import sys
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
+from inspect import signature
 from pathlib import Path, PurePosixPath
 from typing import Annotated, cast
 
@@ -19,6 +20,7 @@ import typer
 import uvicorn
 from rich.console import Console
 from rich.table import Table
+from typer.models import OptionInfo
 
 from librarian.application.convert_document import (
     ConversionFormat,
@@ -77,6 +79,19 @@ _DEFAULT_WORKSPACE_RESTORE_MAX_EXPANDED_BYTES = 10 * 1024 * 1024 * 1024
 _MAX_WORKSPACE_BACKUP_MANIFEST_BYTES = 64 * 1024
 _MAX_WORKSPACE_BACKUP_MEMBERS = 100_000
 _MAX_PAGE_MANIFEST_READ_BYTES = 256 * 1024 * 1024
+
+
+# Typer 0.33 renamed the inclusive bounds. Keep the same constraints for
+# existing offline installs and the older release in the project lockfile.
+_RANGE_KEYS = ("ge", "le") if "ge" in signature(typer.Option).parameters else ("min", "max")
+
+
+def _bounded_option(
+    *names: str, ge: float, le: float | None = None, help: str | None = None
+) -> OptionInfo:
+    lower, upper = _RANGE_KEYS
+    option = cast(Callable[..., OptionInfo], typer.Option)
+    return option(*names, help=help, **{lower: ge, upper: le})
 
 
 @app.command()
@@ -181,10 +196,10 @@ def db_maintain(
     ] = False,
     prune_cache_days: Annotated[
         int | None,
-        typer.Option(
+        _bounded_option(
             "--prune-cache-days",
             help="Delete extraction/cleaned-chunk cache rows older than N days.",
-            min=0,
+            ge=0,
         ),
     ] = None,
 ) -> None:
@@ -330,9 +345,9 @@ def db_stats(
 def api_audit(
     limit: Annotated[
         int,
-        typer.Option(help="Maximum audit events to print.", min=1, max=1_000),
+        _bounded_option(help="Maximum audit events to print.", ge=1, le=1_000),
     ] = 100,
-    offset: Annotated[int, typer.Option(help="Audit events to skip.", min=0)] = 0,
+    offset: Annotated[int, _bounded_option(help="Audit events to skip.", ge=0)] = 0,
     event: Annotated[
         str | None,
         typer.Option(help="Restrict to one audit event type."),
@@ -706,7 +721,7 @@ def transcript_find(
     quote: Annotated[str, typer.Argument(help="Quote or phrase to locate.")],
     min_confidence: Annotated[
         float,
-        typer.Option(help="Minimum fuzzy-match confidence.", min=0.0, max=1.0),
+        _bounded_option(help="Minimum fuzzy-match confidence.", ge=0.0, le=1.0),
     ] = 0.78,
     json_output: Annotated[
         bool,
@@ -879,8 +894,8 @@ def import_directory(
 
 @admin_app.command("runs")
 def list_runs(
-    limit: Annotated[int, typer.Option(help="Maximum runs.", min=1, max=500)] = 100,
-    offset: Annotated[int, typer.Option(help="Runs to skip.", min=0)] = 0,
+    limit: Annotated[int, _bounded_option(help="Maximum runs.", ge=1, le=500)] = 100,
+    offset: Annotated[int, _bounded_option(help="Runs to skip.", ge=0)] = 0,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Print machine-readable run records."),
@@ -987,9 +1002,7 @@ def retry_run(
                     stage=RunStage.COMPLETE,
                     error=f"submission failed: {error}",
                 )
-                raise typer.BadParameter(
-                    f"Failed to enqueue retry {new_run.id}: {error}"
-                ) from exc
+                raise typer.BadParameter(f"Failed to enqueue retry {new_run.id}: {error}") from exc
             if json_output:
                 console.out(json.dumps({"run_id": str(new_run.id), "status": "queued"}))
                 return
@@ -997,9 +1010,7 @@ def retry_run(
             return
         finished = await container.process_document.execute_existing(new_run.id)
         if json_output:
-            console.out(
-                json.dumps({"run_id": str(finished.id), "status": finished.status.value})
-            )
+            console.out(json.dumps({"run_id": str(finished.id), "status": finished.status.value}))
             return
         console.print(f"Retry {finished.id}: {finished.status.value}")
 
@@ -1008,8 +1019,8 @@ def retry_run(
 
 @admin_app.command("queue")
 def inspect_queue(
-    limit: Annotated[int, typer.Option(help="Maximum queue rows.", min=1, max=500)] = 100,
-    offset: Annotated[int, typer.Option(help="Queue rows to skip.", min=0)] = 0,
+    limit: Annotated[int, _bounded_option(help="Maximum queue rows.", ge=1, le=500)] = 100,
+    offset: Annotated[int, _bounded_option(help="Queue rows to skip.", ge=0)] = 0,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Print machine-readable queue records."),
@@ -1151,8 +1162,8 @@ def worker(
 
 @app.command("list")
 def list_documents(
-    limit: Annotated[int, typer.Option(help="Maximum documents.", min=1, max=500)] = 100,
-    offset: Annotated[int, typer.Option(help="Documents to skip.", min=0)] = 0,
+    limit: Annotated[int, _bounded_option(help="Maximum documents.", ge=1, le=500)] = 100,
+    offset: Annotated[int, _bounded_option(help="Documents to skip.", ge=0)] = 0,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Print documents as JSON."),
@@ -1285,11 +1296,11 @@ def status(
     run_id: Annotated[str, typer.Argument(help="Run ID to inspect.")],
     event_limit: Annotated[
         int,
-        typer.Option(help="Maximum run events to print.", min=1, max=1_000),
+        _bounded_option(help="Maximum run events to print.", ge=1, le=1_000),
     ] = 500,
     event_offset: Annotated[
         int,
-        typer.Option(help="Run events to skip.", min=0),
+        _bounded_option(help="Run events to skip.", ge=0),
     ] = 0,
     json_output: Annotated[
         bool,
@@ -1337,8 +1348,8 @@ def status(
 @app.command()
 def search(
     query: Annotated[str, typer.Argument(help="Search query.")],
-    limit: Annotated[int, typer.Option(help="Maximum results.", min=1, max=500)] = 20,
-    offset: Annotated[int, typer.Option(help="Results to skip.", min=0)] = 0,
+    limit: Annotated[int, _bounded_option(help="Maximum results.", ge=1, le=500)] = 20,
+    offset: Annotated[int, _bounded_option(help="Results to skip.", ge=0)] = 0,
     details: Annotated[
         bool,
         typer.Option(help="Show ranked snippets instead of document IDs only."),
@@ -1608,7 +1619,7 @@ def export_okf(
     ] = None,
     limit: Annotated[
         int | None,
-        typer.Option(help="Maximum number of documents to include.", min=1),
+        _bounded_option(help="Maximum number of documents to include.", ge=1),
     ] = None,
     json_output: Annotated[
         bool,
@@ -1670,13 +1681,15 @@ _MAINTAINER_HARNESS_MISSING = (
 
 @maintainer_app.command()
 def benchmark(
-    paragraphs: Annotated[int, typer.Option(help="Synthetic paragraph count.", min=1)] = 100,
-    paragraph_chars: Annotated[int, typer.Option(help="Characters per paragraph.", min=1)] = 1_000,
+    paragraphs: Annotated[int, _bounded_option(help="Synthetic paragraph count.", ge=1)] = 100,
+    paragraph_chars: Annotated[
+        int, _bounded_option(help="Characters per paragraph.", ge=1)
+    ] = 1_000,
     input_path: Annotated[
         Path | None,
         typer.Option(help="Optional UTF-8 text file to benchmark instead of synthetic text."),
     ] = None,
-    repeats: Annotated[int, typer.Option(help="Number of repeated benchmark runs.", min=1)] = 1,
+    repeats: Annotated[int, _bounded_option(help="Number of repeated benchmark runs.", ge=1)] = 1,
     output: Annotated[Path | None, typer.Option(help="Optional JSON output path.")] = None,
 ) -> None:
     """Benchmark chunking and configured cleaning provider throughput."""
@@ -1748,7 +1761,7 @@ def editorial_eval(
     judge_reasoning: Annotated[
         str, typer.Option(help="Assessment model reasoning effort.")
     ] = "medium",
-    repeats: Annotated[int, typer.Option(min=1, max=20)] = 3,
+    repeats: Annotated[int, _bounded_option(ge=1, le=20)] = 3,
 ) -> None:
     """Assess fresh full-pipeline generations without exposing references to the editor."""
     import hashlib
@@ -1765,8 +1778,11 @@ def editorial_eval(
     async def run() -> None:
         settings = Settings()
         judge_settings = Settings.model_validate(
-            {**settings.model_dump(), "llm_model": judge_model,
-             "llm_reasoning_effort": judge_reasoning}
+            {
+                **settings.model_dump(),
+                "llm_model": judge_model,
+                "llm_reasoning_effort": judge_reasoning,
+            }
         )
         with path.open("rb") as handle:
             raw = handle.read(10 * 1024 * 1024 + 1)
@@ -1779,8 +1795,10 @@ def editorial_eval(
             judge_model,
             output_dir,
             repeats=repeats,
-            provenance={"suite_file_sha256": hashlib.sha256(raw).hexdigest(),
-                        "judge_reasoning": judge_reasoning},
+            provenance={
+                "suite_file_sha256": hashlib.sha256(raw).hexdigest(),
+                "judge_reasoning": judge_reasoning,
+            },
         )
         console.print(f"Editorial results: {result.artifact_dir}")
         console.print(result.report()["summary"])
@@ -1839,14 +1857,14 @@ def generate_corpus(
         Path,
         typer.Option(help="Directory that will receive corpus/ and corpus_eval_cases.json."),
     ] = Path(".librarian/synthetic-corpus"),
-    documents: Annotated[int, typer.Option(help="Number of source documents.", min=1)] = 3,
+    documents: Annotated[int, _bounded_option(help="Number of source documents.", ge=1)] = 3,
     paragraphs: Annotated[
         int,
-        typer.Option(help="Paragraphs per source document.", min=1),
+        _bounded_option(help="Paragraphs per source document.", ge=1),
     ] = 200,
     paragraph_sentences: Annotated[
         int,
-        typer.Option(help="Sentences per paragraph.", min=1),
+        _bounded_option(help="Sentences per paragraph.", ge=1),
     ] = 4,
     include_docx: Annotated[
         bool,
@@ -1900,8 +1918,8 @@ def generate_corpus(
 @admin_app.command("page-manifest")
 def page_manifest(
     path: Annotated[Path, typer.Argument(exists=True, readable=True, dir_okay=False)],
-    limit: Annotated[int, typer.Option(help="Maximum page rows to print.", min=1, max=1_000)] = 50,
-    offset: Annotated[int, typer.Option(help="Page rows to skip.", min=0)] = 0,
+    limit: Annotated[int, _bounded_option(help="Maximum page rows to print.", ge=1, le=1_000)] = 50,
+    offset: Annotated[int, _bounded_option(help="Page rows to skip.", ge=0)] = 0,
     failures_only: Annotated[
         bool,
         typer.Option(help="Only print failed page rows."),
@@ -1917,9 +1935,7 @@ def page_manifest(
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(sanitize_error_message(exc)) from exc
     visible_pages = [
-        page
-        for page in pages
-        if not failures_only or str(page.get("status") or "") == "failed"
+        page for page in pages if not failures_only or str(page.get("status") or "") == "failed"
     ]
     page_window = visible_pages[offset : offset + limit]
     statuses = _count_manifest_values(pages, "status")
@@ -1936,9 +1952,7 @@ def page_manifest(
         for page in pages
         if isinstance((attempt_count := page.get("attempts")), int)
     )
-    average_confidence = (
-        f"{sum(confidences) / len(confidences):.1f}" if confidences else "n/a"
-    )
+    average_confidence = f"{sum(confidences) / len(confidences):.1f}" if confidences else "n/a"
     manifest_summary_obj = payload.get("summary")
     manifest_summary = (
         cast(dict[str, object], manifest_summary_obj)
@@ -2245,8 +2259,7 @@ def _read_pdf_page_manifest(path: Path) -> tuple[dict[str, object], list[dict[st
         raise ValueError(f"PDF page manifest path crosses symlinked parent: {path}")
     if path.stat().st_size > _MAX_PAGE_MANIFEST_READ_BYTES:
         raise ValueError(
-            "PDF page manifest exceeds read limit of "
-            f"{_MAX_PAGE_MANIFEST_READ_BYTES} bytes: {path}"
+            f"PDF page manifest exceeds read limit of {_MAX_PAGE_MANIFEST_READ_BYTES} bytes: {path}"
         )
     try:
         payload_obj: object = json.loads(path.read_text(encoding="utf-8"))
@@ -2310,9 +2323,7 @@ def _read_api_audit_events(
                 str(row["credential_scope"]) if row["credential_scope"] is not None else None
             ),
             "retry_after_seconds": (
-                int(row["retry_after_seconds"])
-                if row["retry_after_seconds"] is not None
-                else None
+                int(row["retry_after_seconds"]) if row["retry_after_seconds"] is not None else None
             ),
             "created_at": str(row["created_at"]),
         }
@@ -2511,8 +2522,7 @@ def _validate_workspace_archive_members(
     members = archive.infolist()
     if len(members) > _MAX_WORKSPACE_BACKUP_MEMBERS:
         raise ValueError(
-            "Workspace archive contains more than "
-            f"{_MAX_WORKSPACE_BACKUP_MEMBERS} members"
+            f"Workspace archive contains more than {_MAX_WORKSPACE_BACKUP_MEMBERS} members"
         )
     seen_names: set[str] = set()
     expanded_bytes = 0
@@ -2531,9 +2541,7 @@ def _validate_workspace_archive_members(
             raise ValueError(f"Workspace archive contains symlink member: {name}")
         expanded_bytes += member.file_size
         if expanded_bytes > max_expanded_bytes:
-            raise ValueError(
-                f"Workspace archive expands to more than {max_expanded_bytes} bytes"
-            )
+            raise ValueError(f"Workspace archive expands to more than {max_expanded_bytes} bytes")
     if not has_database_snapshot:
         raise ValueError("Workspace archive is missing its database snapshot")
 
