@@ -319,6 +319,35 @@ pub(super) struct Inconclusive;
 pub(super) struct NoInk(pub(super) usize);
 
 fn clipped(obj: &PdfPageObject<'_>, display: Display) -> Result<bool> {
+    // Some generators clip the enclosing form instead of each individual
+    // text run. Only a text-only direct child in the page coordinate system
+    // can use that evidence. Never infer a clip from an empty raster.
+    if let PdfPageObject::XObjectForm(form) = obj {
+        if !(1..=8).contains(&form.len()) || !obj.is_active()? {
+            return Ok(false);
+        }
+        let Some(clip) = clip_bounds(obj, display) else {
+            return Ok(false);
+        };
+        let m = obj.matrix()?;
+        if [m.a(), m.b(), m.c(), m.d(), m.e(), m.f()] != [1., 0., 0., 1., 0., 0.] {
+            return Ok(false);
+        }
+        let apart = |r: Rect| r.finite() && r.w > 0. && r.h > 0. && clip.clear_of(r);
+        if !apart(bounds(obj, display)?) {
+            return Ok(false);
+        }
+        for j in 0..form.len() {
+            let child = form.get(j)?;
+            if !matches!(&child,PdfPageObject::Text(t) if t.render_mode()==PdfPageTextRenderMode::FilledUnstroked)
+                || !child.is_active()?
+                || !apart(bounds(&child, display)?)
+            {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
     let PdfPageObject::Text(text) = obj else {
         return Ok(false);
     };
@@ -338,6 +367,19 @@ fn clipped(obj: &PdfPageObject<'_>, display: Display) -> Result<bool> {
 // chars_for_object compares PDFium object handles within this text
 // view. Tie them to page indices while the view is live. Neither bounds
 // nor matching text distinguish coincident copies.
+// A glyph can be drawn directly on the page or by a direct text child
+// of a Form XObject. A reused handle or deeper owner is ambiguous here.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+struct Owner {
+    root: usize,
+    child: Option<usize>,
+}
+#[derive(PartialEq, Eq)]
+struct Glyph {
+    owner: Owner,
+    value: u32,
+    metrics: [u32; 7],
+}
 struct Owners<'a> {
     removed: &'a [usize],
     remaining: usize,
@@ -349,33 +391,171 @@ impl Owners<'_> {
         text: &PdfPageText<'_>,
         number: u32,
         check: &mut dyn FnMut() -> Result<()>,
-    ) -> Result<Vec<Option<usize>>> {
+    ) -> Result<Vec<Option<Owner>>> {
         let n = text.chars().len();
         let mut slots = vec![None; n];
-        for index in 0..page.objects().len() {
-            let object = page.objects().get(index)?;
-            let PdfPageObject::Text(obj) = &object else {
-                continue;
+        let limit = || JobIssue::CoverBudget(number);
+        let mut objects = MAX_OBJECTS
+            .checked_sub(page.objects().len())
+            .ok_or_else(limit)?;
+        let mut claim = |object: &PdfPageObject<'_>, owner: Owner| -> Result<()> {
+            let PdfPageObject::Text(obj) = object else {
+                return Ok(());
             };
             if !object.is_active()? {
-                continue;
+                return Ok(());
             }
             check()?;
-            self.remaining = self
-                .remaining
-                .checked_sub(n)
-                .ok_or(JobIssue::CoverBudget(number))?;
+            self.remaining = self.remaining.checked_sub(n).ok_or_else(limit)?;
             for ch in text.chars_for_object(obj)?.iter() {
                 let slot = slots
                     .get_mut(ch.index())
                     .context("Invalid text object slot")?;
-                ensure!(slot.replace(index).is_none(), Inconclusive);
+                ensure!(slot.replace(owner).is_none(), Inconclusive);
+            }
+            Ok(())
+        };
+        for root in 0..page.objects().len() {
+            let object = page.objects().get(root)?;
+            if let PdfPageObject::XObjectForm(form) = &object {
+                if !object.is_active()? {
+                    continue;
+                }
+                objects = objects.checked_sub(form.len()).ok_or_else(limit)?;
+                for child in 0..form.len() {
+                    claim(
+                        &form.get(child)?,
+                        Owner {
+                            root,
+                            child: Some(child),
+                        },
+                    )?;
+                }
+            } else {
+                claim(&object, Owner { root, child: None })?;
             }
         }
         Ok(slots)
     }
 }
-type Glyph = [u32; 9];
+
+// Child bounds may be local to their form. Only consider the page-space
+// glyph boxes. Reversibly muting the exact child must change ink inside
+// every non-space glyph, including when a later fill intersects the form.
+// A different child, path or sibling cannot supply the positive signal.
+fn check_form_ink(
+    page: &PdfPage<'_>,
+    display: Display,
+    glyphs: &[Glyph],
+    number: u32,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<()> {
+    use std::collections::BTreeMap;
+    let limit = || JobIssue::CoverBudget(number);
+    let mut runs = BTreeMap::new();
+    for g in glyphs {
+        let Some(child) = g.owner.child else { continue };
+        if char::from_u32(g.value).is_some_and(char::is_whitespace) {
+            continue;
+        }
+        let [_, _, x, y, u, v, _] = g.metrics.map(f32::from_bits);
+        let ink = display.rect([(x, y), (x, v), (u, v), (u, y)]);
+        ensure!(ink.finite() && ink.w > 0. && ink.h > 0., Inconclusive);
+        runs.entry((g.owner.root, child))
+            .or_insert_with(Vec::new)
+            .push(ink);
+        ensure!(runs.len() <= MAX_WINDOWS, limit());
+    }
+    let mut pixels = MAX_PIXELS;
+    let mut probes = MAX_PIXELS;
+    for ((root, child), cells) in runs {
+        check()?;
+        let parent = page.objects().get(root)?;
+        ensure!(parent.is_active()?, Inconclusive);
+        let PdfPageObject::XObjectForm(form) = parent else {
+            return Err(Inconclusive.into());
+        };
+        let object = form.get(child)?;
+        ensure!(
+            object.is_active()?
+                && matches!(&object, PdfPageObject::Text(t)
+            if t.render_mode() == PdfPageTextRenderMode::FilledUnstroked),
+            Inconclusive
+        );
+        let rect = cells
+            .iter()
+            .copied()
+            .reduce(|a, b| a.union(&b))
+            .ok_or(Inconclusive)?;
+        let [x, y, r, b] = window(rect);
+        let (w, h) = ((r - x) as i32, (b - y) as i32);
+        ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), limit());
+        let count = w as usize * h as usize;
+        pixels = pixels.checked_sub(3 * count).ok_or_else(limit)?;
+        let config = PdfRenderConfig::new()
+            .set_fixed_size(w, h)
+            .clip(0, 0, w, h)
+            .render_form_data(false)
+            .limit_render_image_cache_size(true)
+            .reset_matrix(PdfMatrix::new(2., 0., 0., 2., -x, -y))?;
+        let mut render = || -> Result<Vec<u8>> {
+            check()?;
+            let image = page.render_with_config(&config)?;
+            ensure!(image.width() == w && image.height() == h, Inconclusive);
+            let bytes = image.as_rgba_bytes();
+            ensure!(bytes.len() == count * 4, Inconclusive);
+            Ok(bytes)
+        };
+        let before = render()?;
+        let mut guard = Muted(Some(object));
+        let trial = (|| -> Result<Vec<u8>> {
+            let obj = guard.0.as_mut().ok_or(Inconclusive)?;
+            obj.set_inactive()?;
+            ensure!(!obj.is_active()?, Inconclusive);
+            render()
+        })();
+        guard.restore()?;
+        let muted = trial?;
+        ensure!(before == render()?, Inconclusive);
+        // A neighbouring glyph from the same text object can share part
+        // of this glyph's footprint. Count footprints before crediting
+        // changed pixels, so shared ink never proves both glyphs.
+        let mut coverage = vec![0u8; count];
+        let mut windows = Vec::with_capacity(cells.len());
+        let stride = w as usize;
+        for cell in cells {
+            let x0 = (cell.x * 2. - x).floor() as usize;
+            let y0 = (cell.y * 2. - y).floor() as usize;
+            let x1 = (cell.right() * 2. - x).ceil() as usize;
+            let y1 = (cell.bottom() * 2. - y).ceil() as usize;
+            ensure!(
+                x0 < x1 && x1 <= w as usize && y0 < y1 && y1 <= h as usize,
+                Inconclusive
+            );
+            probes = probes
+                .checked_sub((x1 - x0) * (y1 - y0))
+                .ok_or_else(limit)?;
+            for row in y0..y1 {
+                for depth in &mut coverage[row * stride + x0..row * stride + x1] {
+                    *depth = depth.saturating_add(1);
+                }
+            }
+            windows.push((x0, x1, y0, y1));
+        }
+        for (x0, x1, y0, y1) in windows {
+            ensure!(
+                (y0..y1).any(|row| (row * stride + x0..row * stride + x1).any(|px| {
+                    let start = px * 4;
+                    coverage[px] == 1
+                        && (start..start + 3).any(|i| before[i].abs_diff(muted[i]) >= 8)
+                })),
+                Inconclusive
+            );
+        }
+    }
+    Ok(())
+}
+
 fn read_glyphs(
     owners: &mut Owners<'_>,
     page: &PdfPage<'_>,
@@ -405,8 +585,27 @@ fn read_glyphs(
         let owner = owner.ok_or(Inconclusive)?;
         let obj = PdfPageObject::Text(ch.text_object()?);
         ensure!(obj.is_active()?, Inconclusive);
-        let cut = owners.removed.binary_search(&owner).is_ok();
-        ensure!(cut == clipped(&obj, display)?, Inconclusive);
+        let cut = owners.removed.binary_search(&owner.root).is_ok();
+        if owner.child.is_some() && cut {
+            let form = page.objects().get(owner.root)?;
+            let clip = clip_bounds(&form, display).ok_or(Inconclusive)?;
+            if !ch.unicode_char().is_some_and(char::is_whitespace) {
+                let c = ch.tight_bounds()?;
+                let (l, b, r, t) = (
+                    c.left().value,
+                    c.bottom().value,
+                    c.right().value,
+                    c.top().value,
+                );
+                let ink = display.rect([(l, b), (l, t), (r, b), (r, t)]);
+                ensure!(
+                    ink.finite() && ink.w > 0. && ink.h > 0. && clip.clear_of(ink),
+                    Inconclusive
+                );
+            }
+        } else {
+            ensure!(cut == clipped(&obj, display)?, Inconclusive);
+        }
         if cut {
             let Some(ref mut omitted) = skipped else {
                 return Err(Inconclusive.into());
@@ -427,17 +626,11 @@ fn read_glyphs(
         ];
         ensure!(evidence.iter().all(|n| n.is_finite()), Inconclusive);
         let [x, y, l, b, r, t, size] = evidence.map(f32::to_bits);
-        seen.push([
-            u32::try_from(owner)?,
-            ch.unicode_value(),
-            x,
-            y,
-            l,
-            b,
-            r,
-            t,
-            size,
-        ]);
+        seen.push(Glyph {
+            owner,
+            value: ch.unicode_value(),
+            metrics: [x, y, l, b, r, t, size],
+        });
     }
     ensure!(!seen.is_empty(), Inconclusive);
     Ok(seen)
@@ -509,6 +702,10 @@ pub(super) fn visible_text<'p>(
     })?;
     check()?;
     ensure!(frame()? == before, Inconclusive);
+    if evidence.iter().any(|g| g.owner.child.is_some()) {
+        check_form_ink(page, display, &evidence, number, check)?;
+        ensure!(frame()? == before, Inconclusive);
+    }
     // Read the *restored* page. All subsequent character references
     // are in the original PDFium coordinate and index space.
     let text = page.text()?;
