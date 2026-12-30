@@ -567,7 +567,7 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 | Keep headers, footers and page numbers | Keeps them in the Markdown |
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
-| Local OCR | Choose Off or one of four local reading modes (section 6.1) |
+| Local OCR | Choose Off or one of four local reading modes (section 6.1). Parse and the CLI use the active configuration, including `--config`, for the Tesseract language. Invalid settings stop OCR before parsing. With OCR off, parsing does not need those settings |
 | Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |

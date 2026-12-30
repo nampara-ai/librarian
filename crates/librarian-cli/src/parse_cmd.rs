@@ -23,6 +23,12 @@ use std::{
 };
 pub use worker::serve_if_requested;
 
+pub(super) fn configured_language(path: &Path) -> Result<String> {
+    let config = librarian_native::config::Config::load(path)
+        .with_context(|| format!("Cannot read OCR settings from {}", path.display()))?;
+    Ok(config.processing.ocr_language)
+}
+
 pub struct Request<'a> {
     pub root: &'a Path,
     pub source: &'a Path,

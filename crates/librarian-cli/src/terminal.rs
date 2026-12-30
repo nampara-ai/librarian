@@ -1019,7 +1019,9 @@ fn dashboard(
             match command {
                 Some('v') => crate::studio::desk::run(terminal, &library.root, None)?,
                 Some('a') => {
-                    if let Some(message) = crate::parse_tui::run(terminal, &library.root)? {
+                    if let Some(message) =
+                        crate::parse_tui::run(terminal, &library.root, &location.config)?
+                    {
                         app.message = message;
                     }
                 }
