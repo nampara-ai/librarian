@@ -3,8 +3,8 @@ use crate::studio::{LocalReader, progress_step, progress_writer, reread};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, JobProgress, Profile, Project,
-    RereadOptions,
+    Backend, CacheMode, ChatMode, CleanOptions, CleanReport, Engine, JobIssue, JobProgress,
+    Profile, Project, RereadOptions,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -84,6 +84,11 @@ pub struct Clean {
         conflicts_with = "llama_server"
     )]
     ranker: Option<PathBuf>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Use standalone text chat on CPU with a 1024-token context and smaller batches.
+    /// Defaults to one thread and keeps a separate decision cache.
+    #[arg(long, requires = "model_file", conflicts_with = "ranker")]
+    low_memory: bool,
     /// Worker threads for the standalone process.
     #[arg(long,requires="model_file",value_parser=clap::value_parser!(u8).range(1..=64))]
     threads: Option<u8>,
@@ -269,9 +274,21 @@ impl Clean {
                 .is_none_or(|id| id == mark_revision),
             librarian_native::studio::ProjectError::MarksChanged
         );
+        #[cfg(feature = "rank-only")]
+        let chat_mode = ChatMode::Automatic;
+        #[cfg(not(feature = "rank-only"))]
+        let chat_mode = if self.low_memory {
+            ensure!(
+                !matches!(self.profile, Some(Protocol::Likelihood)),
+                "--low-memory selects chat and cannot use likelihood"
+            );
+            ChatMode::LowMemory
+        } else {
+            ChatMode::Automatic
+        };
         #[cfg(not(feature = "rank-only"))]
         let (backend, profile) = if let Some(model) = self.model_file {
-            let threads = self.threads.unwrap_or(3);
+            let threads = self.threads.unwrap_or(if self.low_memory { 1 } else { 3 });
             let ranker = match (self.ranker, self.profile, &self.llama_server) {
                 (_, Some(Protocol::Likelihood), Some(_)) => {
                     anyhow::bail!("--profile likelihood cannot use --llama-server")
@@ -285,7 +302,7 @@ impl Clean {
                         "Install librarian-rank beside Librarian or specify --ranker PATH",
                     )?)
                 }
-                (None, None, None) => bundled_ranker()?,
+                (None, None, None) if !self.low_memory => bundled_ranker()?,
                 _ => None,
             };
             if let Some(executable) = ranker {
@@ -393,7 +410,7 @@ impl Clean {
             (project, None, Vec::new())
         };
         let derived = self.reread.map(|_| project.path().to_owned());
-        let job = project.clean_with_progress(
+        let job = project.clean_with_chat_mode(
             root,
             CleanOptions {
                 sensitive_copy: self.sensitive_copy,
@@ -405,6 +422,7 @@ impl Clean {
                 cache,
                 page: self.page,
             },
+            chat_mode,
             report,
         );
         tokio::pin!(job);

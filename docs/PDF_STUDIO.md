@@ -532,6 +532,10 @@ Use a document whose plan contains an unmarked choice eligible for inference. In
 
 Restricted Studio discovers inference tools beside its executable. With the full CLI, a server can also be found under `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`. Inspect `doctor` for candidates. `--threads` defaults to 3 and accepts 1–64. The local comparison helper uses process pipes. Studio launches a chat helper on a private temporary Unix socket with `--offline`, one parallel slot and reasoning disabled.
 
+For a small Mac or a CPU-only machine, use `--model-file PATH --low-memory` with the full CLI. The terminal offers the same choice under **Scored · Low memory**. This selects local text chat even if a ranker is installed. It uses one thread unless you set `--threads`, a 1,024-token context, batches of 64, no GPU offload and no warm-up. The model still needs to fit. Use the ordinary chat mode for a model that needs more context. The private service, vision and likelihood paths are unchanged.
+
+Changing the execution mode can change a close comparison. The reading edition records the selected low-memory runtime and keeps its decisions separate from ordinary chat. The source project retains the original readings.
+
 The local ranker scores the two supplied readings in context. It generates no replacement text. The chat backend prompts for a choice between the same readings. Studio constructs changes from the plan. Review-only and marked questions bypass inference. `--page N` limits decisions while exporting the full edition. Optional `--reread focused` creates `<output>.read.librarian` first. `missing` and `all` are also available. `--reader` requires `--reread` on `clean`. `--page` limits that reread too. Review the resulting edition against the child project. During combined cleanup, changes to either project or its marks can prevent publication. The receipt records `parent_revision` for a successful combined run. A new run directly on the child is independent of the parent.
 
 ### Optional private service

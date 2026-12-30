@@ -12,11 +12,28 @@ use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
+pub(super) const LOW_MEMORY: &str = "--low-memory";
 pub(super) const MODE: &str = "__serve-model";
 pub(super) const VERSION: &str = "librarian-supervisor/1 ";
 const STEADY: Duration = Duration::from_secs(20);
 const BRIEFEST: u32 = 3;
 const READING: &[&str] = &["--ctx-size", "4096"];
+// Fixed, short, two-choice text prompts. Keep this launch contract in
+// sync with the decision identity in proof.rs. Never apply it to vision.
+const SMALL: &[&str] = &[
+    "--device",
+    "none",
+    "--n-gpu-layers",
+    "0",
+    "--ctx-size",
+    "1024",
+    "--batch-size",
+    "64",
+    "--ubatch-size",
+    "64",
+    "--no-warmup",
+    "--no-context-shift",
+];
 const SEEING: &[&str] = &[
     "--ctx-size",
     "12288",
@@ -46,7 +63,11 @@ pub fn supervise_if_requested() -> Option<ExitCode> {
             .next()
             .and_then(|arg| arg.to_str()?.parse::<u8>().ok())
             .context("Missing thread count")?;
-        let projector = args.next().map(PathBuf::from);
+        // The optional projector must be absolute, so it cannot collide
+        // with this host-only mode. Any extra argument is rejected below.
+        let extra = args.next();
+        let low_memory = extra.as_deref() == Some(OsStr::new(LOW_MEMORY));
+        let projector = extra.filter(|_| !low_memory).map(PathBuf::from);
         ensure!(
             executable.is_absolute()
                 && model.is_absolute()
@@ -58,7 +79,7 @@ pub fn supervise_if_requested() -> Option<ExitCode> {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(serve(executable, model, projector, threads))
+            .block_on(serve(executable, model, projector, threads, low_memory))
     })();
     Some(match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -74,6 +95,7 @@ async fn serve(
     model: PathBuf,
     projector: Option<PathBuf>,
     threads: u8,
+    low_memory: bool,
 ) -> Result<()> {
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -117,7 +139,13 @@ async fn serve(
             .args(["--reasoning", "off", "--cache-ram", "0"])
             .args(["--threads".to_owned(), threads.to_string()])
             .args(["--parallel", "1"])
-            .args(if projector.is_some() { SEEING } else { READING })
+            .args(if projector.is_some() {
+                SEEING
+            } else if low_memory {
+                SMALL
+            } else {
+                READING
+            })
             .kill_on_drop(true)
             .spawn()
             .context("Cannot launch the local llama-server")

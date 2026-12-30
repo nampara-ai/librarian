@@ -129,8 +129,8 @@ pub(crate) mod runtime;
 #[doc(hidden)]
 pub mod supervisor;
 pub use proof::{
-    Backend, CleanCoverage, CleanOptions, CleanReport, CleanStages, ImageWork, JobProgress,
-    Profile, Progress,
+    Backend, ChatMode, CleanCoverage, CleanOptions, CleanReport, CleanStages, ImageWork,
+    JobProgress, Profile, Progress,
 };
 mod reread;
 mod squares;

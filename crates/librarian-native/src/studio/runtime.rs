@@ -23,7 +23,12 @@ impl Standalone {
     }
 
     #[cfg(not(unix))]
-    pub async fn start(_executable: &Path, _model: &Path, _threads: u8) -> Result<Self> {
+    pub async fn start(
+        _executable: &Path,
+        _model: &Path,
+        _threads: u8,
+        _mode: super::ChatMode,
+    ) -> Result<Self> {
         anyhow::bail!("Standalone cleaning requires Unix. Use a private server on this platform.")
     }
 
@@ -62,8 +67,9 @@ mod unix {
     use tokio::process::ChildStdout;
     use tokio::time::{sleep, timeout};
 
+    use super::super::ChatMode;
     use super::Standalone;
-    use crate::studio::supervisor::{MODE, VERSION};
+    use crate::studio::supervisor::{LOW_MEMORY, MODE, VERSION};
 
     const STARTUP_LIMIT: Duration = Duration::from_secs(180);
     const PROBE_LIMIT: Duration = Duration::from_secs(1);
@@ -93,8 +99,13 @@ mod unix {
     impl Standalone {
         /// Launch the explicitly selected, trusted executable. Offline flags and
         /// a Unix socket configure llama-server; they are not an OS sandbox.
-        pub async fn start(executable: &Path, model: &Path, threads: u8) -> Result<Self> {
-            Self::launch(executable, model, None, threads).await
+        pub async fn start(
+            executable: &Path,
+            model: &Path,
+            threads: u8,
+            mode: ChatMode,
+        ) -> Result<Self> {
+            Self::launch(executable, model, None, threads, mode).await
         }
 
         pub async fn seeing(
@@ -103,7 +114,14 @@ mod unix {
             projector: &Path,
             threads: u8,
         ) -> Result<Self> {
-            Self::launch(executable, model, Some(projector), threads).await
+            Self::launch(
+                executable,
+                model,
+                Some(projector),
+                threads,
+                ChatMode::Automatic,
+            )
+            .await
         }
 
         async fn launch(
@@ -111,6 +129,7 @@ mod unix {
             model: &Path,
             projector: Option<&Path>,
             threads: u8,
+            mode: ChatMode,
         ) -> Result<Self> {
             ensure!(
                 !cfg!(feature = "rank-only"),
@@ -135,6 +154,7 @@ mod unix {
                 .arg(executable)
                 .arg(model)
                 .arg(threads.to_string())
+                .args((mode == ChatMode::LowMemory).then_some(LOW_MEMORY))
                 .args(projector)
                 .spawn()
                 .context("Cannot launch the local llama-server supervisor")?;

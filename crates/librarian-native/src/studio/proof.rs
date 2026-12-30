@@ -30,6 +30,17 @@ pub(super) const RANK_PROTOCOL: &str = "librarian.rank.v1";
 const MIN_DELTA: f64 = 6.0;
 const MIN_TOKEN_DELTA: f64 = 2.0;
 
+const LOW_MEMORY_ID: &str = "cpu-1024-64-v1";
+
+/// Resource policy for the standalone text helper only. Standalone
+/// vision, likelihood and private services have separate runtimes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatMode {
+    #[default]
+    Automatic,
+    LowMemory,
+}
+
 /// Selected by the caller. No part of this configuration comes from a PDF,
 /// its block map, an edition, or a cached model response.
 pub enum Backend {
@@ -457,7 +468,7 @@ impl Backend {
         }
     }
 
-    async fn start(&self) -> Result<(LocalClient, Option<Standalone>)> {
+    async fn start(&self, mode: ChatMode) -> Result<(LocalClient, Option<Standalone>)> {
         ensure!(
             !cfg!(feature = "rank-only"),
             "Model services are disabled in this build"
@@ -469,7 +480,7 @@ impl Backend {
                 model,
                 threads,
             } => {
-                let server = Standalone::start(executable, model, *threads).await?;
+                let server = Standalone::start(executable, model, *threads, mode).await?;
                 (
                     LocalClient::new(&server.endpoint(), "librarian", None, None)?,
                     Some(server),
@@ -760,9 +771,22 @@ impl Project {
 
     /// Report both the choice counters and operations outside model comparison.
     pub async fn clean_with_progress(
+        self,
+        library: &Path,
+        options: CleanOptions,
+        progress: impl FnMut(JobProgress) -> Result<()>,
+    ) -> Result<CleanReport> {
+        self.clean_with_chat_mode(library, options, ChatMode::Automatic, progress)
+            .await
+    }
+
+    /// Choose a smaller inference working set without changing the raw
+    /// reading, comparison protocol or decision acceptance rules.
+    pub async fn clean_with_chat_mode(
         mut self,
         library: &Path,
         options: CleanOptions,
+        mode: ChatMode,
         mut progress: impl FnMut(JobProgress) -> Result<()>,
     ) -> Result<CleanReport> {
         // Enforce the distribution policy before looking up a single saved
@@ -784,6 +808,10 @@ impl Project {
                 "Choose the bundled ranker, a local GGUF file and 1 to 64 threads"
             );
         }
+        ensure!(
+            mode == ChatMode::Automatic || matches!(&options.backend, Backend::Standalone { .. }),
+            "Low-memory chat requires a standalone llama-server"
+        );
         self.check_publication_policy(options.sensitive_copy)?;
         let mut meter = Meter::start();
         let direct = options.profile == Profile::Likelihood;
@@ -847,6 +875,13 @@ impl Project {
                 .prepare(&self, library, needs_backend, |step| {
                     update("prepare", 0, 0, Some(step))
                 })?;
+        // Changing the context, placement or microbatch can change logits.
+        // Preserve the established key for the automatic runtime.
+        let fingerprint = if needs_backend && mode == ChatMode::LowMemory {
+            format!("{fingerprint}:{LOW_MEMORY_ID}")
+        } else {
+            fingerprint
+        };
         // Give an interrupted CLI job a cancellation point before cache use.
         tokio::task::yield_now().await;
         super::host::check()?;
@@ -979,7 +1014,7 @@ impl Project {
                         check_files()?;
                         let (service, guard) = options
                             .backend
-                            .start()
+                            .start(mode)
                             .await
                             .context(options.backend.connection_issue())?;
                         client = Some(service);
@@ -1147,7 +1182,11 @@ impl Project {
                 serde_json::json!({"kind":"private_service","model":model,"revision":revision,"identity":"operator_declared"})
             }
             Backend::Standalone { .. } => {
-                serde_json::json!({"kind":"standalone","alias":"librarian","identity":"binary_and_weights_digest"})
+                let mut result = serde_json::json!({"kind":"standalone","alias":"librarian","identity":"binary_and_weights_digest"});
+                if mode == ChatMode::LowMemory {
+                    result["runtime"] = serde_json::Value::from(LOW_MEMORY_ID);
+                }
+                result
             }
             Backend::Ranker { .. } => {
                 serde_json::json!({"kind":"standalone","alias":"librarian-rank","identity":"binary_and_weights_digest"})
