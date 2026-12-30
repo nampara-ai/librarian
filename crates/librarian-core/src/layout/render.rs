@@ -764,6 +764,14 @@ fn render(
                     .map(|c| (c.row, c.col, c.rowspan, c.colspan, c.text.clone()))
                     .collect::<Vec<_>>()
             };
+            // Equal labels can carry different redlines or destinations.
+            // Such a row is still a header, never the next body record.
+            fn header_styles(e: &Element) -> impl Iterator<Item = &[Span]> {
+                e.cells
+                    .iter()
+                    .filter(|c| c.header)
+                    .map(|c| c.spans.as_slice())
+            }
             let header = headers(element);
             let header_rows = header.iter().map(|c| c.0 + 1).max().unwrap_or(1);
             let mut last = element;
@@ -787,6 +795,12 @@ fn render(
                 if repeated == header
                     && !(reconstruct::supported_header(element)
                         && reconstruct::supported_header(next))
+                {
+                    break;
+                }
+                if repeated == header
+                    && options.styles
+                    && !header_styles(element).eq(header_styles(next))
                 {
                     break;
                 }
