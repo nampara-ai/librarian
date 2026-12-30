@@ -124,28 +124,93 @@ pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> 
     install_selected(root, &[ALL, LANGUAGES].concat(), progress).await
 }
 
-/// Download, verify and install the named engines that the workspace lacks.
+/// A direct installer command permits upgrades. Onboarding may only
+/// supply the folders that the user saw missing and approved.
+#[derive(Clone, Copy)]
+enum Delivery<'a> {
+    Explicit,
+    Missing(&'a std::sync::atomic::AtomicBool),
+}
+
+impl Delivery<'_> {
+    fn check(self) -> Result<()> {
+        if let Self::Missing(cancel) = self
+            && cancel.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            bail!("Engine installation cancelled");
+        }
+        Ok(())
+    }
+}
+
+/// Install exactly the approved missing folders. Files that appeared
+/// after the prompt are for local verification, never replacement.
+pub async fn install_missing(
+    root: &Path,
+    approved: &[String],
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: impl Fn(&str, u64, Option<u64>),
+) -> Result<()> {
+    let folders = approved.iter().map(String::as_str).collect::<Vec<_>>();
+    deliver(root, &folders, Delivery::Missing(cancel), progress).await
+}
+
+/// Explicit installation permits pinned upgrades to the selected engines.
 pub async fn install_selected(
     root: &Path,
     folders: &[&str],
     progress: impl Fn(&str, u64, Option<u64>),
 ) -> Result<()> {
+    deliver(root, folders, Delivery::Explicit, progress).await
+}
+
+async fn deliver(
+    root: &Path,
+    folders: &[&str],
+    delivery: Delivery<'_>,
+    progress: impl Fn(&str, u64, Option<u64>),
+) -> Result<()> {
+    delivery.check()?;
+    if folders.is_empty() {
+        return Ok(());
+    }
     if crate::config::preview_runtime().is_some() {
         bail!(
             "This preview uses the engines in the app. Reinstall the complete preview to replace missing or damaged engines."
         );
     }
     std::fs::create_dir_all(root)?;
+    let specs = defaults()?;
+    for &folder in folders {
+        if !specs.iter().any(|s| s.folder == folder) {
+            bail!("No engine pin for {folder} on this platform");
+        }
+    }
     let http = reqwest::Client::builder()
+        .https_only(true)
         .connect_timeout(std::time::Duration::from_secs(60))
         .read_timeout(std::time::Duration::from_secs(120))
         .build()?;
-    for spec in defaults()? {
+    for spec in specs {
         if !folders.contains(&spec.folder.as_str()) {
+            continue;
+        }
+        delivery.check()?;
+        if matches!(delivery, Delivery::Missing(_)) && missing(root, &[&spec.folder]).is_empty() {
             continue;
         }
         let destination = root.join(&spec.folder);
         let current = installed(&destination)?;
+        if current.is_none() {
+            match std::fs::symlink_metadata(&destination) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+                Ok(_) => bail!(
+                    "Incomplete engine directory exists: {}. Rename it before reinstalling",
+                    destination.display()
+                ),
+            }
+        }
         if let Some(sha256) = &current {
             if !spec.accepts(sha256) {
                 bail!(
@@ -154,12 +219,21 @@ pub async fn install_selected(
                     destination.display()
                 );
             }
-            if !spec.upgrades.contains(sha256) {
+            if matches!(delivery, Delivery::Missing(_)) || !spec.upgrades.contains(sha256) {
                 progress(&format!("{} already installed", spec.name), 1, Some(1));
                 continue;
             }
         }
-        let archive = fetch(&http, &spec, &spec.url, &spec.sha256, root, &progress).await?;
+        let archive = fetch(
+            &http,
+            &spec,
+            &spec.url,
+            &spec.sha256,
+            root,
+            &progress,
+            delivery,
+        )
+        .await?;
         let staging = tempfile::tempdir_in(root)?;
         let mut files = Vec::new();
         if spec.archive == "file" {
@@ -172,10 +246,12 @@ pub async fn install_selected(
                 &path,
                 staging.path(),
                 &mut files,
+                delivery,
             )?;
         } else if spec.archive == "zip" {
             let mut zip = zip::ZipArchive::new(File::open(archive.path())?)?;
             for i in 0..zip.len() {
+                delivery.check()?;
                 let mut entry = zip.by_index(i)?;
                 if !entry.is_file() {
                     continue;
@@ -184,7 +260,7 @@ pub async fn install_selected(
                     bail!("Unsafe archive entry");
                 };
                 if let Some(path) = spec.target(&path) {
-                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                    copy_entry(&mut entry, &path, staging.path(), &mut files, delivery)?;
                 }
             }
         } else {
@@ -196,23 +272,34 @@ pub async fn install_selected(
             };
             let mut tar = tar::Archive::new(reader);
             for entry in tar.entries()? {
+                delivery.check()?;
                 let mut entry = entry?;
                 if !entry.header().entry_type().is_file() {
                     continue;
                 }
                 let path = entry.path()?.into_owned();
                 if let Some(path) = spec.target(&path) {
-                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                    copy_entry(&mut entry, &path, staging.path(), &mut files, delivery)?;
                 }
             }
         }
         for part in &spec.parts {
-            let file = fetch(&http, &spec, &part.url, &part.sha256, root, &progress).await?;
+            let file = fetch(
+                &http,
+                &spec,
+                &part.url,
+                &part.sha256,
+                root,
+                &progress,
+                delivery,
+            )
+            .await?;
             copy_entry(
                 &mut File::open(file.path())?,
                 Path::new(&part.path),
                 staging.path(),
                 &mut files,
+                delivery,
             )?;
         }
         if files.len() < spec.members.len() + spec.parts.len() {
@@ -226,6 +313,7 @@ pub async fn install_selected(
             staging.path().join("manifest.json"),
             serde_json::to_vec_pretty(&manifest)?,
         )?;
+        delivery.check()?;
         if current.is_some() {
             let earlier = tempfile::tempdir_in(root)?;
             let kept = earlier.path().join(&spec.folder);
@@ -268,13 +356,16 @@ async fn fetch(
     sha256: &str,
     root: &Path,
     progress: &impl Fn(&str, u64, Option<u64>),
+    delivery: Delivery<'_>,
 ) -> Result<tempfile::NamedTempFile> {
+    delivery.check()?;
     let mut response = http.get(url).send().await?.error_for_status()?;
     let total = response.content_length();
     let mut received = 0u64;
     let mut file = tempfile::NamedTempFile::new_in(root)?;
     let mut hash = Sha256::new();
     while let Some(chunk) = response.chunk().await? {
+        delivery.check()?;
         received += chunk.len() as u64;
         if received > LARGEST {
             bail!("Engine archive exceeds the limit of 2 GiB");
@@ -297,7 +388,9 @@ fn copy_entry(
     path: &Path,
     root: &Path,
     files: &mut Vec<serde_json::Value>,
+    delivery: Delivery<'_>,
 ) -> Result<()> {
+    delivery.check()?;
     if path.components().any(|c| {
         matches!(
             c,
@@ -317,6 +410,7 @@ fn copy_entry(
     let mut bytes = 0u64;
     let mut buffer = [0u8; 65536];
     loop {
+        delivery.check()?;
         let n = input.read(&mut buffer)?;
         if n == 0 {
             break;
