@@ -14,7 +14,7 @@ use std::{
 
 pub const ARG: &str = "--parse-worker-v2-complete";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Spot {
     Text(String),

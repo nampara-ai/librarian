@@ -184,7 +184,9 @@ pub fn named(sources: Vec<PathBuf>, base: Option<&Path>, ledger: &Ledger) -> Vec
         } else {
             source.file_stem()
         };
-        folder.join(shortened(&name.unwrap_or_default().to_string_lossy()))
+        // Use the same destination spelling here and in the JSONL ledger.
+        Path::new(folder.to_string_lossy().as_ref())
+            .join(shortened(&name.unwrap_or_default().to_string_lossy()))
     };
     let mut taken: HashMap<String, usize> = HashMap::new();
     for source in &sources {

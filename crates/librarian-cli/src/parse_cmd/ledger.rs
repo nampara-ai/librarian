@@ -1,6 +1,7 @@
 use super::{
     Parsed, PreservedRead, ReadError,
     plan::{self, Item},
+    worker::Spot,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -227,6 +228,10 @@ impl Destination {
 #[derive(Clone, Serialize, Deserialize)]
 struct Line {
     source: String,
+    // Keep the display spelling for operators. Distinct local paths can
+    // collapse to the same replacement characters in that spelling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_units: Option<Vec<u16>>,
     status: String,
     program: String,
     settings: String,
@@ -243,18 +248,19 @@ struct Line {
 pub struct Ledger {
     destination: Option<Destination>,
     settings: String,
-    known: HashMap<String, Line>,
+    known: HashMap<Spot, Line>,
 }
 
-fn key(source: &Path) -> String {
-    std::path::absolute(source)
-        .unwrap_or_else(|_| source.to_owned())
-        .display()
-        .to_string()
+fn absolute(source: &Path) -> PathBuf {
+    std::path::absolute(source).unwrap_or_else(|_| source.to_owned())
+}
+
+fn key(source: &Path) -> Spot {
+    absolute(source).as_path().into()
 }
 
 impl Destination {
-    fn load(&self) -> Result<HashMap<String, Line>> {
+    fn load(&self) -> Result<HashMap<Spot, Line>> {
         enum Tail {
             Complete,
             MissingNewline,
@@ -262,7 +268,7 @@ impl Destination {
         }
 
         let length = self.file.metadata()?.len();
-        let mut known: HashMap<String, Line> = HashMap::new();
+        let mut known: HashMap<Spot, Line> = HashMap::new();
         let mut owners = HashMap::new();
         let mut reader = BufReader::new(&self.file);
         let mut bytes = Vec::new();
@@ -302,15 +308,19 @@ impl Destination {
                 {
                     // Only the last successful writer of a pair can reuse it.
                     // A failure neither transfers ownership nor loses a retry.
-                    if let Some(old) = known.remove(&line.source) {
+                    let identity = match &line.source_units {
+                        Some(units) => Spot::Units(units.clone()),
+                        None => Spot::Text(line.source.clone()),
+                    };
+                    if let Some(old) = known.remove(&identity) {
                         owners.remove(&plan::folded(Path::new(&old.name)));
                     }
                     if !line.name.is_empty() {
                         let destination = plan::folded(Path::new(&line.name));
-                        if let Some(other) = owners.insert(destination, line.source.clone()) {
+                        if let Some(other) = owners.insert(destination, identity.clone()) {
                             known.remove(&other);
                         }
-                        known.insert(line.source.clone(), line);
+                        known.insert(identity, line);
                     }
                 }
                 "failed" if line.result.is_none() => {}
@@ -421,8 +431,14 @@ impl Ledger {
         };
         let mut bytes = Vec::new();
         for (item, result) in lines {
+            let path = absolute(&item.source);
+            let (source, source_units) = match Spot::from(path.as_path()) {
+                Spot::Text(text) => (text, None),
+                Spot::Units(units) => (path.display().to_string(), Some(units)),
+            };
             let line = Line {
-                source: key(&item.source),
+                source,
+                source_units,
                 status: result.map_or("failed", Parsed::status).into(),
                 program: env!("CARGO_PKG_VERSION").into(),
                 settings: self.settings.clone(),
