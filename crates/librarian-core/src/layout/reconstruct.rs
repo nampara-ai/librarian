@@ -546,6 +546,44 @@ pub fn plans(
     }
 }
 
+// A centered field value can happen to agree with the expected number.
+// Look at the last physical line above it, including words outside the
+// margin. A short aligned field label takes priority over the sequence.
+fn field_above(page: &PageInput, slot: u32, word: &Word) -> bool {
+    let visible = in_flow(page);
+    let above = || {
+        page.words.iter().enumerate().filter_map(|(i, w)| {
+            (i != slot as usize && visible(w) && w.bbox.bottom() < word.bbox.y).then_some(w)
+        })
+    };
+    let Some(last) = above().max_by(|a, b| a.bbox.bottom().total_cmp(&b.bbox.bottom())) else {
+        return false;
+    };
+    let mut line = above()
+        .filter(|w| (w.bbox.cy() - last.bbox.cy()).abs() <= 0.55 * w.bbox.h.max(last.bbox.h))
+        .take(9)
+        .collect::<Vec<_>>();
+    if line.len() > 8 {
+        return false;
+    }
+    let bounds = union_all(line.iter().map(|w| w.bbox));
+    let close = |x: f32| (x - word.bbox.cx()).abs() <= 2. * word.size;
+    if !close(bounds.cx()) && !close(bounds.x) && !close(bounds.right()) {
+        return false;
+    }
+    if line.iter().any(|w| w.text.len() > 640) {
+        return true;
+    }
+    line.sort_unstable_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+    let label = line
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    field_label(label.trim()) || label.contains(['$', '€', '£', '¥', '₹'])
+}
+
 // A centred folio can be only one normal line below the body. If flow
 // reconstruction absorbed it, the later margin-row pass cannot see it.
 // Require an isolated, native, bottommost counter on three consecutive
@@ -554,24 +592,29 @@ fn bottom_counter(page: &PageInput, floor: f32) -> Option<(u32, i64, &Word)> {
     if page.regions.is_some() || page.unopened {
         return None;
     }
-    let (slot, word) = page.words.iter().enumerate().find(|(_, w)| {
-        w.bbox.y > floor * page.height
-            && w.origin == Origin::Native
-            && !w.hidden
-            && w.excluded.is_none()
-            && !w.rotated
-            && w.quarter_turns == 0
-            && w.bbox.finite()
-            && w.bbox.w > 0.
-            && w.bbox.h > 0.
-            && w.bbox.bottom() <= page.height
-            && w.size.is_finite()
-            && w.size > 0.
-            && w.size <= 0.03 * page.height
-            && (w.bbox.cx() - 0.5 * page.width).abs() <= 0.5 * w.size
-            && !w.text.is_empty()
-            && w.text.bytes().all(|b| b.is_ascii_digit())
-    })?;
+    let (slot, word) = page
+        .words
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            w.bbox.y > floor * page.height
+                && w.origin == Origin::Native
+                && !w.hidden
+                && w.excluded.is_none()
+                && !w.rotated
+                && w.quarter_turns == 0
+                && w.bbox.finite()
+                && w.bbox.w > 0.
+                && w.bbox.h > 0.
+                && w.bbox.bottom() <= page.height
+                && w.size.is_finite()
+                && w.size > 0.
+                && w.size <= 0.03 * page.height
+                && (w.bbox.cx() - 0.5 * page.width).abs() <= 0.5 * w.size
+                && !w.text.is_empty()
+                && w.text.bytes().all(|b| b.is_ascii_digit())
+        })
+        .max_by(|a, b| a.1.bbox.bottom().total_cmp(&b.1.bbox.bottom()))?;
     let visible = in_flow(page);
     let r = word.bbox;
     if !visible(word)
@@ -609,6 +652,7 @@ fn flanked_counters(pages: &[&PageInput]) -> Vec<Option<u32>> {
         };
         if previous + 1 == *n
             && n + 1 == *next
+            && !field_above(pages[i + 1], *slot, word)
             && [i, i + 1]
                 .into_iter()
                 .all(|j| pages[j].number.checked_add(1) == Some(pages[j + 1].number))
@@ -629,7 +673,7 @@ fn flanked_counters(pages: &[&PageInput]) -> Vec<Option<u32>> {
 // Only promote already separate, isolated paragraphs. Require two adjacent
 // established folios on each side and one continuous physical sequence.
 // A recovered number can never supply evidence for another recovery.
-fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
+fn shifted_folios(pages: &[&PageInput], elements: &mut [Element], supported: &HashSet<usize>) {
     if pages.len() < 5 {
         return;
     }
@@ -638,6 +682,7 @@ fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
         page: u32,
         value: i64,
         word: &'a Word,
+        height: f32,
         confirmed: bool,
     }
     let mut at = 0;
@@ -648,9 +693,14 @@ fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
             while at < elements.len() && elements[at].page == page.number {
                 at += 1;
             }
-            let e = elements[start..at].last()?;
+            let index = start
+                + elements[start..at]
+                    .iter()
+                    .rposition(|e| e.role != Role::Hidden)?;
+            let e = &elements[index];
             if !matches!(e.role, Role::PageNumber | Role::Paragraph)
                 || e.words.len() != 1
+                || e.stacked
                 || e.text.len() > 5
                 || !e.text.bytes().all(|c| c.is_ascii_digit())
                 || e.bbox.y <= 0.86 * page.height
@@ -664,6 +714,12 @@ fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
                 return None;
             }
             let confirmed = e.role == Role::PageNumber;
+            // A detached suffix cannot establish a second page's folio.
+            if (confirmed && !supported.contains(&index))
+                || (!confirmed && field_above(page, slot, word))
+            {
+                return None;
+            }
             if !confirmed {
                 let visible = in_flow(page);
                 if page.words.iter().enumerate().any(|(i, w)| {
@@ -675,7 +731,8 @@ fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
                 }
             }
             Some(Counter {
-                index: at - 1,
+                index,
+                height: word.bbox.cy() / page.height,
                 page: page.number,
                 value,
                 word,
@@ -686,6 +743,16 @@ fn shifted_folios(pages: &[&PageInput], elements: &mut [Element]) {
     for width in 5..=7 {
         for group in ends.windows(width) {
             let Some(first) = &group[0] else { continue };
+            // A section boundary can move the margin. Require a matching pair
+            // within each established section, not across sections. A run of
+            // two or three displaced leaves must itself include a stable pair.
+            let pair = |two: &[Option<Counter>]| matches!(two,[Some(a),Some(b)] if (a.height-b.height).abs() <= 0.012);
+            if !pair(&group[..2])
+                || !pair(&group[width - 2..])
+                || (width > 5 && !group[2..width - 2].windows(2).any(pair))
+            {
+                continue;
+            }
             if group.iter().enumerate().all(|(i, item)| {
                 item.as_ref().is_some_and(|c| {
                     c.confirmed == (i < 2 || i >= width - 2)
@@ -2724,6 +2791,7 @@ pub fn observe(
     let page_count = input.pages.len();
 
     // Compare complete physical rows, including labels split from their values.
+    let mut anchored_folios = HashSet::new();
     for (at, rows) in margins.iter().enumerate() {
         for (row, indices) in rows {
             let supported = row.supported(at, page_count, |i| {
@@ -2740,12 +2808,15 @@ pub fn observe(
                 for &index in indices {
                     let e = &mut elements[index];
                     e.role = row.role(&e.text);
+                    if e.role == Role::PageNumber {
+                        anchored_folios.insert(index);
+                    }
                 }
             }
         }
     }
 
-    shifted_folios(&views, &mut elements);
+    shifted_folios(&views, &mut elements, &anchored_folios);
     let sheets: HashMap<u32, (f32, f32)> = input
         .pages
         .iter()
