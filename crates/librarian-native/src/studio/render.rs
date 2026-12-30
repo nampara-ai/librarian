@@ -174,14 +174,22 @@ pub(super) struct ReviewFiles<'a> {
     pub recommended: usize,
 }
 
+#[derive(Default)]
+struct CropPlan {
+    regions: usize,
+    needs_page: bool,
+}
+
 // Keep potential direct crops on the local renderer. Even a one-pixel
 // change in a publication would make its recorded digest misleading.
-fn may_use_window(project: &Project, number: u32, counts: &HashMap<u32, usize>) -> bool {
+fn may_use_window(project: &Project, number: u32, counts: &HashMap<u32, CropPlan>) -> bool {
     let index = number.saturating_sub(1) as usize;
     let Some(page) = project.map.input.pages.get(index) else {
         return false;
     };
-    counts.get(&number) == Some(&1)
+    counts
+        .get(&number)
+        .is_some_and(|plan| plan.regions == 1 && !plan.needs_page)
         && !page.images.is_empty()
         && page
             .overlays
@@ -208,7 +216,7 @@ impl Ahead {
     fn next(
         &mut self,
         project: &Project,
-        counts: &HashMap<u32, usize>,
+        counts: &HashMap<u32, CropPlan>,
         number: u32,
         width: f32,
     ) -> Result<Option<image::DynamicImage>> {
@@ -267,7 +275,7 @@ struct Pages<'a> {
     ahead: Option<Ahead>,
     current: Option<(u32, image::DynamicImage)>,
     reuse_page: bool,
-    crop_counts: HashMap<u32, usize>,
+    crop_counts: HashMap<u32, CropPlan>,
     work: super::proof::ImageWork,
 }
 
@@ -960,7 +968,8 @@ impl Project {
         {
             fs::create_dir(&assets)?;
             let engine = std::cell::OnceCell::new();
-            let mut crop_counts = HashMap::<u32, usize>::new();
+            let captions = super::captions::Captions::new(&self.map.blocks);
+            let mut crop_counts = HashMap::<u32, CropPlan>::new();
             let mut regions = 0;
             let mut runs = std::collections::VecDeque::new();
             for b in pictures.clone() {
@@ -969,10 +978,29 @@ impl Project {
                 let count = symbols
                     .get(e.id.as_str())
                     .map_or(usize::from(e.image_asset.is_none()), Vec::len);
+                let plan = crop_counts.entry(e.page).or_default();
+                plan.regions += count;
                 if self.parallel_images && reuse_page && count > 0 && runs.back() != Some(&e.page) {
                     runs.push_back(e.page);
+                    // A caption check can require pixels below the source
+                    // rectangle. This forces a whole page even for a single
+                    // picture. Never move a possible direct crop to a worker.
+                    if plan.regions == 1
+                        && e.role == Role::Picture
+                        && let Some(crop) = b.crop
+                    {
+                        let page = &self.map.input.pages[e.page as usize - 1];
+                        plan.needs_page = (crop.x <= 0.
+                            && crop.y <= 0.
+                            && crop.right() >= page.width
+                            && crop.bottom() >= page.height)
+                            || (edition == Edition::Reading
+                                && b.uses_automatic_crop()
+                                && captions
+                                    .content(b, page, crop)
+                                    .is_some_and(|c| c.needs_context()));
+                    }
                 }
-                *crop_counts.entry(e.page).or_default() += count;
                 regions += symbols.get(e.id.as_str()).map_or(1, Vec::len);
             }
             // The serial path continues to stream. The two renderers must
@@ -1019,7 +1047,6 @@ impl Project {
                 region += 1;
                 progress(PublicationStep::Images { region, regions })
             };
-            let captions = super::captions::Captions::new(&self.map.blocks);
             for b in pictures {
                 let e = &b.element;
                 if let Some(cells) = symbols.get(e.id.as_str()) {
