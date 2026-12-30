@@ -454,30 +454,47 @@ fn scale_heading(
     head: &[Cell],
     lower: &[Cell],
 ) -> Option<(std::ops::Range<usize>, Cell)> {
-    let n = head.len();
+    let n = lower.len();
+    let valid = |cell: &Cell| {
+        cell.rowspan == 1
+            && cell.legend_col.is_none()
+            && clean(ctx, cell)
+            && cell.bbox.finite()
+            && cell.bbox.w > 0.
+            && cell.bbox.h > 0.
+    };
     if n < 5
-        || lower.len() != n
+        || head.len() < 2
+        || head[0].colspan != 1
         || head[0].words.is_empty()
-        || lower[0].words.is_empty()
         || !head[0].text.chars().any(char::is_alphabetic)
         || !lower[0].text.chars().any(char::is_alphabetic)
-        || head.iter().zip(lower).enumerate().any(|(i, (a, b))| {
-            !a.header
-                || (i > 0 && b.words.is_empty())
-                || [a, b].iter().any(|c| {
-                    c.col as usize != i
-                        || c.rowspan != 1
-                        || c.colspan != 1
-                        || c.legend_col.is_some()
-                        || !clean(ctx, c)
-                        || !c.bbox.finite()
-                        || c.bbox.h <= 0.
-                        || c.bbox.w <= 0.
-                })
-                || (a.bbox.x - b.bbox.x).abs() > 0.6
-                || (a.bbox.right() - b.bbox.right()).abs() > 0.6
-        })
+        || lower
+            .iter()
+            .enumerate()
+            .any(|(i, c)| c.col as usize != i || c.colspan != 1 || c.words.is_empty() || !valid(c))
     {
+        return None;
+    }
+    // Column refinement can stop at the first divider crossing the title.
+    // Match the edges of that partial span to the complete lower scale.
+    let mut start = 0usize;
+    for cell in head {
+        let end = start.checked_add(cell.colspan as usize)?;
+        if !cell.header
+            || !valid(cell)
+            || cell.col as usize != start
+            || end <= start
+            || end > n
+            || (cell.colspan > 1 && cell.words.is_empty())
+            || (cell.bbox.x - lower[start].bbox.x).abs() > 0.6
+            || (cell.bbox.right() - lower[end - 1].bbox.right()).abs() > 0.6
+        {
+            return None;
+        }
+        start = end;
+    }
+    if start != n {
         return None;
     }
     let mut headings = head[1..].iter().filter(|c| !c.words.is_empty());
@@ -561,7 +578,7 @@ fn scale_heading(
         });
     }
     Some((
-        1..n,
+        1..head.len(),
         Cell {
             col: 1,
             colspan: (n - 1) as u32,
@@ -578,12 +595,25 @@ pub(in crate::layout) fn restore(ctx: &Ctx, t: &mut Element) {
     if t.evidence == crate::layout::Evidence::Ruling {
         let mid = t.cells.iter().take_while(|c| c.row == 0).count();
         let end = mid + t.cells[mid..].iter().take_while(|c| c.row == 1).count();
-        if mid == t.cols as usize
+        let cols = t.cols as usize;
+        let heading = || {
+            let head = &t.cells[..mid];
+            let next = &t.cells[mid..end];
+            if mid == cols
+                && let Some(found) = range_heading(ctx, head, next)
+            {
+                return Some(found);
+            }
+            if next.len() == cols {
+                return scale_heading(ctx, head, next);
+            }
+            None
+        };
+        if mid <= cols
             && end > mid
-            && end - mid <= mid
+            && end - mid <= cols
             && !t.cells[end..].iter().any(|c| c.row < 2 || c.header)
-            && let Some((span, title)) = range_heading(ctx, &t.cells[..mid], &t.cells[mid..end])
-                .or_else(|| scale_heading(ctx, &t.cells[..mid], &t.cells[mid..end]))
+            && let Some((span, title)) = heading()
         {
             for c in &mut t.cells[mid..end] {
                 c.header = true;
