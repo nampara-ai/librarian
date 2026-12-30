@@ -1,4 +1,4 @@
-//! Read-only optical checks for open model holds or manual questions.
+//! Read-only optical checks for open holds or manual questions.
 //! No OCR cache, child project or model calls. Each pixel sheet lives only
 //! for its comparison.
 use super::{Location, ScanMatch, collect_page_matches, compare_with_locations, index, window};
@@ -288,7 +288,7 @@ impl Project {
                 continue;
             };
             let selected = match scope {
-                Scope::Held => origin.held.is_some(),
+                Scope::Held => origin.needs_source_check(),
                 Scope::Manual => q.review && matches!(origin.kind, GuidanceKind::Manual),
             };
             if !selected || sheet.marks[i].is_some() {

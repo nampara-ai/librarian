@@ -16,6 +16,7 @@
     const cache = origin?.cached === true ? ', reused' : origin?.cached === false ? ', new' : '';
     switch (origin?.kind) {
       case 'manual': return 'Manual review only';
+      case 'inspect_source': return 'Check the source. Neither reading could be confirmed, so the model was skipped.';
       case 'human_mark': return `Human mark: ${marks.get(origin.mark_then) || 'unknown'}`;
       case 'abstain': return 'No verdict (abstained or skipped)';
       case 'invalid_answer': return 'No verdict (invalid answer)';
@@ -77,7 +78,7 @@
     }
     function scopeFor(q, origin) {
       if (q.review === true && origin?.kind === 'manual') return 'manual';
-      if (origin?.held === 'recommend' || origin?.held === 'keep') return 'held';
+      if (origin?.kind === 'inspect_source' || origin?.held === 'recommend' || origin?.held === 'keep') return 'held';
       return null;
     }
     const inspections = new Map(); // Keyed by row object, independent of display order.

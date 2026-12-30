@@ -492,55 +492,111 @@ struct Owners<'a> {
     remaining: usize,
 }
 impl Owners<'_> {
-    fn collect(
+    fn collect<'p>(
         &mut self,
-        page: &PdfPage<'_>,
+        page: &'p PdfPage<'_>,
         text: &PdfPageText<'_>,
         number: u32,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<Vec<Option<Owner>>> {
-        let n = text.chars().len();
-        let mut slots = vec![None; n];
         let limit = || JobIssue::CoverBudget(number);
-        let mut objects = MAX_OBJECTS
-            .checked_sub(page.objects().len())
-            .ok_or_else(limit)?;
-        let mut claim = |object: &PdfPageObject<'_>, owner: Owner| -> Result<()> {
-            let PdfPageObject::Text(obj) = object else {
-                return Ok(());
-            };
-            if !object.is_active()? {
-                return Ok(());
-            }
-            check()?;
-            self.remaining = self.remaining.checked_sub(n).ok_or_else(limit)?;
-            for ch in text.chars_for_object(obj)?.iter() {
-                let slot = slots
-                    .get_mut(ch.index())
-                    .context("Invalid text object slot")?;
-                ensure!(slot.replace(owner).is_none(), Inconclusive);
+        let n = usize::try_from(text.len()).map_err(|_| Inconclusive)?;
+        ensure!(n > 0 && n <= 100_000, limit());
+        let roots = page.objects().len();
+        let mut objects = MAX_OBJECTS.checked_sub(roots).ok_or_else(limit)?;
+        let mut active = Vec::new();
+        let mut note = |object: PdfPageObject<'p>, owner: Owner| -> Result<()> {
+            match object {
+                PdfPageObject::Text(t) if object.is_active()? => {
+                    check()?;
+                    active.push((t, owner));
+                }
+                _ => {}
             }
             Ok(())
         };
-        for root in 0..page.objects().len() {
+        for root in 0..roots {
             let object = page.objects().get(root)?;
             if let PdfPageObject::XObjectForm(form) = &object {
                 if !object.is_active()? {
                     continue;
                 }
-                objects = objects.checked_sub(form.len()).ok_or_else(limit)?;
-                for child in 0..form.len() {
-                    claim(
-                        &form.get(child)?,
+                let children = form.len();
+                objects = objects.checked_sub(children).ok_or_else(limit)?;
+                for child in 0..children {
+                    note(
+                        form.get(child)?,
                         Owner {
                             root,
                             child: Some(child),
                         },
                     )?;
                 }
+                ensure!(children == form.len(), Inconclusive);
             } else {
-                claim(&object, Owner { root, child: None })?;
+                note(object, Owner { root, child: None })?;
             }
+        }
+        ensure!(roots == page.objects().len(), Inconclusive);
+        let mut slots = vec![None; n];
+        // Keep the exhaustive object-to-slot proof wherever it fits.
+        // Dense pages with many coincident objects retain their old cost.
+        if active.len() <= self.remaining / n {
+            for (obj, owner) in active {
+                check()?;
+                self.remaining -= n;
+                for ch in text.chars_for_object(&obj)?.iter() {
+                    let slot = slots
+                        .get_mut(ch.index())
+                        .context("Invalid text object slot")?;
+                    ensure!(slot.replace(owner).is_none(), Inconclusive);
+                }
+            }
+            return Ok(slots);
+        }
+        // The inverse query can be much cheaper on long text runs. Both
+        // views keep the same shared ceiling. Compare only PDFium handles.
+        // These page objects and direct Form children are already attached,
+        // so inserting them into a group records a handle without painting.
+        let mut all = page.objects().create_empty_group();
+        let mut groups = Vec::new();
+        for (obj, owner) in active {
+            check()?;
+            let mut object = PdfPageObject::Text(obj);
+            self.remaining = self
+                .remaining
+                .checked_sub(groups.len() + 1)
+                .ok_or_else(limit)?;
+            ensure!(!all.contains(&object), Inconclusive);
+            all.push(&mut object)?;
+            let mut one = page.objects().create_empty_group();
+            one.push(&mut object)?;
+            groups.push((one, owner));
+        }
+        ensure!(page.objects().len() == roots, Inconclusive);
+        let chars = text.chars();
+        ensure!(chars.len() == n, Inconclusive);
+        let mut last = 0;
+        for (i, slot) in slots.iter_mut().enumerate() {
+            if i.is_multiple_of(512) {
+                check()?;
+            }
+            let ch = chars.get(i)?;
+            if ch.is_generated()? {
+                continue;
+            }
+            let obj = PdfPageObject::Text(ch.text_object()?);
+            // Try the prior owner first, then continue in paint order.
+            // Every comparison is charged even when the handle is absent.
+            for j in (last..groups.len()).chain(0..last) {
+                self.remaining = self.remaining.checked_sub(1).ok_or_else(limit)?;
+                if groups[j].0.contains(&obj) {
+                    *slot = Some(groups[j].1);
+                    last = j;
+                    break;
+                }
+            }
+            ensure!(slot.is_some(), Inconclusive);
         }
         Ok(slots)
     }
@@ -598,7 +654,9 @@ fn check_form_ink(
     // no text children. Unknown bounds implicate all earlier glyphs.
     let mut forms = Vec::new();
     let items = page.objects();
-    for i in 0..items.len() {
+    let roots = items.len();
+    ensure!(roots <= MAX_OBJECTS, limit());
+    for i in 0..roots {
         if i.is_multiple_of(512) {
             check()?;
         }
@@ -614,6 +672,16 @@ fn check_form_ink(
             forms.push((i, r));
         }
     }
+    ensure!(roots == items.len(), Inconclusive);
+    // A surviving child requires an active, enumerated parent, even
+    // on a page where every other object draws text directly.
+    ensure!(
+        glyphs.iter().all(|g| g.owner.child.is_none()
+            || forms
+                .binary_search_by_key(&g.owner.root, |&(root, _)| root)
+                .is_ok()),
+        Inconclusive
+    );
     if forms.is_empty() {
         return Ok(());
     }
@@ -771,11 +839,10 @@ fn read_glyphs(
     number: u32,
     check: &mut dyn FnMut() -> Result<()>,
     mut skipped: Option<&mut Vec<u32>>,
-) -> Result<Vec<Glyph>> {
-    let chars = text.chars();
-    let n = chars.len();
-    ensure!(n > 0 && n <= 100_000, JobIssue::CoverBudget(number));
+) -> Result<(Vec<Glyph>, usize)> {
     let slots = owners.collect(page, text, number, check)?;
+    let chars = text.chars();
+    ensure!(slots.len() == chars.len(), Inconclusive);
     let mut seen = Vec::new();
     for (i, owner) in slots.into_iter().enumerate() {
         if i.is_multiple_of(512) {
@@ -840,7 +907,11 @@ fn read_glyphs(
         });
     }
     ensure!(!seen.is_empty(), Inconclusive);
-    Ok(seen)
+    ensure!(
+        usize::try_from(text.len()).ok() == Some(chars.len()),
+        Inconclusive
+    );
+    Ok((seen, chars.len()))
 }
 
 pub(super) fn visible_text<'p>(
@@ -849,7 +920,7 @@ pub(super) fn visible_text<'p>(
     number: u32,
     trigger: usize,
     check: &mut dyn FnMut() -> Result<()>,
-) -> Result<(PdfPageText<'p>, librarian_core::layout::ClipReading)> {
+) -> Result<(PdfPageText<'p>, librarian_core::layout::ClipReading, usize)> {
     let limit = || JobIssue::CoverBudget(number);
     ensure!(
         page.annotations().is_empty()
@@ -900,7 +971,7 @@ pub(super) fn visible_text<'p>(
         removed: &outside,
         remaining: MAX_PAIRS,
     };
-    let evidence = without(page, &outside, || {
+    let (evidence, _) = without(page, &outside, || {
         check()?;
         ensure!(before == frame()?, Inconclusive);
         require_visible(page, display, number, check)?;
@@ -915,7 +986,7 @@ pub(super) fn visible_text<'p>(
     // are in the original PDFium coordinate and index space.
     let text = page.text()?;
     let mut omitted = Vec::new();
-    let survivors = read_glyphs(
+    let (survivors, count) = read_glyphs(
         &mut owners,
         page,
         &text,
@@ -933,7 +1004,7 @@ pub(super) fn visible_text<'p>(
             .collect::<std::result::Result<Vec<_>, _>>()?,
         characters: omitted,
     };
-    Ok((text, record))
+    Ok((text, record, count))
 }
 
 // The fill and stroke may have separate opacity. Keep unknown paths

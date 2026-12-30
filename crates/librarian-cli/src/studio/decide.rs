@@ -76,6 +76,7 @@ fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
     let source = match origin.map(|g| g.kind) {
         _ if sheet.questions[i].review => "protected: manual only",
         Some(GuidanceKind::Manual) => "manual only",
+        Some(GuidanceKind::InspectSource) => "check the source · no model comparison",
         Some(GuidanceKind::HumanMark) => "carried human mark",
         Some(GuidanceKind::Abstain) => "abstention",
         Some(GuidanceKind::InvalidAnswer) => "invalid answer",
@@ -148,10 +149,7 @@ impl Filter {
             Self::Verified => sheet.marks[i] == Some(Mark::Keep),
             Self::Selected => selected,
             Self::Assessment(value) => sheet.decisions[i] == value,
-            Self::Held => matches!(
-                sheet.origins[i].and_then(|g| g.held),
-                Some(Disposition::Recommend | Disposition::Keep)
-            ),
+            Self::Held => sheet.origins[i].is_some_and(|g| g.needs_source_check()),
         }
     }
 }

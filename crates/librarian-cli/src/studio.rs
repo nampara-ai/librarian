@@ -737,6 +737,9 @@ pub enum Action {
         /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
         #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
         audit_workers: u8,
+        /// Maximum image renderers (1 or 2). An extra renderer handles full pages in PDFs up to 32 MiB.
+        #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
+        image_workers: u8,
         /// Refuse to export if this revision is no longer current.
         #[arg(long)]
         revision: Option<String>,
@@ -1326,6 +1329,7 @@ impl Action {
                 project,
                 project_binding,
                 audit_workers,
+                image_workers,
                 revision,
                 output,
                 transcript,
@@ -1336,7 +1340,8 @@ impl Action {
                 sensitive_copy,
             } => {
                 let p = open_bound(&project, project_binding.as_deref())?
-                    .with_audit_workers(audit_workers)?;
+                    .with_audit_workers(audit_workers)?
+                    .with_image_workers(image_workers)?;
                 ensure!(
                     revision
                         .as_deref()

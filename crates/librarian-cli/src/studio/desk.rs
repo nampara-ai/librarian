@@ -1260,7 +1260,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
         };
         last = n;
         let result = match n {
-            0 => blocks::run(t, library, p),
+            0 => blocks::run(t, library, p, false),
             1 => review(t, library, path, None, None),
             2 => clean(t, library, path, p),
             3 => {
@@ -1275,31 +1275,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
                 }
             }
             4 => export(t, library, path, p),
-            5 => {
-                let body = p
-                    .map
-                    .findings
-                    .iter()
-                    .map(|f| {
-                        format!(
-                            "Page {} · {:?} · {}",
-                            f.page,
-                            f.reason,
-                            f.block.as_deref().unwrap_or("page")
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                ui::notice(
-                    t,
-                    "PDF Studio · extraction findings",
-                    if body.is_empty() {
-                        "No structural findings. OCR and text may still contain errors."
-                    } else {
-                        &body
-                    },
-                )
-            }
+            5 => blocks::run(t, library, p, true),
             6 => reread(t, library, path, p).map(|next| {
                 if let Some(output) = next {
                     active = output;

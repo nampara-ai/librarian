@@ -129,6 +129,7 @@ pub enum Disposition {
 #[serde(rename_all = "snake_case")]
 pub enum GuidanceKind {
     Manual,
+    InspectSource,
     HumanMark,
     Abstain,
     InvalidAnswer,
@@ -158,6 +159,14 @@ pub struct Guidance {
     pub mark_then: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<Disposition>,
+}
+
+impl Guidance {
+    /// Includes an unresolved choice for which neither answer
+    /// could pass the final check. A model preference is present only in held.
+    pub fn needs_source_check(self) -> bool {
+        self.held.is_some() || matches!(self.kind, GuidanceKind::InspectSource)
+    }
 }
 
 #[derive(Serialize)]
@@ -280,6 +289,7 @@ struct Audit {
 #[derive(Deserialize)]
 struct Assessment {
     question: Value,
+    unscored: Option<Value>,
     cached: Option<Value>,
     disposition: Option<super::proof::Abstention>,
     decision: Disposition,
@@ -315,6 +325,21 @@ impl Assessment {
         }
         if self.human_mark.is_some() {
             return GuidanceKind::HumanMark;
+        }
+        if let Some(reason) = &self.unscored {
+            return if reason.as_str() == Some("both_require_review")
+                && self.decision == Disposition::Review
+                && self.cached.is_none()
+                && self.disposition.is_none()
+                && self.votes.is_none()
+                && self.likelihood.is_none()
+                && self.held.is_none()
+                && self.first_only.is_none()
+            {
+                GuidanceKind::InspectSource
+            } else {
+                GuidanceKind::Unknown
+            };
         }
         match self.disposition {
             Some(Abstention::InvalidAnswer) => return GuidanceKind::InvalidAnswer,

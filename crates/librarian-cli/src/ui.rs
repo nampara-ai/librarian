@@ -386,7 +386,9 @@ fn choose_impl(
                 description_scroll = description_scroll.min(limit);
                 more = confirm && description_scroll < limit;
                 // The list is as tall as its items, up to the room that is left.
-                let list_rows = (visible.len() as u16 + 2)
+                let list_rows = u16::try_from(visible.len())
+                    .unwrap_or(u16::MAX)
+                    .saturating_add(2)
                     .max(3)
                     .min(body.height.saturating_sub(text_rows));
                 let areas = Layout::vertical([

@@ -93,7 +93,9 @@ In [Librarian Studio for Mac](docs/STUDIO_MAC.md), choose **Reread** and **Revie
 
 The review records whether each completed model comparison was new or reused at cleanup. In the Mac review panel, **Held for review** groups model preferences with no current human mark. Older editions can omit the cache detail.
 
-Use `studio check-held PROJECT --edition EDITION --plan-only` to see which PDF pages contain open model holds. Omit `--plan-only` to check those pages with fresh local OCR. This read-only check leaves the proposal and all review decisions alone.
+Use `studio check-held PROJECT --edition EDITION --plan-only` to see which PDF pages contain open holds. Omit `--plan-only` to check those pages with fresh local OCR. This read-only check leaves the proposal and all review decisions alone.
+
+If both possible selections would be held for a source check, `studio clean` skips that comparison and leaves the question open. `coverage.inspect_source` counts these questions separately from eligible comparisons and manual-only questions. `review.json` records `unscored` as `both_require_review`. The saved assessment has no model preference. The session origin is `inspect_source`. These questions appear under **Held for review** and in the default `studio check-held` scope.
 
 In `studio check-held` reports, a `no_distinct_match` result can carry a `reason`. The value `matches_current` means the OCR word matched the current text at a reciprocal, conflict-free location. The location uses the zero-based `original` and `optical` word slots. The value `ambiguous` includes conflicting or overlapping readings. The value `unlocated` means no usable position or counterpart. A nearby split fragment can prevent a match. This check uses the measured ink of upright words when available. A missing sighting stays unlocated even if the source already records a conflict. An older result without this field is unresolved. Repeating the same OCR reader does not independently verify the word. The command never accepts a change.
 
@@ -177,6 +179,8 @@ On macOS or Linux, run `studio verify-kit KIT --sha256 HASH` from a trusted inst
 
 **Section navigator.** In the Mac app, ⌘J opens Sections. Type part of a heading, press Return or ↓ to focus a result, then press Return to jump to its block. The page number is the PDF page. The path above the list follows the selection or the first visible block on the page. Choose a parent to jump up. Edited titles carry a green dot. The path and results use saved changes in this revision. Find (⌘F) also searches body text.
 
+**Extraction findings.** Choose **Inspect findings** in the project or press `f` in **Inspect and edit blocks**. Choose a reason and a location with the arrow keys or Tab and Shift+Tab. Press Enter or Space to open the location. The first list counts findings. Each location shows the underlying count for that check. A visible target opens at its block ID. **Page only** opens the page at the first visible block, if any. An OCR conflict in an evidence block can lead to several locations. Each disputed word counts once. Only a unique visible owner of its linked source word is a block target. Press `p` in Blocks to save a page PNG. Esc from the location list returns to reasons. Opening a finding leaves the revision and review marks unchanged.
+
 In **Inspect and edit blocks**, press `s` to open the list. Use the arrow keys or Tab and Shift+Tab, then Enter or Space to go to that block. Esc returns to the current selection. The session accepts the `sections` action with optional `offset` and `limit`, or `at`, inside the revision request. Use `studio section-schema` or the session action `section_schema` for the entry schema.
 
 A whole-page OCR retry for damaged PDF text works on a private copy of the page. If the retry falls short, it leaves the existing words, conflict links and rules intact. A skipped duplicate cannot serve as a replacement word. Fresh parses use a new checkpoint revision.
@@ -238,6 +242,8 @@ In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate co
 Studio stops `studio export` and `studio clean` by default for redaction marks, covered words and missing or incomplete annotation surveys. Inspect `sensitive_pages` with `studio inspect`. Use `--sensitive-copy` for an internal working copy only. That option permits model requests during cleaning and leaves the content intact.
 
 On forms and marked pages, compare `edition.md` and its pictures with the PDF. `text.md` can omit answers, handwritten marks and signatures. Review the coverage lists in `receipt.json` for annotations, hidden text risks and incomplete inspections. The project retains the original PDF. Text under a mark can appear in an export. Treat all outputs as sensitive. [Coverage details](docs/PARSING_FOUNDATION.md#form-and-annotation-coverage)
+
+For `studio clean` and `studio export`, `--image-workers 2` lets a second local PDFium process prepare the next full page of illustrations. The default is `--image-workers 1`. The extra process needs page reuse, a PDF no larger than 32 MiB and at least two page runs with a later full-page job. It consumes additional memory. The main process handles direct crops, encodes images, checks the project and saves the edition. `helper_renders` counts full pages supplied by the extra process. The option is independent of `--audit-workers` and model threads. If the image helper fails, publication stops. Retry with one renderer and a new output folder.
 
 For a multi-page PDF with embedded OCR, `studio audit`, `studio clean` and `studio export` accept `--audit-workers 2` to run two local ink renderers. The default is one. The extra renderer uses more memory and only runs on PDFs up to 32 MiB.
 

@@ -20,14 +20,23 @@ struct Cursor {
     index: usize,
     anchor: Option<String>,
     query: String,
+    reason: Option<&'static str>,
+    arrival: Option<String>,
 }
 
-pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: Project) -> Result<()> {
+pub(super) fn run(
+    terminal: &mut DefaultTerminal,
+    library: &Path,
+    project: Project,
+    mut findings: bool,
+) -> Result<()> {
     let mut cursor = Cursor {
         page: 1,
         index: 0,
         anchor: None,
         query: String::new(),
+        reason: None,
+        arrival: None,
     };
     // Bind the first editable view to the directory and map the user
     // selected. A replacement at the same path is a different project.
@@ -38,6 +47,12 @@ pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: Proje
             Ok(p) => p,
             Err(err) => return report(terminal, "Cannot open Studio project", err),
         };
+        if findings {
+            if !jump_to_finding(terminal, &snapshot, &mut cursor, None)? {
+                return Ok(());
+            }
+            findings = false;
+        }
         cursor.page = cursor.page.min(snapshot.map.input.pages.len() as u32);
         // A successful native commit already loaded and validated the project
         // under the write lock. A later writer can still advance the journal.
@@ -149,6 +164,202 @@ impl Search {
         self.current = Some(i);
         self.active()
     }
+}
+
+// Keep the reason separate from a finding's count. A page with five
+// annotations is one stop, while five blocks may have five separate stops.
+fn finding_name(reason: librarian_core::studio::Reason) -> &'static str {
+    use librarian_core::studio::Reason;
+    match reason {
+        Reason::NoTextLayer => "Image without a text layer",
+        Reason::UnreadRaster => "Image awaiting OCR",
+        Reason::UnplacedOcr => "OCR without a reliable position",
+        Reason::UnplacedText => "Unplaced text",
+        Reason::DuplicatePlacement => "Duplicate placement",
+        Reason::VectorPage => "Vector page",
+        Reason::FormFields => "Form fields",
+        Reason::SignatureFields => "Signature fields",
+        Reason::Annotations => "Annotations",
+        Reason::RedactionAnnotations => "Redaction annotations",
+        Reason::RedactionOverlap => "Possible redaction overlap",
+        Reason::RedactionCheckIncomplete => "Incomplete redaction check",
+        Reason::OverlaySurveyIncomplete => "Incomplete overlay survey",
+        Reason::CoveredText => "Covered text",
+        Reason::NoTextRecognized => "OCR found no text",
+        Reason::UnmappedGlyphs => "Unmapped characters",
+        Reason::TabularDigits => "Tabular digits",
+        Reason::ConflictingReadings => "Conflicting readings",
+        Reason::LowConfidence => "Low OCR confidence",
+        Reason::AmbiguousTable => "Ambiguous table",
+        Reason::RaisedMark => "Raised mark",
+    }
+}
+
+// Conflict records can refer to one evidence block for the entire
+// page. Follow only explicit links to unique visible word owners. A
+// second possible owner leaves the reading at page level.
+fn conflict_host(p: &Project, page: u32, slot: u32) -> Option<u32> {
+    use librarian_core::layout::Exclusion;
+    let words = &p.map.input.pages.get(page.checked_sub(1)? as usize)?.words;
+    let Exclusion::OcrConflict(host) = words.get(slot as usize)?.excluded? else {
+        return None;
+    };
+    words.get(host as usize)?.excluded.is_none().then_some(host)
+}
+
+fn destinations<'a>(
+    p: &'a Project,
+    entries: &[&'a librarian_core::studio::Finding],
+) -> Vec<(u32, Option<&'a str>, usize)> {
+    use librarian_core::studio::Reason;
+    use std::collections::BTreeMap;
+    enum Owner<'a> {
+        Unseen,
+        Unique(&'a str),
+        Shared,
+    }
+    let mut hosts = BTreeMap::new();
+    for f in entries
+        .iter()
+        .filter(|f| f.reason == Reason::ConflictingReadings)
+    {
+        for &slot in &f.words {
+            if let Some(host) = conflict_host(p, f.page, slot) {
+                hosts.insert((f.page, host), Owner::Unseen);
+            }
+        }
+    }
+    let mut visible = BTreeSet::new();
+    for b in p.map.blocks.iter().filter(|b| b.visible()) {
+        let e = &b.element;
+        let id = e.id.as_str();
+        visible.insert((e.page, id));
+        if !hosts.is_empty() {
+            for &slot in &e.words {
+                if let Some(owner) = hosts.get_mut(&(e.page, slot)) {
+                    match owner {
+                        Owner::Unseen => *owner = Owner::Unique(id),
+                        Owner::Unique(first) if *first != id => *owner = Owner::Shared,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut locations = Vec::with_capacity(entries.len());
+    for f in entries {
+        let direct = f
+            .block
+            .as_deref()
+            .filter(|&id| visible.contains(&(f.page, id)));
+        if direct.is_some()
+            || f.reason != Reason::ConflictingReadings
+            || f.words.is_empty()
+            || f.words.len() != f.count
+        {
+            locations.push((f.page, direct, f.count));
+            continue;
+        }
+        let mut counts = BTreeMap::new();
+        for &slot in &f.words {
+            let target =
+                conflict_host(p, f.page, slot).and_then(|host| match hosts.get(&(f.page, host)) {
+                    Some(Owner::Unique(id)) => Some(*id),
+                    _ => None,
+                });
+            *counts.entry(target).or_insert(0) += 1;
+        }
+        locations.extend(
+            counts
+                .into_iter()
+                .map(|(target, count)| (f.page, target, count)),
+        );
+    }
+    locations
+}
+
+fn jump_to_finding(
+    t: &mut DefaultTerminal,
+    p: &Project,
+    cursor: &mut Cursor,
+    selected: Option<&Block>,
+) -> Result<bool> {
+    let findings = &p.map.findings;
+    if findings.is_empty() {
+        ui::notice(
+            t,
+            "Studio · Extraction findings",
+            "No structural findings. OCR and text may still contain errors.",
+        )?;
+        return Ok(false);
+    }
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for f in findings {
+        groups.entry(finding_name(f.reason)).or_default().push(f);
+    }
+    let groups: Vec<_> = groups.into_iter().collect();
+    let names: Vec<_> = groups
+        .iter()
+        .map(|(name, entries)| format!("{:>5}  {name}", entries.len()))
+        .collect();
+    let mut focus = groups
+        .iter()
+        .position(|(name, _)| Some(*name) == cursor.reason)
+        .unwrap_or(0);
+    let hint = format!(
+        "{} findings in revision {}. Choose a reason, then a location. Each row counts findings.",
+        findings.len(),
+        p.version.sequence
+    );
+    while let Some(i) = ui::choose(t, "Studio · Extraction findings", &hint, &names, focus)? {
+        focus = i;
+        let (name, entries) = &groups[i];
+        let mut exact = None;
+        let mut nearest = u32::MAX;
+        let mut first = 0;
+        let locations = destinations(p, entries);
+        let mut labels = Vec::with_capacity(locations.len());
+        for (j, &(page, target, count)) in locations.iter().enumerate() {
+            let delta = page.abs_diff(cursor.page);
+            if delta < nearest {
+                first = j;
+                nearest = delta;
+            }
+            let at = match target {
+                Some(id) => {
+                    if page == cursor.page && selected.is_some_and(|b| b.element.id == id) {
+                        exact = Some(j);
+                    }
+                    format!("Block {}", snippet(id, 64))
+                }
+                None => "Page only".to_owned(),
+            };
+            labels.push(format!("Page {page} · count {count} · {at}"));
+        }
+        let Some(j) = ui::choose(
+            t,
+            &format!("Studio · {name}"),
+            "One finding can span several blocks. Page only opens at the start of a page. Press p in Blocks to save a page PNG.",
+            &labels,
+            exact.unwrap_or(first),
+        )?
+        else {
+            continue;
+        };
+        let (page, target, count) = locations[j];
+        cursor.page = page;
+        cursor.index = 0;
+        cursor.anchor = target.map(str::to_owned);
+        cursor.reason = Some(name);
+        let scope = if cursor.anchor.is_some() {
+            "Block"
+        } else {
+            "Page only"
+        };
+        cursor.arrival = Some(format!("{scope} · {name} · count {count}"));
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn jump_to_section(
@@ -350,6 +561,7 @@ fn view(
             if !KeyModifiers::SHIFT.contains(k.modifiers) {
                 continue;
             }
+            cursor.arrival = None;
             let selected = blocks.get(cursor.index).copied();
             if ui::movement(k.code).is_some()
                 || matches!(
@@ -411,6 +623,13 @@ fn view(
                     if next != cursor.page {
                         cursor.page = next;
                         cursor.index = 0;
+                        continue 'page;
+                    }
+                    continue;
+                }
+                KeyCode::Char('f') => {
+                    if jump_to_finding(t, p, cursor, selected)? {
+                        search.current = None;
                         continue 'page;
                     }
                     continue;
@@ -602,6 +821,7 @@ fn draw(
         ("←→", "page"),
         ("g", "go"),
         ("s", "sections"),
+        ("f", "findings"),
         ("/ ?", "find fwd/back"),
         ("n/N", "next/prev"),
         ("p", "page PNG"),
@@ -618,7 +838,7 @@ fn draw(
         ("Ctrl+S", "save & exit"),
     ];
     if marks.is_empty() {
-        keys.insert(6, ("u/r", "undo/redo"));
+        keys.insert(7, ("u/r", "undo/redo"));
     }
     if !blocks.is_empty() {
         keys.splice(
@@ -655,6 +875,9 @@ fn draw(
             blocks.len(),
             snippet(&page.version.revision, 10)
         );
+        let header = cursor.arrival.as_ref().map_or(header, |arrival| {
+            format!("Page {}/{} · {arrival}", cursor.page, count)
+        });
         let header = if marks.is_empty() {
             header
         } else {

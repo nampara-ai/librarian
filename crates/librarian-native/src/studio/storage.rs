@@ -819,6 +819,7 @@ pub struct Project {
     // None while map.blocks itself is the validated, page-sorted original.
     source_boxes: Option<Vec<SourceBox>>,
     pub(super) parallel_audit: bool,
+    pub(super) parallel_images: bool,
     pub(super) native_ink: std::sync::OnceLock<blake3::Hash>,
     pub(super) layer_audit: std::sync::OnceLock<(blake3::Hash, super::LayerAudit)>,
     pub(super) dir: PathBuf,
@@ -1238,6 +1239,7 @@ impl Project {
                 history_targets: HistoryTargets::default(),
                 source_boxes: None,
                 parallel_audit: false,
+                parallel_images: false,
                 native_ink: std::sync::OnceLock::new(),
                 layer_audit: std::sync::OnceLock::new(),
             },

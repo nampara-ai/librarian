@@ -215,7 +215,7 @@ pub struct CheckHeld {
     plan_id: Option<String>,
     #[arg(long, requires = "plan_id")]
     mark_revision: Option<String>,
-    /// Compare unmarked manual questions in this edition instead of model holds.
+    /// Compare unmarked manual questions. By default check held choices, including those skipped before inference.
     #[arg(long)]
     manual_only: bool,
     /// Show the selected PDF page numbers without running OCR.

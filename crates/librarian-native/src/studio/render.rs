@@ -177,11 +177,79 @@ pub(super) struct ReviewFiles<'a> {
     pub recommended: usize,
 }
 
+// Keep potential direct crops on the local renderer. Even a one-pixel
+// change in a publication would make its recorded digest misleading.
+fn may_use_window(project: &Project, number: u32, counts: &HashMap<u32, usize>) -> bool {
+    let index = number.saturating_sub(1) as usize;
+    let Some(page) = project.map.input.pages.get(index) else {
+        return false;
+    };
+    counts.get(&number) == Some(&1)
+        && !page.images.is_empty()
+        && page
+            .overlays
+            .as_ref()
+            .is_some_and(|o| o.complete && o.items.is_empty())
+        && page.rules.is_empty()
+        && page.fills.is_empty()
+        && page.drawings.is_empty()
+        && page.links.is_empty()
+        && project
+            .map
+            .coverage
+            .get(index)
+            .is_some_and(|c| c.native == 0)
+}
+
+// The order follows the edition. Several crops can share one page, and a
+// user can place a page after another one and then return to the first.
+struct Ahead {
+    helper: super::layers::worker::Images,
+    runs: std::collections::VecDeque<u32>,
+}
+impl Ahead {
+    fn next(
+        &mut self,
+        project: &Project,
+        counts: &HashMap<u32, usize>,
+        number: u32,
+        width: f32,
+    ) -> Result<Option<image::DynamicImage>> {
+        ensure!(
+            self.runs.pop_front() == Some(number),
+            "Unexpected publication order"
+        );
+        let page = self.helper.take(number, width)?;
+        if page.is_none()
+            && let Some(&next) = self.runs.front()
+            && !may_use_window(project, next, counts)
+        {
+            let index = next
+                .checked_sub(1)
+                .context("Invalid next publication page")?;
+            let item = project
+                .map
+                .input
+                .pages
+                .get(index as usize)
+                .context("Missing next publication page")?;
+            self.helper.prefetch(next, item.width)?;
+        }
+        Ok(page)
+    }
+    fn finish(self) -> Result<()> {
+        ensure!(self.runs.is_empty(), "Unfinished image pages");
+        self.helper.finish()
+    }
+}
+
 // Only reuse a page rendered from this export's verified PDF stream.
 struct Pages<'a> {
     engine: &'a std::cell::OnceCell<Pdfium>,
     library: &'a Path,
     document: Option<PdfDocument<'a>>,
+    source: Option<&'a [u8]>,
+    ahead: Option<Ahead>,
     current: Option<(u32, image::DynamicImage)>,
     reuse_page: bool,
     crop_counts: HashMap<u32, usize>,
@@ -208,41 +276,38 @@ impl Pages<'_> {
             .as_ref()
             .is_none_or(|(cached, _)| *cached != number)
         {
-            if self.document.is_none() {
-                let engine = self.engine;
-                if engine.get().is_none() {
-                    let _ = engine.set(parse::pdfium(self.library, None)?);
-                }
-                self.document = Some(project.pdf(engine.get().context("Missing PDF renderer")?)?);
-            }
-            let pdf = self.document.as_ref().context("Missing source document")?;
-            let source = pdf.pages().get(i32::try_from(index)?)?;
-            // An origin shift can change a channel by one level in antialiased
-            // vector art and form appearances. Restrict it to raster pages with
-            // a complete, empty survey and no native text or drawn objects.
             self.current = None;
-            if support.as_ref().is_none_or(|s| !s.needs_context())
-                && self.crop_counts.get(&number) == Some(&1)
-                && !page.images.is_empty()
-                && page
-                    .overlays
-                    .as_ref()
-                    .is_some_and(|o| o.complete && o.items.is_empty())
-                && page.rules.is_empty()
-                && page.fills.is_empty()
-                && page.drawings.is_empty()
-                && page.links.is_empty()
-                && project
-                    .map
-                    .coverage
-                    .get(index as usize)
-                    .is_some_and(|c| c.native == 0)
-                && let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area)
-            {
-                self.work.direct_crops += 1;
-                return Ok(crop);
-            }
-            let image = parse::render_page(&source, page.width)?;
+            let remote = match self.ahead.as_mut() {
+                Some(queue) => queue.next(project, &self.crop_counts, number, page.width)?,
+                None => None,
+            };
+            let image = if let Some(image) = remote {
+                self.work.helper_renders += 1;
+                image
+            } else {
+                if self.document.is_none() {
+                    let engine = self.engine;
+                    if engine.get().is_none() {
+                        let _ = engine.set(parse::pdfium(self.library, None)?);
+                    }
+                    let engine = engine.get().context("Missing PDF renderer")?;
+                    self.document = Some(match self.source {
+                        Some(bytes) => engine.load_pdf_from_byte_slice(bytes, None)?,
+                        None => project.pdf(engine)?,
+                    });
+                }
+                let pdf = self.document.as_ref().context("Missing source document")?;
+                let source = pdf.pages().get(i32::try_from(index)?)?;
+                if support.as_ref().is_none_or(|s| !s.needs_context())
+                    && may_use_window(project, number, &self.crop_counts)
+                    && let Some(crop) =
+                        parse::try_render_crop(&source, page.width, page.height, area)
+                {
+                    self.work.direct_crops += 1;
+                    return Ok(crop);
+                }
+                parse::render_page(&source, page.width)?
+            };
             self.current = Some((number, image));
             self.work.page_renders += 1;
         } else {
@@ -265,6 +330,17 @@ impl Pages<'_> {
 }
 
 impl Project {
+    /// Set a publication limit independently of OCR and audit work. Callers
+    /// opting into two must dispatch ink_worker_if_requested before startup.
+    pub fn with_image_workers(mut self, workers: u8) -> Result<Self> {
+        ensure!(
+            (1..=2).contains(&workers),
+            "Choose one or two image renderers"
+        );
+        self.parallel_images = workers == 2;
+        Ok(self)
+    }
+
     pub(super) fn pdf<'a>(&self, engine: &'a Pdfium) -> Result<PdfDocument<'a>> {
         let file = self.verified_source()?;
         Ok(engine.load_pdf_from_reader(file, None)?)
@@ -763,18 +839,49 @@ impl Project {
             let engine = std::cell::OnceCell::new();
             let mut crop_counts = HashMap::<u32, usize>::new();
             let mut regions = 0;
+            let mut runs = std::collections::VecDeque::new();
             for b in pictures.clone() {
                 super::host::check()?;
                 let e = &b.element;
                 let count = symbols
                     .get(e.id.as_str())
                     .map_or(usize::from(e.image_asset.is_none()), Vec::len);
+                if self.parallel_images && reuse_page && count > 0 && runs.back() != Some(&e.page) {
+                    runs.push_back(e.page);
+                }
                 *crop_counts.entry(e.page).or_default() += count;
                 regions += symbols.get(e.id.as_str()).map_or(1, Vec::len);
             }
+            // The serial path continues to stream. The two renderers must
+            // see exactly the same verified, bounded source bytes.
+            let opened = std::time::Instant::now();
+            let snapshot = if runs
+                .iter()
+                .skip(1)
+                .any(|&n| !may_use_window(self, n, &crop_counts))
+            {
+                self.ink_snapshot()?
+            } else {
+                None
+            };
+            let ahead = match &snapshot {
+                Some(bytes) => Some(Ahead {
+                    helper: super::layers::worker::Images::start(
+                        library,
+                        std::sync::Arc::clone(bytes),
+                    )?,
+                    runs,
+                }),
+                None => None,
+            };
             let mut pages = Pages {
                 crop_counts,
-                work: super::proof::ImageWork::default(),
+                ahead,
+                source: snapshot.as_ref().map(|bytes| bytes.as_slice()),
+                work: super::proof::ImageWork {
+                    crop_us: opened.elapsed().as_micros(),
+                    ..Default::default()
+                },
                 engine: &engine,
                 library,
                 document: None,
@@ -853,6 +960,10 @@ impl Project {
                 storage::member(&stage, &assets.join(&name), &bytes)?;
                 pages.work.install_us += started.elapsed().as_micros();
                 paths.insert(e.id.as_str(), format!("assets/{name}"));
+            }
+            if let Some(queue) = pages.ahead.take() {
+                queue.finish()?;
+                self.verified_source()?;
             }
             meter.images = pages.work;
         }
