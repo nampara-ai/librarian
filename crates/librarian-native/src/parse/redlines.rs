@@ -102,7 +102,7 @@ pub(super) fn try_mark(
     ranges: &mut Vec<Range<usize>>,
     chars: &PdfPageTextChars<'_>,
     to_rect: impl Fn(PdfRect) -> Rect,
-    mark: impl FnOnce(&mut PageInput),
+    mut mark: impl FnMut(&mut PageInput),
 ) -> bool {
     if page.clip_reading.is_some()
         || !page.covered_text.is_empty()
@@ -134,48 +134,58 @@ pub(super) fn try_mark(
     // Do not invent a source space for a deletion and its replacement.
     // Divide the matching PDFium slots as well as the UTF-8 text so later
     // overprint checks on unrelated words still see the same glyphs.
-    let mut next = Vec::with_capacity(page.words.len() + cuts.len());
-    let mut slots = Vec::with_capacity(next.capacity());
-    let mut expected = Vec::with_capacity(cuts.len());
-    let mut cuts = cuts.into_iter().peekable();
-    for (i, (mut w, mut indices)) in page
-        .words
-        .iter()
-        .cloned()
-        .zip(ranges.iter().cloned())
-        .enumerate()
-    {
-        if let Some((_, (at, l, r), underlined)) = cuts.next_if(|(j, _, _)| *j == i) {
-            let tail = w.text.split_off(at);
-            let split = indices.start + w.text.chars().count();
-            slots.push(indices.start..split);
-            indices.start = split;
-            w.bbox = l;
-            expected.push((next.len(), underlined));
-            next.push(w.clone());
-            w.text = tail;
-            w.bbox = r;
+    // An ambiguous edit elsewhere on this page need not veto two
+    // independently confirmed marks. Try the confirmed subset once,
+    // starting again from the unmarked words and their original ranges.
+    // A mark shared with a rejected split must still pass in that view.
+    for _ in 0..2 {
+        let mut next = Vec::with_capacity(page.words.len() + cuts.len());
+        let mut slots = Vec::with_capacity(next.capacity());
+        let mut expected = Vec::with_capacity(cuts.len());
+        let mut splits = cuts.iter().copied().peekable();
+        for (i, (mut w, mut indices)) in page
+            .words
+            .iter()
+            .cloned()
+            .zip(ranges.iter().cloned())
+            .enumerate()
+        {
+            if let Some((_, (at, l, r), underlined)) = splits.next_if(|(j, _, _)| *j == i) {
+                let tail = w.text.split_off(at);
+                let split = indices.start + w.text.chars().count();
+                slots.push(indices.start..split);
+                indices.start = split;
+                w.bbox = l;
+                expected.push((next.len(), underlined));
+                next.push(w.clone());
+                w.text = tail;
+                w.bbox = r;
+            }
+            slots.push(indices);
+            next.push(w);
         }
-        slots.push(indices);
-        next.push(w);
-    }
-    // Rules can also be furniture or only partly cover the row. Require the
-    // ordinary full-line classifier to confirm BOTH opposite marks. On any
-    // disagreement the caller marks the intact words instead.
-    let original = std::mem::replace(&mut page.words, next);
-    mark(page);
-    let confirmed = |i: usize, underline: bool| {
-        let marks = page.words[i].marks;
-        marks.underline == underline && marks.strikeout != underline
-    };
-    if expected
-        .into_iter()
-        .all(|(i, u)| confirmed(i, u) && confirmed(i + 1, !u))
-    {
-        *ranges = slots;
-        true
-    } else {
+        // Rules can also be furniture or only partly cover the row. Require the
+        // ordinary full-line classifier to confirm both opposite marks.
+        let original = std::mem::replace(&mut page.words, next);
+        mark(page);
+        let confirmed = |i: usize, underline: bool| {
+            let marks = page.words[i].marks;
+            marks.underline == underline && marks.strikeout != underline
+        };
+
+        let mut checks = expected
+            .into_iter()
+            .map(|(i, u)| confirmed(i, u) && confirmed(i + 1, !u));
+        let attempted = cuts.len();
+        cuts.retain(|_| checks.next().unwrap_or(false));
+        if cuts.len() == attempted {
+            *ranges = slots;
+            return true;
+        }
         page.words = original;
-        false
+        if cuts.is_empty() {
+            break;
+        }
     }
+    false
 }

@@ -1140,7 +1140,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Page frames.** When a shallow divided header sits above a single region of running text, a border can look like a two-row grid. Librarian leaves the body with the paragraph and list readers when multiple text regions and full lines agree. A competing table or form region keeps the grid eligible.
 
-**Revision checks.** Librarian keeps a split only if its normal line reader confirms an underline on one side and a strike on the other in the expected order. If any pair is ambiguous, the page keeps the original word boundaries. Each accepted piece keeps its own range of original characters for subsequent checks.
+**Revision checks.** Librarian keeps a split only if its normal line reader confirms an underline on one side and a strike on the other in the expected order. When some pairs are ambiguous, Librarian restores their original words and checks the remaining splits together a second time. If any of those checks fail, it restores the original page. Each accepted piece keeps its own range of original characters for subsequent checks.
 
 **Printed revisions.** During PDF parsing, when a deletion touches an insertion inside a word, Librarian can separate the two at a measured glyph boundary. It requires a meeting underline and strike, matching native characters and distinct ink on each side. Both printed strings stay in reading order. This does not accept the revision or change the original Studio map.
 
