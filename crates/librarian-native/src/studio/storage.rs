@@ -249,7 +249,7 @@ fn sync_dir(dir: &Path) -> Result<()> {
 }
 
 pub(super) fn finish(dir: TempDir, output: &Path) -> Result<()> {
-    finish_checked(dir, output, || Ok(()))
+    finish_checked(dir, output, super::host::check_publication)
 }
 
 pub(super) fn finish_checked(
