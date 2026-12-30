@@ -92,6 +92,11 @@ fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
         Some(false) => label.push_str(" (new at cleanup)"),
         None => {}
     }
+    if origin.is_some_and(|g| {
+        g.both_require_review && g.held.is_none() && !matches!(g.kind, GuidanceKind::InspectSource)
+    }) {
+        label.push_str(" · both readings need a source check");
+    }
     match origin.and_then(|g| g.held) {
         Some(librarian_native::studio::Disposition::Recommend) => {
             label.push_str(" · favored alternative, check scan")
@@ -149,7 +154,9 @@ impl Filter {
             Self::Verified => sheet.marks[i] == Some(Mark::Keep),
             Self::Selected => selected,
             Self::Assessment(value) => sheet.decisions[i] == value,
-            Self::Held => sheet.origins[i].is_some_and(|g| g.needs_source_check()),
+            Self::Held => {
+                sheet.marks[i].is_none() && sheet.origins[i].is_some_and(|g| g.needs_source_check())
+            }
         }
     }
 }
@@ -207,7 +214,14 @@ fn question_views(sheet: &ReviewSheet) -> Vec<View> {
             views.push(View::new(Filter::Assessment(value)));
         }
     }
-    if (0..sheet.questions.len()).any(|i| Filter::Held.matches(sheet, i, false)) {
+    // Keep the shortcut available when the last hold is bookmarked.
+    // Clearing it can bring the question back without rebuilding the views.
+    if sheet
+        .origins
+        .iter()
+        .flatten()
+        .any(|g| g.needs_source_check())
+    {
         views.push(View::new(Filter::Held));
     }
     views
@@ -1156,8 +1170,13 @@ fn select(
                     .iter()
                     .filter(|&&i| sheet.questions[i].review)
                     .count();
+                let held = selected
+                    .indices
+                    .iter()
+                    .filter(|&&i| sheet.origins[i].is_some_and(|g| g.needs_source_check()))
+                    .count();
                 let mut prompt = format!(
-                    "Apply all selected corrections ({}) across all filters?\nProtected selections: {protected}.\nMarked, unselected and unresolved readings will not be changed.",
+                    "Apply all selected corrections ({}) across all filters?\nProtected selections: {protected}. Selected holds needing a source check: {held}.\nOnly selected, unmarked readings will change.",
                     selected.indices.len(),
                 );
                 // Use the same live, sheet-wide set as bulk selection.

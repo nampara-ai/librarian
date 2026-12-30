@@ -242,6 +242,12 @@ impl Usage {
                 && self.counts.get(rival).map_or(0, |c| c.confident) < n.saturating_mul(3))
     }
 
+    /// Use the same document-wide decision gate during cleanup and when a
+    /// reviewer clears a previous mark. Neither direction can clear this check.
+    pub fn both_require_review(&self, q: &Question) -> bool {
+        self.contested(q, true) && self.contested(q, false)
+    }
+
     /// A model preference can stand only if it selects the sole plausible word
     /// in English prose. Preserve every score for the reviewer.
     pub fn contested(&self, q: &Question, prefers_alternative: bool) -> bool {

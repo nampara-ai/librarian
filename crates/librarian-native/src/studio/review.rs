@@ -159,13 +159,18 @@ pub struct Guidance {
     pub mark_then: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<Disposition>,
+    /// Current plan, independent of the mark in force at cleanup. A mark
+    /// can be cleared in place without reloading the assessment.
+    pub both_require_review: bool,
 }
 
 impl Guidance {
-    /// Includes an unresolved choice for which neither answer
-    /// could pass the final check. A model preference is present only in held.
+    /// Historical holds and current two-way conflicts need a source check
+    /// when unmarked. Only a historical model hold carries a preference.
     pub fn needs_source_check(self) -> bool {
-        self.held.is_some() || matches!(self.kind, GuidanceKind::InspectSource)
+        self.both_require_review
+            || self.held.is_some()
+            || matches!(self.kind, GuidanceKind::InspectSource)
     }
 }
 
@@ -712,6 +717,12 @@ impl Project {
                 }
                 decisions[i] = Some(entry.decision);
                 history[i] = entry.human_mark;
+                let both_require_review = !q.review
+                    && usage
+                        .get_or_insert_with(|| {
+                            clean::Usage::with_questions(&self.map, &plan.questions)
+                        })
+                        .both_require_review(q);
                 let batch = (entry.decision == Disposition::Recommend).then(|| {
                     if !matches!(kind, GuidanceKind::Votes | GuidanceKind::Likelihood)
                         || entry.held.is_some()
@@ -736,6 +747,7 @@ impl Project {
                     kind,
                     cached: entry.cached.as_ref().and_then(Value::as_bool),
                     held: entry.held(kind),
+                    both_require_review,
                     mark_then: entry.human_mark,
                 });
             }
