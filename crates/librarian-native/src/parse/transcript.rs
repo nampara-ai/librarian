@@ -94,6 +94,58 @@ fn printed_mark(
         && ((start as f32 + end as f32 + 1.) * 0.5 / sx - mark.cx()).abs() <= 0.15 * em
 }
 
+// Several adjacent hidden slots may all refer to the same fresh word.
+// Every claimant must be present, in order, on the same line. A suffix
+// cannot establish the identity of an unrelated preceding number.
+fn shared_stem(page: &PageInput, i: usize, target: u32, claims: &[u8]) -> Option<Rect> {
+    let count = *claims.get(target as usize)?;
+    if !(1..=4).contains(&count) {
+        return None;
+    }
+    let read = page.words.get(target as usize)?;
+    let mark = &page.words[i];
+    let start = i.checked_sub(count as usize)?;
+    if claims[start..i].iter().any(|&n| n != 0) {
+        return None;
+    }
+    let slots = page.words.get(start..i)?;
+    let stem = slots.last()?;
+    let mut prefix = read.text.strip_suffix(mark.text.as_str())?;
+    let abbrev = mark.text == ","
+        && stem
+            .text
+            .strip_suffix('.')
+            .is_some_and(|s| s.chars().count() >= 2 && s.chars().all(char::is_alphabetic));
+    if !stem.text.ends_with(char::is_alphanumeric) && !abbrev {
+        return None;
+    }
+    let mut area = stem.bbox;
+    let mut last = None;
+    for word in slots {
+        if word.excluded != Some(Exclusion::OcrConflict(target))
+            || !word.hidden
+            || word.origin != Origin::Native
+            || word.text.is_empty()
+            || word.font != mark.font
+            || word.line != mark.line
+            || !super::identifiers::plain(word)
+            || !word.baseline.is_finite()
+            || (word.baseline - stem.baseline).abs() > 0.12 * stem.size
+        {
+            return None;
+        }
+        if let Some(end) = last
+            && !(-0.10..=0.4).contains(&((word.bbox.x - end) / stem.size))
+        {
+            return None;
+        }
+        prefix = prefix.strip_prefix(word.text.as_str())?;
+        area = area.union(&word.bbox);
+        last = Some(word.bbox.right());
+    }
+    prefix.is_empty().then_some(area)
+}
+
 // A hidden layer can store the punctuation in its own slot. OCR often
 // includes that same glyph at the end of a word. The ordinary overlap
 // test may miss the small mark, leaving a second copy in the reading.
@@ -131,38 +183,24 @@ pub(super) fn shared_marks(page: &mut PageInput, image: &DynamicImage) {
         let Some(read) = page.words.get(j) else {
             continue;
         };
-        if claims[j] != 1
-            || claims[i] != 0
-            || claims[i - 1] != 0
-            || stem.origin != Origin::Native
+        if claims[i] != 0
             || mark.origin != Origin::Native
-            || !stem.hidden
             || !mark.hidden
-            || stem.line != mark.line
-            || stem.font != mark.font
             || mark.excluded.is_some()
             || !matches!(mark.text.as_str(), "," | "." | ";" | ":")
             || read.origin != Origin::Ocr
             || read.hidden
             || read.excluded.is_some()
-            || !stem.text.ends_with(char::is_alphanumeric)
-            || read.text.strip_prefix(stem.text.as_str()) != Some(mark.text.as_str())
-            || [stem, mark, read].iter().any(|w| {
-                w.rotated
-                    || !w.bbox.finite()
-                    || w.bbox.w <= 0.0
-                    || w.bbox.h <= 0.0
-                    || w.leftward
-                    || w.quarter_turns != 0
-                    || !w.scripts.is_empty()
-                    || w.superscript_start.is_some()
-                    || !w.marks.is_empty()
-            })
+            || !super::identifiers::plain(mark)
+            || !super::identifiers::plain(read)
         {
             continue;
         }
+        let Some(body) = shared_stem(page, i, target, &claims) else {
+            continue;
+        };
         let em = stem.size;
-        let combined = stem.bbox.union(&mark.bbox);
+        let combined = body.union(&mark.bbox);
         if em > 0.0
             && mark.bbox.w <= 0.35 * em
             && mark.bbox.h <= 0.65 * em

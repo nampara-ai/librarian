@@ -1063,7 +1063,7 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<Boundary> {
         }
     }
     let mut boundaries = Vec::new();
-    for old in &page.words {
+    for (index, old) in page.words.iter().enumerate() {
         let Some(Exclusion::OcrConflict(id)) = old.excluded else {
             continue;
         };
@@ -1093,7 +1093,8 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<Boundary> {
             if old.text.strip_prefix(a.text.as_str()) != Some(b.text.as_str())
                 || !adjacent_ocr(a, b)
                 || (a.font != b.font && a.text.len() != 1)
-                || !supports_one_word(a, b, old.bbox)
+                || !(supports_one_word(a, b, old.bbox)
+                    || touching_capitals(a, b, old, page.words.get(index + 1)))
             {
                 continue;
             }
@@ -1111,6 +1112,39 @@ pub(super) fn corroborated_boundaries(page: &PageInput) -> Vec<Boundary> {
         }
     }
     boundaries
+}
+
+// Two adjacent capital glyphs can be distinct initials. Keep the space
+// unless both readers supply the same common word, the boxes touch and
+// another all-capitals word follows at a normal distance on this line.
+fn touching_capitals(a: &Word, b: &Word, old: &Word, next: Option<&Word>) -> bool {
+    if a.text.len() != 1
+        || b.text.len() != 1
+        || !old.text.bytes().all(|c| c.is_ascii_uppercase())
+        || !crate::lexicon::COMMON.contains(old.text.to_ascii_lowercase().as_str())
+        || !same_ocr_run(a, b)
+        || ![a, b].iter().all(|w| (0.98..=1.).contains(&w.confidence))
+    {
+        return false;
+    }
+    let Some(next) = next else { return false };
+    let size = word_size(a).min(word_size(b));
+    let both = a.bbox.union(&b.bbox);
+    next.line == a.line
+        && next.excluded.is_none()
+        && next.text.len() >= 2
+        && next.text.bytes().all(|c| c.is_ascii_uppercase())
+        && next.font == a.font
+        && next.bbox.overlap_y(&both) >= 0.7 * both.h
+        && (0.2..=0.55).contains(&((next.bbox.x - both.right()) / size))
+        && (a.bbox.right() - b.bbox.x).abs() <= 0.01 * size
+        && (a.baseline - b.baseline).abs() <= 0.05 * size
+        && (a.bbox.h - b.bbox.h).abs() <= 0.10 * size
+        && old.bbox.overlap_y(&both) >= 0.75 * both.h.max(old.bbox.h)
+        && (old.bbox.x - both.x)
+            .abs()
+            .max((old.bbox.right() - both.right()).abs())
+            <= 0.1 * size
 }
 
 fn supports_one_word(left: &Word, right: &Word, prior: Rect) -> bool {

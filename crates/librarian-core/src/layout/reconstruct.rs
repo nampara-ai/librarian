@@ -217,7 +217,9 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
 fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
     super::tables::annotated::restore(ctx, &mut table);
     super::tables::rates::reunite(ctx, &mut table);
+    super::tables::refine::numbered_pairs(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
+    super::tables::keys::restore(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
     e.cols = table.cols;
@@ -1821,10 +1823,13 @@ fn page_elements(
                         _ => 0,
                     };
                     if second.is_none()
-                        && let Some((_, Node::Table(panel))) = nodes.get(right)
-                        && super::tables::rates::join(ctx, &mut table, panel)
+                        && let Some((_, Node::Table(panel))) = nodes.get_mut(right)
                     {
-                        nodes.remove(right);
+                        if super::tables::rates::join(ctx, &mut table, panel) {
+                            nodes.remove(right);
+                        } else {
+                            super::tables::twins::align(ctx, &mut table, panel);
+                        }
                     }
                     emit(table);
                     if let Some(part) = second {
@@ -2090,7 +2095,7 @@ fn page_elements(
 
 // A folio is evidence only in a sequence. In particular, a Roman-looking
 // word or a number on a single sheet is not sufficient.
-fn numeral(token: &str) -> Option<(bool, i64)> {
+pub(super) fn numeral(token: &str) -> Option<(bool, i64)> {
     static ROMAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$")
             .unwrap()

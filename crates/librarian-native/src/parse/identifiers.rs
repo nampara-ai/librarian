@@ -135,7 +135,7 @@ impl Patch {
     }
 }
 
-fn plain(word: &Word) -> bool {
+pub(super) fn plain(word: &Word) -> bool {
     let r = word.bbox;
     !word.rotated
         && !word.leftward

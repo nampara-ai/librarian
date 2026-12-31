@@ -4,7 +4,7 @@ use super::{Ctx, Element};
 use crate::layout::{Cell, Origin, text::word_baseline};
 use std::collections::BTreeMap;
 
-fn code(ctx: &Ctx, cell: &Cell) -> Option<String> {
+fn code(ctx: &Ctx, cell: &Cell, terminal: bool) -> Option<String> {
     if !cell.header
         || cell.colspan != 1
         || !cell.spans.is_empty()
@@ -15,10 +15,25 @@ fn code(ctx: &Ctx, cell: &Cell) -> Option<String> {
     }
     let first = ctx.word(cell.words[0]);
     let em = first.size;
-    if !(2.0..=72.).contains(&em) || cell.bbox.w > 2.6 * em || cell.bbox.h < 2. * cell.bbox.w {
+    if !(2.0..=72.).contains(&em)
+        || cell.bbox.w > 2.6 * em
+        || cell.bbox.h < (if terminal { 1.5 } else { 2. }) * cell.bbox.w
+    {
         return None;
     }
-    let mut previous = None;
+    // Some tables place one vertical abbreviation above an empty leaf
+    // in the adjacent band. Only accept single letters on the same edge.
+    if terminal
+        && (!(3..=6).contains(&cell.words.len())
+            || !cell.words.iter().all(|&i| {
+                let w = ctx.word(i);
+                matches!(w.text.as_bytes(), [b'A'..=b'Z'])
+                    && (w.bbox.right() - first.bbox.right()).abs() < 0.1 * em
+            }))
+    {
+        return None;
+    }
+    let mut previous: Option<(f32, f32)> = None;
     let mut lines = cell.text.split_whitespace();
     let mut printed = String::new();
     for &id in &cell.words {
@@ -38,12 +53,24 @@ fn code(ctx: &Ctx, cell: &Cell) -> Option<String> {
             return None;
         }
         let y = word_baseline(w);
-        if let Some(top) = previous
-            && !(0.8..=1.6).contains(&((y - top) / em))
-        {
-            return None;
+        if let Some((top, right)) = previous {
+            let step = (y - top) / em;
+            // A line-final hyphen can be in a second text object, with
+            // a visible gap after the preceding letter on the same line.
+            let join = step.abs() < 0.1
+                && matches!(w.text.as_str(), "-" | "–" | "‐")
+                && printed
+                    .bytes()
+                    .last()
+                    .is_some_and(|b| b.is_ascii_uppercase())
+                && w.bbox.x >= right
+                && w.bbox.x - right <= em
+                && (w.bbox.right() - first.bbox.right()).abs() < 0.15 * em;
+            if !join && !(0.8..=1.6).contains(&step) {
+                return None;
+            }
         }
-        previous = Some(y);
+        previous = Some((y, w.bbox.right()));
         printed.push_str(&w.text);
     }
     if lines.next().is_some() {
@@ -73,22 +100,46 @@ pub(in crate::layout) fn restore(ctx: &Ctx, e: &mut Element) {
     }
     let mut bands: BTreeMap<u32, Vec<_>> = BTreeMap::new();
     for (i, c) in e.cells.iter().enumerate() {
-        if let Some(label) = code(ctx, c) {
+        if let Some(label) = code(ctx, c, false) {
             bands.entry(c.row).or_default().push((i, label));
         }
     }
-    for band in bands.into_values() {
-        if band.len() < 3
-            || band
+    bands.retain(|_, band| {
+        band.len() >= 3
+            && band
                 .iter()
                 .filter(|(_, s)| s.contains(['-', '–', '‐']))
+                .take(2)
                 .count()
-                < 2
+                == 2
+    });
+    if bands.is_empty() {
+        return;
+    }
+    // One vertical abbreviation may sit directly above an empty leaf
+    // in the same column. Never swallow text from another tier.
+    let blank = e
+        .cells
+        .iter()
+        .filter(|c| {
+            c.header
+                && c.colspan == 1
+                && c.row > 0
+                && bands.contains_key(&c.row)
+                && c.words.is_empty()
+                && c.text.is_empty()
+        })
+        .map(|c| (c.row - 1, c.col))
+        .collect::<std::collections::BTreeSet<_>>();
+    for c in &mut e.cells {
+        if c.rowspan == 1
+            && blank.contains(&(c.row, c.col))
+            && let Some(label) = code(ctx, c, true)
         {
-            continue;
+            c.text = label;
         }
-        for (i, label) in band {
-            e.cells[i].text = label;
-        }
+    }
+    for (i, label) in bands.into_values().flatten() {
+        e.cells[i].text = label;
     }
 }

@@ -455,6 +455,28 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
         median(&mut sizes).max(1.0)
     };
     let merged = merge_intervals(body.iter().flatten().map(spans).collect(), 0.0);
+    if merged.len() < 2 {
+        return None;
+    }
+    // For each divider we only ask whether at least one piece (or one
+    // figure) is on either side of it in this row. Cache those four edges.
+    let votes: Vec<_> = body
+        .iter()
+        .map(|row| {
+            let (mut first, mut last) = (f32::INFINITY, f32::NEG_INFINITY);
+            let (mut number, mut end) = (first, last);
+            for p in row {
+                let (x, r) = spans(p);
+                first = first.min(r);
+                last = last.max(x);
+                if figure(ctx, p) {
+                    number = number.min(r);
+                    end = end.max(x);
+                }
+            }
+            (first, last, number, end)
+        })
+        .collect();
     merged
         .windows(2)
         .filter(|pair| pair[1].0 - pair[0].1 >= 0.5 * size)
@@ -463,14 +485,12 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
             ((pair[0].1 + pair[1].0) / 2.0, wide)
         })
         .find(|(at, wide)| {
-            let (mut left, mut right, mut values, mut before) = (0, 0, 0, 0);
-            for row in &body {
-                let ahead: Vec<&Piece> = row.iter().filter(|p| spans(p).1 <= *at).collect();
-                left += usize::from(!ahead.is_empty());
-                before += usize::from(ahead.iter().any(|p| figure(ctx, p)));
-                let after: Vec<&Piece> = row.iter().filter(|p| spans(p).0 >= *at).collect();
-                right += usize::from(!after.is_empty());
-                values += usize::from(after.iter().any(|p| figure(ctx, p)));
+            let (mut left, mut right, mut values, mut before) = (0usize, 0usize, 0usize, 0usize);
+            for &(first, last, number, end) in &votes {
+                left += usize::from(first <= *at);
+                right += usize::from(last >= *at);
+                before += usize::from(number <= *at);
+                values += usize::from(end >= *at);
             }
             let sparse = *wide && left >= 3 && before == left && right * 10 >= body.len() * 9;
             let paired = left * 2 >= body.len()
@@ -483,10 +503,216 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
         .filter(|&at| !table.ruled || !one_axis(ctx, table, col, at))
 }
 
+// A row of distinct printed formula keys can label columns even when
+// longer subheadings run into their neighbours. Require aligned keys and
+// actual expressions beneath them, not just a pair of abbreviations.
+pub(super) fn formula_row(ctx: &Ctx, table: &TableNode) -> Option<u32> {
+    if !table.ruled || table.rows < 6 || !(4..128).contains(&table.cols) {
+        return None;
+    }
+    (0..table.rows.min(8)).find(|&row| {
+        let mut keys = 0u32;
+        let mut baseline = None;
+        let mut formulas = 0;
+        for id in table
+            .cells
+            .iter()
+            .filter(|c| c.row == row)
+            .flat_map(|c| &c.words)
+        {
+            let w = ctx.word(*id);
+            let [b'(', letter @ b'A'..=b'Z', b')'] = w.text.as_bytes() else {
+                if baseline.is_some_and(|y| w.bbox.y >= y)
+                    && w.text.contains(['+', '-', '*', '/', '^', '='])
+                    && w.text.contains('(')
+                    && w.text.contains(')')
+                {
+                    formulas += 1;
+                }
+                continue;
+            };
+            let bit = 1 << (letter - b'A');
+            let y = *baseline.get_or_insert(w.bbox.cy());
+            if keys & bit != 0 || (w.bbox.cy() - y).abs() > 0.25 * w.bbox.h {
+                return false;
+            }
+            keys |= bit;
+        }
+        keys.count_ones() >= table.cols.clamp(4, 8) && formulas >= 2
+    })
+}
+
+fn separate_keys(ctx: &Ctx, parts: &[Piece], at: f32) -> bool {
+    let (mut left, mut right) = (false, false);
+    for p in parts {
+        if let [id] = p.words.as_slice()
+            && matches!(ctx.word(*id).text.as_bytes(), [b'(', b'A'..=b'Z', b')'])
+        {
+            left |= p.anchor.right() < at;
+            right |= p.anchor.x > at;
+        }
+    }
+    left && right
+}
+
+// A heading can span a real gap between two columns. In a ruled schedule,
+// require independent labels and repeated right-aligned amounts below them.
+// Never create a divider through an amount or between a sign and its value.
+fn amount_lane(ctx: &Ctx, table: &TableNode, col: u32, formula: Option<u32>) -> Option<(f32, u32)> {
+    if !table.ruled || table.rows < 6 || table.cols < 3 || table.cols >= 128 {
+        return None;
+    }
+    let cells = || {
+        table
+            .cells
+            .iter()
+            .filter(|c| c.col == col && c.colspan == 1 && !c.words.is_empty())
+    };
+    let amount = |part: &Piece| {
+        let s = content(ctx, &part.words);
+        s.contains([',', '.'])
+            && s.chars().filter(char::is_ascii_digit).count() >= 3
+            && s.chars()
+                .all(|v| v.is_ascii_digit() || ".,-−()+%$€£¥".contains(v))
+    };
+    // Parameters above the formula key may be centred while the amounts
+    // underneath it align at the decimal edge. Two independent reference
+    // letters above separate expressions establish the start of the data.
+    let key = cells()
+        .filter(|c| c.row < 8 && (2..=64).contains(&c.words.len()))
+        .find_map(|c| {
+            let [l, r, rest @ ..] = c.words.as_slice() else {
+                return None;
+            };
+            let (x, y) = (ctx.word(*l), ctx.word(*r));
+            let letter = |s: &str| matches!(s.as_bytes(), [b'(', b'A'..=b'Z', b')']);
+            if !letter(&x.text)
+                || !letter(&y.text)
+                || x.text == y.text
+                || (x.bbox.cy() - y.bbox.cy()).abs() > 0.25 * x.bbox.h
+                || x.bbox.right() >= y.bbox.x
+            {
+                return None;
+            }
+            let expression = |id: &u32| {
+                let w = ctx.word(*id);
+                w.bbox.y >= x.bbox.bottom() && w.text.contains(['+', '-', '*', '/', '^', '='])
+            };
+            (formula == Some(c.row) || rest.iter().filter(|id| expression(id)).take(2).count() == 2)
+                .then_some((c.row, x.bbox.right(), y.bbox.x))
+        });
+    let mut first = table.rows;
+    let mut count = 0;
+    let mut ends = None;
+    let mut left = f32::NEG_INFINITY;
+    let mut right = f32::INFINITY;
+    let mut scale = 1.0f32;
+    for cell in cells() {
+        if cell.words.len() > 64 {
+            return None;
+        }
+        let parts = pieces(ctx, &cell.words);
+        let [a, b, ..] = parts.as_slice() else {
+            continue;
+        };
+        if cell.header
+            || cell.rowspan != 1
+            || !parts.iter().all(amount)
+            || key.is_some_and(|(row, _, _)| cell.row <= row)
+        {
+            continue;
+        }
+        let size = a.size.max(b.size);
+        let (x, y) = (a.anchor.right(), b.anchor.right());
+        if (a.anchor.cy() - b.anchor.cy()).abs() > 0.35 * size || b.anchor.x - x < 0.6 * size {
+            return None;
+        }
+        let (u, v) = *ends.get_or_insert((x, y));
+        if (x - u).abs() > 0.35 * size || (y - v).abs() > 0.35 * size {
+            return None;
+        }
+        first = first.min(cell.row);
+        left = left.max(x);
+        right = right.min(b.anchor.x);
+        scale = scale.max(size);
+        count += 1;
+    }
+    if count < 5 || right - left < 0.6 * scale {
+        return None;
+    }
+    let at = (left + right) / 2.;
+    if key.is_some_and(|(_, end, start)| end >= at || start <= at) {
+        return None;
+    }
+    let mut labeled = key.is_some_and(|(row, _, _)| Some(row) == formula);
+    for cell in cells() {
+        let parts = pieces(ctx, &cell.words);
+        if cell.row < first {
+            labeled |= parts.windows(2).any(|p| {
+                let (a, b) = (&p[0], &p[1]);
+                a.anchor.right() <= at
+                    && b.anchor.x >= at
+                    && (a.anchor.cy() - b.anchor.cy()).abs() < 0.4 * scale
+                    && b.anchor.x - a.anchor.right() >= 0.6 * scale
+                    && [a, b].iter().all(|p| {
+                        let label = content(ctx, &p.words);
+                        label
+                            .split(|c: char| !c.is_alphabetic())
+                            .any(|word| word.chars().count() >= 2)
+                            && !matches!(
+                                label.trim().to_ascii_lowercase().as_str(),
+                                "na" | "none" | "nil" | "null"
+                            )
+                    })
+            });
+        } else if parts.iter().any(|p| {
+            let area = union_all(p.words.iter().map(|&i| ctx.word(i).bbox));
+            area.x < at && area.right() > at
+        }) {
+            return None;
+        }
+    }
+    labeled.then_some((at, first))
+}
+
+// Neither a repeated alignment nor a white corridor licenses splitting a
+// signed number, a short range or a trailing unit. Look at the original
+// words on each line: piece anchors intentionally omit currency prefixes.
+fn cuts_value(ctx: &Ctx, table: &TableNode, col: u32, at: f32) -> bool {
+    let number = |s: &str| s.contains(|c: char| c.is_ascii_digit());
+    let dash = |s: &str| matches!(s, "-" | "−" | "–" | "—");
+    table
+        .cells
+        .iter()
+        .filter(|c| c.col == col && c.colspan == 1 && c.words.len() > 1)
+        .any(|cell| {
+            lines_from(ctx, &cell.words).into_iter().any(|line| {
+                line.words.windows(2).any(|pair| {
+                    let (a, b) = (ctx.word(pair[0]), ctx.word(pair[1]));
+                    if a.bbox.cx() >= at
+                        || b.bbox.cx() < at
+                        || b.bbox.x - a.bbox.right() > 1.5 * line.size.max(1.)
+                    {
+                        return false;
+                    }
+                    let (x, y) = (a.text.trim(), b.text.trim());
+                    (number(y) && (dash(x) || matches!(x, "+" | "±" | "(") || currency(x)))
+                        || (number(x)
+                            && (dash(y) || matches!(y, "%" | "‰" | ")" | "°") || currency(y)))
+                })
+            })
+        })
+}
+
 pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
+    let formula = formula_row(ctx, table);
     let mut col = 0;
     while col < table.cols {
-        let Some(at) = corridor(ctx, table, col) else {
+        let Some((at, body)) = corridor(ctx, table, col)
+            .map(|at| (at, 0))
+            .or_else(|| amount_lane(ctx, table, col, formula))
+            .filter(|&(at, _)| !cuts_value(ctx, table, col, at))
+        else {
             col += 1;
             continue;
         };
@@ -497,8 +723,19 @@ pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
             } else if cell.col + cell.colspan > col && (cell.col < col || cell.colspan > 1) {
                 cell.colspan += 1;
             } else if cell.col == col {
+                let parts = pieces(ctx, &cell.words);
+                if (cell.header || cell.row < body)
+                    && !(formula == Some(cell.row) && separate_keys(ctx, &parts, at))
+                    && parts.iter().any(|p| {
+                        let whole = union_all(p.words.iter().map(|&i| ctx.word(i).bbox));
+                        whole.x < at && whole.right() > at
+                    })
+                {
+                    cell.colspan += 1;
+                    continue;
+                }
                 let (mut left, mut right) = (Vec::new(), Vec::new());
-                for piece in pieces(ctx, &std::mem::take(&mut cell.words)) {
+                for piece in parts {
                     if piece.anchor.cx() < at {
                         left.extend(piece.words);
                     } else {
@@ -874,6 +1111,114 @@ fn continued_labels(ctx: &Ctx, table: &TableNode) -> bool {
         }
     }
     body_y - last > 0.45 * (last - first)
+}
+
+// Under parallel column titles, matching list markers on both sides
+// identify the first item as a record even when the grid model gives
+// it header styling. Only correct a complete run of unmerged pairs.
+pub(in crate::layout) fn numbered_pairs(ctx: &Ctx, table: &mut TableNode) {
+    if !table.modelled
+        || !(4..=8192).contains(&table.rows)
+        || !(4..=32).contains(&table.cols)
+        || !table.cols.is_multiple_of(2)
+        || table.cells.len() > 8192
+    {
+        return;
+    }
+    let n = table.cols as usize;
+    if table.cells.len() != n / 2 + (table.rows as usize - 1) * n {
+        return;
+    }
+    let (titles, body) = table.cells.split_at(n / 2);
+    if titles.iter().enumerate().any(|(j, c)| {
+        c.row != 0
+            || c.col as usize != 2 * j
+            || c.colspan != 2
+            || c.rowspan != 1
+            || !c.header
+            || c.words.is_empty()
+    }) {
+        return;
+    }
+    let marker = |c: &TableCell| {
+        let [id] = c.words.as_slice() else {
+            return None;
+        };
+        Some(ctx.word(*id))
+    };
+    let Some(first) = marker(&body[0]) else {
+        return;
+    };
+    // Bare 1 2 or A B can be legitimate subheadings. Demand one
+    // explicit list style and consecutive aligned markers across every pair.
+    let (left, right) = match first.text.as_bytes() {
+        [b'(', _, b')'] => ("(", ")"),
+        [_, b')'] => ("", ")"),
+        [_, b'.'] => ("", "."),
+        _ => return,
+    };
+    let seed = first.text.as_bytes()[left.len()];
+    let upper = seed.is_ascii_uppercase();
+    for (index, row) in body.chunks_exact(n).enumerate() {
+        let number = index + 1;
+        if row.iter().enumerate().any(|(col, c)| {
+            c.row as usize != number
+                || c.col as usize != col
+                || c.rowspan != 1
+                || c.colspan != 1
+                || c.header != (index == 0)
+                || c.words.is_empty()
+        }) {
+            return;
+        }
+        let Some(label) = marker(&row[0]) else { return };
+        let Some(token) = label
+            .text
+            .strip_prefix(left)
+            .and_then(|s| s.strip_suffix(right))
+        else {
+            return;
+        };
+        if !token
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() && c.is_ascii_uppercase() == upper)
+        {
+            return;
+        }
+        let confirmed = match seed.to_ascii_lowercase() {
+            b'a' => {
+                number <= 26
+                    && token.len() == 1
+                    && token.as_bytes()[0].to_ascii_lowercase() == b'a' + index as u8
+            }
+            b'1' | b'i' => {
+                !token.starts_with('0')
+                    && crate::layout::reconstruct::numeral(token)
+                        == Some((seed != b'1', number as i64))
+            }
+            _ => false,
+        };
+        if !confirmed {
+            return;
+        }
+        for (col, pair) in row.chunks_exact(2).enumerate() {
+            let (Some(w), Some(top)) = (marker(&pair[0]), marker(&body[2 * col])) else {
+                return;
+            };
+            if w.text != label.text
+                || (w.bbox.x - top.bbox.x).abs() > 0.5 * top.size
+                || !pair[1]
+                    .words
+                    .iter()
+                    .any(|id| ctx.word(*id).text.contains(char::is_alphabetic))
+            {
+                return;
+            }
+        }
+    }
+    for cell in &mut table.cells[n / 2..n + n / 2] {
+        cell.header = false
+    }
 }
 
 pub(super) fn settle_headers(ctx: &Ctx, table: &mut TableNode) {
