@@ -62,6 +62,7 @@ impl Transcript {
             "Choose an existing output directory"
         );
         let parent = parent.canonicalize()?;
+        librarian_native::studio::check_output_folder(&parent)?;
         let output = parent.join(self.output.file_name().context("Missing filename")?);
         match fs::symlink_metadata(&output) {
             Ok(_) => anyhow::bail!("The transcript destination is already in use"),
@@ -100,6 +101,7 @@ impl Transcript {
         scratch
             .close()
             .context("Cannot remove private transcript workspace")?;
+        librarian_native::studio::check_output_folder(&parent)?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(markdown.as_bytes())?;
         file.as_file().sync_all()?;

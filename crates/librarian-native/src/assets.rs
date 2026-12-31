@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -10,7 +10,33 @@ use std::{
     time::SystemTime,
 };
 
-type Seen = (PathBuf, u64, Option<SystemTime>);
+// A file accepted under a previous manifest must also meet the digest
+// recorded by the current one. Include replacement identity on Unix.
+#[derive(Eq, PartialEq, Hash)]
+struct Seen {
+    path: PathBuf,
+    bytes: u64,
+    modified: Option<SystemTime>,
+    expected: String,
+    #[cfg(unix)]
+    change: (u64, u64, i64, i64),
+}
+
+impl Seen {
+    fn new(path: &Path, state: &std::fs::Metadata, expected: &str) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            bytes: state.len(),
+            modified: state.modified().ok(),
+            expected: expected.to_owned(),
+            #[cfg(unix)]
+            change: {
+                use std::os::unix::fs::MetadataExt;
+                (state.dev(), state.ino(), state.ctime(), state.ctime_nsec())
+            },
+        }
+    }
+}
 static VERIFIED: LazyLock<Mutex<HashSet<Seen>>> = LazyLock::new(Mutex::default);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,28 +150,93 @@ pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> 
     install_selected(root, &[ALL, LANGUAGES].concat(), progress).await
 }
 
-/// Download, verify and install the named engines that the workspace lacks.
+/// A direct installer command permits upgrades. Onboarding may only
+/// supply the folders that the user saw missing and approved.
+#[derive(Clone, Copy)]
+enum Delivery<'a> {
+    Explicit,
+    Missing(&'a std::sync::atomic::AtomicBool),
+}
+
+impl Delivery<'_> {
+    fn check(self) -> Result<()> {
+        if let Self::Missing(cancel) = self
+            && cancel.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            bail!("Engine installation cancelled");
+        }
+        Ok(())
+    }
+}
+
+/// Install exactly the approved missing folders. Files that appeared
+/// after the prompt are for local verification, never replacement.
+pub async fn install_missing(
+    root: &Path,
+    approved: &[String],
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: impl Fn(&str, u64, Option<u64>),
+) -> Result<()> {
+    let folders = approved.iter().map(String::as_str).collect::<Vec<_>>();
+    deliver(root, &folders, Delivery::Missing(cancel), progress).await
+}
+
+/// Explicit installation permits pinned upgrades to the selected engines.
 pub async fn install_selected(
     root: &Path,
     folders: &[&str],
     progress: impl Fn(&str, u64, Option<u64>),
 ) -> Result<()> {
+    deliver(root, folders, Delivery::Explicit, progress).await
+}
+
+async fn deliver(
+    root: &Path,
+    folders: &[&str],
+    delivery: Delivery<'_>,
+    progress: impl Fn(&str, u64, Option<u64>),
+) -> Result<()> {
+    delivery.check()?;
+    if folders.is_empty() {
+        return Ok(());
+    }
     if crate::config::preview_runtime().is_some() {
         bail!(
             "This preview uses the engines in the app. Reinstall the complete preview to replace missing or damaged engines."
         );
     }
     std::fs::create_dir_all(root)?;
+    let specs = defaults()?;
+    for &folder in folders {
+        if !specs.iter().any(|s| s.folder == folder) {
+            bail!("No engine pin for {folder} on this platform");
+        }
+    }
     let http = reqwest::Client::builder()
+        .https_only(true)
         .connect_timeout(std::time::Duration::from_secs(60))
         .read_timeout(std::time::Duration::from_secs(120))
         .build()?;
-    for spec in defaults()? {
+    for spec in specs {
         if !folders.contains(&spec.folder.as_str()) {
+            continue;
+        }
+        delivery.check()?;
+        if matches!(delivery, Delivery::Missing(_)) && missing(root, &[&spec.folder]).is_empty() {
             continue;
         }
         let destination = root.join(&spec.folder);
         let current = installed(&destination)?;
+        if current.is_none() {
+            match std::fs::symlink_metadata(&destination) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+                Ok(_) => bail!(
+                    "Incomplete engine directory exists: {}. Rename it before reinstalling",
+                    destination.display()
+                ),
+            }
+        }
         if let Some(sha256) = &current {
             if !spec.accepts(sha256) {
                 bail!(
@@ -154,12 +245,21 @@ pub async fn install_selected(
                     destination.display()
                 );
             }
-            if !spec.upgrades.contains(sha256) {
+            if matches!(delivery, Delivery::Missing(_)) || !spec.upgrades.contains(sha256) {
                 progress(&format!("{} already installed", spec.name), 1, Some(1));
                 continue;
             }
         }
-        let archive = fetch(&http, &spec, &spec.url, &spec.sha256, root, &progress).await?;
+        let archive = fetch(
+            &http,
+            &spec,
+            &spec.url,
+            &spec.sha256,
+            root,
+            &progress,
+            delivery,
+        )
+        .await?;
         let staging = tempfile::tempdir_in(root)?;
         let mut files = Vec::new();
         if spec.archive == "file" {
@@ -172,10 +272,12 @@ pub async fn install_selected(
                 &path,
                 staging.path(),
                 &mut files,
+                delivery,
             )?;
         } else if spec.archive == "zip" {
             let mut zip = zip::ZipArchive::new(File::open(archive.path())?)?;
             for i in 0..zip.len() {
+                delivery.check()?;
                 let mut entry = zip.by_index(i)?;
                 if !entry.is_file() {
                     continue;
@@ -184,7 +286,7 @@ pub async fn install_selected(
                     bail!("Unsafe archive entry");
                 };
                 if let Some(path) = spec.target(&path) {
-                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                    copy_entry(&mut entry, &path, staging.path(), &mut files, delivery)?;
                 }
             }
         } else {
@@ -196,23 +298,34 @@ pub async fn install_selected(
             };
             let mut tar = tar::Archive::new(reader);
             for entry in tar.entries()? {
+                delivery.check()?;
                 let mut entry = entry?;
                 if !entry.header().entry_type().is_file() {
                     continue;
                 }
                 let path = entry.path()?.into_owned();
                 if let Some(path) = spec.target(&path) {
-                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                    copy_entry(&mut entry, &path, staging.path(), &mut files, delivery)?;
                 }
             }
         }
         for part in &spec.parts {
-            let file = fetch(&http, &spec, &part.url, &part.sha256, root, &progress).await?;
+            let file = fetch(
+                &http,
+                &spec,
+                &part.url,
+                &part.sha256,
+                root,
+                &progress,
+                delivery,
+            )
+            .await?;
             copy_entry(
                 &mut File::open(file.path())?,
                 Path::new(&part.path),
                 staging.path(),
                 &mut files,
+                delivery,
             )?;
         }
         if files.len() < spec.members.len() + spec.parts.len() {
@@ -226,6 +339,7 @@ pub async fn install_selected(
             staging.path().join("manifest.json"),
             serde_json::to_vec_pretty(&manifest)?,
         )?;
+        delivery.check()?;
         if current.is_some() {
             let earlier = tempfile::tempdir_in(root)?;
             let kept = earlier.path().join(&spec.folder);
@@ -268,13 +382,16 @@ async fn fetch(
     sha256: &str,
     root: &Path,
     progress: &impl Fn(&str, u64, Option<u64>),
+    delivery: Delivery<'_>,
 ) -> Result<tempfile::NamedTempFile> {
+    delivery.check()?;
     let mut response = http.get(url).send().await?.error_for_status()?;
     let total = response.content_length();
     let mut received = 0u64;
     let mut file = tempfile::NamedTempFile::new_in(root)?;
     let mut hash = Sha256::new();
     while let Some(chunk) = response.chunk().await? {
+        delivery.check()?;
         received += chunk.len() as u64;
         if received > LARGEST {
             bail!("Engine archive exceeds the limit of 2 GiB");
@@ -297,7 +414,9 @@ fn copy_entry(
     path: &Path,
     root: &Path,
     files: &mut Vec<serde_json::Value>,
+    delivery: Delivery<'_>,
 ) -> Result<()> {
+    delivery.check()?;
     if path.components().any(|c| {
         matches!(
             c,
@@ -317,6 +436,7 @@ fn copy_entry(
     let mut bytes = 0u64;
     let mut buffer = [0u8; 65536];
     loop {
+        delivery.check()?;
         let n = input.read(&mut buffer)?;
         if n == 0 {
             break;
@@ -334,6 +454,43 @@ fn copy_entry(
 }
 
 pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
+    let (base, manifest) = engine_manifest(root, folder)?;
+    checked_file(&base, &manifest, filename)
+}
+
+// Recognizer weights and their character dictionary are one candidate.
+// Look them up in the same manifest, with no per-file fallback.
+pub(crate) fn recognizer(root: &Path, folder: &str) -> Result<[PathBuf; 2]> {
+    let (base, manifest) = engine_manifest(root, folder)?;
+    Ok([
+        checked_file(&base, &manifest, "inference.onnx")?,
+        checked_file(&base, &manifest, "inference.yml")?,
+    ])
+}
+
+#[derive(Default)]
+pub struct OptionalReaders {
+    pub ready: BTreeMap<&'static str, [PathBuf; 2]>,
+    pub invalid: Vec<&'static str>,
+}
+
+pub fn optional_readers(root: &Path) -> OptionalReaders {
+    let mut readers = OptionalReaders::default();
+    for &folder in LANGUAGES {
+        if !missing(root, &[folder]).is_empty() {
+            continue;
+        }
+        match recognizer(root, folder) {
+            Ok(files) => {
+                readers.ready.insert(folder, files);
+            }
+            Err(_) => readers.invalid.push(folder),
+        }
+    }
+    readers
+}
+
+fn engine_manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Value)> {
     let managed = root.join(folder);
     let bundled = std::env::current_exe()?
         .parent()
@@ -364,6 +521,10 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
         );
     }
+    Ok((base, manifest))
+}
+
+fn checked_file(base: &Path, manifest: &serde_json::Value, filename: &str) -> Result<PathBuf> {
     let files = manifest["files"]
         .as_array()
         .context("Invalid engine manifest")?;
@@ -386,7 +547,15 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
     let path = base.join(relative);
     let mut input = File::open(&path)?;
     let state = input.metadata()?;
-    let seen = (path.clone(), state.len(), state.modified().ok());
+    anyhow::ensure!(
+        state.is_file(),
+        "Expected an engine file at {}",
+        path.display()
+    );
+    let expected = entry["sha256"]
+        .as_str()
+        .context("Missing engine file checksum")?;
+    let seen = Seen::new(&path, &state, expected);
     if VERIFIED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -403,16 +572,23 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
         }
         hash.update(&buffer[..n]);
     }
-    if format!("{:x}", hash.finalize()) != entry["sha256"].as_str().unwrap_or("") {
+    if format!("{:x}", hash.finalize()) != expected {
         bail!(
             "Installed engine file checksum mismatch: {}",
             path.display()
         );
     }
-    VERIFIED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(seen);
+    anyhow::ensure!(
+        seen == Seen::new(&path, &input.metadata()?, expected),
+        "Engine file changed while reading {}",
+        path.display()
+    );
+    if seen.modified.is_some() {
+        VERIFIED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(seen);
+    }
     Ok(path)
 }
 

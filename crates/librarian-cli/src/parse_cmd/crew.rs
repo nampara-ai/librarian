@@ -685,9 +685,29 @@ impl<'a> Crew<'a> {
         mut self,
         progress: &mut impl FnMut(&str),
         each: &mut impl FnMut(&FileResult),
+        unavailable: Option<String>,
     ) -> Result<Outcome> {
         let mut queue = Queue::new(self.items);
         let mut outcome = Vec::new();
+        if let Some(message) = unavailable {
+            let mut failed = Vec::new();
+            for (index, item) in self.items.iter().enumerate() {
+                if self.request.stopping() {
+                    break;
+                }
+                if parse::drawn(&item.source) {
+                    queue.given[index] = true;
+                    queue.started += 1;
+                    failed.push((
+                        index,
+                        Err(format!("Careful reader unavailable: {message}").into()),
+                    ));
+                }
+            }
+            if !failed.is_empty() {
+                self.settle(failed, &mut outcome, each)?;
+            }
+        }
         let pause = Duration::from_millis(
             if cfg!(target_os = "linux") || self.request.worker_memory.is_some() {
                 250

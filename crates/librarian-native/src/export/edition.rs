@@ -68,6 +68,7 @@ pub fn export(
     if !folder.is_dir() {
         bail!("Destination is not a folder: {}", folder.display());
     }
+    crate::studio::check_output_folder(&folder)?;
     let mut base = folder.join(edition.filename(output)?);
     let mut buffer = Vec::new();
     let images = edition.render(

@@ -189,6 +189,7 @@ impl Drop for Outputs {
 
 impl Outputs {
     pub fn open(folder: &Path) -> Result<Self> {
+        crate::studio::check_output_folder(folder)?;
         let mut builder = tempfile::Builder::new();
         builder.prefix(PREFIX);
         #[cfg(unix)]

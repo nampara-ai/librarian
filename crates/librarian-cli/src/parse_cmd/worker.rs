@@ -253,7 +253,7 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
     };
     while let Ok(line) = lines.recv() {
         if let Order::Job(job) = serde_json::from_slice(&line)? {
-            bench.take(*job)?;
+            bench.take(*job);
         }
     }
     Ok(())
@@ -276,9 +276,15 @@ impl Bench {
                     .context("Multilingual OCR requires Paddle and Tesseract")?
                     .enable_multilingual()?;
             }
-            if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision)
-                && self.settings.careful.lines
-            {
+            if self.settings.careful.lines {
+                let reader = reader
+                    .as_mut()
+                    .context("Careful reading requires the bundled OCR engine")?;
+                let endpoint = self
+                    .settings
+                    .vision
+                    .as_ref()
+                    .context("Careful reading needs the local vision service")?;
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
             self.reader = Some(reader);
@@ -289,9 +295,12 @@ impl Bench {
             let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
                 "The page structure models could not be loaded. Run `librarian engines install --structure`",
             )?;
-            if let Some(endpoint) = &self.settings.vision
-                && self.settings.careful.tables
-            {
+            if self.settings.careful.tables {
+                let endpoint = self
+                    .settings
+                    .vision
+                    .as_ref()
+                    .context("Careful table reading needs the local vision service")?;
                 modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
             }
             self.modelled = Some(modelled);
@@ -310,10 +319,18 @@ impl Bench {
         })
     }
 
-    fn take(&mut self, job: Job) -> Result<()> {
+    fn take(&mut self, job: Job) {
         let source = PathBuf::from(job.source.clone());
-        if parse::drawn(&source) {
-            self.prepare(job.reduced)?;
+        // The worker was initialized and verified before accepting jobs.
+        // An engine needed by this file can still be missing. Do not lose
+        // unrelated Office files or retain a partially prepared engine set.
+        if parse::drawn(&source)
+            && let Err(error) = self.prepare(job.reduced)
+        {
+            self.reader = None;
+            self.modelled = None;
+            reply(&Reply::Failed(format!("{error:#}").into()));
+            return;
         }
         let done = parse::settled(&source, |digest| {
             // The ledger owns the named destination across source revisions.
@@ -340,7 +357,6 @@ impl Bench {
             Ok(response) => response,
             Err(error) => Reply::Failed(format!("{error:#}").into()),
         });
-        Ok(())
     }
 
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Reply> {

@@ -80,7 +80,7 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
 
 /// Keep currency rows in the body. Column names may extend onto one or
 /// two lines above a stable run of numeric rows, even in an unruled table.
-fn settle_body_boundary(table: &mut Element) {
+fn settle_body_boundary(table: &mut Element, formula_header: bool) {
     #[derive(Clone, Copy, Default)]
     struct Band {
         filled: usize,
@@ -146,6 +146,11 @@ fn settle_body_boundary(table: &mut Element) {
         })
         .unwrap_or(head);
     if end == head {
+        // A corroborated key tier closes the header. It may still lose
+        // a numeric record above, but must not absorb a text record below.
+        if formula_header {
+            return;
+        }
         // A complete header followed by a text record and two amounts
         // also occurs in status reports. Require a sign of a broken label
         // or a group heading before absorbing any extra lines.
@@ -219,7 +224,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     super::tables::rates::reunite(ctx, &mut table);
     super::tables::refine::numbered_pairs(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
-    super::tables::keys::restore(ctx, &mut table);
+    let formula_header = super::tables::keys::restore(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
     e.cols = table.cols;
@@ -265,7 +270,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         });
     }
     if !table.modelled {
-        settle_body_boundary(&mut e);
+        settle_body_boundary(&mut e, formula_header);
     }
     // Classify headers on the original grid. Separating a section label
     // from its first record can remove support for a multi-row heading.
@@ -3350,7 +3355,7 @@ fn infer_the_boundary_between_wrapped_labels_and_amounts() {
                 spans: vec![],
             });
         }
-        settle_body_boundary(&mut t);
+        settle_body_boundary(&mut t, false);
         t.cells
             .iter()
             .filter(|c| c.col == 1)

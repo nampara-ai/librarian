@@ -29,6 +29,7 @@ pub fn queue(
 ) -> Result<Vec<i64>> {
     config.validate()?;
     let source = source.canonicalize().context("Source does not exist")?;
+    crate::studio::check_output_folder(destination)?;
     if !destination.exists() {
         if create_output {
             std::fs::create_dir_all(destination)?;

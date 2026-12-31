@@ -1068,7 +1068,31 @@ pub(crate) fn studio_publish(
     Ok(())
 }
 
+/// Read-only discovery can return directly to its caller without a
+/// completion screen. Escape discards the selection before any writes.
+pub(crate) fn inspect<T: Send + 'static>(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    work: impl FnOnce(Arc<AtomicBool>) -> Result<T> + Send + 'static,
+) -> Result<Option<T>> {
+    Ok(
+        match run_task(
+            terminal,
+            title,
+            description,
+            work,
+            || None,
+            TaskMode::Inspect,
+        )? {
+            Ended::Continue(value) => Some(value),
+            Ended::Back(_) => None,
+        },
+    )
+}
+
 enum TaskMode {
+    Inspect,
     Setup,
     Studio,
     Publish,
@@ -1117,7 +1141,7 @@ fn run_task<T: Send + 'static>(
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     let name = match mode {
-        TaskMode::Setup => "librarian-setup",
+        TaskMode::Setup | TaskMode::Inspect => "librarian-setup",
         TaskMode::Studio | TaskMode::Publish => "librarian-studio",
     };
     let handle = std::thread::Builder::new()
@@ -1126,7 +1150,7 @@ fn run_task<T: Send + 'static>(
             let _ = send.send(work(flag));
         })?;
     let mut studio = match mode {
-        TaskMode::Setup => {
+        TaskMode::Setup | TaskMode::Inspect => {
             drop(handle);
             None
         }
@@ -1186,6 +1210,9 @@ fn run_task<T: Send + 'static>(
                     if stopping {
                         return Ok(Ended::Back(Some(result?)));
                     }
+                }
+                if matches!(mode, TaskMode::Inspect) {
+                    return Ok(Ended::Continue(result?));
                 }
                 completed = Some(result?);
             }

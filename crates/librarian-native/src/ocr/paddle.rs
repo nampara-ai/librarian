@@ -349,8 +349,9 @@ impl Recognizer {
         folder: &'static str,
         workers: usize,
     ) -> Result<Self> {
-        let path = crate::assets::locate(engines, folder, "inference.onnx")?;
-        let settings = settings(engines, folder)?;
+        let [path, dictionary] = crate::assets::recognizer(engines, folder)?;
+        let settings: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(dictionary)?)?;
         let mut letters = settings["PostProcess"]["character_dict"]
             .as_sequence()
             .context("Recognition model has no character dictionary")?
@@ -564,8 +565,10 @@ impl Paddle {
         };
         let environment = crate::inference::environment(engines)?;
         let workers = cores.clamp(1, WORKERS);
-        let quick = crate::assets::missing(engines, &["rec-quick"])
-            .is_empty()
+        let optional = crate::assets::optional_readers(engines);
+        let quick = optional
+            .ready
+            .contains_key("rec-quick")
             .then(|| Recognizer::open(&environment, engines, "rec-quick", workers))
             .transpose()?;
         Ok(Self {
@@ -576,7 +579,7 @@ impl Paddle {
             engines: engines.to_owned(),
             scripts: SCRIPTS
                 .into_iter()
-                .filter(|folder| crate::assets::missing(engines, &[folder]).is_empty())
+                .filter(|folder| optional.ready.contains_key(folder))
                 .map(|folder| Script {
                     folder,
                     reader: None,

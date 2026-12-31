@@ -1077,6 +1077,11 @@ impl Draft {
         let tesseract = (self.config.processing.ocr == "tesseract")
             .then(|| self.config.processing.ocr_language.clone());
         let root = self.engine_root.clone();
+        let approved = if install {
+            assets::missing(&root.join("engines"), need)
+        } else {
+            Vec::new()
+        };
         let task = Task::start(
             Kind::Engines,
             if install {
@@ -1089,9 +1094,16 @@ impl Draft {
                     onboarding::verify_engines(&root.join("engines"), need, tesseract.as_deref())?;
                     return Ok(Found::Installed);
                 }
-                onboarding::install_engines(&root, need, tesseract.as_deref(), stop, report)
-                    .map(|()| Found::Installed)
-                    .map_err(|e| anyhow!("{}", onboarding::download_failure(&e)))
+                onboarding::install_engines(
+                    &root,
+                    need,
+                    &approved,
+                    tesseract.as_deref(),
+                    stop,
+                    report,
+                )
+                .map(|()| Found::Installed)
+                .map_err(|e| anyhow!("{}", onboarding::download_failure(&e)))
             },
         )?;
         self.discard_revision = self.revision;

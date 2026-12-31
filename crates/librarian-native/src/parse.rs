@@ -124,7 +124,8 @@ impl Reader {
         let tesseract = || {
             crate::ocr::tesseract_languages()
                 .ok()
-                .filter(|languages| !languages.is_empty())
+                .filter(|languages| crate::ocr::tesseract_language(language, languages).is_ok())
+                // Retain the configured spelling for reader cache identity.
                 .map(|_| Reader::Tesseract(language.to_owned()))
         };
         match prefer {

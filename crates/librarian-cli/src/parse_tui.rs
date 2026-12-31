@@ -155,6 +155,9 @@ fn describe(outcome: &parse_cmd::Outcome) -> String {
         outcome.pages(),
         outcome.seconds
     );
+    if let Some(message) = &outcome.reader_notice {
+        text.push_str(&format!("{message}\n\n"));
+    }
     if !outcome.files.is_empty() {
         text.push_str(&format!(
             "Blocks found\n  {}\n\n",
@@ -444,7 +447,31 @@ pub fn run(
                     continue;
                 }
                 let source = crate::setup::expand_path(&draft.source);
-                let effort = draft.effort();
+                let destination = crate::setup::expand_path(&draft.destination);
+                let selection = if source.is_dir() {
+                    let (folder, recursive, output) =
+                        (source.clone(), draft.recursive, destination.clone());
+                    match ui::inspect(
+                        terminal,
+                        "Checking the source folder",
+                        "Looking for supported files. No engines will be installed during this check.",
+                        move |cancel| {
+                            parse_cmd::Selection::folder(&folder, recursive, &output, &cancel)
+                        },
+                    ) {
+                        Ok(Some(found)) => found,
+                        Ok(None) => continue,
+                        Err(error) if error.is::<ui::SaveExit>() => return Err(error),
+                        Err(error) => {
+                            ui::notice(terminal, "Check the folders", &format!("{error:#}"))?;
+                            continue;
+                        }
+                    }
+                } else {
+                    parse_cmd::Selection::Files(vec![source.clone()])
+                };
+                let visual = selection.needs_reader();
+                let effort = draft.effort().filter(|_| visual);
                 // Use the same configuration as Setup, including --config. Missing
                 // config files have defaults. Invalid ones must not switch languages.
                 let language = if effort.is_some() {
@@ -464,12 +491,9 @@ pub fn run(
                 } else {
                     None
                 };
-                if (source.is_dir() || librarian_native::parse::drawn(&source))
-                    && !prepare(terminal, root, &draft, language.as_deref())?
-                {
+                if visual && !prepare(terminal, root, &draft, language.as_deref())? {
                     continue;
                 }
-                let destination = crate::setup::expand_path(&draft.destination);
                 let mut options = if draft.plain {
                     RenderOptions::plain()
                 } else {
@@ -518,8 +542,9 @@ pub fn run(
                             replace: false,
                             stop: Some(cancel.as_ref()),
                         };
-                        let outcome = parse_cmd::execute(
+                        let outcome = parse_cmd::execute_selected(
                             &request,
+                            Some(selection),
                             |line| {
                                 let _ = updates.send(line.to_owned());
                             },

@@ -49,7 +49,7 @@ pub enum NativeError {
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error(
-        "Markdown was published at {path}, but directory durability could not be confirmed: {error}"
+        "File was published at {path}, but directory durability could not be confirmed: {error}"
     )]
     PublishedNotDurable { path: PathBuf, error: io::Error },
 }
@@ -155,6 +155,7 @@ pub fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), NativeError> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    studio::check_output_folder(parent).map_err(io::Error::other)?;
     let mut temporary = NamedTempFile::new_in(parent)?;
     temporary.write_all(bytes)?;
     persist_new(temporary, path)?;

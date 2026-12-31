@@ -253,7 +253,7 @@ fn execute(
     let files = plan.files.into_iter().map(|f| f.path).collect();
     let outcome = parse_cmd::execute_selected(
         &request,
-        Some(files),
+        Some(parse_cmd::Selection::Files(files)),
         |message| with_progress(progress, |p| p.message = clipped(message, 4096)),
         |_| with_progress(progress, |p| p.done += 1),
     )?;

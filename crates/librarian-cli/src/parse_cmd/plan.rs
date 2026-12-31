@@ -103,7 +103,12 @@ pub struct Found {
     pub others: BTreeMap<String, usize>,
 }
 
-pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<Found> {
+pub fn collect(
+    folder: &Path,
+    recursive: bool,
+    output: Option<&Path>,
+    stopping: impl Fn() -> bool,
+) -> Result<Found> {
     let mut found = Found::default();
     let mut seen = HashSet::new();
     let output = output
@@ -112,6 +117,7 @@ pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<
         .context("Cannot resolve the parse output folder")?;
     let mut waiting = vec![folder.to_owned()];
     while let Some(folder) = waiting.pop() {
+        ensure!(!stopping(), "Stopped while listing the source folder");
         let real = folder
             .canonicalize()
             .with_context(|| format!("Cannot read {}", folder.display()))?;
@@ -120,12 +126,15 @@ pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<
         }
         let mut entries: Vec<PathBuf> = std::fs::read_dir(&folder)
             .with_context(|| format!("Cannot read {}", folder.display()))?
+            .take_while(|_| !stopping())
             .map(|entry| entry.map(|entry| entry.path()))
             .collect::<Result<_, _>>()
             .with_context(|| format!("Cannot read {}", folder.display()))?;
+        ensure!(!stopping(), "Stopped while listing the source folder");
         entries.sort();
         let mut inner = Vec::new();
         for path in entries {
+            ensure!(!stopping(), "Stopped while listing the source folder");
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if name.starts_with('.') || name.starts_with("~$") {
                 continue;

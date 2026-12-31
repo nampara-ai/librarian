@@ -303,22 +303,34 @@ fn install_task(
     let optional = matches!(purpose, EngineUse::OptionalOcr);
     let mut actions = vec![
         format!("Stay offline and return to {destination}"),
-        "Download engine files and continue".into(),
+        "Download missing engines only".into(),
     ];
     let mut description = format!(
-        "Missing engine folders: {}.\nYou can supply the engines offline or download the required files. The installer verifies pinned checksums. It sends no documents.",
+        "Missing engine folders: {}.\nSupply an offline bundle or download these files. Librarian verifies pinned checksums. No documents are sent.",
         missing.join(", ")
     );
-    if need.contains(&"rec") {
-        description.push_str("\nOCR downloads also include script readers.");
-    }
     if optional {
-        actions.push("Skip the download and start without OCR".into());
-        description.push_str("\nWithout OCR, the queue reports scanned pages it cannot read.");
+        actions.push("Start the queue with installed readers only".into());
+        description.push_str("\nThe queue reports scans it cannot read.");
     }
+    let extra = if missing.iter().any(|folder| folder == "rec") {
+        assets::missing(&engines, assets::LANGUAGES)
+    } else {
+        Vec::new()
+    };
+    let with_readers = actions.len();
+    if !extra.is_empty() {
+        actions.push(format!(
+            "Download those folders plus {} optional OCR readers",
+            extra.len()
+        ));
+        description.push_str(&format!("\nOptional OCR readers: {}.", extra.join(", ")));
+    }
+    let mut approved = missing;
     match ui::choose(t, "Missing local components", &description, &actions, 0)? {
         Some(1) => {}
         Some(2) if optional => return Ok(ui::Ended::Continue(())),
+        Some(i) if i == with_readers && !extra.is_empty() => approved.extend(extra),
         _ => return Ok(ui::Ended::Back(None)),
     }
     ui::task_ended(
@@ -326,9 +338,16 @@ fn install_task(
         title,
         "Installing missing engines and checking pinned checksums.",
         move |progress, cancel| {
-            install_engines(&root, &need, tesseract.as_deref(), &cancel, |message| {
-                let _ = progress.send(message);
-            })
+            install_engines(
+                &root,
+                &need,
+                &approved,
+                tesseract.as_deref(),
+                &cancel,
+                |message| {
+                    let _ = progress.send(message);
+                },
+            )
         },
     )
 }
@@ -352,43 +371,43 @@ pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&s
 pub(crate) fn install_engines(
     root: &Path,
     need: &[&'static str],
+    approved: &[String],
     tesseract: Option<&str>,
     cancel: &AtomicBool,
     progress: impl Fn(String),
 ) -> Result<()> {
     let engines = root.join("engines");
-    if verify_engines(&engines, need, None).is_err() {
-        progress("Downloading pinned engine files…".into());
-        let folders = if need.contains(&"rec") {
-            [need, assets::LANGUAGES].concat()
-        } else {
-            need.to_vec()
-        };
-        tokio::runtime::Runtime::new()?.block_on(async {
-            let operation = assets::install_selected(&engines, &folders, |name, done, total| {
-                progress(format!(
-                    "{name}: {} / {} MiB",
-                    done / 1_048_576,
-                    total.unwrap_or(0) / 1_048_576
-                ));
-            });
-            tokio::pin!(operation);
-            loop {
-                tokio::select! {
-                    result = &mut operation => break result,
-                    _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                        if cancel.load(Ordering::Relaxed) {
-                            bail!("Engine installation cancelled");
+    if !approved.is_empty() {
+        progress("Checking the approved engine files…".into());
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let operation =
+                    assets::install_missing(&engines, approved, cancel, |name, done, total| {
+                        progress(format!(
+                            "{name}: {} / {} MiB",
+                            done / 1_048_576,
+                            total.unwrap_or(0) / 1_048_576
+                        ));
+                    });
+                tokio::pin!(operation);
+                loop {
+                    tokio::select! {
+                        result = &mut operation => break result,
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                            if cancel.load(Ordering::Relaxed) {
+                                bail!("Engine installation cancelled");
+                            }
                         }
                     }
                 }
-            }
-        })?;
-        verify_engines(&engines, need, None)?;
+            })?;
     }
-    if let Some(language) = tesseract {
-        ocr::tesseract_language(language, &ocr::tesseract_languages()?)?;
+    if cancel.load(Ordering::Relaxed) {
+        bail!("Engine installation cancelled");
     }
+    verify_engines(&engines, need, tesseract)?;
     progress(
         if need.len() > 1 {
             "The local engines are installed and load"

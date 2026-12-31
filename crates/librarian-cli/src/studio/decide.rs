@@ -49,6 +49,7 @@ fn save_original(
         !parent.starts_with(project.path().canonicalize()?),
         "Choose a location outside the project"
     );
+    librarian_native::studio::check_output_folder(&parent)?;
     let out = parent.join(filename);
     let png = project.preview(library, page, 1600, None)?;
     librarian_native::write_new_file(&out, &png)?;

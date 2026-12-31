@@ -436,7 +436,7 @@ fn one_axis(ctx: &Ctx, table: &TableNode, col: u32, at: f32) -> bool {
     heading && units >= 2 && amounts >= 2
 }
 
-fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
+fn corridor(ctx: &Ctx, table: &TableNode, col: u32, work: &mut usize) -> Option<f32> {
     let body: Vec<Vec<Piece>> = table
         .cells
         .iter()
@@ -477,6 +477,13 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
             (first, last, number, end)
         })
         .collect();
+    // Each possible divider checks every row. Sparse grids with many
+    // distinct right edges must not expand into unbounded rescans.
+    let cost = merged.len().saturating_mul(votes.len());
+    *work = work.saturating_sub(cost);
+    if *work == 0 {
+        return None;
+    }
     merged
         .windows(2)
         .filter(|pair| pair[1].0 - pair[0].1 >= 0.5 * size)
@@ -542,17 +549,40 @@ pub(super) fn formula_row(ctx: &Ctx, table: &TableNode) -> Option<u32> {
     })
 }
 
-fn separate_keys(ctx: &Ctx, parts: &[Piece], at: f32) -> bool {
-    let (mut left, mut right) = (false, false);
+// Permit a printed expression to overhang its divider only when its
+// center identifies one key. Multiple expressions joined into a piece
+// must stay spanned for keys::restore to resolve against the body.
+fn overhang(ctx: &Ctx, parts: &[Piece], crossing: &Piece, at: f32) -> bool {
+    let [id] = crossing.words.as_slice() else {
+        return false;
+    };
+    let expr = ctx.word(*id);
+    if parts.len() > 32
+        || expr.rotated
+        || !expr.text.contains(['+', '-', '*', '/', '^', '='])
+        || !expr.text.contains('(')
+        || !expr.text.contains(')')
+    {
+        return false;
+    }
+    let (mut left, mut right, mut owners) = (false, false, 0);
     for p in parts {
         if let [id] = p.words.as_slice()
             && matches!(ctx.word(*id).text.as_bytes(), [b'(', b'A'..=b'Z', b')'])
         {
+            let key = ctx.word(*id);
             left |= p.anchor.right() < at;
             right |= p.anchor.x > at;
+            if !key.rotated
+                && (key.bbox.cx() < at) == (expr.bbox.cx() < at)
+                && (key.bbox.cx() - expr.bbox.cx()).abs() <= 0.3 * key.bbox.h
+                && expr.bbox.y >= key.bbox.cy()
+            {
+                owners += 1;
+            }
         }
     }
-    left && right
+    left && right && owners == 1
 }
 
 // A heading can span a real gap between two columns. In a ruled schedule,
@@ -678,44 +708,66 @@ fn amount_lane(ctx: &Ctx, table: &TableNode, col: u32, formula: Option<u32>) -> 
 // Neither a repeated alignment nor a white corridor licenses splitting a
 // signed number, a short range or a trailing unit. Look at the original
 // words on each line: piece anchors intentionally omit currency prefixes.
-fn cuts_value(ctx: &Ctx, table: &TableNode, col: u32, at: f32) -> bool {
+fn cuts_value(ctx: &Ctx, ids: &[u32], home: impl Fn(f32) -> usize) -> bool {
+    if ids.len() < 2 {
+        return false;
+    }
     let number = |s: &str| s.contains(|c: char| c.is_ascii_digit());
     let dash = |s: &str| matches!(s, "-" | "−" | "–" | "—");
-    table
-        .cells
-        .iter()
-        .filter(|c| c.col == col && c.colspan == 1 && c.words.len() > 1)
-        .any(|cell| {
-            lines_from(ctx, &cell.words).into_iter().any(|line| {
-                line.words.windows(2).any(|pair| {
-                    let (a, b) = (ctx.word(pair[0]), ctx.word(pair[1]));
-                    if a.bbox.cx() >= at
-                        || b.bbox.cx() < at
-                        || b.bbox.x - a.bbox.right() > 1.5 * line.size.max(1.)
-                    {
-                        return false;
-                    }
-                    let (x, y) = (a.text.trim(), b.text.trim());
-                    (number(y) && (dash(x) || matches!(x, "+" | "±" | "(") || currency(x)))
-                        || (number(x)
-                            && (dash(y) || matches!(y, "%" | "‰" | ")" | "°") || currency(y)))
-                })
-            })
+    lines_from(ctx, ids).into_iter().any(|line| {
+        line.words.windows(2).any(|pair| {
+            let (a, b) = (ctx.word(pair[0]), ctx.word(pair[1]));
+            if home(a.bbox.cx()) == home(b.bbox.cx())
+                || b.bbox.x - a.bbox.right() > 1.5 * line.size.max(1.)
+            {
+                return false;
+            }
+            let (x, y) = (a.text.trim(), b.text.trim());
+            (number(y) && (dash(x) || matches!(x, "+" | "±" | "(") || currency(x)))
+                || (number(x) && (dash(y) || matches!(y, "%" | "‰" | ")" | "°") || currency(y)))
         })
+    })
 }
 
+// Limit each optional refinement pass independently. Retain the last
+// complete grid if the next operation would exceed either limit.
+const MAX_CELLS: usize = 16_384;
+const SPLIT_WORK: usize = 4 * 1024 * 1024;
+
 pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
+    if table.cells.len() >= MAX_CELLS {
+        return;
+    }
+    let words = table.cells.iter().map(|c| c.words.len()).sum::<usize>();
+    let mut work = SPLIT_WORK;
     let formula = formula_row(ctx, table);
     let mut col = 0;
-    while col < table.cols {
-        let Some((at, body)) = corridor(ctx, table, col)
+    while col < table.cols && table.cols < 128 {
+        work = work.saturating_sub(table.cells.len() + words);
+        if work == 0 {
+            break;
+        }
+        let Some((at, body)) = corridor(ctx, table, col, &mut work)
             .map(|at| (at, 0))
             .or_else(|| amount_lane(ctx, table, col, formula))
-            .filter(|&(at, _)| !cuts_value(ctx, table, col, at))
+            .filter(|(at, _)| at.is_finite() && work > 0)
         else {
             col += 1;
             continue;
         };
+        let affected = || {
+            table
+                .cells
+                .iter()
+                .filter(|c| c.col == col && c.colspan == 1)
+        };
+        if table.cells.len() + affected().count() > MAX_CELLS {
+            break;
+        }
+        if affected().any(|c| cuts_value(ctx, &c.words, |x| usize::from(x >= at))) {
+            col += 1;
+            continue;
+        }
         let mut fresh = Vec::new();
         for cell in &mut table.cells {
             if cell.col > col {
@@ -724,11 +776,25 @@ pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
                 cell.colspan += 1;
             } else if cell.col == col {
                 let parts = pieces(ctx, &cell.words);
-                if (cell.header || cell.row < body)
-                    && !(formula == Some(cell.row) && separate_keys(ctx, &parts, at))
-                    && parts.iter().any(|p| {
-                        let whole = union_all(p.words.iter().map(|&i| ctx.word(i).bbox));
-                        whole.x < at && whole.right() > at
+                let whole = cell.rect;
+                if !whole.finite()
+                    || whole.h <= 0.
+                    || at <= whole.x
+                    || at >= whole.right()
+                    || parts.iter().any(|p| {
+                        if p.words
+                            .iter()
+                            .any(|&id| (ctx.word(id).bbox.cx() < at) != (p.anchor.cx() < at))
+                        {
+                            return true;
+                        }
+                        if !cell.header && cell.row >= body {
+                            return false;
+                        }
+                        let area = union_all(p.words.iter().map(|&i| ctx.word(i).bbox));
+                        area.x < at
+                            && area.right() > at
+                            && !(formula == Some(cell.row) && overhang(ctx, &parts, p, at))
                     })
                 {
                     cell.colspan += 1;
@@ -742,16 +808,15 @@ pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
                         right.extend(piece.words);
                     }
                 }
-                let whole = cell.rect;
-                let middle = at.clamp(whole.x, whole.right());
+
                 fresh.push(TableCell {
                     col: col + 1,
                     words: right,
-                    rect: Rect::from_edges(middle, whole.y, whole.right(), whole.bottom()),
-                    ..cell.clone()
+                    rect: Rect::from_edges(at, whole.y, whole.right(), whole.bottom()),
+                    ..*cell
                 });
                 cell.words = left;
-                cell.rect = Rect::from_edges(whole.x, whole.y, middle, whole.bottom());
+                cell.rect = Rect::from_edges(whole.x, whole.y, at, whole.bottom());
             }
         }
         table.cells.extend(fresh);
@@ -863,22 +928,42 @@ fn separate(ctx: &Ctx, words: &[u32]) -> bool {
 }
 
 pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
+    let existing = table.cells.len();
+    if existing >= MAX_CELLS
+        || columns.len() != table.cols as usize + 1
+        || !columns.iter().all(|v| v.is_finite())
+        || columns.windows(2).any(|p| p[0] >= p[1])
+    {
+        return;
+    }
+    let track = |x: f32| columns.partition_point(|&edge| edge <= x);
     let mut fresh = Vec::new();
     for cell in &mut table.cells {
-        if cell.colspan < 2 || cell.words.len() < 2 {
+        if cell.colspan < 2
+            || cell.words.len() < 2
+            || !cell.rect.finite()
+            || cell.rect.h <= 0.
+            || existing + fresh.len() + (cell.colspan - 1) as usize > MAX_CELLS
+        {
             continue;
         }
         let parts = pieces(ctx, &cell.words);
         let mut homes: Vec<usize> = Vec::with_capacity(parts.len());
         for part in &parts {
-            let home = columns
-                .windows(2)
-                .position(|pair| part.anchor.cx() >= pair[0] && part.anchor.cx() < pair[1]);
-            let Some(home) = home.filter(|h| {
+            let home = track(part.anchor.cx()).checked_sub(1);
+            let Some(home) = home.filter(|&h| {
+                if !(cell.col..cell.col + cell.colspan).contains(&(h as u32))
+                    || h >= table.cols as usize
+                {
+                    return false;
+                }
                 let within =
-                    part.anchor.right().min(columns[h + 1]) - part.anchor.x.max(columns[*h]);
+                    part.anchor.right().min(columns[h + 1]) - part.anchor.x.max(columns[h]);
                 within >= 0.8 * part.anchor.w
-                    && (cell.col..cell.col + cell.colspan).contains(&(*h as u32))
+                    && part
+                        .words
+                        .iter()
+                        .all(|&id| track(ctx.word(id).bbox.cx()) == h + 1)
             }) else {
                 break;
             };
@@ -887,7 +972,7 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
         let mut distinct = homes.clone();
         distinct.sort_unstable();
         distinct.dedup();
-        if homes.len() < parts.len() || distinct.len() < 2 {
+        if homes.len() < parts.len() || distinct.len() < 2 || cuts_value(ctx, &cell.words, track) {
             continue;
         }
         let whole = cell.clone();
@@ -910,7 +995,7 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
                     columns[col as usize + 1],
                     whole.rect.bottom(),
                 ),
-                ..whole.clone()
+                ..whole
             })
             .collect();
         for (part, home) in parts.into_iter().zip(homes) {

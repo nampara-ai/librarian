@@ -237,6 +237,7 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
     if !destination.is_dir() {
         bail!("Selected output folder no longer exists");
     }
+    crate::studio::check_output_folder(&destination)?;
     let edition = Edition::load(library, state)?;
     let metadata = &edition.metadata;
     let review = edition.review;

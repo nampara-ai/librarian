@@ -13,6 +13,7 @@ pub(super) mod ledger;
 pub(super) mod narrow;
 pub mod open;
 pub(super) mod paint;
+mod painted_gap;
 mod painted_rows;
 mod paired_labels;
 pub(super) mod paired_rows;
@@ -363,6 +364,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     refine::unspan(ctx, &mut table, &columns);
     band_labels::restore(ctx, grid, &mut table, &columns);
     drop_empty_tracks(&mut table);
+    painted_gap::join(ctx, &mut table);
     if table.cols == 1 {
         let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();
         if written_across(lines_from(ctx, &words).iter(), table.bbox.w) {
