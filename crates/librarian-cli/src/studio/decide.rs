@@ -784,6 +784,11 @@ fn select(
         if index.is_some() {
             if !unresolved {
                 keys.push(("v", "View print"));
+                if index.is_some_and(|i| {
+                    sheet.marks[i].is_none() && super::print::eligible(&sheet.questions[i])
+                }) {
+                    keys.push(("b", "Compare print"));
+                }
             }
             keys.push(("p", "Save original page PNG"));
         }
@@ -1005,6 +1010,28 @@ fn select(
                         views[filter].cursor = next;
                     }
                     scroll = 0;
+                }
+                continue;
+            }
+            KeyCode::Char('b') if !unresolved && key.modifiers.is_empty() => {
+                let Some(i) = index else { continue };
+                if sheet.marks[i].is_none() && super::print::eligible(&sheet.questions[i]) {
+                    if let Err(e) = super::print::save_question(
+                        terminal,
+                        project,
+                        library,
+                        sheet,
+                        i + 1,
+                        edition,
+                    ) {
+                        super::desk::error(terminal, e)?;
+                    }
+                } else {
+                    ui::notice(
+                        terminal,
+                        "Compare print",
+                        "Choose an unmarked question with one digit 1 versus lowercase L disagreement between two OCR readings.",
+                    )?;
                 }
                 continue;
             }

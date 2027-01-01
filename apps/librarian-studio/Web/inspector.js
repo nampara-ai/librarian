@@ -574,6 +574,24 @@
             note(nav, (here ? 'Check this cell.' : 'Check the whole table.') +
               ' A raised or lowered digit may now read as part of a date or amount. Compare the Markdown with the PDF.', true);
           }
+          const restorable = here && writable && layer === 'content' && cell && state.cell != null &&
+            !missingTarget && targetCurrent() &&
+            typeof id === 'string' && id.trim() && Number.isSafeInteger(pageNumber) && pageNumber > 0 &&
+            b.page === pageNumber && live[position - 1] === b &&
+            page.blocks.filter(item => item.id === id).length === 1 && anchor(cell.row, cell.col) === cell &&
+            cell.text === before && locations[currentIndex].length === 2;
+          if (api.restoreCell && restorable && summary?.sensitive_pages?.includes(pageNumber)) {
+            note(nav, 'Sensitive page. The original cell preview is unavailable here. Compare the PDF in a private workspace before correcting this cell.', true);
+          } else if (api.restoreCell && restorable) {
+            const eligible = () => current === view && !modified && !externalBusy &&
+              targetCurrent() && cell.text === before && anchor(cell.row, cell.col) === cell;
+            cleanOnly.push(button(nav, 'Restore original cell…', async () => {
+              if (view.pending || !eligible()) return;
+              try {
+                await pending(() => api.restoreCell(page, b, cell, eligible));
+              } catch { /* publish reports refused writes and uncertain outcomes. */ }
+            }));
+          }
           if (locations.length > (here ? 1 : 0)) {
             const pair = locations[(currentIndex + 1) % locations.length];
             const target = Array.isArray(pair) && pair.length === 2 ? anchor(pair[0], pair[1]) : null;

@@ -1287,6 +1287,28 @@ fn printed(b: &Block) -> &'static str {
     )
 }
 
+// Confirming a restoration can involve the same characters twice. Name
+// script runs separately from the plain journal text, even on a dumb terminal.
+fn restoration_preview(text: &str, spans: &[SourceSpan]) -> String {
+    let mut positions = spans.iter().filter(|s| s.superscript != s.subscript);
+    let mut notes = Vec::new();
+    for s in positions.by_ref().take(3) {
+        let kind = if s.superscript { "raised" } else { "lowered" };
+        let fragment = text
+            .get(s.start as usize..s.end as usize)
+            .unwrap_or_default();
+        notes.push(format!("{kind} “{}”", snippet(fragment, 16)));
+    }
+    if positions.next().is_some() {
+        notes.push("…".to_owned());
+    }
+    if notes.is_empty() {
+        format!("{}{}", mark_label(spans.iter()), snippet(text, 125))
+    } else {
+        format!("{} · {}", notes.join(", "), snippet(text, 92))
+    }
+}
+
 fn mark_label<'a>(spans: impl Iterator<Item = &'a SourceSpan>) -> &'static str {
     let (mut highlight, mut underline, mut script) = (false, false, false);
     for s in spans {
@@ -2064,7 +2086,12 @@ fn action(
             "Crop from source PDF",
             "Replace with PNG",
         ]),
-        Role::Table => labels.push("Correct cell"),
+        Role::Table => {
+            labels.push("Correct cell");
+            if b.can_restore_cells() {
+                labels.push("Restore original cell");
+            }
+        }
         _ => labels.extend(["Edit text", "Heading or paragraph"]),
     }
     labels.push("Place or resize");
@@ -2108,7 +2135,8 @@ fn action(
                 id,
                 text: draft.text,
             }),
-        "Correct cell" => {
+        choice @ ("Correct cell" | "Restore original cell") => {
+            let restore = choice == "Restore original cell";
             let initial = match hit {
                 Some(Hit {
                     field: Field::Cell(i),
@@ -2121,7 +2149,11 @@ fn action(
             };
             let Some(input) = ui::input(
                 t,
-                "Table · correct cell",
+                if restore {
+                    "Table · restore original cell"
+                } else {
+                    "Table · correct cell"
+                },
                 "Row column · count from 1. For merged cells use the top left.",
                 &initial,
                 false,
@@ -2152,6 +2184,31 @@ fn action(
                     ),
                 )?;
                 return Ok(None);
+            }
+            if restore {
+                let (original, spans) = b
+                    .original_cell(row, col)
+                    .context("No recorded edit at that address. Select a cell you edited.")?;
+                let question = format!(
+                    "Page {} · row {} · column {}\nCurrent · {}\nExtracted · {}\n\nReplace the entire cell and its formatting with the first extraction? Other cells stay as they are. Saving clears Redo.",
+                    e.page,
+                    row + 1,
+                    col + 1,
+                    restoration_preview(&cell.text, &cell.spans),
+                    restoration_preview(original, spans)
+                );
+                let confirmed = ui::confirm(
+                    t,
+                    "Restore original cell?",
+                    &question,
+                    &["Keep current cell".into(), "Restore cell · can undo".into()],
+                )?;
+                return Ok((confirmed == Some(1)).then(|| Change::RestoreCell {
+                    id,
+                    row,
+                    col,
+                    before: cell.text.clone(),
+                }));
             }
             let at = match hit {
                 Some(Hit {

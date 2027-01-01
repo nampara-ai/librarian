@@ -675,6 +675,7 @@ impl History {
                     }
                     Change::Text { .. }
                     | Change::Cell { .. }
+                    | Change::RestoreCell { .. }
                     | Change::Place { .. }
                     | Change::Crop { .. }
                     | Change::ReplaceImage { .. }
@@ -914,6 +915,7 @@ impl History {
         let op = match first {
             Change::Text { .. } => "text",
             Change::Cell { .. } => "cell",
+            Change::RestoreCell { .. } => "restore_cell",
             Change::Place { .. } => "place",
             Change::Crop { .. } => "crop",
             Change::ReplaceImage { .. } => "replace_image",
@@ -940,7 +942,9 @@ impl History {
         }
         .filter(|&n| n != 0 && n as usize <= map.input.pages.len());
         let (row, col) = match first {
-            Change::Cell { row, col, .. } => (Some(*row), Some(*col)),
+            Change::Cell { row, col, .. } | Change::RestoreCell { row, col, .. } => {
+                (Some(*row), Some(*col))
+            }
             _ => (None, None),
         };
         Some(HistoryTarget {
@@ -1587,6 +1591,42 @@ impl Project {
     ) -> Result<T> {
         let _locked = self.snapshot_lock(exclusive)?;
         run()
+    }
+
+    /// First saved reading for a visible, flagged cell. No other cell or
+    /// journal value is part of this preview. It does not authorize a write.
+    pub fn reference_preview(
+        &self,
+        page: u32,
+        block: &str,
+        row: u32,
+        col: u32,
+    ) -> Result<(&str, &[librarian_core::layout::Span])> {
+        use librarian_core::studio::{Layer, ReferenceCheck};
+        let mut tables = self.map.blocks.iter().filter(|b| b.element.id == block);
+        let table = tables.next().context("Missing reference table")?;
+        ensure!(
+            tables.next().is_none()
+                && table.element.page == page
+                && table.layer == Layer::Content
+                && !self.sensitive_pages().contains(&page)
+                && matches!(self.map.table_reference_check(table),
+                    Some(ReferenceCheck::Cells { cells }) if cells.contains(&[row, col])),
+            "Select a visible reference requiring review"
+        );
+        let original = table
+            .original_cell(row, col)
+            .context("Unknown cell history")?;
+        self.with_current(false, || Ok(original))
+    }
+
+    /// Point-in-time check before presenting private evidence. A bookmark
+    /// update can leave the project revision unchanged. Verify both under
+    /// the reader lock, without adopting a different directory or revision.
+    pub fn confirm_review_state(&self, mark_revision: &str) -> Result<()> {
+        self.with_current(false, || {
+            super::review::ensure_current(&self.dir, mark_revision)
+        })
     }
 
     fn snapshot_lock(&self, exclusive: bool) -> Result<LockedProject<'_>> {

@@ -488,7 +488,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
     out
 }
 
-fn valid_grid(e: &Element) -> bool {
+pub(super) fn valid_grid(e: &Element) -> bool {
     let size = u64::from(e.rows) * u64::from(e.cols);
     if !(1..=1_000_000).contains(&size) || e.cells.is_empty() {
         return false;
@@ -687,7 +687,13 @@ impl SourceMap {
             }
             // Both editions require one surviving source measurement per
             // event pair. Detached markers need the unedited original.
-            let expected = source.max(history.scripts);
+            let expected = source.max(
+                history
+                    .spans
+                    .iter()
+                    .filter(|s| s.superscript || s.subscript)
+                    .count(),
+            );
             if expected != 0
                 && cell_suffixes(block, page, cell, false)
                     .is_none_or(|events| events.len() / 2 < expected)

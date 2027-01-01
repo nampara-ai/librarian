@@ -16,6 +16,8 @@
 .rv-head { border-bottom: 1px solid var(--line); }
 .rv-foot:not(:empty) { border-top: 1px solid var(--line); }
 .rv-filter { width: 100%; min-width: 0; }
+.rv-pick {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+.rv-pick .rv-local {font-size:12px;min-height:28px;padding:0 9px;font-variant-numeric:tabular-nums}
 .rv-readers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .rv-finding { flex-basis: 100%; }
 .rv-finding b { font-weight: 500; color: var(--text); }
@@ -114,4 +116,45 @@
   margin-top: 6px;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* Equal strings can still put the note number in two different places. */
+.reference-sample {display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;align-items:baseline;
+  background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 12px;margin-top:14px}
+.reference-sample > span {font-size:12px;color:var(--muted)}
+.reference-sample > bdi {min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 0;
+  font-variant-numeric:tabular-nums;font-size:15px;line-height:1.55;-webkit-user-select:text}
+.reference-sample sup,.reference-sample sub {color:#94cdff;font-weight:600;font-size:.78em;line-height:0}
+
+/* Printed examples live only for this question. Each column has the
+   same width, so all samples use a single scale. Context fits separately. */
+dialog.panel.rv-print {width:min(920px,94vw)}
+.rv-print-grid {display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px}
+.rv-print-group {min-width:0;display:grid;align-content:start;gap:8px;container-type:inline-size}
+.rv-print-group h3 {color:var(--text);font-size:13px;font-weight:600;margin:0}
+.rv-print-strip {display:grid;justify-items:center;grid-template-columns:minmax(0,1fr);background:#f0f3f4;
+  border-radius:6px;padding:10px;min-width:0;overflow:hidden}
+.rv-print-ink {position:relative;width:min(100%,calc(var(--pixels)*2px))}
+@supports(width:1cqi) {
+  .rv-print-ink {width:min(100%,calc(var(--pixels)*min(2px,(100cqi - 20px)/var(--widest))))}
+}
+.rv-print-ink img {display:block;width:100%;height:auto;image-rendering:pixelated;-webkit-user-drag:none}
+.rv-print-line,.rv-print-sides {position:absolute;pointer-events:none;color:#a14413}
+.rv-print-line {top:-7px;bottom:-7px;border-block:3px solid}
+.rv-print-sides {left:-7px;right:-7px;border-inline:3px solid}
+.rv-print-context .rv-print-ink {width:min(100%,calc(var(--pixels)*2px))}
+.rv-print-context img {image-rendering:auto}
+.rv-print-context :is(.rv-print-line,.rv-print-sides) {color:#0c6d73}
+.rv-print-zoom {grid-column:1/-1;justify-self:start}
+.rv-print-expanded {grid-template-columns:minmax(0,1fr)}
+.rv-print-expanded .rv-print-strip:not(.rv-print-context) {
+  display:flex;overflow:auto;overscroll-behavior:contain
+}
+.rv-print-expanded .rv-print-strip:not(.rv-print-context) .rv-print-ink {
+  flex:none;width:calc(var(--pixels)*2.5px);margin-inline:auto
+}
+.rv-print-grid p.rv-print-hint {grid-column:1/-1;margin-top:0;line-height:1.5}
+@media(max-width:740px) {
+  .rv-print-grid {grid-template-columns:minmax(0,1fr)}
+  .rv-print-group {gap:6px}
 }

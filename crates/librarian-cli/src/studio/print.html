@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Printed word comparison · Librarian Studio</title>
+<style>
+*{box-sizing:border-box}
+body{--ink:#142936;--muted:#405766;--line:#c9d2d5;margin:0;background:#edf1f2;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:984px;padding:clamp(12px,3vw,36px);margin:auto}
+header,section,footer{background:#fff;padding:clamp(14px,3vw,26px)}
+header{color:#fff;background:#142936;border-radius:9px 9px 0 0}
+section,footer{border:1px solid var(--line);border-top:0}
+footer{border-radius:0 0 9px 9px;color:var(--muted);font-size:14px}
+strong,small,code,figcaption{font:600 13px/1.4 ui-monospace,monospace}
+small{color:#9de1da;letter-spacing:.08em}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(22px,3vw,30px);letter-spacing:-.035em;margin:6px 0}
+h2{font-size:18px;margin-bottom:4px}
+section p,figcaption{color:var(--muted)}
+header p,section p{font-size:15px}
+.samples{display:flex;align-items:start;gap:14px;flex-wrap:wrap;margin-top:12px;container-type:inline-size}
+figure{--unit:2px;display:grid;justify-items:center;gap:6px;width:min(100%,max(136px,calc(24px + var(--w)*var(--unit))));grid-template-columns:minmax(0,1fr);break-inside:avoid}
+@supports(width:1cqi){figure{--unit:min(2px,calc((100cqi - 24px)/var(--widest)))}}
+.strip{width:100%;padding:12px;border-radius:5px;background:#f0f3f4;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center}
+.ink{position:relative;width:min(100%,calc(var(--w)*var(--unit)))}
+img{display:block;width:100%;height:auto}
+.sample img{image-rendering:pixelated}
+.line,.sides{position:absolute;pointer-events:none;color:#a14413}
+.line{top:-7px;bottom:-7px;border-block:3px solid;
+left:calc(100%*var(--left)/var(--w));width:calc(100%*var(--length)/var(--w))}
+.sides{left:-7px;right:-7px;border-inline:3px solid;
+top:calc(100%*var(--top)/var(--h));height:calc(100%*var(--rows)/var(--h))}
+.context{--unit:2px;max-width:100%;width:100%;justify-items:start}
+.context .line,.context .sides{color:#0c6d73}
+figcaption{font-weight:400;overflow-wrap:anywhere}
+footer p+p{margin-top:6px}
+code{display:block;overflow-wrap:anywhere;font-weight:400}
+summary{cursor:pointer;color:var(--ink);font-weight:600;padding:8px 0}
+details p{margin:7px 0}
+@media print{body{background:white}main{padding:0}header,small{background:white;color:#142936}section,footer{padding:10px;border:0}section{break-inside:avoid}.strip{background:white}}
+</style>
+</head>
+<body>
+<main>
+<header><small>LIBRARIAN STUDIO  /  PRIVATE COPY</small>

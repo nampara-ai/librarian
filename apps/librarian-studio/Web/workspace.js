@@ -44,6 +44,60 @@
   });
   const frame=(n,w)=>frames.fetch(project.ticket,n,w);
   const preview=(block,width)=>at({op:'preview',page:page.page.page,block,width});
+  async function restoreCell(target,block,anchor,eligible) {
+    if (paper.editingCrop()) return notice('Finish or cancel the PDF rectangle before restoring the cell.',true);
+    const {row,col,text:before}=anchor, id=block.id, n=target.page.page;
+    const stamp=pin(), ticket=navTicket, snapshot=summary, sheet=plan, attached=!!project?.attached;
+    const count=review.pendingCount(), source=target.version.source_blake3;
+    const current=()=>sameTarget(stamp) && summary===snapshot && plan===sheet && navTicket===ticket &&
+      attached===!!project?.attached && !busy() && !selecting && !blocked && details && !comparing() &&
+      page===target && selected===block && cell?.row===row && cell?.col===col && anchor.text===before &&
+      !inspector.dirty() && !paper.editingCrop() && target.version.revision===stamp.revision && source &&
+      source===summary.source.blake3 && source===summary.version.source_blake3 &&
+      review.pendingCount()===count && eligible();
+    if (!current()) return notice('Select the edited reference again before restoring.',true);
+    let evidence;
+    try {
+      evidence=await at({op:'reference_preview',page:n,block:id,row,col},stamp.revision);
+    } catch {
+      if (current()) notice('Cannot verify the original cell. Refresh the project or inspect the PDF.',true);
+      return false;
+    }
+    if (!current() || evidence?.version?.source_blake3!==source || evidence.version.revision!==stamp.revision ||
+        evidence.page!==n || evidence.block!==id || evidence.row!==row || evidence.col!==col ||
+        typeof evidence.original?.text!=='string' || !Array.isArray(evidence.original.spans)) {
+      return notice('Select the edited reference again before restoring.',true);
+    }
+    const sample=tag('div','reference-sample');
+    for (const [name,field] of [['Current',anchor],['First extraction',evidence.original]]) {
+      const runs=window.studioScripts.runs(field);
+      if (!runs && field.spans?.some(s=>s.superscript || s.subscript)) {
+        return notice('Cannot confirm the reference positions. Inspect the cell on the PDF.',true);
+      }
+      const line=tag('bdi');
+      line.dir='auto';
+      if (!field.text) line.append(tag('em','','Empty cell'));
+      else for (const r of runs || [{text:field.text}]) {
+        if (!r.tag) line.append(document.createTextNode(r.text));
+        else {
+          const part=tag(r.tag,'',r.text);
+          part.setAttribute('aria-label',(r.tag==='sup'?'Raised ':'Lowered ')+r.text);
+          line.append(part);
+        }
+      }
+      sample.append(tag('span','',name),line);
+    }
+    const effects=['Replace the entire cell, including any corrections, with its first extracted text and formatting.',
+      'Edits elsewhere stay in place. You can undo this change.'];
+    if (snapshot.version.can_redo) effects.push('This replaces the redo history.');
+    if (count) effects.push('This also clears '+quantity(count,'checked change')+'.');
+    if (attached) effects.push('The review edition will detach.');
+    const confirmed=await dialog(`Restore row ${row+1}, column ${col+1} on page ${n}?`,effects.join(' '),
+      [['Cancel',false],['Restore cell',true,'danger']],sample);
+    if (confirmed!==true) return false;
+    if (!current()) return notice('The selection or review changed. Check the cell and try again.',true);
+    return edit([{op:'restore_cell',id,row,col,before}],id,count);
+  }
   async function traceCell(target,block,{row,col}) {
     const {revision,source_blake3:source}=target.version;
     // A selection can change on the same page without changing the revision.
@@ -155,7 +209,7 @@
       const block=page.blocks.find(b=>b.id===id);
       if (block) { review.leaveLocation(); mode('source'); paper.select(block,cell,{words:block.words}); }
     },
-    error,confirm,newId:id,preview,traceCell,
+    error,confirm,newId:id,preview,traceCell,restoreCell,
     traceLinks:(block,target,related)=>paper.traceLinks(block,target,related),
     changed:(dirty,draft)=>{
       if (!project) return;
@@ -188,6 +242,16 @@
     locate:async q=>{
       if (!plan || !await go({page:q.page,id:q.block,markers:q,reviewing:plan})) return false;
       return paper.located(q);
+    },
+    refreshReview:refresh,
+    comparePrint:async (sheet,question,attach,confirm_only=false)=>{
+      const present=()=>!busy() && !selecting && !blocked && !folded && tab==='review' &&
+        sheet===plan && !!project?.attached===attach && summary?.source.blake3===sheet.source_blake3;
+      if (!present()) throw abort();
+      const result=await at({op:'compare_print',question,attach,confirm_only,plan_id:sheet.plan_id,
+        mark_revision:sheet.mark_revision},sheet.revision);
+      if (!present()) throw abort();
+      return result;
     },
     heldReaders:setup.heldReaders,
     paddleAssets:setup.paddleAssets,
@@ -262,7 +326,7 @@
   function historyTarget(name) {
     const {op,page:n,row,col,count}=summary.history?.[name] || {};
     const labels={
-      text:'text edit', cell:'table cell edit', alt:'image description', place:'block placement',
+      text:'text edit', cell:'table cell edit', restore_cell:'cell restoration', alt:'image description', place:'block placement',
       replace_image:'image replacement', crop:'image crop', structure:'block formatting',
       reorder:'reading order', remove:'block removal', split:'paragraph split', join:'paragraph join',
       insert_image:'inserted image', insert_crop:'inserted PDF crop', insert_text:'inserted text'
@@ -275,7 +339,7 @@
     if (index(col)) text+=`, column ${col+1}`;
     if (count>1 && Number.isSafeInteger(count)) text=`${count} changes, starting with ${text}`;
     const guard=!kind || !located || n!==page?.page.page || count!==1 ||
-      (op==='cell' && (!index(row) || !index(col)));
+      ((op==='cell' || op==='restore_cell') && (!index(row) || !index(col)));
     return {verb:name==='undo'?'Undo':'Redo',text,guard};
   }
   function paint() {
@@ -444,6 +508,7 @@
     if (fresh || comparing()) paper.cancel();
     const item=result.blocks.find(b=>b.id===options.id);
     lastPage=n; page=result;
+    review.shownPage(n);
     paint();
     if (fresh) {
       approximate=false;
@@ -512,6 +577,7 @@
     if (!page) return;
     const showing=!folded && tab==='review';
     $('navContent').hidden=showing;
+    if (!showing) review.closePrint();
     $('reviewPane').hidden=!showing;
     if (folded || showing) navigator.show(null,null);
     else navigator.show(tab,{summary,page,block:selected,issues:findings});
@@ -758,6 +824,7 @@
     const message=reviewSave?`${reviewSave}. Undo and Redo apply only to edits.`:
       action.op==='undo'?`Undid ${historyTarget('undo').text}.`:
       action.op==='redo'?`Redid ${historyTarget('redo').text}.`:
+      action.op==='edit' && action.changes?.length===1 && action.changes[0].op==='restore_cell'?'Original cell restored':
       action.op==='accept'?'Accepted changes saved':'Block saved';
     saving=true; paint();
     let written=false;
@@ -951,7 +1018,9 @@
     if (!item || document.querySelector('dialog[open]') || busy()) return;
     return change(async()=>{
       if (item.kind==='pdf') return setup.run('import',item);
-      return openProject(item,item.attached);
+      // Recent may retain a ticket originally opened with an edition.
+      // A later edit can detach its guidance without replacing that ticket.
+      return openProject(item,item.attached,{detach:item.attached===false});
     });
   }
   async function pick(kind,{custom=false,scan=false}={}) {

@@ -102,6 +102,7 @@
     // The source strip belongs to one inspected row, even if a filter
     // refresh puts another question from the same page at the same index.
     function releaseLocation() {
+      dismissPrint?.();
       if (locatedRow) api.release(locatedRow);
       locatedRow = null;
       verified = -1;
@@ -459,6 +460,37 @@
       else select.removeAttribute('aria-describedby');
     }
 
+    // Jump within the existing filter. This never marks an item inspected
+    // or changes the scope of checked choices.
+    let displayed = 0;
+    function pagePosition() {
+      return groups.get(filter).findIndex(i => rows()[i].page === displayed);
+    }
+    function shownPage(n) {
+      displayed = n;
+      const jump = head.querySelector('.rv-local');
+      if (!jump) return;
+      jump.textContent = 'Page ' + n;
+      const available = Number.isSafeInteger(n) && n > 0 && pagePosition() >= 0;
+      jump.disabled = !available || locked();
+      jump.title = available ? 'Jump to the first question on page ' + n + ' in this list' :
+        'No questions on page ' + n + ' in this list';
+      jump.setAttribute('aria-label',jump.title);
+    }
+    function jumpToPage() {
+      if (locked() || recovery) return;
+      const offset = pagePosition();
+      if (offset < 0) return;
+      releaseLocation();
+      selected = -1;
+      start = Math.floor(offset / size) * size;
+      list.scrollTop = 0;
+      render();
+      const entry = list.children[offset - start]?.querySelector('button.rv-open');
+      entry?.focus({preventScroll:true});
+      entry?.scrollIntoView({block:'start'});
+    }
+
     function header() {
       if (filter === 'matches') {
         const total = groups.get(filter).length;
@@ -518,7 +550,12 @@
         const other = manualRows.length - inspections.size;
         if (other) head.append(node('div', 'rv-note', `${other} view-only · See Unresolved`));
       }
-      head.append(select);
+      if (rows() === plan.questions && displayed > 0) {
+        const pick = node('div','rv-pick');
+        pick.append(select, button('',jumpToPage,'rv-local'));
+        head.append(pick);
+        shownPage(displayed);
+      } else head.append(select);
       if (hint) head.append(node('div', 'rv-note', hint));
       if (canCheck) {
         const actions = node('div', 'rv-readers');
@@ -691,6 +728,174 @@
       }
     }
 
+    // Private, uncached excerpts. A change of mark need not change the document revision.
+    let dismissPrint = null, readingPrint = false;
+    async function comparePrint(i, launch) {
+      if (!plan || locked() || dismissPrint || rows() !== plan.questions || !current(i) || plan.marks[i] !== null) return;
+      if (readingPrint) {
+        api.error(new Error('Finishing the previous comparison. Try again in a moment.'));
+        return;
+      }
+      const token = generation, epoch = locationEpoch, sheet = plan, q = sheet.questions[i];
+      const edition = !!attached, marks = sheet.mark_revision;
+      const currentQuestion = () => token === generation && epoch === locationEpoch && plan === sheet &&
+        !locked() && edition === !!attached && rows() === sheet.questions && sheet.questions[i] === q &&
+        sheet.mark_revision === marks && sheet.marks[i] === null && current(i);
+      const stage = node('div', 'rv-print-grid');
+      const status = node('p', 'rv-print-hint', 'Finding examples on the original page…');
+      status.setAttribute('role', 'status');
+      stage.append(status);
+      const lifetime = new AbortController();
+      let closeView;
+      const panel = window.studioUI.dialog('Digit one or lowercase L?',
+        `Page ${q.page} · Question ${i + 1} · Original print may include nearby text.`,
+        [['Back to question', null]], stage, (dialog, close) => {
+          dialog.classList.add('rv-print');
+          closeView = dismissPrint = () => { if (dialog.open) close(null); };
+          return dialog.querySelector('button');
+        });
+      window.addEventListener('blur', closeView, {signal:lifetime.signal});
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) closeView();
+      }, {signal:lifetime.signal});
+      const live = () => closeView === dismissPrint && stage.isConnected && !document.hidden && currentQuestion();
+      const images = [];
+      const clearPixels = () => {
+        for (const image of images) image.removeAttribute('src');
+        images.length = 0;
+      };
+      const incomplete = () => new Error('The print comparison is incomplete. Inspect the original PDF.');
+      function excerpt(crop, label, context) {
+        const {width, height, left, length, top, rows, slot} = crop;
+        if (![width, height, left, length, top, rows, slot].every(Number.isSafeInteger) || width <= 0 || height <= 0 ||
+            width > 1600 || height > 360 || slot < 0 || left < 0 || length <= 0 || left + length > width ||
+            top < 0 || rows <= 0 || top + rows > height ||
+            typeof crop.png !== 'string' || crop.png.length > 4 * 1024 * 1024) throw incomplete();
+        const strip = node('div', context ? 'rv-print-strip rv-print-context' : 'rv-print-strip');
+        const ink = node('div', 'rv-print-ink');
+        ink.style.setProperty('--pixels', width);
+        const image = node('img');
+        image.alt = label + ' · source slot ' + slot;
+        image.draggable = false;
+        image.width = width;
+        image.height = height;
+        images.push(image);
+        image.src = window.studioUI.imageURI(crop);
+        const line = node('div', 'rv-print-line');
+        line.setAttribute('aria-hidden', 'true');
+        // OCR boxes can intersect the strokes themselves. Put all four
+        // guides outside the image at every zoom level.
+        const sides = node('div', 'rv-print-sides');
+        sides.setAttribute('aria-hidden', 'true');
+        sides.style.top = 100 * top / height + '%';
+        sides.style.height = 100 * rows / height + '%';
+        line.style.left = 100 * left / width + '%';
+        line.style.width = 100 * length / width + '%';
+        ink.append(image, line, sides);
+        strip.append(ink);
+        return strip;
+      }
+      function group(title, crops, context = null) {
+        const section = node('div', 'rv-print-group');
+        section.append(node('h3', '', title));
+        for (const c of crops) section.append(excerpt(c, title, false));
+        if (context) section.append(excerpt(context, 'Surrounding line', true));
+        return section;
+      }
+      const changed = () => Object.assign(new Error('Refresh before comparing print.'), {code:'stale'});
+      function sameEvidence(r) {
+        return r?.page === q.page && r.question === i + 1 && r.source_blake3 === sheet.source_blake3 &&
+          r.revision === sheet.revision && r.plan_id === sheet.plan_id && r.mark_revision === marks;
+      }
+      async function confirmPrint() {
+        const r = await api.comparePrint(sheet, i + 1, edition, true);
+        if (!live()) { closeView(); return false; }
+        if (!sameEvidence(r) || r.confirmed !== true || r.slot !== q.words[0]) throw changed();
+        return true;
+      }
+      function unavailable(failure) {
+        clearPixels();
+        if (!live()) return closeView();
+        if (['stale','marks_changed','inspections_changed','refresh_required'].includes(failure?.code)) {
+          const moved = failure.code === 'refresh_required';
+          suspend(moved ? 'The project changed on disk. Reopen the intended project before reviewing.' :
+            'The project or its review marks changed. Refresh from disk before inspecting this word again.',
+            {retry: moved ? null : api.refreshReview, focus: true});
+          return;
+        }
+        status.textContent = failure?.code === 'busy' ? 'The project is in use. Try the comparison again shortly.' :
+          failure?.code === 'rejected' ? 'No suitable comparison is available. Inspect the original PDF.' :
+          'Could not verify these words. Inspect the original PDF.';
+        stage.replaceChildren(status);
+      }
+      async function showPrint() {
+        const r = await api.comparePrint(sheet, i + 1, edition);
+        if (!live()) return closeView();
+        if (!sameEvidence(r)) throw changed();
+        if (!r.word || !r.line || r.word.slot !== q.words?.[0] || r.word.slot !== r.line.slot ||
+            ![r.digits, r.letters].every(set => Array.isArray(set) && set.length && set.length <= 2)) throw incomplete();
+        const samples = [r.word, ...r.digits, ...r.letters];
+        if (new Set(samples.map(c => c.slot)).size !== samples.length) throw incomplete();
+        const subject = group('Disputed word', [r.word], r.line);
+        const digit = group('Possible digit 1', r.digits);
+        const letter = group('Possible lowercase l', r.letters);
+        await Promise.all(images.map(async image => {
+          await image.decode();
+          if (image.naturalWidth !== Number(image.getAttribute('width')) ||
+              image.naturalHeight !== Number(image.getAttribute('height'))) throw incomplete();
+        }));
+        if (!live()) return closeView();
+        if (!await confirmPrint() || !live()) return closeView();
+        stage.style.setProperty('--widest', Math.max(...samples.map(c => c.width)));
+        status.textContent = 'The samples share one scale. Margin marks show approximate word positions. Teal marks the surrounding line. If unsure, leave the question open.';
+        const zoom = node('button', 'rv-print-zoom', 'Enlarge words');
+        zoom.type = 'button';
+        zoom.setAttribute('aria-pressed', 'false');
+        function resize() {
+          const large = stage.classList.toggle('rv-print-expanded');
+          zoom.setAttribute('aria-pressed', String(large));
+          zoom.textContent = large ? 'Fit words' : 'Enlarge words';
+          for (const strip of stage.querySelectorAll('.rv-print-strip:not(.rv-print-context)')) {
+            if (large && strip.scrollWidth > strip.clientWidth) {
+              strip.tabIndex = 0;
+              strip.setAttribute('role', 'group');
+              strip.setAttribute('aria-label', strip.querySelector('img').alt);
+            } else {
+              for (const key of ['tabindex','role','aria-label']) strip.removeAttribute(key);
+            }
+            const line = strip.querySelector('.rv-print-line').getBoundingClientRect();
+            const box = strip.getBoundingClientRect();
+            strip.scrollLeft += line.left - box.left + (line.width - strip.clientWidth) / 2;
+          }
+        }
+        zoom.addEventListener('click', async () => {
+          if (!live()) return closeView();
+          if (readingPrint) return;
+          readingPrint = true;
+          zoom.setAttribute('aria-busy', 'true');
+          try {
+            if (await confirmPrint() && live()) resize();
+          } catch (failure) {
+            unavailable(failure);
+          } finally {
+            readingPrint = false;
+            zoom.removeAttribute('aria-busy');
+          }
+        }, {signal:lifetime.signal});
+        stage.replaceChildren(zoom, subject, digit, letter, status);
+      }
+      readingPrint = true;
+      showPrint().catch(unavailable).finally(() => { readingPrint = false; });
+      try { await panel; }
+      finally {
+        lifetime.abort();
+        clearPixels();
+        stage.replaceChildren();
+        if (closeView === dismissPrint) dismissPrint = null;
+        if (currentQuestion() && launch.isConnected) launch.focus({preventScroll:true});
+      }
+    }
+
     function controls(card, i, mark) {
       const actions = node('div', 'rv-actions');
       if (mark === null) {
@@ -708,6 +913,9 @@
         const label = node('label', 'rv-batch');
         label.append(box, node('span', '', 'Include in checked set'));
         card.append(label);
+        if (plan.compare_print?.includes(i + 1)) {
+          actions.append(button('Compare print', e => comparePrint(i, e.currentTarget)));
+        }
         actions.append(button('Accept', () => decide(), 'primary'));
       } else actions.append(button('Clear mark', () => decide('clear')));
       if (mark !== 'keep') actions.append(button('Keep', () => decide('keep')));
@@ -861,6 +1069,7 @@
     }
 
     function render() {
+      dismissPrint?.();
       reportChecks();
       const scroll = list.scrollTop;
       listeners?.abort();
@@ -902,7 +1111,7 @@
     }
 
     clear();
-    return {show, busy, focus, clear, leaveLocation, suspend, updateReaders, suspended: () => !!recovery,
+    return {show, busy, focus, clear, shownPage, leaveLocation, closePrint: () => dismissPrint?.(), suspend, updateReaders, suspended: () => !!recovery,
       // The tab signals outstanding actions. View-only evidence stays in the sheet.
       needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
         groups.get('uninspected').length || (manualRows.length && inspectionWarning))),

@@ -247,6 +247,10 @@ pub struct Block {
     /// First source reading per explicit cell edit. Membership survives equal-text edits.
     #[serde(skip)]
     original_cells: std::collections::BTreeMap<(u32, u32), origins::CellSource>,
+    /// Original spans on the compact, whole-table text. Their byte offsets are
+    /// valid again only when every cell has been restored by journal replay.
+    #[serde(skip)]
+    original_table_spans: Vec<crate::layout::Span>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -337,7 +341,27 @@ impl Block {
     /// This block descends from a marked text or cell edit for which
     /// the active history has no exact selected byte ranges.
     pub fn has_legacy_ink(&self) -> bool {
-        self.legacy_ink
+        self.legacy_ink || self.original_cells.values().any(|c| c.legacy_ink)
+    }
+
+    /// Offer restoration only on tables with a complete, unambiguous grid.
+    pub fn can_restore_cells(&self) -> bool {
+        self.visible()
+            && self.edited
+            && self.element.role == Role::Table
+            && !self.original_cells.is_empty()
+            && reading::valid_grid(&self.element)
+            && table_art::grid_text_matches(&self.element)
+    }
+
+    /// Only a live cell with a recorded first edit can offer restoration.
+    pub fn original_cell(&self, row: u32, col: u32) -> Option<(&str, &[crate::layout::Span])> {
+        if !self.can_restore_cells() {
+            return None;
+        }
+        self.original_cells
+            .get(&(row, col))
+            .map(|v| (v.text.as_str(), v.spans.as_slice()))
     }
 
     fn new(element: Element, layer: Layer) -> Self {
@@ -359,6 +383,7 @@ impl Block {
             origins: Default::default(),
             legacy_ink: false,
             original_cells: Default::default(),
+            original_table_spans: Vec::new(),
         }
     }
 }
