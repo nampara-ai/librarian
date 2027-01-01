@@ -758,6 +758,29 @@ pub fn notice_from(
     }
 }
 
+/// A saved form uses a string that will be expanded again on submission.
+/// Do not let replacement characters select another, similarly named file.
+pub fn browse_field(
+    terminal: &mut ratatui::DefaultTerminal,
+    start: &Path,
+    directories_only: bool,
+) -> Result<Option<String>> {
+    let Some(path) = browse(terminal, start, directories_only)? else {
+        return Ok(None);
+    };
+    if let Some(value) = path.to_str()
+        && expand_path(value) == path
+    {
+        return Ok(Some(value.to_owned()));
+    }
+    notice(
+        terminal,
+        "The selection was not changed",
+        "This form cannot store that path exactly. Choose a UTF-8 path or use the Parse command directly.",
+    )?;
+    Ok(None)
+}
+
 pub fn browse(
     terminal: &mut ratatui::DefaultTerminal,
     start: &Path,
@@ -903,7 +926,7 @@ pub fn browse(
                 terminal,
                 "Go to folder",
                 "Enter a folder path. ~ expands to your home folder.",
-                &folder.to_string_lossy(),
+                folder.to_str().unwrap_or_default(),
                 false,
             )?
             .map(|p| expand_path(&p)),
@@ -922,6 +945,10 @@ pub fn browse(
                         message = "Use a single folder name".into();
                     } else {
                         let path = folder.join(name.as_str());
+                        if let Err(e) = librarian_native::studio::check_output_folder(&folder) {
+                            message = e.to_string();
+                            continue;
+                        }
                         match std::fs::create_dir(&path) {
                             Ok(()) => {
                                 history.push((folder, selected));

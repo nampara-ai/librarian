@@ -282,6 +282,9 @@ impl Outputs {
         );
         let mut folder = self.folder.clone();
         let parent = relative.parent().context("Output has no folder")?;
+        if !parent.as_os_str().is_empty() {
+            crate::studio::check_output_folder(&folder.join(parent))?;
+        }
         for part in parent.components() {
             folder.push(part);
             let mut info = inspect(&folder)?;
@@ -325,6 +328,15 @@ impl Outputs {
             )?;
         }
         Ok(results)
+    }
+
+    /// Discard an uncommitted reply only if its files still belong to
+    /// this stage and match the worker's digests. Never follow a link or
+    /// delete a user replacement, a published file or an unknown neighbor.
+    pub fn discard(&self, pair: &Staged) {
+        for artifact in [&pair.layout, &pair.markdown] {
+            drop(self.claim(artifact));
+        }
     }
 
     fn claim(&self, artifact: &Artifact) -> Result<Held> {

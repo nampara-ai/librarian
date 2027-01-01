@@ -529,6 +529,7 @@ pub(crate) fn verify_worker(
     cancel: &AtomicBool,
 ) -> Result<ProviderCheck> {
     config.validate()?;
+    librarian_native::studio::check_output_folder(&location.root)?;
     std::fs::create_dir_all(&location.root)?;
     let scratch = tempfile::tempdir_in(&location.root)?;
     let pending = scratch.path().join("setup.toml");
@@ -769,7 +770,6 @@ impl Wizard {
         if !self.section.drafted() {
             return Ok(());
         }
-        std::fs::create_dir_all(&self.start.root)?;
         profile::write_json(
             &self.draft_path(),
             &Draft {

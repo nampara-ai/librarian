@@ -253,6 +253,14 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
     };
     while let Ok(line) = lines.recv() {
         if let Order::Job(job) = serde_json::from_slice(&line)? {
+            // A reader can be loaded lazily, long after the initial handshake.
+            // Drift is fatal to the run, unlike an unavailable reader at startup.
+            if parse::drawn(&PathBuf::from(job.source.clone())) {
+                bench
+                    .settings
+                    .inputs
+                    .verify(&bench.root, explicit.as_deref())?;
+            }
             bench.take(*job);
         }
     }
@@ -269,7 +277,7 @@ impl Bench {
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
-            let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            let mut reader = parse::Reader::for_batch(&self.root, language)?;
             if self.settings.multilingual {
                 reader
                     .as_mut()
@@ -319,27 +327,77 @@ impl Bench {
         })
     }
 
+    // The coordinator bound the recipe to every installed model and this
+    // executable. The worker has just rechecked those bindings. Only a
+    // complete, deterministic reader can be recognized before loading it.
+    fn measured_reader(&self, previous: &Known) -> bool {
+        use librarian_native::assets;
+        let settings = &self.settings;
+        let inputs = &settings.inputs;
+        let has = |key: &str| inputs.digests.contains_key(key);
+        if !inputs.invalid.is_empty()
+            || settings.careful.lines
+            || settings.careful.tables
+            || settings.multilingual
+            || !has("librarian")
+            || !has("pdfium")
+        {
+            return false;
+        }
+        if (settings.ocr.is_some() || settings.structure.is_some())
+            && !has(&format!("onnxruntime/{}", assets::runtime_name()))
+        {
+            return false;
+        }
+        if settings.structure.is_some()
+            && assets::STRUCTURE
+                .iter()
+                .any(|folder| *folder != "onnxruntime" && !has(&format!("{folder}/model.onnx")))
+        {
+            return false;
+        }
+        match (settings.ocr.as_ref(), previous.reader.as_deref()) {
+            (Some(_), Some("paddle")) => [
+                "det/inference.onnx",
+                "det/inference.yml",
+                "rec/inference.onnx",
+                "rec/inference.yml",
+            ]
+            .into_iter()
+            .all(has),
+            (None, None) => true,
+            _ => false,
+        }
+    }
     fn take(&mut self, job: Job) {
         let source = PathBuf::from(job.source.clone());
-        // The worker was initialized and verified before accepting jobs.
-        // An engine needed by this file can still be missing. Do not lose
-        // unrelated Office files or retain a partially prepared engine set.
-        if parse::drawn(&source)
-            && let Err(error) = self.prepare(job.reduced)
-        {
-            self.reader = None;
-            self.modelled = None;
-            reply(&Reply::Failed(format!("{error:#}").into()));
-            return;
-        }
         let done = parse::settled(&source, |digest| {
-            // The ledger owns the named destination across source revisions.
-            // A successful read may be reused only for the exact same bytes.
-            if let Some(known) = &job.known {
+            let drawn = parse::drawn(&source);
+            let matches = |k: &Known| k.source == digest && k.settings_match;
+            let mut earlier = job.known.as_ref();
+            if drawn
+                && !job.reduced
+                && let Some(known) = earlier
+                && matches(known)
+                && self.measured_reader(known)
+            {
+                if known.intact()? {
+                    return Ok(Reply::Kept);
+                }
+                // A missing or changed member requires a real parse. Never
+                // retry the cache decision against a moving destination.
+                earlier = None;
+            }
+            if drawn && let Err(error) = self.prepare(job.reduced) {
+                // Do not retain a partial reader set or fail unrelated files.
+                self.reader = None;
+                self.modelled = None;
+                return Err(error);
+            }
+            if let Some(known) = earlier {
                 let reader = self.reader_for(&source);
                 // System dictionaries and binaries can change independently.
-                let reusable = known.source == digest
-                    && known.settings_match
+                let reusable = matches(known)
                     && known.reader.as_deref() == reader
                     && matches!(reader, None | Some("paddle"));
                 if (reusable || job.reduced) && known.intact()? {

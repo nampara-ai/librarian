@@ -597,7 +597,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 88;
+const PARSE_REVISION: u32 = 97;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
@@ -660,9 +660,6 @@ fn work(
     if let Some(message) = &reader_notice {
         progress(message);
     }
-    if request.output.is_some() {
-        settings.push(serde_json::to_value(&inputs.digests)?);
-    }
     let mut selected_server = None;
     let careful = visual && (request.careful.lines || request.careful.tables);
     let mixed = careful && sources.iter().any(|path| !parse::drawn(path));
@@ -674,15 +671,13 @@ fn work(
                 .server
                 .map(Path::to_path_buf)
                 .or_else(librarian_native::studio::standalone_binary);
-            if let Some(binary) = selected_server.as_deref() {
-                match runtime_digest(binary) {
-                    Ok(digest) => {
-                        settings.push(serde_json::json!({"server":digest}));
-                        inputs.digests.insert("vision/server".into(), digest);
-                    }
-                    Err(error) if mixed => unavailable = Some(format!("{error:#}")),
-                    Err(error) => return Err(error),
-                }
+            let measured = selected_server.as_deref()
+                .context("Careful reading needs llama-server. Install it or name it with --llama-server.")
+                .and_then(|program| inputs.attach_vision(request.root, program));
+            match measured {
+                Ok(()) => {}
+                Err(error) if mixed => unavailable = Some(format!("{error:#}")),
+                Err(error) => return Err(error),
             }
         }
         settings.push("vision source checks v7".into());
@@ -698,17 +693,14 @@ fn work(
             }
         }
     }
+    if request.output.is_some() {
+        settings.push(serde_json::to_value((&inputs.digests, &inputs.invalid))?);
+    }
     let settings = serde_json::Value::Array(settings);
     let settings = blake3::hash(settings.to_string().as_bytes())
         .to_hex()
         .to_string();
-    let ledger = ledger::Ledger::open(request.output, settings)?;
-    let items = plan::named(sources, base, &ledger);
-    if let Some(folder) = request.output {
-        for item in &items {
-            plan::check_output(folder, &item.name)?;
-        }
-    }
+    let (ledger, items) = ledger::Ledger::plan(request.output, settings, sources, base)?;
     let outputs = request.output.map(Outputs::open).transpose()?;
     let scratch = match outputs {
         Some(_) => None,
@@ -731,6 +723,7 @@ fn work(
             cores,
         ) {
             Ok(service) => {
+                inputs.verify_vision(request.root)?;
                 room = room.map(|bytes| bytes.saturating_sub(VISION_ROOM));
                 Some(service)
             }

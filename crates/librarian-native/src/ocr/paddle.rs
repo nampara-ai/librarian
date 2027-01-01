@@ -552,17 +552,25 @@ impl Paddle {
 
     pub fn staffed(engines: &Path, cores: usize) -> Result<Self> {
         let detector = crate::assets::locate(engines, "det", "inference.onnx")?;
-        let shape = settings(engines, "det").unwrap_or_default();
-        let limit = |name: &str, otherwise: f32| {
+        let shape = settings(engines, "det").context("Cannot read OCR detector settings")?;
+        let limit = |name: &str| {
             shape["PostProcess"][name]
                 .as_f64()
-                .map_or(otherwise, |v| v as f32)
+                .map(|v| v as f32)
+                .filter(|v| v.is_finite())
+                .with_context(|| format!("Invalid OCR detector setting {name}"))
         };
         let limits = Limits {
-            ink: limit("thresh", 0.3),
-            accept: limit("box_thresh", 0.6),
-            growth: limit("unclip_ratio", 1.5),
+            ink: limit("thresh")?,
+            accept: limit("box_thresh")?,
+            growth: limit("unclip_ratio")?,
         };
+        ensure!(
+            (0.0..=1.).contains(&limits.ink)
+                && (0.0..=1.).contains(&limits.accept)
+                && limits.growth > 0.,
+            "Invalid OCR detector thresholds or expansion ratio"
+        );
         let environment = crate::inference::environment(engines)?;
         let workers = cores.clamp(1, WORKERS);
         let optional = crate::assets::optional_readers(engines);

@@ -137,6 +137,20 @@ impl Reader {
             _ => None,
         }
     }
+    /// A missing bundled reader permits the configured system fallback. A
+    /// declared installation that failed validation must surface its error
+    /// to the file's caller, including in a batch with no output directory.
+    pub fn for_batch(library_root: &Path, language: &str) -> Result<Option<Self>> {
+        let engines = library_root.join("engines");
+        if !crate::assets::missing(&engines, &["onnxruntime", "det", "rec"]).is_empty() {
+            return Ok(Self::find(library_root, "tesseract", language));
+        }
+        let engine = crate::ocr::Paddle::load(&engines).context(
+            "Cannot load the installed Paddle OCR reader. Repair or reimport the engine files.",
+        )?;
+        Ok(Some(Self::Paddle(Box::new(engine))))
+    }
+
     pub fn enable_multilingual(&mut self) -> Result<()> {
         let Reader::Paddle(engine) = self else {
             anyhow::bail!("Multilingual OCR requires the bundled Paddle engine")
@@ -232,8 +246,14 @@ impl ReadRaster for Reader {
             Reader::Paddle(engine) => {
                 let multilingual = engine.multilingual;
                 let engines = engine.engines().to_owned();
-                let vision = engine.vision().map(crate::ocr::Vision::again);
-                let vision = vision.and_then(Result::ok);
+                // If a Careful reader cannot be duplicated, keep this job
+                // on the original reader. A parallel hand must never
+                // silently drop the requested consultation.
+                let vision = engine
+                    .vision()
+                    .map(crate::ocr::Vision::again)
+                    .transpose()
+                    .ok()?;
                 Box::new(move |threads| {
                     let mut engine = crate::ocr::Paddle::staffed(&engines, threads)?;
                     engine.multilingual = multilingual;
@@ -436,9 +456,11 @@ impl Modelled {
         let jobs = wanted.into_iter().map(|(index, page)| {
             progress(index, total)?;
             let source = pdf.pages().get(index as i32)?;
-            let Ok(mut image) = structure_image(&source, page.width) else {
-                return Ok(None);
-            };
+            // The route has already selected this page. Skipping it would
+            // certify an incomplete structure pass as eligible for reuse.
+            let mut image = structure_image(&source, page.width).with_context(|| {
+                format!("Cannot render page {} for structure analysis", page.number)
+            })?;
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }

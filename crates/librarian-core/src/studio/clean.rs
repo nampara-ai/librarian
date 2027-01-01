@@ -467,12 +467,22 @@ impl Index {
         current: &str,
     ) -> Option<usize> {
         let b = &map.blocks[block];
-        let spans = self
-            .spans
+        self.spans
             .entry(block)
             // Only a unique alignment, stored by build, can open an edited block.
-            .or_insert_with(|| if b.edited { None } else { ranges(map, b) })
-            .as_ref()?;
+            .or_insert_with(|| if b.edited { None } else { ranges(map, b) });
+        self.known_offset(map, (block, first), count, current)
+    }
+
+    fn known_offset(
+        &self,
+        map: &SourceMap,
+        (block, first): (usize, usize),
+        count: usize,
+        current: &str,
+    ) -> Option<usize> {
+        let b = &map.blocks[block];
+        let spans = self.spans.get(&block)?.as_ref()?;
         let last = first + count - 1;
         let start = spans[first].start;
         let end = spans[last].end;
@@ -1020,6 +1030,55 @@ fn build_inner(
     (result, index)
 }
 
+/// An offer belongs to one immutable source map. Only this module can
+/// construct it or change its scope. Drop it at the end of the request.
+pub struct Prepared<'a> {
+    map: &'a SourceMap,
+    plan: Plan,
+    index: Index,
+}
+
+pub fn prepare(map: &SourceMap) -> Prepared<'_> {
+    let (plan, mut all) = build(map);
+    // A model can stay resident for minutes. Keep just the addressed slots
+    // and their original alignments, including those of edited blocks.
+    let mut index = Index::default();
+    for q in &plan.questions {
+        for &word in &q.words {
+            let key = (q.page, word);
+            if let Some(&owner) = all.owners.get(&key) {
+                index.owners.insert(key, owner);
+                if let Some((block, _)) = owner.position
+                    && let Some(spans) = all.spans.remove(&block)
+                {
+                    index.spans.insert(block, spans);
+                }
+            }
+        }
+    }
+    Prepared { map, plan, index }
+}
+
+impl Prepared<'_> {
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+
+    /// Apply a page selection after computing full-document usage evidence.
+    pub fn restrict_to_page(&mut self, page: u32) {
+        self.plan.questions.retain(|q| q.page == page);
+        self.plan.settled.retain(|q| q.page == page);
+        self.plan.unresolved.retain(|q| q.page == page);
+    }
+
+    pub fn changes<'a>(
+        &self,
+        selected: impl IntoIterator<Item = &'a Question>,
+    ) -> Result<Vec<Change>, EditError> {
+        materialize(self.map, &self.plan, &self.index, selected)
+    }
+}
+
 // Slots are disjoint across a plan, so the sort key finds the only match.
 fn offered(questions: &[Question], q: &Question) -> bool {
     let key = |q: &Question| (q.page, q.words.first().copied());
@@ -1036,6 +1095,20 @@ pub fn changes<'a>(
     map: &SourceMap,
     selected: impl IntoIterator<Item = &'a Question>,
 ) -> Result<Vec<Change>, EditError> {
+    let mut choices = selected.into_iter().peekable();
+    if choices.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let (current, index) = build(map);
+    materialize(map, &current, &index, choices)
+}
+
+fn materialize<'a>(
+    map: &SourceMap,
+    current: &Plan,
+    index: &Index,
+    selected: impl IntoIterator<Item = &'a Question>,
+) -> Result<Vec<Change>, EditError> {
     let mut groups: BTreeMap<&str, Vec<&Question>> = BTreeMap::new();
     for choice in selected {
         groups.entry(&choice.block).or_default().push(choice);
@@ -1045,7 +1118,6 @@ pub fn changes<'a>(
     if groups.is_empty() {
         return Ok(changes);
     }
-    let (current, mut index) = build(map);
     for (block, b) in map.blocks.iter().enumerate() {
         let e = &b.element;
         let Some(mut edits) = groups.remove(e.id.as_str()) else {
@@ -1067,7 +1139,7 @@ pub fn changes<'a>(
             if position.0 != block
                 || e.page != q.page
                 || unsupported_reading(map, q.page, &q.words, &q.other_words)
-                || index.offset(map, position, q.words.len(), &q.current) != Some(q.offset)
+                || index.known_offset(map, position, q.words.len(), &q.current) != Some(q.offset)
             {
                 return Err(fail());
             }

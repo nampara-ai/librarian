@@ -81,7 +81,7 @@ fn choose_reader(terminal: &mut ratatui::DefaultTerminal, draft: &mut Draft) -> 
     if let Some(i) = ui::choose(
         terminal,
         "Local OCR",
-        "Multilingual needs Paddle, Tesseract, osd and a script pack.\nCareful needs Paddle, the vision files and llama-server.\nEsc keeps the current choice. No files are installed here.",
+        "Multilingual needs Paddle, Tesseract, osd and a script pack.\nCareful needs Paddle, the vision files and llama-server.\nKeep installed readers fixed until the batch finishes.\nEsc keeps the current choice. No files are installed here.",
         &labels,
         reader_index(draft),
     )? {
@@ -420,8 +420,7 @@ pub fn run(
                 } else {
                     crate::setup::expand_path(current)
                 };
-                if let Some(chosen) = ui::browse(terminal, &start, destination)? {
-                    let chosen = chosen.to_string_lossy().into_owned();
+                if let Some(chosen) = ui::browse_field(terminal, &start, destination)? {
                     if destination {
                         draft.destination = chosen;
                     } else {

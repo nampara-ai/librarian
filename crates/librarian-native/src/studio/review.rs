@@ -174,6 +174,27 @@ impl Guidance {
     }
 }
 
+// A failed alignment can involve hidden text. Preserve positions for
+// inspection without copying either transcription into an edition.
+#[derive(Serialize)]
+pub(super) struct InspectionNotice {
+    page: u32,
+    reason: &'static str,
+}
+
+pub(super) fn notices(rows: &[Unresolved]) -> Vec<InspectionNotice> {
+    rows.iter()
+        .map(|u| InspectionNotice {
+            page: u.page,
+            reason: u.reason,
+        })
+        .collect()
+}
+
+fn inspection_notices<S: serde::Serializer>(rows: &[Unresolved], s: S) -> Result<S::Ok, S::Error> {
+    notices(rows).serialize(s)
+}
+
 #[derive(Serialize)]
 pub struct ReviewSheet {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -188,6 +209,7 @@ pub struct ReviewSheet {
     pub marks: Vec<Option<Mark>>,
     pub mark_revision: String,
     pub settled: Vec<clean::Settled>,
+    #[serde(serialize_with = "inspection_notices")]
     pub unresolved: Vec<Unresolved>,
     pub unaligned: usize,
     /// For the private review UI only. Neither the standard report nor an
@@ -215,11 +237,11 @@ impl BookmarkPlan {
 }
 
 impl ReviewSheet {
-    /// The default wire format is unchanged. Include extra rows only when
-    /// the local operator requests source alignment details.
+    /// Only an explicit private request includes the original readings.
     pub fn plan_json(&self, include_alignment: bool) -> Result<Value> {
         let mut payload = serde_json::to_value(self)?;
         if include_alignment {
+            payload["unresolved"] = serde_json::to_value(&self.unresolved)?;
             let mut extra = Vec::with_capacity(self.alignment.non_ocr.len());
             for failure in &self.alignment.non_ocr {
                 let mut row = serde_json::to_value(failure.review_row())?;
@@ -792,7 +814,8 @@ impl Project {
         indices: &[usize],
     ) -> Result<Patch> {
         self.check_readings()?;
-        let plan = clean::plan(&self.map);
+        let prepared = clean::prepare(&self.map);
+        let plan = prepared.plan();
         ensure!(
             plan_id(&self.version.revision, &plan.questions)? == expected_plan,
             "The project or question list changed. Review the current choices before selecting."
@@ -808,10 +831,7 @@ impl Project {
         }
         let mut patch = self.template();
         patch.mark_revision = Some(stamp);
-        patch.changes = clean::changes(
-            &self.map,
-            selected.into_iter().map(|n| &plan.questions[n - 1]),
-        )?;
+        patch.changes = prepared.changes(selected.into_iter().map(|n| &plan.questions[n - 1]))?;
         Ok(patch)
     }
     /// Commit exactly the displayed choices if both the text and bookmarks still match.

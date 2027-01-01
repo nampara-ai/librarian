@@ -211,12 +211,14 @@ impl Meter {
 #[derive(Serialize)]
 pub struct CleanReport {
     pub coverage: CleanCoverage,
+    #[serde(serialize_with = "super::serialize_report_path")]
     pub project: PathBuf,
     pub sensitive_copy: bool,
     pub sensitive_page_count: usize,
     pub mark_revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_revision: Option<String>,
+    #[serde(serialize_with = "super::serialize_report_path")]
     pub output: PathBuf,
     pub revision: String,
     pub questions: usize,
@@ -877,18 +879,17 @@ impl Project {
             "Page outside this PDF"
         );
         self.check_assets(&self.map.blocks)?;
-        let mut plan = clean::plan(&self.map);
+        let mut prepared = clean::prepare(&self.map);
+        let plan = prepared.plan();
         let usage = plan
             .questions
             .iter()
             .any(|q| !q.review && options.page.is_none_or(|n| q.page == n))
             .then(|| clean::Usage::with_questions(&self.map, &plan.questions));
-        plan.questions
-            .retain(|q| options.page.is_none_or(|n| q.page == n));
-        plan.settled
-            .retain(|u| options.page.is_none_or(|p| p == u.page));
-        plan.unresolved
-            .retain(|u| options.page.is_none_or(|p| p == u.page));
+        if let Some(page) = options.page {
+            prepared.restrict_to_page(page);
+        }
+        let plan = prepared.plan();
         let total = plan.questions.len();
         let mut update = |phase, done, cached, step| {
             progress(JobProgress {
@@ -1231,10 +1232,7 @@ impl Project {
         update("publish", total, report.cached, None)?;
         let mut patch = self.template();
         patch.mark_revision = Some(mark_revision.clone());
-        patch.changes = clean::changes(&self.map, selected)?;
-        if !patch.changes.is_empty() {
-            self.map.blocks = self.map.changed(&patch.changes)?;
-        }
+        patch.changes = prepared.changes(selected)?;
         let identity = match &options.backend {
             _ if !needs_backend => serde_json::json!({"kind":"unused"}),
             Backend::Service {
@@ -1255,7 +1253,8 @@ impl Project {
         };
         let mut audit = serde_json::json!({
             "schema":"librarian.review.v1","mark_revision":mark_revision,"protocol":protocol,"backend":fingerprint,"identity":identity,
-            "proposal_blocks":patch.changes.len(),"applied_to_project":false,"unresolved":plan.unresolved,"settled":plan.settled,
+            "private_evidence":true,"publication_holds":self.publication_holds(),
+            "proposal_blocks":patch.changes.len(),"applied_to_project":false,"unresolved":super::review::notices(&plan.unresolved),"settled":plan.settled,
             "profile":options.profile,"cache":decision_cache,"source_blake3":self.version.source_blake3,"revision":self.version.revision,
             "page":options.page,"document_unaligned":plan.unaligned,"document_conflicts":plan.conflicts,
             "protected_blocks":plan.protected_blocks,"submitted_calls":report.requests,"reused_pairs":report.cached,
@@ -1275,6 +1274,10 @@ impl Project {
                 serde_json::json!((options.profile == Profile::Scored).then_some(MIN_LOG_ODDS));
         }
         let audit = serde_json::to_vec_pretty(&audit)?;
+        drop(prepared);
+        if !patch.changes.is_empty() {
+            self.map.blocks = self.map.changed(&patch.changes)?;
+        }
         let patch = serde_json::to_vec_pretty(&patch)?;
         ensure!(
             patch.len() as u64 <= super::PATCH_LIMIT,

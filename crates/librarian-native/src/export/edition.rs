@@ -43,6 +43,7 @@ pub struct Receipt {
     pub job: i64,
     pub document: String,
     pub format: Format,
+    #[serde(serialize_with = "crate::studio::serialize_report_path")]
     pub path: PathBuf,
 }
 

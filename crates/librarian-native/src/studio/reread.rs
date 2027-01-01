@@ -95,6 +95,7 @@ pub struct RereadPlan {
 
 #[derive(Serialize)]
 pub struct RereadReport {
+    pub publication_holds: Vec<super::PublicationHold>,
     pub project: PathBuf,
     pub version: Revision,
     pub plan: RereadPlan,
@@ -343,7 +344,7 @@ impl Project {
         let (mut branch, work) = capture_plan(self, mode, pages, &mut check)?;
         ensure!(
             mode != RereadMode::Scan || work.protected.is_empty(),
-            "Cannot replace pages with edit history, covered text, redactions or incomplete annotation checks. Inspect the protected pages in the plan and select other pages"
+            "Cannot replace pages with edit history, covered text, redactions, blank previews with text or incomplete annotation checks. Inspect the protected pages in the plan and select other pages"
         );
         let mut fixed = branch.protected.clone();
         fixed.extend(branch.base.sensitive_pages());
@@ -663,9 +664,11 @@ impl Project {
         let raw = studio::markdown(map, Edition::Transcript, |_| None);
         storage::member(&dir, &dir.path().join("raw.md"), raw.as_bytes())?;
         check()?;
+        let publication_holds = super::render::publication_holds(&map.input.pages);
         let version = branch.initialize(self, &dir)?;
         check()?;
         let report = RereadReport {
+            publication_holds,
             project: output.to_owned(),
             version,
             plan: work,

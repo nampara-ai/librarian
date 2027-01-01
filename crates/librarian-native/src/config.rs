@@ -262,8 +262,33 @@ impl Config {
         config.validate()?;
         Ok(config)
     }
+    /// Check even before creating a backup or handing the file to an
+    /// editor. Saving atomically alone cannot protect those two operations.
+    /// Returns true for an existing ordinary configuration file.
+    pub fn check_target(path: &Path) -> Result<bool> {
+        let parent = path.parent().context("Choose a configuration file")?;
+        crate::studio::check_output_folder(parent)?;
+        let info = match path.symlink_metadata() {
+            Ok(info) => info,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        if !info.is_file() {
+            bail!("Choose an ordinary configuration file, outside a project or saved edition");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if info.nlink() != 1 {
+                bail!("Choose a configuration file without hard links");
+            }
+        }
+        Ok(true)
+    }
+
     pub fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
+        Self::check_target(path)?;
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

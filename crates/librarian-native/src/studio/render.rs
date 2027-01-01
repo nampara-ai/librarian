@@ -70,15 +70,83 @@ impl Drop for CachedFrame {
     }
 }
 
-pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
+/// Reasons to inspect the original before releasing a copy. A missing
+/// finding does not certify that the text or the page is safe to disclose.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicationReason {
+    BlankTextPreview,
+    CoveredText,
+    RedactionAnnotation,
+    IncompleteOverlaySurvey,
+    MissingOverlaySurvey,
+}
+
+impl PublicationReason {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BlankTextPreview => "text on a blank preview",
+            Self::CoveredText => "covered text",
+            Self::RedactionAnnotation => "redaction annotation",
+            Self::IncompleteOverlaySurvey => "incomplete annotation check",
+            Self::MissingOverlaySurvey => "missing annotation check",
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct PublicationHold {
+    pub page: u32,
+    pub reasons: Vec<PublicationReason>,
+}
+
+// Use the same rules in the gate and the report. Delay word and
+// annotation scans so a yes/no query can stop on the first match.
+fn reasons(
+    page: &librarian_core::layout::PageInput,
+) -> impl Iterator<Item = PublicationReason> + '_ {
+    use PublicationReason::*;
     use librarian_core::layout::OverlayKind;
-    page.overlays.as_ref().is_none_or(|survey| {
-        !survey.complete
-            || survey
-                .items
+    let survey = page.overlays.as_ref();
+    [
+        BlankTextPreview,
+        MissingOverlaySurvey,
+        IncompleteOverlaySurvey,
+        RedactionAnnotation,
+        CoveredText,
+    ]
+    .into_iter()
+    .filter(move |reason| match reason {
+        BlankTextPreview => page.blank_text_preview,
+        MissingOverlaySurvey => survey.is_none(),
+        IncompleteOverlaySurvey => survey.is_some_and(|s| !s.complete),
+        RedactionAnnotation => survey.is_some_and(|s| {
+            s.items
                 .iter()
                 .any(|item| item.kind == OverlayKind::Redaction)
-    }) || page.has_covered_text()
+        }),
+        CoveredText => page.has_covered_text(),
+    })
+}
+
+pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
+    reasons(page).next().is_some()
+}
+
+pub(super) fn publication_hold(
+    page: &librarian_core::layout::PageInput,
+) -> Option<PublicationHold> {
+    let reasons: Vec<_> = reasons(page).collect();
+    (!reasons.is_empty()).then_some(PublicationHold {
+        page: page.number,
+        reasons,
+    })
+}
+
+pub(super) fn publication_holds(
+    pages: &[librarian_core::layout::PageInput],
+) -> Vec<PublicationHold> {
+    pages.iter().filter_map(publication_hold).collect()
 }
 
 // A content digest alone cannot distinguish a replacement with identical bytes.
@@ -793,6 +861,7 @@ impl Project {
             "redaction_annotation_pages": redactions,
             "redaction_word_overlap_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionOverlap).map(|f|f.page).collect::<Vec<_>>(),
             "incomplete_redaction_check_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionCheckIncomplete).map(|f|f.page).collect::<Vec<_>>(),
+            "blank_text_previews": self.map.input.pages.iter().filter(|p| p.blank_text_preview).map(|p|p.number).collect::<Vec<_>>(),
             "incomplete_overlay_pages": incomplete,
             "unexamined_overlay_pages": unexamined
         })
@@ -808,6 +877,11 @@ impl Project {
             .filter(|p| sensitive(p))
             .map(|p| p.number)
             .collect()
+    }
+
+    /// Private project advisories, separate from reading conflicts.
+    pub fn publication_holds(&self) -> Vec<PublicationHold> {
+        publication_holds(&self.map.input.pages)
     }
 
     pub fn check_publication(&self, sensitive_copy: bool) -> Result<()> {
@@ -839,6 +913,18 @@ impl Project {
         self.check_readings()?;
         if !sensitive_copy {
             let pages = self.sensitive_pages();
+            if let Some(page) = self
+                .map
+                .input
+                .pages
+                .iter()
+                .find(|page| page.blank_text_preview)
+            {
+                anyhow::bail!(
+                    "Page {} has a text layer but its preview was blank. Publishing can expose words that are invisible in the PDF. Check the original in another local viewer. Review all flagged pages in studio inspect before making an internal copy with studio export --sensitive-copy.",
+                    page.number
+                );
+            }
             ensure!(
                 pages.is_empty(),
                 "Review {} page(s) for redaction marks, covered text or missing annotation checks. Affected pages include {:?}. Outputs can reveal hidden material. For an internal working copy only, repeat with --sensitive-copy.",
@@ -1098,8 +1184,22 @@ impl Project {
                             let started = std::time::Instant::now();
                             let area = pages
                                 .crop(self, e.page, crop, render.trim.as_mut())
-                                .with_context(|| {
-                                    format!("Check the source crop on block {}", e.id)
+                                .map_err(|error| {
+                                    // A stopped renderer says nothing about the validity of the crop.
+                                    if matches!(
+                                        error.downcast_ref::<super::JobIssue>(),
+                                        Some(
+                                            super::JobIssue::Cancelled(_)
+                                                | super::JobIssue::Progress
+                                        )
+                                    ) {
+                                        error
+                                    } else {
+                                        error.context(format!(
+                                            "Check the source crop on block {}",
+                                            e.id
+                                        ))
+                                    }
                                 })?;
                             pages.work.crop_us += started.elapsed().as_micros();
                             let started = std::time::Instant::now();

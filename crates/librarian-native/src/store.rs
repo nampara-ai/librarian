@@ -160,9 +160,17 @@ impl Library {
         Self::open_with(root, Access::SelectedFolder { bundled })
     }
     fn open_with(root: &Path, access: Access) -> Result<Self> {
+        crate::studio::check_output_folder(root)?;
         std::fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         check_library_folder(&root)?;
+        let folders = ["originals", "assets", "engines"];
+        for folder in folders {
+            let path = root.join(folder);
+            if path.try_exists()? {
+                crate::studio::check_output_folder(&path)?;
+            }
+        }
         let mut db = Connection::open(root.join("library.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(15))?;
         if matches!(access, Access::SelectedFolder { .. }) {
@@ -173,7 +181,7 @@ impl Library {
             )?;
         }
         check_workspace(&db)?;
-        for folder in ["originals", "assets", "engines"] {
+        for folder in folders {
             std::fs::create_dir_all(root.join(folder))?;
         }
         db.execute_batch(
@@ -288,8 +296,12 @@ impl Library {
         self.db.execute(
             "INSERT INTO jobs(source,destination,config,created,updated) VALUES(?,?,?,?,?)",
             params![
-                source.to_string_lossy(),
-                destination.to_string_lossy(),
+                source
+                    .to_str()
+                    .context("The job queue requires a UTF-8 source path")?,
+                destination
+                    .to_str()
+                    .context("The job queue requires a UTF-8 destination path")?,
                 serde_json::to_string(config)?,
                 now(),
                 now()

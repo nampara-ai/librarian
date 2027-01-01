@@ -68,6 +68,7 @@ fn load() -> Result<Vec<Entry>> {
 
 fn change(f: impl FnOnce(&mut Vec<Entry>) -> Result<()>) -> Result<()> {
     let root = directory()?;
+    librarian_native::studio::check_output_folder(&root)?;
     fs::create_dir_all(&root)?;
     ensure!(
         root.symlink_metadata()?.is_dir(),

@@ -18,7 +18,10 @@ pub use inventory::verify_kit;
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
-pub use render::{ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationStep};
+pub use render::{
+    ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationHold, PublicationReason,
+    PublicationStep,
+};
 
 /// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,
 /// while the Mac host can map the type to a fixed recovery instruction.
@@ -234,6 +237,7 @@ pub struct Report {
     pub blocks: usize,
     pub visible: usize,
     pub findings: usize,
+    pub publication_holds: Vec<PublicationHold>,
     pub local_ocr_pages: Vec<u32>,
     pub pixels_only: bool,
     /// Actual optical page workers. Zero when no page was read optically.
@@ -489,6 +493,7 @@ impl Import<'_> {
             blocks: map.blocks.len(),
             visible: map.blocks.iter().filter(|b| b.visible()).count(),
             findings: map.findings.len(),
+            publication_holds: render::publication_holds(&map.input.pages),
             local_ocr_pages,
             reader,
             optical_workers,
@@ -564,6 +569,7 @@ impl Project {
 
 #[derive(Serialize)]
 pub struct PageView<'a> {
+    pub publication_hold: Option<PublicationHold>,
     pub overlays: Option<&'a librarian_core::layout::Overlays>,
     pub version: &'a Revision,
     pub page: &'a studio::Coverage,
@@ -598,6 +604,7 @@ impl Project {
             .take_while(|b| b.element.page == n)
             .collect();
         Ok(PageView {
+            publication_hold: render::publication_hold(pg),
             overlays: pg.overlays.as_ref(),
             version: &self.version,
             page: self.map.coverage.get(i).context("Missing page coverage")?,
