@@ -17,7 +17,9 @@
 .rv-foot:not(:empty) { border-top: 1px solid var(--line); }
 .rv-filter { width: 100%; min-width: 0; }
 .rv-pick {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
-.rv-pick .rv-local {font-size:12px;min-height:28px;padding:0 9px;font-variant-numeric:tabular-nums}
+.rv-pane .rv-page-title {color:var(--text);font-size:13px}
+.rv-pick .rv-local[hidden] {display:none}
+.rv-pane .rv-page-title .rv-back, .rv-pick .rv-local {font-size:12px;min-height:28px;padding:0 9px;font-variant-numeric:tabular-nums}
 .rv-readers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .rv-finding { flex-basis: 100%; }
 .rv-finding b { font-weight: 500; color: var(--text); }

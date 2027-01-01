@@ -455,24 +455,23 @@ impl Comparison {
             html,
             r#"<h1>Digit one or lowercase L?</h1>
 <p>Page {} · Question {} · Document <strong>{}</strong> · Revision <strong>{}</strong></p>
-</header><div style="--widest:{widest}"><section><h2>Disputed word</h2>
-<p>Marks in the margins show where OCR located the word. They can be off. The smaller view shows the surrounding line.</p><div class="samples">"#,
+</header>
+<p class="guide">Compare the character with other print on this page. The marks in the margins follow the OCR word positions and can be off.</p>
+<div class="board" style="--widest:{widest}"><section><h2>Disputed word</h2><div class="samples">"#,
             self.page,
             self.question,
             &self.source_blake3[..12],
             &self.revision[..12]
         )?;
         images.word.append(&mut html, false)?;
+        html.push_str(r#"</div></section><section class="line-view"><h2>Surrounding line</h2><div class="samples">"#);
         images.line.append(&mut html, true)?;
         html.push_str("</div></section>");
         for (key, items) in [
-            ("Digit 1", &images.digits),
-            ("Lowercase l", &images.letters),
+            ("Possible digit 1", &images.digits),
+            ("Possible lowercase L", &images.letters),
         ] {
-            write!(
-                html,
-                r#"<section><h2>{key}</h2><p>Possible examples from the same page. Check the letters by eye.</p><div class="samples">"#
-            )?;
+            write!(html, r#"<section><h2>{key}</h2><div class="samples">"#)?;
             for crop in items {
                 crop.append(&mut html, false)?;
             }
