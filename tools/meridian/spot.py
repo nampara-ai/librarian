@@ -8,9 +8,11 @@ import onnxruntime as ort
 from PIL import Image
 
 if __package__:
-    from .lines import LineReader
+    from .assets import verified_pair
+    from .lines import LineReader, visible
 else:
-    from lines import LineReader
+    from assets import verified_pair
+    from lines import LineReader, visible
 
 
 def unclip(contour, ratio):
@@ -96,9 +98,8 @@ class Spotter:
         opts.intra_op_num_threads = opts.inter_op_num_threads = 1
         opts.enable_cpu_mem_arena = False
         opts.enable_mem_pattern = False
-        self.detector = ort.InferenceSession(
-            str(detector / "inference.onnx"), opts, providers=["CPUExecutionProvider"]
-        )
+        _, graph, _ = verified_pair(detector, "detector")
+        self.detector = ort.InferenceSession(graph, opts, providers=["CPUExecutionProvider"])
         self.reader = LineReader(recognizer)
         self.edge = edge
 
@@ -135,7 +136,7 @@ class Spotter:
         )
 
     def page(self, im):
-        image = np.asarray(im.convert("RGB"))
+        image = np.asarray(visible(im))
         regions = self.regions(image)
         words = []
         groups = {}

@@ -193,6 +193,7 @@ def investigate(words, image, reader, limit, lang="eng", committee=None):
                                     if k in obs
                                 }
                                 for obs in result["observations"]
+                                if not obs.get("skipped")
                             ],
                         )
                     except Exception as e:  # noqa: BLE001

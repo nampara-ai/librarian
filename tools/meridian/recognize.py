@@ -2,18 +2,23 @@
 
 import argparse
 import hashlib
+import io
 import json
+import os
+import tempfile
 import time
+from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 
 from PIL import Image
 
 if __package__:
-    from .capture import flatten
-    from .lines import LineReader, view
+    from .assets import recipe
+    from .lines import LineReader, scaled_width, view, visible
 else:
-    from capture import flatten
-    from lines import LineReader, view
+    from assets import recipe
+    from lines import LineReader, scaled_width, view, visible
 
 
 def inputs(source):
@@ -22,14 +27,64 @@ def inputs(source):
         for row in rows:
             if row["subset"] != "crop_recognition_en":
                 raise ValueError("Only isolated crops can be processed here")
-            yield source / str(row["lane"]) / "images" / row["name"]
+            path = source / str(row["lane"]) / "images" / row["name"]
+            if not path.resolve().is_relative_to(source.resolve()):
+                raise ValueError("Invalid crop path")
+            yield path
     else:
         with source.open() as f:
             for item in f:
                 yield Path(json.loads(item)["image"])
 
 
-def one_pass(reader, files, transform, stretch, pad, batch_size):
+@contextmanager
+def new_output(path):
+    """Publish complete results exactly once. A failed run leaves no partial cache."""
+    path.parent.mkdir(exist_ok=True, parents=True)
+    if path.exists():
+        raise FileExistsError(path)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=path.parent) as f:
+        yield f
+        f.flush()
+        os.link(f.name, path)
+
+
+def load_crop(path):
+    """Digest the exact input snapshot used by PIL."""
+    sha = None
+    try:
+        payload = path.read_bytes()
+        sha = hashlib.sha256(payload).hexdigest()
+        with Image.open(io.BytesIO(payload)) as raw:
+            image = visible(raw)
+            if image is raw:
+                image = raw.copy()
+        return image, sha, None
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        return None, sha, type(exc).__name__
+
+
+def blocks(paths, max_pixels=12_000_000):
+    current = []
+    pixels = 0
+    for path in paths:
+        record = load_crop(path)
+        image = record[0]
+        count = image.width * image.height if image else 0
+        if current and (len(current) == 128 or pixels + count > max_pixels):
+            yield current
+            current, pixels = [], 0
+        current.append(record)
+        pixels += count
+    if current:
+        yield current
+
+
+def failed(error):
+    return dict(text="", confidence=0.0, floor=0.0, steps=[], error=error)
+
+
+def direct_block(reader, block, transform, stretch, pad, batch_size):
     def batch(positions):
         try:
             result = reader.batch([images[i] for i in positions], stretch, pad)
@@ -40,30 +95,41 @@ def one_pass(reader, files, transform, stretch, pad, batch_size):
                 for i in positions:
                     batch([i])
             else:
-                predictions[positions[0]] = dict(
-                    text="", confidence=0.0, floor=0.0, steps=[], error=type(exc).__name__
-                )
+                predictions[positions[0]] = failed(type(exc).__name__)
 
-    # Width buckets give deterministic padding independent of input order.
-    images = []
-    predictions = [None] * len(files)
+    images = {}
+    predictions = [None] * len(block)
     groups = {}
-    for i, path in enumerate(files):
+    for i, (source, _sha, error) in enumerate(block):
+        if error:
+            predictions[i] = failed(error)
+            continue
         try:
-            with Image.open(path) as im:
-                image = view(flatten(im), transform)
-            width = min(1536, max(pad, round(48 * stretch * image.width / image.height + 0.5)))
+            image = view(source, transform)
+            width = max(pad, scaled_width(image, stretch))
             groups.setdefault((width + 31) // 32, []).append(i)
-            images.append(image)
-        except (OSError, ValueError) as e:
-            images.append(None)
-            predictions[i] = dict(
-                text="", confidence=0.0, floor=0.0, steps=[], error=type(e).__name__
-            )
+            images[i] = image
+        except (OSError, ValueError) as exc:
+            predictions[i] = failed(type(exc).__name__)
     for group in groups.values():
         for offset in range(0, len(group), batch_size):
             batch(group[offset : offset + batch_size])
     return predictions
+
+
+def one_pass(reader, files, transform, stretch, pad, batch_size):
+    return [
+        item
+        for block in blocks(files)
+        for item in direct_block(reader, block, transform, stretch, pad, batch_size)
+    ]
+
+
+def write_block(stream, block, observations, settings):
+    for (_, sha, _), obs in zip(block, observations, strict=True):
+        row = dict(obs, sha256=sha, recipe=settings)
+        stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
+    stream.flush()
 
 
 def main():
@@ -81,23 +147,19 @@ def main():
     p.add_argument("--batch", type=int, default=12)
     p.add_argument("--limit", type=int)
     opt = p.parse_args()
-    if opt.batch < 1 or not 0.2 <= opt.stretch <= 3:
-        p.error("invalid batch or stretch")
-    files = list(inputs(opt.source))[: opt.limit]
+    if opt.batch < 1 or not 0.2 <= opt.stretch <= 3 or (opt.limit is not None and opt.limit < 1):
+        p.error("invalid batch, stretch or limit")
+    files = islice(inputs(opt.source), opt.limit)
     reader = LineReader(opt.model)
-    opt.out.parent.mkdir(exist_ok=True, parents=True)
+    settings = recipe(reader.network, opt.view, opt.stretch, opt.pad)
     started = time.monotonic()
-    with opt.out.open("x") as f:
-        for offset in range(0, len(files), 128):
-            block = files[offset : offset + 128]
-            observations = one_pass(reader, block, opt.view, opt.stretch, opt.pad, opt.batch)
-            for path, obs in zip(block, observations, strict=True):
-                obs["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-                f.write(json.dumps(obs, ensure_ascii=False) + "\n")
-            f.flush()
-            print(
-                reader.name, offset + len(block), round(time.monotonic() - started, 3), flush=True
-            )
+    count = 0
+    with new_output(opt.out) as f:
+        for block in blocks(files):
+            observations = direct_block(reader, block, opt.view, opt.stretch, opt.pad, opt.batch)
+            write_block(f, block, observations, settings)
+            count += len(block)
+            print(reader.name, count, round(time.monotonic() - started, 3), flush=True)
 
 
 if __name__ == "__main__":

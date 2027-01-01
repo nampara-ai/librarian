@@ -1,22 +1,48 @@
 """Direct recognition of isolated text. Input is always the final composited crop."""
 
 import math
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
 
+if __package__:
+    from .assets import verified_pair
+else:
+    from assets import verified_pair
+
+
+def visible(image):
+    """Convert the final composited crop to RGB before any color transform."""
+    if image.mode in ("RGBa", "La"):
+        image = image.convert("RGBA" if image.mode == "RGBa" else "LA")
+    if (
+        "A" in image.getbands()
+        or "transparency" in image.info
+        or getattr(image, "has_transparency_data", False)
+    ):
+        white = Image.new("RGBA", image.size, "white")
+        return Image.alpha_composite(white, image.convert("RGBA")).convert("RGB")
+    return image if image.mode == "RGB" else image.convert("RGB")
+
+
+def scaled_width(image, stretch):
+    if not math.isfinite(stretch) or stretch <= 0 or min(image.size) < 1:
+        raise ValueError("Expected a positive stretch and a nonempty crop")
+    return max(12, min(1536, math.ceil(48 * stretch * image.width / image.height)))
+
 
 def bgr(image, stretch=1.0):
-    width = max(12, min(1536, math.ceil(48 * stretch * image.width / image.height)))
+    width = scaled_width(image, stretch)
     shape = (width, 48)
-    rgb = image.convert("RGB").resize(shape, Image.Resampling.BILINEAR)
+    rgb = visible(image).resize(shape, Image.Resampling.BILINEAR)
     return (np.asarray(rgb, dtype=np.float32)[:, :, ::-1].transpose(2, 0, 1) - 127.5) / 127.5
 
 
 def decode(post, alphabet):
     if len(post.shape) != 2 or len(alphabet) != post.shape[1]:
         raise ValueError("CTC dictionary mismatch")
+    if not len(post):
+        raise ValueError("Expected a nonempty CTC time axis")
     if not np.isfinite(post).all():
         raise ValueError("nonfinite recognizer evidence")
     labels = post.argmax(axis=1)
@@ -41,14 +67,13 @@ def decode(post, alphabet):
 
 
 class LineReader:
-    def __init__(self, folder):
+    def __init__(self, folder, expected=None):
         import onnxruntime as ort
         import yaml
 
         ort.disable_telemetry_events()
-        path = Path(folder)
-        with (path / "inference.yml").open() as stream:
-            spec = yaml.safe_load(stream)
+        self.network, model, config = verified_pair(folder, expected)
+        spec = yaml.safe_load(config)
         if spec["PostProcess"]["name"] != "CTCLabelDecode":
             raise ValueError("Expected a CTC recognizer")
         self.alphabet = [""] + spec["PostProcess"]["character_dict"] + [" "]
@@ -58,12 +83,12 @@ class LineReader:
         opts.inter_op_num_threads = 1
         opts.enable_cpu_mem_arena = False
         opts.enable_mem_pattern = False
-        self.session = ort.InferenceSession(
-            str(path / "inference.onnx"), opts, providers=["CPUExecutionProvider"]
-        )
+        self.session = ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
         self.key = self.session.get_inputs()[0].name
 
     def batch(self, images, stretch=1.0, pad=64):
+        if not isinstance(pad, int) or not 1 <= pad <= 1536:
+            raise ValueError("Invalid recognition padding")
         planes = [bgr(image, stretch) for image in images]
         if not planes:
             return []
@@ -96,6 +121,7 @@ class LineReader:
 
 
 def view(image, name):
+    image = visible(image)
     if name == "original":
         return image
     if name == "contrast":

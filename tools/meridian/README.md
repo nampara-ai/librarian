@@ -52,6 +52,10 @@ python "$lab/meridian.py" read "$PDF" "$work/bridge" --model "$work/optics" --tr
 * Context proposes a digit candidate. A C shape reader inspects the visible crop through a small, deduplicated set of transformations. An independent local Tesseract pass checks the crop without a numeric whitelist. Their errors correlate. Numeric context plus optical agreement can create a suggestion. Uncertain cases and identifiers keep the original. The default budget is eight candidate crops per page. It can be set with `--crops`. The optical score margin has no probability interpretation.
 * Use `--no-images` for machine evaluation. It omits the local review interface and disallows applying a print decision. Use `--lang` with an installed Tesseract language pack. The structural rules remain oriented to left-to-right English print.
 
+## Optional local vision readers
+
+See [the local recognition guide](READERS.md) for direct word recognition, visual rereads, early exit, PDF checks and the frozen full-suite recovery experiment. These steps require additional local assets and packages. The fitted selector is specific to word crops.
+
 ## Experiments
 
 Read [hypotheses](HYPOTHESES.md) and [OpenOCRv2 instructions](OPENOCR_SCORING.md). For local public controls use the visible-print manifest from [the separate control branch](https://github.com/nampara-ai/librarian/tree/codex/visible-print-controls-20270101/docs/visible-print). Download the original public PDFs locally under the manifest IDs followed by .pdf. The runner verifies every source digest. It passes physical page selection to the reader. Expected phrases and exclusion boxes are used by the separate scorer.
@@ -61,4 +65,4 @@ python "$lab/public_run.py" "$MANIFEST" "$PDF_DIR" "$work/public" --model "$work
 python "$lab/visible_score.py" "$MANIFEST" "$work/public"
 ```
 
-This experiment has no production crash isolation for defects inside a native library, general math reconstruction, handwriting model, full bidirectional layout, universal chart reader, multi-page table stitching, trained decision model, or native Studio integration. A Python exception on one page is recorded and leaves other pages available. Rendering and OCR can dominate time and memory. Test changes on unseen documents before considering integration.
+This experiment has no production crash isolation for defects inside a native library, general math reconstruction, handwriting model, full bidirectional layout, universal chart reader, multi-page table stitching or native Studio integration. A Python exception on one page is recorded and leaves other pages available. Rendering and OCR can dominate time and memory. Test changes on unseen documents before considering integration.

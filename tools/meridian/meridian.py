@@ -256,15 +256,35 @@ def run(opt):
         else:
             from word import Committee
         policy = getattr(opt, "policy", None)
-        opt.committee = Committee(
-            engines, policy, getattr(opt, "extras", None), getattr(opt, "sequence", None)
-        )
+        route = getattr(opt, "route", None)
+        refinement = getattr(opt, "refinement", None)
+        config = (engines, policy, getattr(opt, "extras", None), getattr(opt, "sequence", None))
+        if (route or refinement) and not all(config):
+            raise ValueError("Set --policy, --extras and --sequence for a four-reader policy")
+        if route:
+            if __package__:
+                from .adaptive import Adaptive
+            else:
+                from adaptive import Adaptive
+            opt.committee = Adaptive(*config, route)
+        elif refinement:
+            if __package__:
+                from .detail import Refined
+            else:
+                from detail import Refined
+            opt.committee = Refined(*config, refinement)
+        else:
+            opt.committee = Committee(*config)
         verifier = dict(
             policy_sha256=digest(policy) if policy else None,
+            route_sha256=digest(route) if route else None,
+            refinement_sha256=digest(refinement) if refinement else None,
             models=opt.committee.pins,
             experts=opt.committee.experts,
         )
-    elif any(getattr(opt, k, None) for k in ["policy", "extras", "sequence"]):
+    elif any(
+        getattr(opt, k, None) for k in ["policy", "extras", "sequence", "route", "refinement"]
+    ):
         raise ValueError("Set --verify-words to the local engines path")
     out = opt.out
     out.mkdir(parents=True, exist_ok=False)
@@ -346,6 +366,13 @@ def main():
     r.add_argument("--policy", type=Path, help="frozen word policy")
     r.add_argument("--extras", type=Path, help="trusted supplemental Paddle model directory")
     r.add_argument("--sequence", type=Path, help="trusted local OpenOCRv2 model directory")
+    method = r.add_mutually_exclusive_group()
+    method.add_argument(
+        "--route", type=Path, help="calibrated early-exit rule for the four-reader policy"
+    )
+    method.add_argument(
+        "--refinement", type=Path, help="decision weights for adaptive visual rereads"
+    )
     r.add_argument("--pages", help="one-based physical page list such as 1,3-7")
     r.add_argument("--dpi", type=int, default=216)
     r.add_argument("--crops", type=int, default=8)
