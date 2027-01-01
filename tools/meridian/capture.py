@@ -13,6 +13,36 @@ from PIL import Image, ImageOps
 
 RAW = pdf.raw
 MAX_PIXELS = 12_000_000
+MAX_EDGE = 12_000
+
+
+def render_scale(width, height, dpi, *, max_pixels=MAX_PIXELS, max_edge=MAX_EDGE):
+    """Limit the actual bitmap, including pypdfium2's upward rounding of each edge."""
+    if not (0 < width < 1e6 and 0 < height < 1e6 and width * height > 0):
+        raise ValueError("invalid_page_size")
+    if not (0 < dpi < math.inf):
+        raise ValueError("invalid_dpi")
+    if any(type(limit) is not int or limit < 1 for limit in (max_pixels, max_edge)):
+        raise ValueError("invalid_render_budget")
+    scale = min(dpi / 72, math.sqrt(max_pixels / (width * height)), max_edge / max(width, height))
+
+    def fits(s):
+        w, h = math.ceil(width * s), math.ceil(height * s)
+        return max(w, h) <= max_edge and w * h <= max_pixels
+
+    if not fits(scale):
+        # Rounded dimensions are monotone. Stop at adjacent floats so a retry
+        # with a different requested DPI can find the identical limiting scale.
+        low, high = 0.0, scale
+        while low < (mid := (low + high) / 2) < high:
+            if fits(mid):
+                low = mid
+            else:
+                high = mid
+        scale = low
+    if min(width, height) * scale == 0:
+        raise ValueError("invalid_render_scale")
+    return scale
 
 
 def digest(path):
@@ -140,6 +170,10 @@ class Source:
     def close(self):
         self.doc.close()
 
+    def page_scale(self, number, dpi):
+        """Predict the PDF raster scale without allocating a bitmap."""
+        return render_scale(*self.doc.get_page_size(number - 1), dpi)
+
     def page(self, number, dpi, trusted):
         words, lines = [], []
         if not self.pdf:
@@ -151,12 +185,7 @@ class Source:
             return im, words, lines, "image"
         page = self.doc[number - 1]
         try:
-            width, height = page.get_size()
-            if not (0 < width < 1e6 and 0 < height < 1e6):
-                raise ValueError("invalid_page_size")
-            scale = min(
-                dpi / 72, math.sqrt(MAX_PIXELS / (width * height)), 12000 / max(width, height)
-            )
+            scale = render_scale(*page.get_size(), dpi)
             bitmap = page.render(scale=scale, draw_annots=True)
             try:
                 im = bitmap.to_pil().convert("RGB")

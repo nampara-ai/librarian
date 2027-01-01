@@ -1,0 +1,756 @@
+{
+  "manifest_sha256": "67e7b7c67e8a94bb340c197560e99d992028ab1d5e0a83f19cb1cd2501f73d88",
+  "tesseract": "tesseract 5.5.0",
+  "results": [
+    {
+      "method": "fixed180",
+      "source_pt": [
+        2736.0,
+        1872.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        6840,
+        4680
+      ],
+      "peak_render_pixels": 32011200,
+      "total_render_pixels": 32011200,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1516,
+      "ocr_timeouts": 0,
+      "render_s": 10.659,
+      "elapsed_s": 37.123,
+      "worker_peak_kib": 445100,
+      "child_peak_kib": 445100,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usgs-water-cycle",
+      "page": 1,
+      "phrases": 6,
+      "hits": 5,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "post5",
+      "source_pt": [
+        2736.0,
+        1872.0
+      ],
+      "dpi": 71.1388,
+      "logical_size": [
+        2704,
+        1850
+      ],
+      "peak_render_pixels": 5002400,
+      "total_render_pixels": 5002400,
+      "parts": 1,
+      "status": "read",
+      "word_count": 867,
+      "ocr_timeouts": 0,
+      "render_s": 2.145,
+      "elapsed_s": 10.235,
+      "worker_peak_kib": 163716,
+      "child_peak_kib": 163716,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usgs-water-cycle",
+      "page": 1,
+      "phrases": 6,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "strict5",
+      "source_pt": [
+        2736.0,
+        1872.0
+      ],
+      "dpi": 71.11538,
+      "logical_size": [
+        2703,
+        1849
+      ],
+      "peak_render_pixels": 4997847,
+      "total_render_pixels": 4997847,
+      "parts": 1,
+      "status": "read",
+      "word_count": 860,
+      "ocr_timeouts": 0,
+      "render_s": 2.402,
+      "elapsed_s": 9.52,
+      "worker_peak_kib": 163780,
+      "child_peak_kib": 163780,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usgs-water-cycle",
+      "page": 1,
+      "phrases": 6,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "meridian",
+      "source_pt": [
+        2736.0,
+        1872.0
+      ],
+      "dpi": 110.20775,
+      "logical_size": [
+        4188,
+        2866
+      ],
+      "peak_render_pixels": 12002808,
+      "total_render_pixels": 12002808,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1137,
+      "ocr_timeouts": 0,
+      "render_s": 5.718,
+      "elapsed_s": 21.037,
+      "worker_peak_kib": 257616,
+      "child_peak_kib": 257616,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usgs-water-cycle",
+      "page": 1,
+      "phrases": 6,
+      "hits": 4,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "tiles180",
+      "source_pt": [
+        2736.0,
+        1872.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        6840,
+        4680
+      ],
+      "peak_render_pixels": 3159216,
+      "total_render_pixels": 36127296,
+      "parts": 12,
+      "status": "uncertain",
+      "word_count": 1407,
+      "ocr_timeouts": 0,
+      "render_s": 20.044,
+      "elapsed_s": 59.051,
+      "worker_peak_kib": 159856,
+      "child_peak_kib": 159856,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usgs-water-cycle",
+      "page": 1,
+      "phrases": 6,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "fixed180",
+      "source_pt": [
+        1080.0,
+        1080.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        2700,
+        2700
+      ],
+      "peak_render_pixels": 7290000,
+      "total_render_pixels": 7290000,
+      "parts": 1,
+      "status": "read",
+      "word_count": 62,
+      "ocr_timeouts": 0,
+      "render_s": 0.261,
+      "elapsed_s": 6.044,
+      "worker_peak_kib": 109316,
+      "child_peak_kib": 109316,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "census-resident-growth",
+      "page": 1,
+      "phrases": 6,
+      "hits": 4,
+      "blank_verified": 0,
+      "background_word_centers": 2
+    },
+    {
+      "method": "post5",
+      "source_pt": [
+        1080.0,
+        1080.0
+      ],
+      "dpi": 149.0712,
+      "logical_size": [
+        2237,
+        2237
+      ],
+      "peak_render_pixels": 5004169,
+      "total_render_pixels": 5004169,
+      "parts": 1,
+      "status": "read",
+      "word_count": 70,
+      "ocr_timeouts": 0,
+      "render_s": 0.465,
+      "elapsed_s": 4.145,
+      "worker_peak_kib": 84696,
+      "child_peak_kib": 84696,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "census-resident-growth",
+      "page": 1,
+      "phrases": 6,
+      "hits": 5,
+      "blank_verified": 0,
+      "background_word_centers": 3
+    },
+    {
+      "method": "strict5",
+      "source_pt": [
+        1080.0,
+        1080.0
+      ],
+      "dpi": 149.06667,
+      "logical_size": [
+        2236,
+        2236
+      ],
+      "peak_render_pixels": 4999696,
+      "total_render_pixels": 4999696,
+      "parts": 1,
+      "status": "read",
+      "word_count": 73,
+      "ocr_timeouts": 0,
+      "render_s": 0.217,
+      "elapsed_s": 3.175,
+      "worker_peak_kib": 84672,
+      "child_peak_kib": 84672,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "census-resident-growth",
+      "page": 1,
+      "phrases": 6,
+      "hits": 5,
+      "blank_verified": 0,
+      "background_word_centers": 7
+    },
+    {
+      "method": "meridian",
+      "source_pt": [
+        1080.0,
+        1080.0
+      ],
+      "dpi": 216.0,
+      "logical_size": [
+        3240,
+        3240
+      ],
+      "peak_render_pixels": 10497600,
+      "total_render_pixels": 10497600,
+      "parts": 1,
+      "status": "read",
+      "word_count": 66,
+      "ocr_timeouts": 0,
+      "render_s": 0.944,
+      "elapsed_s": 6.395,
+      "worker_peak_kib": 143668,
+      "child_peak_kib": 143668,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "census-resident-growth",
+      "page": 1,
+      "phrases": 6,
+      "hits": 5,
+      "blank_verified": 0,
+      "background_word_centers": 2
+    },
+    {
+      "method": "tiles180",
+      "source_pt": [
+        1080.0,
+        1080.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        2700,
+        2700
+      ],
+      "peak_render_pixels": 2022084,
+      "total_render_pixels": 8088336,
+      "parts": 4,
+      "status": "read",
+      "word_count": 67,
+      "ocr_timeouts": 0,
+      "render_s": 0.298,
+      "elapsed_s": 7.621,
+      "worker_peak_kib": 53080,
+      "child_peak_kib": 53080,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "census-resident-growth",
+      "page": 1,
+      "phrases": 6,
+      "hits": 4,
+      "blank_verified": 0,
+      "background_word_centers": 1
+    },
+    {
+      "method": "fixed180",
+      "source_pt": [
+        792.0,
+        612.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1980,
+        1530
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1252,
+      "ocr_timeouts": 0,
+      "render_s": 0.193,
+      "elapsed_s": 18.71,
+      "worker_peak_kib": 63136,
+      "child_peak_kib": 63136,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "nasa-solar-system",
+      "page": 2,
+      "phrases": 6,
+      "hits": 6,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "post5",
+      "source_pt": [
+        792.0,
+        612.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1980,
+        1530
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1252,
+      "ocr_timeouts": 0,
+      "render_s": 0.117,
+      "elapsed_s": 12.428,
+      "worker_peak_kib": 63136,
+      "child_peak_kib": 63136,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "nasa-solar-system",
+      "page": 2,
+      "phrases": 6,
+      "hits": 6,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "strict5",
+      "source_pt": [
+        792.0,
+        612.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1980,
+        1530
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1252,
+      "ocr_timeouts": 0,
+      "render_s": 0.076,
+      "elapsed_s": 12.03,
+      "worker_peak_kib": 63008,
+      "child_peak_kib": 63008,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "nasa-solar-system",
+      "page": 2,
+      "phrases": 6,
+      "hits": 6,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "meridian",
+      "source_pt": [
+        792.0,
+        612.0
+      ],
+      "dpi": 216.0,
+      "logical_size": [
+        2376,
+        1836
+      ],
+      "peak_render_pixels": 4362336,
+      "total_render_pixels": 4362336,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1253,
+      "ocr_timeouts": 0,
+      "render_s": 0.497,
+      "elapsed_s": 14.761,
+      "worker_peak_kib": 77732,
+      "child_peak_kib": 77732,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "nasa-solar-system",
+      "page": 2,
+      "phrases": 6,
+      "hits": 6,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "tiles180",
+      "source_pt": [
+        792.0,
+        612.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1980,
+        1530
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "read",
+      "word_count": 1252,
+      "ocr_timeouts": 0,
+      "render_s": 0.146,
+      "elapsed_s": 12.998,
+      "worker_peak_kib": 63136,
+      "child_peak_kib": 63136,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "nasa-solar-system",
+      "page": 2,
+      "phrases": 6,
+      "hits": 6,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "fixed180",
+      "source_pt": [
+        614.4000244140625,
+        798.719970703125
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1537,
+        1997
+      ],
+      "peak_render_pixels": 3069389,
+      "total_render_pixels": 3069389,
+      "parts": 1,
+      "status": "read",
+      "word_count": 261,
+      "ocr_timeouts": 0,
+      "render_s": 0.481,
+      "elapsed_s": 6.83,
+      "worker_peak_kib": 65216,
+      "child_peak_kib": 65216,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "fed-minutes-1936",
+      "page": 2,
+      "phrases": 4,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "post5",
+      "source_pt": [
+        614.4000244140625,
+        798.719970703125
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1537,
+        1997
+      ],
+      "peak_render_pixels": 3069389,
+      "total_render_pixels": 3069389,
+      "parts": 1,
+      "status": "read",
+      "word_count": 261,
+      "ocr_timeouts": 0,
+      "render_s": 0.498,
+      "elapsed_s": 4.901,
+      "worker_peak_kib": 65272,
+      "child_peak_kib": 65272,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "fed-minutes-1936",
+      "page": 2,
+      "phrases": 4,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "strict5",
+      "source_pt": [
+        614.4000244140625,
+        798.719970703125
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1537,
+        1997
+      ],
+      "peak_render_pixels": 3069389,
+      "total_render_pixels": 3069389,
+      "parts": 1,
+      "status": "read",
+      "word_count": 261,
+      "ocr_timeouts": 0,
+      "render_s": 0.433,
+      "elapsed_s": 4.948,
+      "worker_peak_kib": 65044,
+      "child_peak_kib": 65044,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "fed-minutes-1936",
+      "page": 2,
+      "phrases": 4,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "meridian",
+      "source_pt": [
+        614.4000244140625,
+        798.719970703125
+      ],
+      "dpi": 216.0,
+      "logical_size": [
+        1844,
+        2397
+      ],
+      "peak_render_pixels": 4420068,
+      "total_render_pixels": 4420068,
+      "parts": 1,
+      "status": "read",
+      "word_count": 261,
+      "ocr_timeouts": 0,
+      "render_s": 0.904,
+      "elapsed_s": 5.413,
+      "worker_peak_kib": 80016,
+      "child_peak_kib": 80016,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "fed-minutes-1936",
+      "page": 2,
+      "phrases": 4,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "tiles180",
+      "source_pt": [
+        614.4000244140625,
+        798.719970703125
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1537,
+        1997
+      ],
+      "peak_render_pixels": 3069389,
+      "total_render_pixels": 3069389,
+      "parts": 1,
+      "status": "read",
+      "word_count": 261,
+      "ocr_timeouts": 0,
+      "render_s": 0.151,
+      "elapsed_s": 4.785,
+      "worker_peak_kib": 65268,
+      "child_peak_kib": 65268,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "fed-minutes-1936",
+      "page": 2,
+      "phrases": 4,
+      "hits": 3,
+      "blank_verified": 0,
+      "background_word_centers": 0
+    },
+    {
+      "method": "fixed180",
+      "source_pt": [
+        612.0,
+        792.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1530,
+        1980
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "blank",
+      "word_count": 0,
+      "ocr_timeouts": 0,
+      "render_s": 0.134,
+      "elapsed_s": 0.225,
+      "worker_peak_kib": 62240,
+      "child_peak_kib": 0,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usda-wood-17",
+      "page": 14,
+      "phrases": 0,
+      "hits": 0,
+      "blank_verified": 1,
+      "background_word_centers": 0
+    },
+    {
+      "method": "post5",
+      "source_pt": [
+        612.0,
+        792.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1530,
+        1980
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "blank",
+      "word_count": 0,
+      "ocr_timeouts": 0,
+      "render_s": 0.084,
+      "elapsed_s": 0.153,
+      "worker_peak_kib": 62244,
+      "child_peak_kib": 0,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usda-wood-17",
+      "page": 14,
+      "phrases": 0,
+      "hits": 0,
+      "blank_verified": 1,
+      "background_word_centers": 0
+    },
+    {
+      "method": "strict5",
+      "source_pt": [
+        612.0,
+        792.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1530,
+        1980
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "blank",
+      "word_count": 0,
+      "ocr_timeouts": 0,
+      "render_s": 0.042,
+      "elapsed_s": 0.075,
+      "worker_peak_kib": 62368,
+      "child_peak_kib": 0,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usda-wood-17",
+      "page": 14,
+      "phrases": 0,
+      "hits": 0,
+      "blank_verified": 1,
+      "background_word_centers": 0
+    },
+    {
+      "method": "meridian",
+      "source_pt": [
+        612.0,
+        792.0
+      ],
+      "dpi": 216.0,
+      "logical_size": [
+        1836,
+        2376
+      ],
+      "peak_render_pixels": 4362336,
+      "total_render_pixels": 4362336,
+      "parts": 1,
+      "status": "blank",
+      "word_count": 0,
+      "ocr_timeouts": 0,
+      "render_s": 0.171,
+      "elapsed_s": 0.297,
+      "worker_peak_kib": 76700,
+      "child_peak_kib": 0,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usda-wood-17",
+      "page": 14,
+      "phrases": 0,
+      "hits": 0,
+      "blank_verified": 1,
+      "background_word_centers": 0
+    },
+    {
+      "method": "tiles180",
+      "source_pt": [
+        612.0,
+        792.0
+      ],
+      "dpi": 180.0,
+      "logical_size": [
+        1530,
+        1980
+      ],
+      "peak_render_pixels": 3029400,
+      "total_render_pixels": 3029400,
+      "parts": 1,
+      "status": "blank",
+      "word_count": 0,
+      "ocr_timeouts": 0,
+      "render_s": 0.178,
+      "elapsed_s": 0.256,
+      "worker_peak_kib": 62368,
+      "child_peak_kib": 0,
+      "pypdfium2": "5.13.0",
+      "pdfium": "153.0.7999.0",
+      "id": "usda-wood-17",
+      "page": 14,
+      "phrases": 0,
+      "hits": 0,
+      "blank_verified": 1,
+      "background_word_centers": 0
+    }
+  ]
+}

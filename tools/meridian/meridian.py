@@ -130,8 +130,11 @@ def read_page(source, n, options, reader, out):
     # belong to an independent reading and cannot own primary words.
     if source.pdf and any(a["kind"] == "incomplete_plot" for a in page["anomalies"]):
         dpi = max(36, round(options.dpi * 2 / 3))
-        if dpi != options.dpi:
-            try:
+        try:
+            predict = getattr(source, "page_scale", None)
+            if dpi != options.dpi and (
+                predict is None or predict(n, dpi) != predict(n, options.dpi)
+            ):
                 other, _, _, _ = source.page(n, dpi, False)
                 second_status, alternate, attempt = acquire(other, [], "chart_retry", options.lang)
                 proposal = analyze(alternate, *other.size, [], other)
@@ -157,8 +160,8 @@ def read_page(source, n, options, reader, out):
                 )
                 if matches:
                     page["warnings"].append("alternate_plot_for_review")
-            except Exception as e:  # noqa: BLE001
-                page["warnings"].append("retry_failed_" + type(e).__name__)
+        except Exception as e:  # noqa: BLE001
+            page["warnings"].append("retry_failed_" + type(e).__name__)
     owned = [i for b in page["blocks"] for i in b["word_ids"]]
     if sorted(owned) != list(range(len(words))):
         raise RuntimeError("word ownership violation")
