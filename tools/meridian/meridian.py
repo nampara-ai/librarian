@@ -7,13 +7,13 @@ import time
 from pathlib import Path
 
 if __package__:
-    from .capture import Source, acquire, digest
+    from .capture import Source, acquire, digest, edge_coverage, visible_tokens
     from .decision import continuity, investigate
     from .geometry import analyze, render_markdown
     from .optical import Reader
     from .stock_layout import import_page, load_layout
 else:
-    from capture import Source, acquire, digest
+    from capture import Source, acquire, digest, edge_coverage, visible_tokens
     from decision import continuity, investigate
     from geometry import analyze, render_markdown
     from optical import Reader
@@ -50,7 +50,29 @@ def read_page(source, n, options, reader, out):
         if imported:
             words = imported
             reason = "librarian_layout"
+    spotted = {}
+    if options.spotter and not words and any(lo != hi for lo, hi in image.getextrema()):
+        try:
+            candidates, spotted = options.spotter.page(image)
+            for w in candidates:
+                w["box"] = list(map(round, w["box"]))
+            candidates = [
+                w for w in candidates if w["box"][2] > w["box"][0] and w["box"][3] > w["box"][1]
+            ]
+            words = visible_tokens(image, candidates, spotted)
+            if words:
+                reason = "detected_ctc"
+        except Exception as error:  # noqa: BLE001
+            spotted = {"error": type(error).__name__}
     status, words, route = acquire(image, words, reason, options.lang)
+    if spotted:
+        route["spotter"] = spotted
+    if reason == "detected_ctc":
+        coverage, pixels = edge_coverage(image, words)
+        route["edge_coverage"] = coverage
+        if pixels >= 200 and coverage < 0.2:
+            status = "uncertain"
+            route["needs_coverage_review"] = True
     page = dict(
         number=n,
         width=image.width,
@@ -213,6 +235,16 @@ def run(opt):
     if opt.layout and not opt.trusted_native:
         raise ValueError("stock layout import requires explicitly trusted input")
     opt.stock = load_layout(opt.layout, opt.input) if opt.layout else {}
+    opt.spotter = None
+    spot = getattr(opt, "spot", None)
+    spot_pins = {}
+    if spot:
+        if __package__:
+            from .spot import Spotter
+        else:
+            from spot import Spotter
+        spot_pins = {key: digest(spot / key / "inference.onnx") for key in ("det", "rec")}
+        opt.spotter = Spotter(spot / "det", spot / "rec")
     out = opt.out
     out.mkdir(parents=True, exist_ok=False)
     file_sha = digest(opt.input)
@@ -227,6 +259,7 @@ def run(opt):
         source_sha256=file_sha,
         stock_layout_sha256=digest(opt.layout) if opt.layout else None,
         model=model,
+        spotter_sha256=spot_pins,
         dpi=opt.dpi,
         trusted_native=opt.trusted_native,
         language=opt.lang,
@@ -277,6 +310,11 @@ def main():
     r.add_argument("out", type=Path)
     r.add_argument(
         "--layout", type=Path, help="trusted Librarian v2 word export for the same source"
+    )
+    r.add_argument(
+        "--spot",
+        type=Path,
+        help="trusted engines folder with det and rec for optional text spotting",
     )
     r.add_argument("--pages", help="one-based physical page list such as 1,3-7")
     r.add_argument("--dpi", type=int, default=216)
