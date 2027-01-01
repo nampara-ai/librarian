@@ -334,7 +334,7 @@ enum Command {
         #[arg(long)]
         load_engines: bool,
     },
-    /// Install or list the pinned PDF and OCR engine assets.
+    /// Install, verify or list the pinned PDF and OCR engine assets.
     Engines {
         #[command(subcommand)]
         action: EngineCommand,
@@ -346,6 +346,8 @@ enum Command {
     /// If a requested local reader is unavailable for a page or a reduced retry
     /// omits models, the output is kept, status is degraded and the exit code
     /// is 1. Inspect unread_pages in the JSON summary for skipped OCR.
+    /// Keep installed readers fixed during a resumable batch. A change to
+    /// measured files stops the run. Repeat the command after setup finishes.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,
@@ -470,8 +472,78 @@ enum EngineCommand {
         #[arg(long)]
         careful: bool,
     },
+    /// Check the installed engine inventories offline without loading models or writing files.
+    Verify {
+        /// Also check the page structure models.
+        #[arg(long)]
+        structure: bool,
+        /// Also check the local vision model.
+        #[arg(long)]
+        careful: bool,
+    },
     /// Print the pinned engine assets for this platform.
     List,
+}
+
+fn engine_folders(structure: bool, careful: bool) -> Vec<&'static str> {
+    use librarian_native::assets;
+    let mut folders = [assets::ALL, assets::LANGUAGES].concat();
+    if structure {
+        for &folder in assets::STRUCTURE {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+    }
+    if careful {
+        folders.extend(assets::CAREFUL);
+    }
+    folders
+}
+
+fn check_engines(root: &std::path::Path, structure: bool, careful: bool, json: bool) -> Result<u8> {
+    use librarian_native::assets;
+    let specs = assets::defaults()?;
+    let mut results = Vec::new();
+    let mut incomplete = 0;
+    for folder in engine_folders(structure, careful) {
+        let spec = specs
+            .iter()
+            .find(|s| s.folder == folder)
+            .with_context(|| format!("Unknown engine {folder}"))?;
+        let (files, problem) = match assets::verify_installed(&root.join("engines"), spec) {
+            Ok(n) => (Some(n), None),
+            Err(error) => {
+                incomplete += 1;
+                (None, Some(ui::clean(&format!("{error:#}"))))
+            }
+        };
+        if json {
+            results.push(serde_json::json!({"folder":folder,"verified":problem.is_none(),"files":files,"issue":problem}));
+        } else if let Some(note) = problem {
+            println!("CHECK  {folder}  {note}");
+        } else {
+            println!(
+                "OK     {folder}  {} files checked",
+                files.unwrap_or_default()
+            );
+        }
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"schema":"librarian-engines-v1","incomplete":incomplete,"engines":results})
+        );
+    } else if incomplete > 0 {
+        println!(
+            "Check {incomplete} engine folders. Keep damaged folders aside before importing a verified copy."
+        );
+    } else {
+        println!(
+            "Engine files match their inventories. Run doctor --load-engines to check the PDF and OCR sessions."
+        );
+    }
+    Ok(u8::from(incomplete > 0))
 }
 
 fn main() -> ExitCode {
@@ -641,6 +713,18 @@ async fn run(cli: Cli) -> Result<u8> {
     let config_path = location.config.clone();
     let command = cli.command.unwrap_or(Command::Tui);
     match command {
+        Command::Engines {
+            action: EngineCommand::Verify { structure, careful },
+        } => return check_engines(&root, structure, careful, cli.json),
+        Command::Engines {
+            action: EngineCommand::List,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&librarian_native::assets::defaults()?)?
+            );
+            return Ok(0);
+        }
         Command::Rip(args) => return args.run(&root, cli.json, cli.job_errors).await,
         Command::Studio { action } => return action.run(&root, cli.json).await,
         Command::Prompts { ref role } => {
@@ -1144,7 +1228,8 @@ async fn run(cli: Cli) -> Result<u8> {
             output,
             create_output,
         } => {
-            if !output.exists() {
+            librarian_native::studio::check_output_folder(&output)?;
+            if !output.try_exists()? {
                 if create_output {
                     std::fs::create_dir_all(&output)?;
                 } else {
@@ -1179,29 +1264,13 @@ async fn run(cli: Cli) -> Result<u8> {
             );
         }
         Command::Engines {
-            action: EngineCommand::List,
-        } => println!(
-            "{}",
-            serde_json::to_string_pretty(&librarian_native::assets::defaults()?)?
-        ),
-        Command::Engines {
             action: EngineCommand::Install { structure, careful },
         } => {
             let pb = indicatif::ProgressBar::new_spinner();
             pb.set_style(indicatif::ProgressStyle::with_template(
                 "{spinner:.cyan} {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes}",
             )?);
-            let mut folders = [
-                librarian_native::assets::ALL,
-                librarian_native::assets::LANGUAGES,
-            ]
-            .concat();
-            if structure {
-                folders.extend(librarian_native::assets::STRUCTURE);
-            }
-            if careful {
-                folders.extend(librarian_native::assets::CAREFUL);
-            }
+            let folders = engine_folders(structure, careful);
             librarian_native::assets::install_selected(
                 &library.root.join("engines"),
                 &folders,
@@ -1357,13 +1426,24 @@ fn configure(action: ConfigCommand, path: &std::path::Path) -> Result<()> {
         ConfigCommand::Reset => {
             let backup =
                 path.with_extension(format!("toml.backup-{}", librarian_native::store::now()));
-            if path.exists() {
-                std::fs::copy(path, &backup)?;
+            if Config::check_target(path)? {
+                let mut source = std::fs::File::open(path)?;
+                let mut copy = tempfile::NamedTempFile::new_in(
+                    path.parent().context("Missing configuration folder")?,
+                )?;
+                std::io::copy(&mut source, &mut copy)?;
+                librarian_native::persist_new(copy, &backup).with_context(|| {
+                    format!(
+                        "Cannot reserve backup {}. Configuration unchanged",
+                        backup.display()
+                    )
+                })?;
             }
             Config::default().save(path)?;
             println!("Wrote {}", path.display());
         }
         ConfigCommand::Set { key, value } => {
+            Config::check_target(path)?;
             let mut config = serde_json::to_value(Config::load(path)?)?;
             let mut current = &mut config;
             let parts: Vec<_> = key.split('.').collect();
@@ -1399,7 +1479,7 @@ fn configure(action: ConfigCommand, path: &std::path::Path) -> Result<()> {
             println!("Updated {key}");
         }
         ConfigCommand::Edit => {
-            if !path.exists() {
+            if !Config::check_target(path)? {
                 Config::default().save(path)?;
             }
             let editor = std::env::var("VISUAL")

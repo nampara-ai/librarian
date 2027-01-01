@@ -330,6 +330,8 @@ fn evidence(sheet: &ReviewSheet, unresolved: bool, i: usize) -> String {
     let current = ui::clean(current);
     let (primary, other) = if unresolved && i < sheet.unresolved.len() {
         ("Raw primary", "Raw alternative")
+    } else if unresolved {
+        ("Source token", "Candidate")
     } else {
         ("    Current", "Alternative")
     };

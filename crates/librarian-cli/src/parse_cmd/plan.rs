@@ -83,6 +83,11 @@ pub(super) fn check_output(folder: &Path, name: &Path) -> Result<()> {
     );
     let mut parent = folder.to_owned();
     if let Some(relative) = name.parent() {
+        // A recursive run can mirror a source directory into a saved
+        // edition below an otherwise valid output root.
+        if !relative.as_os_str().is_empty() {
+            librarian_native::studio::check_output_folder(&folder.join(relative))?;
+        }
         for part in relative.components() {
             parent.push(part);
             if !ledger::directory(&parent)? {

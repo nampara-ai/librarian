@@ -205,6 +205,7 @@ async fn deliver(
             "This preview uses the engines in the app. Reinstall the complete preview to replace missing or damaged engines."
         );
     }
+    crate::studio::check_output_folder(root)?;
     std::fs::create_dir_all(root)?;
     let specs = defaults()?;
     for &folder in folders {
@@ -246,6 +247,13 @@ async fn deliver(
                 );
             }
             if matches!(delivery, Delivery::Missing(_)) || !spec.upgrades.contains(sha256) {
+                // A managed manifest alone is not a successful installation.
+                // Inspect this precise folder, never a bundled fallback.
+                let recorded =
+                    serde_json::from_slice(&std::fs::read(destination.join("manifest.json"))?)?;
+                verify_payload(&destination,&recorded,&spec).with_context(||format!(
+                    "The installed {} engine is incomplete or damaged. Preserve {} by moving it aside before reimporting a verified bundle or reinstalling.",
+                    spec.name,destination.display()))?;
                 progress(&format!("{} already installed", spec.name), 1, Some(1));
                 continue;
             }
@@ -335,19 +343,14 @@ async fn deliver(
             );
         }
         let manifest = serde_json::json!({"asset":spec,"files":files});
+        verify_payload(staging.path(), &manifest, &spec)?;
         std::fs::write(
             staging.path().join("manifest.json"),
             serde_json::to_vec_pretty(&manifest)?,
         )?;
         delivery.check()?;
-        if current.is_some() {
-            let earlier = tempfile::tempdir_in(root)?;
-            let kept = earlier.path().join(&spec.folder);
-            std::fs::rename(&destination, &kept)?;
-            if let Err(error) = std::fs::rename(staging.path(), &destination) {
-                std::fs::rename(&kept, &destination)?;
-                return Err(error.into());
-            }
+        if let Some(expected) = current {
+            replace_engine(root, &spec.folder, &expected, staging.path())?;
             continue;
         }
         if destination.exists() {
@@ -357,6 +360,38 @@ async fn deliver(
             );
         }
         std::fs::rename(staging.path(), destination)?;
+    }
+    Ok(())
+}
+
+fn replace_engine(root: &Path, folder: &str, expected: &str, staging: &Path) -> Result<()> {
+    // Downloads can take minutes. Check the directory we actually moved
+    // aside before letting the temporary backup be discarded.
+    let destination = root.join(folder);
+    let earlier = tempfile::Builder::new()
+        .prefix(".librarian-previous-")
+        .tempdir_in(root)?;
+    let kept = earlier.path().join(folder);
+    std::fs::rename(&destination, &kept)?;
+    let publish = || -> Result<()> {
+        anyhow::ensure!(
+            installed(&kept)?.as_deref() == Some(expected),
+            "The installed {folder} engine changed during setup"
+        );
+        std::fs::rename(staging, &destination)?;
+        Ok(())
+    };
+    if let Err(error) = publish() {
+        if let Err(rollback) = std::fs::rename(&kept, &destination) {
+            // Never let TempDir delete the old installation on a second
+            // filesystem failure (including a competing installation).
+            let _ = earlier.keep();
+            return Err(error.context(format!(
+                "Could not restore {folder} ({rollback}). Previous engine retained at {}",
+                kept.display()
+            )));
+        }
+        return Err(error);
     }
     Ok(())
 }
@@ -524,6 +559,83 @@ fn engine_manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Va
     Ok((base, manifest))
 }
 
+/// Check the selected distribution without loading executable code or
+/// opening a network connection. File archives have a shipped content
+/// digest. For extracted archives the local inventory supplies each hash.
+pub fn verify_installed(root: &Path, spec: &AssetSpec) -> Result<usize> {
+    let (base, manifest) = engine_manifest(root, &spec.folder)?;
+    verify_payload(&base, &manifest, spec)
+}
+
+fn verify_payload(base: &Path, manifest: &serde_json::Value, spec: &AssetSpec) -> Result<usize> {
+    let archive = manifest["asset"]["sha256"]
+        .as_str()
+        .context("Missing engine archive identity")?;
+    anyhow::ensure!(spec.accepts(archive), "Unexpected engine archive");
+    let mut inventory = BTreeMap::new();
+    let files = manifest["files"]
+        .as_array()
+        .context("Missing engine inventory")?;
+    for entry in files {
+        let name = Path::new(entry["path"].as_str().context("Invalid engine path")?);
+        let digest = entry["sha256"]
+            .as_str()
+            .context("Missing engine checksum")?;
+        anyhow::ensure!(
+            inventory.insert(name, digest).is_none(),
+            "Duplicate engine entry {}",
+            name.display()
+        );
+        checked_entry(base, entry).with_context(|| format!("Check {}", name.display()))?;
+    }
+    anyhow::ensure!(!inventory.is_empty(), "Empty engine inventory");
+    let check = |file: &str, pin: Option<&str>| -> Result<()> {
+        let path = Path::new(file);
+        let actual = inventory
+            .get(path)
+            .with_context(|| format!("Engine inventory lacks {file}"))?;
+        if let Some(expected) = pin {
+            anyhow::ensure!(
+                *actual == expected,
+                "Engine inventory disagrees with release pin for {file}"
+            );
+        }
+        // The reader selects a payload by basename, so another file with
+        // the same leaf name could shadow the one we just checked.
+        anyhow::ensure!(
+            inventory
+                .keys()
+                .filter(|p| p.file_name() == path.file_name())
+                .count()
+                == 1,
+            "Ambiguous engine file {file}"
+        );
+        Ok(())
+    };
+    let current = archive == spec.sha256;
+    for name in spec.members.values() {
+        check(
+            name,
+            (current && spec.archive == "file").then_some(spec.sha256.as_str()),
+        )?;
+    }
+    for part in &spec.parts {
+        check(&part.path, current.then_some(part.sha256.as_str()))?;
+    }
+    if spec.folder == "pdfium" {
+        let library = pdfium_render::prelude::Pdfium::pdfium_platform_library_name();
+        anyhow::ensure!(
+            inventory
+                .keys()
+                .filter(|p| p.file_name() == Some(library.as_os_str()))
+                .count()
+                == 1,
+            "Expected one PDFium library in the inventory"
+        );
+    }
+    Ok(inventory.len())
+}
+
 fn checked_file(base: &Path, manifest: &serde_json::Value, filename: &str) -> Result<PathBuf> {
     let files = manifest["files"]
         .as_array()
@@ -536,6 +648,10 @@ fn checked_file(base: &Path, manifest: &serde_json::Value, filename: &str) -> Re
                 .is_some_and(|s| s == filename)
         })
         .with_context(|| format!("Engine file {filename} missing from manifest"))?;
+    checked_entry(base, entry)
+}
+
+fn checked_entry(base: &Path, entry: &serde_json::Value) -> Result<PathBuf> {
     let relative = Path::new(entry["path"].as_str().context("Invalid engine file path")?);
     if relative.is_absolute()
         || relative

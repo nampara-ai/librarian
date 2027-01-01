@@ -575,7 +575,7 @@ pub enum Action {
     /// Reveal the exact source-linked decisions, without starting any model.
     Plan {
         project: PathBuf,
-        /// Include unaligned source references for private review, including non-OCR proposals.
+        /// Include raw unresolved readings and additional source evidence for private local review.
         #[arg(long)]
         include_alignment: bool,
         #[arg(long)]
@@ -767,7 +767,7 @@ pub enum Action {
         /// Refuse to create the output folder when any image region still needs OCR.
         #[arg(long)]
         fail_on_pending_ocr: bool,
-        /// Allow an internal working copy despite redaction marks, covered text or missing annotation checks.
+        /// Allow an internal working copy despite redactions, covered text, blank previews with text or missing annotation checks.
         #[arg(long)]
         sensitive_copy: bool,
         /// Emit current source pages, image regions and saving status as JSON on stderr.
@@ -902,7 +902,25 @@ fn summary(p: &Project) -> serde_json::Value {
             _ => None,
         }
     });
-    json!({"version":p.version,"history":p.history_targets(),"pixels_only":p.pixels_only(),"embedded_pages":p.embedded_pages().ok(),"pending_ocr_pages":p.pending_ocr_pages(),"reading_hold":reading_hold,"damaged_images":p.damaged_images(),"source":p.map.source,"pages":p.map.coverage,"sensitive_pages":p.sensitive_pages(),"stats":p.map.stats,"blocks":p.map.blocks.len(),"visible":p.map.blocks.iter().filter(|b|b.visible()).count(),"findings":p.map.findings.len()})
+    let holds = p.publication_holds();
+    let sensitive: Vec<_> = holds.iter().map(|h| h.page).collect();
+    json!({
+        "version": p.version,
+        "history": p.history_targets(),
+        "pixels_only": p.pixels_only(),
+        "embedded_pages": p.embedded_pages().ok(),
+        "pending_ocr_pages": p.pending_ocr_pages(),
+        "reading_hold": reading_hold,
+        "damaged_images": p.damaged_images(),
+        "source": p.map.source,
+        "pages": p.map.coverage,
+        "sensitive_pages": sensitive,
+        "publication_holds": holds,
+        "stats": p.map.stats,
+        "blocks": p.map.blocks.len(),
+        "visible": p.map.blocks.iter().filter(|b|b.visible()).count(),
+        "findings": p.map.findings.len()
+    })
 }
 
 impl Action {

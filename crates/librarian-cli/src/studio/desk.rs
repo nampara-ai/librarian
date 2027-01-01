@@ -575,7 +575,7 @@ fn internal_copy(t: &mut Term, project: &Project, output: &Path) -> Result<Optio
         return Ok(Some(false));
     }
     let hint = format!(
-        "{} page(s) have covered text, redaction marks or incomplete annotation checks. Check {:?}. Text, images and AI requests can reveal hidden material. Studio cannot remove or certify redactions.\nDestination  {}",
+        "{} page(s) have covered text, redaction marks, blank previews with text or incomplete annotation checks. Check {:?}. Text, images and AI requests can reveal hidden material. Studio cannot remove or certify redactions.\nDestination  {}",
         pages.len(),
         &pages[..pages.len().min(10)],
         display(output)
@@ -999,7 +999,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             t,
             "Cannot replace protected pages",
             &format!(
-                "Check edit history, covered text, redactions or missing annotation checks on PDF pages {:?}. Choose other pages.",
+                "Check edit history, covered text, redactions, blank previews with text or missing annotation checks on PDF pages {:?}. Choose other pages.",
                 plan.protected
             ),
         )?;
@@ -1233,6 +1233,21 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
             p.version.sequence,
             p.map.findings.len()
         );
+        let holds = p.publication_holds();
+        if let Some(first) = holds.first() {
+            hint = format!(
+                "Publication held on {} page(s) · Page {} has {} · {}",
+                holds.len(),
+                first.page,
+                first
+                    .reasons
+                    .iter()
+                    .map(|r| r.label())
+                    .collect::<Vec<_>>()
+                    .join(" and "),
+                hint
+            );
+        }
         let unread = p.pending_ocr_pages().len();
         if unread > 0 {
             hint.push_str(&format!(" · Pages needing OCR ({unread})"));

@@ -277,6 +277,7 @@ pub(in crate::export) fn copy_assets(
         return Ok(());
     }
     let dir = destination.join("assets");
+    crate::studio::check_output_folder(&dir)?;
     match fs::create_dir(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && dir.symlink_metadata()?.is_dir() => {}

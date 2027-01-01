@@ -26,6 +26,8 @@ pub struct Verification {
     pub bytes: u64,
     pub pinned: bool,
     pub project_checked: bool,
+    /// Derived from the matched project only. Receipt integrity is not release approval.
+    pub project_publication_holds: Option<Vec<super::PublicationHold>>,
     pub proposal: bool,
     /// Number of readings, which can exceed the number of blocks changed.
     pub proposed_changes: u64,
@@ -551,6 +553,7 @@ pub fn verify(
     );
     let base = checksum(&r["base_blake3"])?;
     let mut marks_current = None;
+    let mut project_publication_holds = None;
     if let Some(path) = project {
         let p = Project::open_archive(path)?;
         ensure!(
@@ -560,6 +563,7 @@ pub fn verify(
                 && r["sequence"] == p.version.sequence,
             "Edition does not match this project revision"
         );
+        project_publication_holds = Some(p.publication_holds());
         if r.get("review_blake3").is_some() {
             // Replay the exact questions and the marks as they stood at publication.
             // A later bookmark can prevent acceptance without invalidating the evidence.
@@ -614,6 +618,7 @@ pub fn verify(
         bytes: files.iter().map(|m| m.bytes).sum(),
         pinned: expected_receipt.is_some(),
         project_checked: project.is_some(),
+        project_publication_holds,
         marks_current,
         proposed_changes: r["proposed_changes"].as_u64().unwrap_or(0),
         proposal: r.get("review_blake3").is_some(),

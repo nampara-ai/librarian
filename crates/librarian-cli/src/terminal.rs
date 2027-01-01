@@ -1337,11 +1337,11 @@ pub(crate) fn import(
                 } else {
                     crate::setup::expand_path(value)
                 };
-                if let Some(chosen) = ui::browse(t, &start, destination)? {
+                if let Some(chosen) = ui::browse_field(t, &start, destination)? {
                     if destination {
-                        w.destination = chosen.to_string_lossy().into_owned();
+                        w.destination = chosen;
                     } else {
-                        w.source = chosen.to_string_lossy().into_owned();
+                        w.source = chosen;
                     }
                 }
             }

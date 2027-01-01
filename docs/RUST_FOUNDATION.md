@@ -896,7 +896,7 @@ On macOS or Linux, run `studio verify-kit KIT --sha256 HASH` from a trusted inst
 
 **Reader reuse.** The parser checks for finished pages before it starts another page reader. When no crop is requested, the legacy PDF pass can record image regions without sending an unrendered page to OCR. An unsuccessful requested render still appears in the unread page list.
 
-**Parallel files.** Use `--jobs` to set the maximum number of concurrent files. The coordinator can lower it to fit the estimated free memory and a shared vision server. Without a memory estimate it starts one worker with one page reader. A worker keeps its first structure model warm and releases one spare copy for each extra OCR reader it needs. As files finish, the remaining workers and any ordinary replacements receive the same revised allowance. The estimates help schedule work. They cannot guarantee that a large page will fit.
+**Parallel files.** Use `--jobs` to set the maximum number of concurrent files. The coordinator can lower it to fit the estimated free memory and a shared vision server. Without a memory estimate it starts one worker with one page reader. A worker can reuse local models across pages. After reading a PDF, the coordinator closes that worker, including on a failed read. A rendered PDF can affect substitute fonts in later documents in the same process. A new process isolates the next PDF and adds startup time to an uncached batch. A verified cache hit can keep the worker available. As files finish, the remaining workers and any ordinary replacements receive the same revised allowance. The estimates help schedule work. They cannot guarantee that a large page will fit.
 
 **Reduced reads.** When a sampled memory or progress limit forces a reduced read, the saved layout summary and the command report include that limit. Review `degradation` and `unread_pages` before using the result. Retry the same output folder with enough memory and the required engines. A completed, unchanged output pair takes precedence over a partial retry.
 
@@ -1006,7 +1006,9 @@ The [command guide](PDF_STUDIO.md) describes Studio options, desk keys, project 
 
 #### Sensitive working copies
 
-`studio inspect` and the session snapshot include `sensitive_pages`. Check these page numbers against the PDF. A page appears when Studio found a redaction annotation or covered word, could not finish an annotation survey or opened a project without that survey. An empty list cannot certify disclosure safety.
+`studio inspect` and the session snapshot give `sensitive_pages` and the reasons in `publication_holds`. Inspect one page with `studio inspect PROJECT --page N` to see its `publication_hold`. Check the original privately. Studio holds pages with covered text, redaction annotations, text on a blank preview or a missing or incomplete annotation survey. Older projects may lack the preview check. An empty list cannot certify disclosure safety.
+
+Import and reread reports include the same holds. Treat project transcripts, previews, plans and proposal evidence as private. When verifying an edition with the matching project, `project_publication_holds` reports the project checks separately from integrity. Without that project the field is null.
 
 `studio export` and `studio clean` stop on these projects by default. Use `--sensitive-copy` only to create an internal working copy. This permits model requests during cleaning. The desk defaults to **Back to project**. **Continue with a sensitive working copy** allows one operation. The receipt records `sensitive_copy` and `coverage.sensitive_pages`. Neither changes or removes content. Import, search, local review, preview, edits and raw Markdown remain available and can expose covered text.
 
@@ -1208,11 +1210,21 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Text behind a filled area.** `covered_text_pages` in the parse summary lists the pages where the reader excluded covered words. Check the visible page before relying on a blank field. The PDF and `--words` layout can still contain the underlying text. Keep both private. An empty list does not establish that a document is safe to release.
 
-**Blank preview with a text layer.** When the pale lettering check sees an entirely white page despite extractable text, `blank_text_previews` in the parse summary lists the affected page numbers. A page marked `blank_text_preview` goes to review. Compare the original in another local viewer before relying on its transcription. A renderer can miss a whole group of graphics. An empty list means this check raised no alert. It runs only when the page needs a pale ink check.
+**Blank preview with a text layer.** When the pale lettering check sees an entirely white page despite extractable text, `blank_text_previews` in the parse summary lists the affected page numbers. Studio holds pages marked `blank_text_preview` for private review. A transcript can reveal words that nobody can see on the page. Check the original in another local viewer. `studio transcript` refuses the document and `studio export` and `studio clean` require the internal copy option. Raw project files can still contain the words. A renderer can miss a whole group of graphics. An empty list means this check raised no alert. It runs only when the page needs a pale ink check.
 
 **Reader provenance.** In the parse JSON summary, `engines` maps each reader or model to the number of distinct pages on which it ran during the reported attempt. For example, the configured reader may be Paddle while a native PDF uses only PDFium. A call can check another reader’s work without supplying the final text. Repeat calls to a reader on one page count once. An office document parsed directly has no PDF reader entry. Reused results retain the original attempt’s counts.
 
-For a resumable batch, `engine_files_blake3` lists the matching runtime inputs already hashed at setup, under logical names. This includes the selected PDFium library, including an explicit path. The map omits unmeasured files such as an external Tesseract installation or a vision model without a setup digest. An empty map means there is no such measurement. A setup hash alone cannot establish what was loaded if the files changed mid-run.
+Use a workspace and output folders outside saved Studio projects and editions. A new batch checks its planned destinations before creating `librarian-parse.jsonl`. Configuration changes require an ordinary file outside a project or edition. On Unix, use a configuration file without hard links. If an engine update and restoration both fail, keep the backup identified in the error.
+
+Queued work requires UTF-8 source and destination paths. When a native path in an edition or Studio output report has no Unicode representation, its JSON value can be an object with `display`, `encoding` and `hex`. Use `display` for people. Use the hexadecimal bytes (`unix_bytes`) or four-digit code units (`windows_u16`) to recover the exact path on the original platform. Ordinary paths remain strings.
+
+By default, `studio plan` reports only the page and reason for each unresolved conflict. `--include-alignment` requests private source readings. Keep the entire plan private because other fields can include document text.
+
+For a resumable batch, `engine_files_blake3` lists measured files for the readers that ran. PDFium can come from an explicit path. When Careful consults vision, the map includes `vision/server`, `vision/model.gguf` and `vision/projector.gguf`. The values describe the actual bytes selected at startup. The map omits external Tesseract files. An empty map means no measured files were attributed to the result.
+
+When you request OCR in Parse, Librarian checks the manifests for the bundled runtime, detector and recognizer. If any is absent, Standard and Selective can use Tesseract with your configured language. If all three are present but Paddle fails to load, the affected PDF or image reports a failure. Repair or reimport the kit before retrying. The detector needs its verified settings file and valid thresholds. Independent Office files can still finish.
+
+The batch distinguishes an absent optional reader from an invalid installation. It rechecks measured inputs before a worker prepares an image or PDF and before accepting a batch of new or reused results. Precise file identity and change times can avoid repeated hashing. If the reader selection or bytes change, parsing stops. Keep the kit fixed for the run. Restore it or finish installing it, then repeat the command. Earlier published pairs stay in place. These checks compare observations at discrete times.
 
 **Side-by-side benefits.** A provider group can contain a centered cost share and a separate benefit amount. A repeated subheading beside it, printed dividers and independent alignment in several records can support that split. Each word stays in one field. The group label spans both fields. A short emphasized label gets its own row when matching peers, indentation and the baseline of the amounts support that reading.
 
@@ -1368,8 +1380,11 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 282 MB |
 | `engines install --careful` | The same, with the vision model that `parse --ocr=careful` and `parse --structure=careful` use. It adds 1.0 GB |
 | `engines list` | Print the pinned engine assets for this platform |
+| `engines verify` | Check the same folders as `engines install` without opening the library database, loading models or making a network request. Add `--structure` or `--careful` to check those kits. `--json` returns an entry for every selected folder. Exit code 1 means at least one folder needs attention. |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |
+
+`engines verify` checks the archive identity against this release and reads the installed files listed in each manifest. Current single-file downloads and their side files also have individual release checksums. For extracted archives, file checksums come from the local inventory. Keep the original trusted transport package for independent verification. A file check alone cannot establish that a model loads or produces accurate results. If installation encounters a damaged inventory, keep the affected folder aside before restoring a verified copy.
 
 ### 6.6 Direct conversion
 

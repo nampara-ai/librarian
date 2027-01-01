@@ -669,13 +669,32 @@ impl<'a> Crew<'a> {
         outcome: &mut Vec<(usize, Result<Parsed, ReadError>)>,
         each: &mut impl FnMut(&FileResult),
     ) -> Result<()> {
+        // Check once at the acceptance boundary, including the final
+        // drain on errors. A reply may wait in Pending for a whole batch.
+        let publish = !heard.pending.batch.is_empty() && (force || heard.pending.due());
+        let reuse = heard.done.iter().any(|(_, result)| result.is_ok());
+        if (publish || reuse || heard.ready.is_some())
+            && let Err(error) = self
+                .settings
+                .inputs
+                .verify(self.request.root, self.request.pdfium)
+        {
+            if let Some(outputs) = &self.outputs {
+                for finished in heard.ready.iter().flatten().chain(&heard.pending.batch) {
+                    if let Some(pair) = &finished.staged {
+                        outputs.discard(pair);
+                    }
+                }
+            }
+            return Err(error);
+        }
         if !heard.done.is_empty() {
             self.settle(std::mem::take(&mut heard.done), outcome, each)?;
         }
         if let Some(batch) = heard.ready.take() {
             self.publish(batch, outcome, each)?;
         }
-        if !heard.pending.batch.is_empty() && (force || heard.pending.due()) {
+        if publish {
             self.publish(heard.pending.take(), outcome, each)?;
         }
         Ok(())
@@ -851,6 +870,22 @@ impl<'a> Crew<'a> {
         }
         self.workers[at].heard = Instant::now();
         self.workers[at].drawing = matches!(reply, Reply::Drawing);
+        // A PDFium render can leave substitute font metrics in the process.
+        // A later PDF must behave as if it were the first one. Even a
+        // failed read may have rendered pages. A cache hit does not open
+        // the PDF, so it can still share the next worker.
+        let reader = &self.workers[at];
+        let pdf = || {
+            reader
+                .held
+                .as_ref()
+                .is_some_and(|job| parse::supported(&self.items[job.item].source))
+        };
+        let retire = match &reply {
+            Reply::Done(_) => reader.size > reader.limit / 2 || pdf(),
+            Reply::Failed(_) => pdf(),
+            _ => false,
+        };
         match reply {
             Reply::Ready | Reply::Busy | Reply::Drawing => {}
             Reply::Page(page, pages) => {
@@ -882,10 +917,10 @@ impl<'a> Crew<'a> {
                     let arrived = self.workers[at].heard;
                     heard.ready = heard.pending.push(self.finish(held, *record), arrived);
                 }
-                if self.workers[at].size > self.workers[at].limit / 2 {
-                    self.workers.swap_remove(at);
-                }
             }
+        }
+        if retire {
+            self.workers.swap_remove(at);
         }
         Ok(())
     }

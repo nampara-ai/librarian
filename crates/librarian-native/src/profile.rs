@@ -44,6 +44,7 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    crate::studio::check_output_folder(parent)?;
     std::fs::create_dir_all(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer_pretty(&mut file, value)?;
@@ -279,6 +280,7 @@ fn journal(root: &Path) -> PathBuf {
 
 pub fn settings_lock(location: &Location) -> Result<std::fs::File> {
     use fs2::FileExt;
+    crate::studio::check_output_folder(&location.root)?;
     std::fs::create_dir_all(&location.root)?;
     let file = std::fs::OpenOptions::new()
         .write(true)

@@ -364,7 +364,46 @@ impl Destination {
 }
 
 impl Ledger {
-    pub fn open(folder: Option<&Path>, settings: String) -> Result<Self> {
+    /// Name inputs against the locked journal when one exists. For a
+    /// new batch, reject an unsafe mirrored destination before creating
+    /// even an empty journal in the user's output directory.
+    pub fn plan(
+        folder: Option<&Path>,
+        settings: String,
+        sources: Vec<PathBuf>,
+        base: Option<&Path>,
+    ) -> Result<(Self, Vec<Item>)> {
+        let fresh = match folder {
+            Some(dir) => regular(&dir.join(NAME))?.is_none(),
+            None => false,
+        };
+        let mut ledger = Self::open(if fresh { None } else { folder }, settings)?;
+        let items = plan::named(sources, base, &ledger);
+        if let Some(dir) = folder {
+            let check = || -> Result<()> {
+                for item in &items {
+                    plan::check_output(dir, &item.name)?;
+                }
+                Ok(())
+            };
+            check()?;
+            if fresh {
+                let destination = Destination::open(dir)?;
+                // A competing run may have claimed names between discovery
+                // and the lock. Never append a plan computed from stale data.
+                ensure!(
+                    destination.file.metadata()?.len() == 0,
+                    "A parse started in {} during planning. Retry with the current journal.",
+                    dir.display()
+                );
+                check()?;
+                ledger.destination = Some(destination);
+            }
+        }
+        Ok((ledger, items))
+    }
+
+    fn open(folder: Option<&Path>, settings: String) -> Result<Self> {
         let destination = folder.map(Destination::open).transpose()?;
         let known = match &destination {
             Some(destination) => destination.load()?,

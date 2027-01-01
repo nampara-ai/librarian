@@ -29,6 +29,12 @@ pub fn queue(
 ) -> Result<Vec<i64>> {
     config.validate()?;
     let source = source.canonicalize().context("Source does not exist")?;
+    source
+        .to_str()
+        .context("The job queue requires a UTF-8 source path")?;
+    destination
+        .to_str()
+        .context("The job queue requires a UTF-8 destination path")?;
     crate::studio::check_output_folder(destination)?;
     if !destination.exists() {
         if create_output {
@@ -119,6 +125,7 @@ fn retry_with_input(
     if source.status == "running" {
         bail!("Pause the existing job before retrying");
     }
+    crate::studio::check_output_folder(Path::new(&source.destination))?;
     let input = library.retained_input(&source)?;
     if let Some((digest, destination)) = expected {
         anyhow::ensure!(
