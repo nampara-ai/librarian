@@ -418,6 +418,33 @@ impl Pages<'_> {
     }
 }
 
+// Report the active edition's block and cell text, not historical
+// extraction findings. A corrected or removed block can clear a warning.
+// Count each page once, including when several words in a table are lost.
+pub(super) fn replacement_character_pages(map: &studio::SourceMap, edition: Edition) -> Vec<u32> {
+    let mut pages = std::collections::BTreeSet::new();
+    for block in &map.blocks {
+        let element = &block.element;
+        if block.removed
+            || element.role == Role::Picture
+            || !(block.visible()
+                || (edition == Edition::Transcript && block.layer == studio::Layer::Running))
+            || pages.contains(&element.page)
+        {
+            continue;
+        }
+        if element.text.contains(char::REPLACEMENT_CHARACTER)
+            || element
+                .cells
+                .iter()
+                .any(|cell| cell.text.contains(char::REPLACEMENT_CHARACTER))
+        {
+            pages.insert(element.page);
+        }
+    }
+    pages.into_iter().collect()
+}
+
 impl Project {
     /// Render a question from original page slots, even if its block moved.
     /// Neither a proposed reading nor its coordinates can supply the image.
@@ -772,6 +799,11 @@ impl Project {
         })
     }
 
+    /// PDF page numbers with U+FFFD in active text or table cells.
+    pub fn replacement_character_pages(&self, edition: Edition) -> Vec<u32> {
+        replacement_character_pages(&self.map, edition)
+    }
+
     /// Pages with at least one unread placement that still needs local OCR.
     /// A page-sized scan under an adequate text layer is tracked separately in the receipt.
     pub fn pending_ocr_pages(&self) -> Vec<u32> {
@@ -855,6 +887,7 @@ impl Project {
             "pages_without_text": self.map.coverage.iter().map(|c|c.page).filter(|n|!present.contains(n)).collect::<Vec<_>>(),
             "unexamined_raster_pages": self.map.coverage.iter().filter(|c|c.unexamined_regions>0).map(|c|c.page).collect::<Vec<_>>(),
             "pages_needing_ocr": self.pending_ocr_pages(),
+            "replacement_character_pages": self.replacement_character_pages(edition),
             "form_widget_pages": widgets,
             "annotation_pages": annotations,
             "signature_field_pages": signatures,

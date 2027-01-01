@@ -146,6 +146,7 @@ fn images(r: &Value) -> Result<BTreeMap<String, Option<&str>>> {
     let illustrated = r.get("markdown_blake3").is_some();
     // Older receipts lack these advisories. Check only the page-number shape.
     for key in [
+        "replacement_character_pages",
         "form_widget_pages",
         "annotation_pages",
         "signature_field_pages",

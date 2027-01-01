@@ -27,6 +27,9 @@ pub struct Transcript {
     /// Require a local OCR engine when additional recognition is enabled.
     #[arg(long, value_enum)]
     reader: Option<LocalReader>,
+    /// Stop before writing if an included text block or table cell contains U+FFFD.
+    #[arg(long)]
+    fail_on_replacement: bool,
 }
 
 impl Transcript {
@@ -85,6 +88,11 @@ impl Transcript {
             ocr: self.ocr.mode(),
         }
         .transcript(self.reader.unwrap_or(LocalReader::Auto).engine(), stop)?;
+        ensure!(
+            !self.fail_on_replacement || report.replacement_character_pages.is_empty(),
+            "{}",
+            super::replacement_notice(&report.replacement_character_pages)
+        );
         let markdown = report.markdown;
         ensure!(
             markdown.len() <= LIMIT,

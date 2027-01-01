@@ -614,6 +614,14 @@ A clear ink check means the sampled regions passed the contrast rules. It cannot
 ./librarian studio export "$p" --transcript --text-only --output "$work/index"
 ```
 
+### Check text decoding before export
+
+A PDF can print correctly while its selectable text contains the Unicode replacement character (`U+FFFD`). `rip` and `studio inspect` report `replacement_character_pages` for the active transcript, including running matter. Export checks the chosen edition. The warning follows the current text and table cells. Removing a block or correcting a reading can clear it. Text behind a hidden block stays out of the list.
+
+Add `--fail-on-replacement` to `studio export` or `studio transcript` to stop before writing the destination when an included block or cell contains `U+FFFD`. This check also catches intentionally printed replacement characters. A wrong letter with an ordinary Unicode value can still pass. The list is independent of `pages_needing_ocr`.
+
+Compare flagged pages against the PDF. To try optical reading on page 2, run `librarian studio reread PROJECT --scan-pages 2 --plan-only`. Then replace `--plan-only` with `-o NEW_PROJECT` to work in a separate copy. Check names, amounts and column order again. The selected page loses its previous text layer, links and outline entries in that copy.
+
 For unattended jobs, add `--fail-on-pending-ocr` to either export command to stop before writing an edition if any image region still needs OCR. Run `studio inspect "$p"` and check `pending_ocr_pages` for the full list. Reread the affected pages and export the resulting project. A clear list says nothing about whether the recognized words are correct.
 
 `export` publishes the current project revision without inference. The default reading copy flows paragraphs and omits running matter. It can join a clipped continuation or place an intervening footnote after the continued passage. Check joins and note placement against the page. These reading adjustments leave saved blocks and source words intact. `--transcript` keeps page markers and running matter and includes current edits. `--text-only` works with either mode and writes just `text.md` and `receipt.json` without image rendering. Studio checks the project revision again before publishing the edition.

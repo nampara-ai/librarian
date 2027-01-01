@@ -237,6 +237,7 @@ pub struct Report {
     pub blocks: usize,
     pub visible: usize,
     pub findings: usize,
+    pub replacement_character_pages: Vec<u32>,
     pub publication_holds: Vec<PublicationHold>,
     pub local_ocr_pages: Vec<u32>,
     pub pixels_only: bool,
@@ -291,6 +292,7 @@ struct PreparedImport {
 }
 
 pub struct Transcript {
+    pub replacement_character_pages: Vec<u32>,
     pub markdown: String,
     pub pages: usize,
     pub receipt: serde_json::Value,
@@ -493,6 +495,10 @@ impl Import<'_> {
             blocks: map.blocks.len(),
             visible: map.blocks.iter().filter(|b| b.visible()).count(),
             findings: map.findings.len(),
+            replacement_character_pages: render::replacement_character_pages(
+                &map,
+                Edition::Transcript,
+            ),
             publication_holds: render::publication_holds(&map.input.pages),
             local_ocr_pages,
             reader,
@@ -524,6 +530,7 @@ impl Import<'_> {
         check_stop(stop)?;
         let markdown = studio::text_markdown(&project.map, Edition::Transcript, |_| true);
         let pages = project.map.input.pages.len();
+        let replacement_character_pages = project.replacement_character_pages(Edition::Transcript);
         let receipt = serde_json::json!({
             "source_blake3": project.version.source_blake3,
             "pages": pages,
@@ -531,12 +538,14 @@ impl Import<'_> {
             "blocks": project.map.blocks.len(),
             "pixels_only": project.pixels_only(),
             "pages_needing_ocr": project.pending_ocr_pages(),
+            "replacement_character_pages": &replacement_character_pages,
             "local_ocr_pages": local_ocr_pages,
             "reader": reader,
         });
         drop(project);
         dir.close().context("Cannot remove transcript snapshot")?;
         Ok(Transcript {
+            replacement_character_pages,
             markdown,
             pages,
             receipt,

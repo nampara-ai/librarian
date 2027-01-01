@@ -386,6 +386,13 @@ impl batch::Batch {
                     "Saved {}\nEdit with librarian studio desk or inspect blocks.json and the two schemas.",
                     desk::display(&report.project)
                 )?;
+                if !report.replacement_character_pages.is_empty() {
+                    writeln!(
+                        out,
+                        "{}",
+                        replacement_notice(&report.replacement_character_pages)
+                    )?;
+                }
                 if code == 0 && report.reader.is_none() && !report.pixels_only && report.words > 0 {
                     writeln!(
                         out,
@@ -410,6 +417,13 @@ impl batch::Batch {
             )?;
             for r in &self.completed {
                 writeln!(out, "{} · {} pages", desk::display(&r.project), r.pages)?;
+                if !r.replacement_character_pages.is_empty() {
+                    writeln!(
+                        out,
+                        "  {}",
+                        replacement_notice(&r.replacement_character_pages)
+                    )?;
+                }
             }
             for err in &self.failed {
                 writeln!(
@@ -767,6 +781,9 @@ pub enum Action {
         /// Refuse to create the output folder when any image region still needs OCR.
         #[arg(long)]
         fail_on_pending_ocr: bool,
+        /// Stop before writing if an included text block or table cell contains U+FFFD.
+        #[arg(long)]
+        fail_on_replacement: bool,
         /// Allow an internal working copy despite redactions, covered text, blank previews with text or missing annotation checks.
         #[arg(long)]
         sensitive_copy: bool,
@@ -779,7 +796,7 @@ pub enum Action {
     },
 }
 
-fn pending_ocr_notice(pages: &[u32]) -> String {
+fn page_notice(pages: &[u32], label: &str) -> String {
     let shown = pages
         .iter()
         .take(6)
@@ -787,7 +804,18 @@ fn pending_ocr_notice(pages: &[u32]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let more = if pages.len() > 6 { " …" } else { "" };
-    format!("Pages needing OCR ({}) · {shown}{more}", pages.len())
+    format!("{label} ({}) · {shown}{more}", pages.len())
+}
+
+fn pending_ocr_notice(pages: &[u32]) -> String {
+    page_notice(pages, "Pages needing OCR")
+}
+
+fn replacement_notice(pages: &[u32]) -> String {
+    let list = page_notice(pages, "Pages with U+FFFD replacement characters");
+    format!(
+        "{list}. Compare the text with the print. Use Reread locally → Scan pages to inspect an optical copy."
+    )
 }
 
 fn read_patch(source: &Path) -> Result<Patch> {
@@ -910,6 +938,7 @@ fn summary(p: &Project) -> serde_json::Value {
         "pixels_only": p.pixels_only(),
         "embedded_pages": p.embedded_pages().ok(),
         "pending_ocr_pages": p.pending_ocr_pages(),
+        "replacement_character_pages": p.replacement_character_pages(Edition::Transcript),
         "reading_hold": reading_hold,
         "damaged_images": p.damaged_images(),
         "source": p.map.source,
@@ -1370,6 +1399,7 @@ impl Action {
                 transcript,
                 text_only,
                 fail_on_pending_ocr,
+                fail_on_replacement,
                 progress,
                 no_cache,
                 sensitive_copy,
@@ -1379,7 +1409,7 @@ impl Action {
                     output.to_str().is_some(),
                     "Choose a UTF-8 path for the export receipt"
                 );
-                let (output, pending, images, sensitive, version) = render_worker(move |stop| {
+                let (output, pending, replacements, images, sensitive, version) = render_worker(move |stop| {
                 let p = open_bound(&project, project_binding.as_deref())?
                     .with_audit_workers(audit_workers)?
                     .with_image_workers(image_workers)?;
@@ -1395,6 +1425,12 @@ impl Action {
                     Edition::Reading
                 };
                 let pending = p.pending_ocr_pages();
+                let replacements=p.replacement_character_pages(mode);
+                ensure!(
+                    !fail_on_replacement || replacements.is_empty(),
+                    "{}",
+                    replacement_notice(&replacements)
+                );
                 ensure!(
                     !fail_on_pending_ocr || pending.is_empty(),
                     "{}. Text may be incomplete. Run studio reread and export the resulting project.",
@@ -1419,11 +1455,11 @@ impl Action {
                     },
                 )?;
                     // The rename is authoritative even if a signal arrives during final sync.
-                    Ok((output, pending, images, p.sensitive_pages(), p.version))
+                    Ok((output, pending, replacements, images, p.sensitive_pages(), p.version))
                 }).await?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(
-                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"replacement_character_pages":replacements,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
                 )?;
                 return Ok(0);
             }
