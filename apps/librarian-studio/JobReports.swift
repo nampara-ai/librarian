@@ -77,7 +77,7 @@ struct OCRRequest {
 
     // WebKit can send an integral JavaScript Number as a double. Require
     // an exact, in-range Int and exclude bridging of true and false to 1 and 0.
-    private static func count(_ value: Any?) -> Int? {
+    fileprivate static func count(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
               let n = number as? Int, n >= 0 else { return nil }
         return n
@@ -249,6 +249,40 @@ enum JobReports {
         return result
     }
 
+    // Import only. Never provide the raw receipt, free text or file references to WebKit.
+    static func privateReview(_ raw: Object?) -> Object? {
+        guard let raw, raw["schema"] as? String == "librarian.failure.v1",
+              let ok = raw["ok"] as? NSNumber, CFGetTypeID(ok) == CFBooleanGetTypeID(), !ok.boolValue,
+              let code = raw["error_code"] as? String,
+              ["cover_budget", "unsupported_reading", "failed"].contains(code),
+              let receipt = raw["recovery"] as? Object, let status = receipt["status"] as? String
+        else { return nil }
+        switch status {
+        case "saved_unconfirmed": return ["status": "unconfirmed"]
+        case "failed":
+            guard let cause = receipt["code"] as? String else { return nil }
+            return ["status": cause == "destination" ? "occupied" : "failed"]
+        case "saved":
+            guard let totals = receipt["totals"] as? Object,
+                  totals["schema"] as? String == "librarian.private-recovery.summary.v1",
+                  let review = totals["requires_review"] as? NSNumber,
+                  CFGetTypeID(review) == CFBooleanGetTypeID(), review.boolValue,
+                  let pages = OCRRequest.count(totals["page_count"]), (1...65_536).contains(pages),
+                  OCRRequest.count(totals["requested"]) == pages else { return nil }
+            var counts: [String: Int] = [:]
+            for key in ["recognized", "partial", "white_render", "no_text", "held", "failed"] {
+                guard let n = OCRRequest.count(totals[key]), n <= pages else { return nil }
+                counts[key] = n
+            }
+            guard counts.values.reduce(0, +) == pages,
+                  let retries = OCRRequest.count(totals["empty_retries"]), retries <= pages,
+                  let fragments = OCRRequest.count(totals["retry_fragments"]),
+                  fragments <= retries, fragments <= (counts["partial"] ?? 0) else { return nil }
+            return ["status": "saved", "pages": pages, "counts": counts]
+        default: return nil
+        }
+    }
+
     static func recovery(_ raw: Object?, kind: String) -> String? {
         guard let raw, raw["schema"] as? String == "librarian.failure.v1",
               raw["ok"] as? Bool == false, let code = raw["error_code"] as? String else { return nil }
@@ -266,6 +300,8 @@ enum JobReports {
         case "stale": return "The project changed on disk. Refresh and review the latest revision before retrying."
         case "marks_changed", "inspections_changed":
             return "Review decisions changed on disk. Refresh the project and check those decisions again."
+        case "unsupported_reading" where kind == "import":
+            return "Studio could not confirm the extracted text against the visible page. Check the original PDF."
         case "unsupported_reading": return "This version of Studio cannot use the saved reading. Check the project and application versions."
         case "not_durable" where kind == "image":
             return "The image may already be stored. No block was changed. Reopen the intended project and check the image before trying again."

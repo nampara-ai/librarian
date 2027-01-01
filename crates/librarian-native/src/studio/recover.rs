@@ -62,6 +62,9 @@ struct Manifest {
     source_bytes: u64,
     source_blake3: String,
     totals: Totals,
+    /// Older packages have only the machine-readable page inventory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_index: Option<Member>,
     pages: Vec<Row>,
 }
 
@@ -579,6 +582,115 @@ fn member(out: &TempDir, file: String, data: &[u8]) -> Result<Member> {
     })
 }
 
+/// A human directory of the private files. Use only counts, fixed messages
+/// and physical page numbers. Neither OCR strings nor PDF destinations
+/// belong here, including for pages with incomplete readings.
+fn review_index(totals: &Totals, pages: &[Row]) -> Result<String> {
+    use std::fmt::Write as _;
+
+    let mut text = String::from(
+        "Private OCR review\n\
+         ==================\n\
+         Compare every reading with the original PDF before using it.\n\
+         Page numbers count from the first PDF page, including covers.\n\
+         Check the PDF even where this list shows a white image or no text.\n\n",
+    );
+    writeln!(
+        text,
+        "Requested {} of {} pages",
+        totals.requested, totals.page_count
+    )?;
+    writeln!(
+        text,
+        "Readings {}   Fragments {}   Held {}   Failed {}",
+        totals.recognized, totals.partial, totals.held, totals.failed
+    )?;
+    writeln!(
+        text,
+        "White images {}   No text detected {}\n",
+        totals.white_render, totals.no_text
+    )?;
+    text.push_str(
+        "Open the listed .md files for text and the matching .words.json\n\
+         files for positions. Read fragments separately. Missing words can\n\
+         change the meaning. Some readers report rejected image strips.\n\
+         These may contain text or other marks. Keep the folder private.\n\n",
+    );
+    for row in pages {
+        let page = row.page;
+        if page.is_multiple_of(256) {
+            host::check()?;
+        }
+        write!(text, "Page {page}    ")?;
+        match &row.outcome {
+            Outcome::NotRequested => text.push_str("Not requested"),
+            Outcome::WhiteRender { .. } => text.push_str("White image"),
+            Outcome::NoText { .. } => text.push_str("No text detected"),
+            Outcome::Held { reasons } => {
+                text.push_str("Held");
+                for reason in reasons {
+                    let label = match reason {
+                        Hold::UnverifiedGeometry => "uncertain page coordinates",
+                        Hold::IncompleteSurvey => "incomplete page inspection",
+                        Hold::HiddenAnnotation => "hidden annotation",
+                        Hold::Redaction => "redaction mark",
+                        Hold::Form => "form on page",
+                        Hold::NoOutsideReading => "no reading outside form areas",
+                        Hold::AppearanceMismatch => "page views disagree",
+                        Hold::MaskBudget => "form masking limit",
+                        Hold::Overlay => "overlay on page",
+                        Hold::OutputLimit => "output limit",
+                    };
+                    write!(text, " / {label}")?;
+                }
+            }
+            Outcome::Failed { stage, .. } => {
+                let label = match stage {
+                    Failure::OpenPage => "opening the page",
+                    Failure::Render => "drawing the page",
+                    Failure::ReaderUnavailable => "starting the local reader",
+                    Failure::Ocr => "reading the image",
+                    Failure::Accounting => "checking the reading against the page",
+                };
+                write!(text, "Failed while {label}")?;
+            }
+            Outcome::Partial {
+                omitted_widgets,
+                dropped_words,
+                ..
+            } => write!(
+                text,
+                "Fragments    page-{page:06}.md    Omitted form controls {omitted_widgets}, dropped words {dropped_words}"
+            )?,
+            Outcome::Recognized { .. } => write!(text, "Reading    page-{page:06}.md")?,
+        }
+        let rejected = match &row.outcome {
+            Outcome::Recognized {
+                rejected_strips, ..
+            }
+            | Outcome::Partial {
+                rejected_strips, ..
+            }
+            | Outcome::NoText {
+                rejected_strips, ..
+            } => *rejected_strips,
+            _ => None,
+        };
+        if let Some(n) = rejected.filter(|&count| count > 0) {
+            write!(text, "    Rejected image strips {n}")?;
+        }
+        if row.after_empty_detection.is_some() {
+            text.push_str("    Retried after empty detection");
+        }
+        text.push('\n');
+    }
+    text.push_str(
+        "\nInspect held and failed pages in the original PDF. See recovery.json\n\
+         for the full record. Use a new private folder for any retry.\n",
+    );
+    Ok(text)
+}
+
 fn held(reason: Hold) -> Outcome {
     Outcome::Held {
         reasons: BTreeSet::from([reason]),
@@ -1012,8 +1124,15 @@ impl Snapshot {
         render_id.finish()?;
         host::check()?;
         scratch.close()?;
+        let index = member(
+            &out,
+            "REVIEW.txt".to_owned(),
+            review_index(&totals, &pages)?.as_bytes(),
+        )?;
+        host::check()?;
         let manifest = Manifest {
             schema: ManifestSchema::V1,
+            review_index: Some(index),
             source_bytes,
             source_blake3,
             totals,

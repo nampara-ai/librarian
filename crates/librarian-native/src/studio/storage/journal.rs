@@ -78,7 +78,7 @@ impl LockedProject<'_> {
                 && points_to(CWD, self.dir.components().as_path(), &self.root)?,
             ProjectError::Stale
         );
-        Ok(())
+        super::check_project_root(self.dir)
     }
 
     pub(super) fn write_record(

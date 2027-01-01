@@ -29,6 +29,58 @@ struct Location {
     }
 }
 
+/// A private receipt authorizes one Finder selection, never a project.
+/// Pin the physical parent before the job and the new folder and files
+/// after a saved receipt. Check them again when the user clicks Show.
+struct PrivateReviewDestination {
+    private struct Identity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let birth, nanos, change, changeNanos: Int
+    }
+
+    private static func identity(_ url: URL, directory: Bool) -> Identity? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0,
+              info.st_mode & S_IFMT == (directory ? S_IFDIR : S_IFREG),
+              directory || (info.st_nlink == 1 && info.st_size > 0) else { return nil }
+        return Identity(device: info.st_dev, inode: info.st_ino,
+                        birth: info.st_birthtimespec.tv_sec, nanos: info.st_birthtimespec.tv_nsec,
+                        change: directory ? 0 : info.st_ctimespec.tv_sec,
+                        changeNanos: directory ? 0 : info.st_ctimespec.tv_nsec)
+    }
+
+    private let parent: URL
+    private let original: Identity
+    private let folder: URL
+
+    init?(_ output: URL) {
+        let parent = output.deletingLastPathComponent()
+        let folder = parent.appendingPathComponent(output.lastPathComponent + ".private-recovery",
+                                                    isDirectory: false)
+        var info = stat()
+        guard let original = Self.identity(parent, directory: true),
+              lstat(folder.path, &info) != 0, errno == ENOENT else { return nil }
+        self.parent = parent
+        self.original = original
+        self.folder = folder
+    }
+
+    private func contents() -> [Identity]? {
+        guard Self.identity(parent, directory: true) == original,
+              let dir = Self.identity(folder, directory: true),
+              let mark = Self.identity(folder.appendingPathComponent(".librarian-private-recovery"), directory: false),
+              let receipt = Self.identity(folder.appendingPathComponent("recovery.json"), directory: false)
+        else { return nil }
+        return [dir, mark, receipt]
+    }
+
+    func selection() -> (() -> URL?)? {
+        guard let saved = contents() else { return nil }
+        return { contents() == saved ? folder : nil }
+    }
+}
+
 @MainActor
 enum Panels {
     static func pick(_ kind: ItemKind, in window: NSWindow, then: @escaping (URL?) -> Void) {
@@ -70,8 +122,35 @@ enum Panels {
         return (FileHandle(fileDescriptor: fd, closeOnDealloc: true), stamp)
     }
 
+    static func importDestination(for url: URL, in window: NSWindow,
+                                  then: @escaping (URL?, Bool, String?) -> Void) {
+        // Consent is per PDF. Page scripts cannot select or remember this option.
+        let choice = NSButton(checkboxWithTitle: "Try private OCR if Studio can’t verify the text",
+                              target: nil, action: nil)
+        choice.state = .off
+        let note = NSTextField(wrappingLabelWithString:
+            "Reads visible pages on this Mac. A separate .private-recovery folder may contain sensitive text. Choose a private location.")
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = 356
+        let options = NSStackView(views: [choice, note])
+        options.orientation = .vertical
+        options.alignment = .leading
+        options.spacing = 4
+        options.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        options.setFrameSize(options.fittingSize)
+        destination(for: url, suffix: ".librarian", title: "Import PDF to", in: window,
+                    accessory: options) { target, error in
+            guard let target, choice.state == .on else { return then(target, false, error) }
+            // Keep the proposed leaf literal. Pin the same physical parent for
+            // the worker and for a later Finder selection, even through an alias.
+            let parent = target.deletingLastPathComponent().resolvingSymlinksInPath()
+            then(parent.appendingPathComponent(target.lastPathComponent, isDirectory: false), true, nil)
+        }
+    }
+
     static func destination(for url: URL, suffix: String, title: String, in window: NSWindow,
-                            then: @escaping (URL?, String?) -> Void) {
+                            accessory: NSView? = nil, then: @escaping (URL?, String?) -> Void) {
         let panel = NSSavePanel()
         panel.title = title
         panel.prompt = "Create"
@@ -88,6 +167,7 @@ enum Panels {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.canSelectHiddenExtension = false
+        if let accessory { panel.accessoryView = accessory }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, var output = panel.url else { return then(nil, nil) }
             if project && output.pathExtension.lowercased() != "librarian" {

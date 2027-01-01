@@ -18,14 +18,20 @@ extension Workspace {
             }
             let scan = data["scan"] as? Bool == true
             let ocr = scan ? ["--ocr","scan","--reader","auto"] : ["--ocr","off"]
-            let start: (URL) -> Void = { [self] destination in
+            let start: (URL, Bool) -> Void = { [self] destination, recover in
                 let args = ["rip",source.url.path] + ocr + ["--progress","--output",destination.path]
-                launch(kind, args, output: destination, reply: reply)
+                launch(kind, args, output: destination, privateOCR: recover, reply: reply)
             }
-            if scan || data["custom"] as? Bool == true {
-                return savePanel(source.url, ".librarian", "Import PDF to", reply, start)
+            if scan {
+                return savePanel(source.url, ".librarian", "Import PDF to", reply) { start($0, false) }
             }
-            do { start(try Panels.localProject(for: source.url)) }
+            if data["custom"] as? Bool == true {
+                return Panels.importDestination(for: source.url, in: window) { target, recover, error in
+                    guard let target else { return reply(NSNull(),error) }
+                    start(target, recover)
+                }
+            }
+            do { start(try Panels.localProject(for: source.url), false) }
             catch { reply(nil, "Cannot create a local project. Use Import PDF to… to choose a writable folder.") }
             return
         case "verify":
@@ -338,9 +344,15 @@ extension Workspace {
 
     private func launch(_ kind: String, _ args: [String], output: URL? = nil, read: URL? = nil,
                         token: String? = nil, image: (url: URL, revision: String)? = nil, ocr: OCRRequest? = nil,
-                        held: HeldRequest? = nil, reply: @escaping Reply) {
+                        held: HeldRequest? = nil, privateOCR: Bool = false, reply: @escaping Reply) {
         guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
         var arguments = ["--json","--job-errors"] + args
+        let privateDestination: PrivateReviewDestination?
+        if privateOCR, kind == "import", let output {
+            privateSelection = nil
+            privateDestination = PrivateReviewDestination(output)
+            arguments.append("--recover-on-failure")
+        } else { privateDestination = nil }
         if ["image", "export", "reread", "clean", "check-held"].contains(kind) {
             guard let binding = current?.binding, isDigest(binding) else {
                 return reply(nil,"Open the intended project again before starting this job.")
@@ -414,6 +426,7 @@ extension Workspace {
                 structureInstalled = cancelled ? nil : report?["structure_installed"] as? Bool
                 paddleAssetsPresent = completed && !cancelled && report?["paddle_assets_present"] as? Bool == true
             }
+            let started = outcome["exit"] as? Int != -1
             let success = completed && report != nil
             let critical = outcome["memory_stop"] as? Bool == true
             if publishing && success && !critical {
@@ -435,7 +448,9 @@ extension Workspace {
                                   raw?["error_code"] as? String == "failed")) {
                     response["existing_only"] = true
                 }
-                if critical {
+                if !started {
+                    response["message"] = "Studio could not start the command. Check the installation before retrying."
+                } else if critical {
                     response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination and close other apps before retrying."
                 } else if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
                 else if inventory && report != nil { response["message"] = "PDFium could not load. Check the Studio installation before importing PDFs." }
@@ -444,6 +459,26 @@ extension Workspace {
                 else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }
                 else if outcome["ok"] as? Bool == true { response["message"] = "The command finished but its report was incomplete or unexpected." }
                 else { response["message"] = "Check the source, current project revision, settings and destination before retrying." }
+                // A late Stop may arrive on the main queue after the files
+                // were committed. Suppress the ticket, but keep a warning.
+                let projected = privateOCR && (outcome["exit"] as? Int == 1) ? JobReports.privateReview(raw) : nil
+                if started, privateOCR, (cancelled || critical || raw == nil ||
+                    (raw?["recovery"] != nil && projected == nil) ||
+                    raw?["error_code"] as? String == "progress_failed"), let message = response["message"] as? String {
+                    response["message"] = message + " A .private-recovery folder may contain sensitive files. Check the destination before retrying."
+                }
+                if privateOCR, kind == "import", !cancelled, !critical,
+                   outcome["exit"] as? Int == 1, var review = projected {
+                    if raw?["error_code"] as? String == "failed" {
+                        response["message"] = "Studio could not verify the visible text in this PDF."
+                    }
+                    if review["status"] as? String == "saved", let selection = privateDestination?.selection() {
+                        let ticket = UUID().uuidString
+                        privateSelection = (ticket, selection)
+                        review["ticket"] = ticket
+                    }
+                    response["privateReview"] = review
+                }
                 if publishing && recoverWithOneRenderer && (critical || split),
                    let message = response["message"] as? String {
                     response["message"] = message + " The next cleanup or export will use one renderer."
@@ -451,7 +486,7 @@ extension Workspace {
             }
             // A stop or a late publication failure can still leave a durable OCR child.
             // Never infer successful publication only from the presence of that directory.
-            if let output, FileManager.default.fileExists(atPath: output.path) {
+            if started, let output, FileManager.default.fileExists(atPath: output.path) {
                 if kind == "reread" || kind == "import" {
                     // Existence after failure cannot establish who created the folder.
                     if success && (kind == "import" || rereadChild != nil) {

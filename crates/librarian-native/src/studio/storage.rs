@@ -29,6 +29,17 @@ pub(super) fn check_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// The marker also protects an interrupted recovery stage from older
+// builds that could leave project members alongside private evidence.
+fn check_project_root(dir: &Path) -> Result<()> {
+    check_dir(dir)?;
+    ensure!(
+        !super::recover::is_private_folder(dir)?,
+        "Private recovery files cannot be opened as a project"
+    );
+    Ok(())
+}
+
 pub(super) use crate::export::open_regular as regular;
 
 pub(super) struct LockedProject<'a> {
@@ -134,7 +145,7 @@ impl LockedProject<'_> {
 fn lock_project(dir: &Path, exclusive: bool) -> Result<LockedProject<'_>> {
     use std::time::{Duration, Instant};
 
-    check_dir(dir)?;
+    check_project_root(dir)?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let root = journal::directory(dir)?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -181,7 +192,7 @@ fn lock_project(dir: &Path, exclusive: bool) -> Result<LockedProject<'_>> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl LockedProject<'_> {
     fn check(&self) -> Result<()> {
-        check_dir(self.dir)?;
+        check_project_root(self.dir)?;
         for (name, file) in [(MAP, &self.anchor), (LOG, &self.history)] {
             let held = file.metadata()?;
             let current = self.dir.join(name).symlink_metadata()?;
@@ -1374,6 +1385,7 @@ impl Project {
     }
 
     fn load_files(dir: &Path, file: File, log: File) -> Result<(Self, History)> {
+        check_project_root(dir)?;
         let bytes = bounded(log, HISTORY_LIMIT)?;
         let history: History =
             serde_json::from_slice(&bytes).context("Cannot decode the project history")?;
@@ -1473,7 +1485,7 @@ impl Project {
     }
 
     fn load_snapshot(dir: &Path) -> Result<(Self, History)> {
-        check_dir(dir)?;
+        check_project_root(dir)?;
         Self::load(dir, regular(&dir.join(MAP))?)
     }
 

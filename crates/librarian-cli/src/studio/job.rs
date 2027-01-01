@@ -4,14 +4,11 @@ use librarian_native::studio::{JobIssue, ProjectError};
 use std::io::ErrorKind;
 
 pub(crate) fn emit(code: &'static str) {
-    // Failure to write this notice must not change a failing exit status.
-    let _ = super::emit(&serde_json::json!({
-        "schema": "librarian.failure.v1", "ok": false, "error_code": code
-    }));
+    emit_at(code, None, None);
 }
 
 pub(crate) fn emit_error(error: &anyhow::Error) {
-    emit_at(code(error), page(error));
+    emit_at(code(error), page(error), None);
 }
 
 pub(super) fn page(error: &anyhow::Error) -> Option<u32> {
@@ -27,14 +24,39 @@ pub(super) fn page(error: &anyhow::Error) -> Option<u32> {
     }
 }
 
-pub(super) fn emit_at(code: &'static str, page: Option<u32>) {
+pub(super) fn emit_import_failure(failure: &super::batch::Failure) {
+    emit_at(failure.code, failure.page, failure.recovery.as_ref());
+}
+
+fn emit_at(
+    code: &'static str,
+    page: Option<u32>,
+    recovery: Option<&super::batch::RecoveryReceipt>,
+) {
+    use super::batch::RecoveryReceipt;
+    let mut notice = serde_json::json!({
+        "schema": "librarian.failure.v1", "ok": false, "error_code": code
+    });
     if let Some(page) = page {
-        let _ = super::emit(&serde_json::json!({
-            "schema": "librarian.failure.v1", "ok": false, "error_code": code, "page": page
-        }));
-    } else {
-        emit(code);
+        notice["page"] = serde_json::json!(page);
     }
+    // The batch receipt also has a path and its enclosing failure has
+    // untrusted diagnostics. Pass only fixed codes and page counts.
+    if let Some(receipt) = recovery {
+        notice["recovery"] = match receipt {
+            RecoveryReceipt::Saved { totals, .. } => {
+                serde_json::json!({"status": "saved", "totals": totals})
+            }
+            RecoveryReceipt::SavedUnconfirmed { .. } => {
+                serde_json::json!({"status": "saved_unconfirmed"})
+            }
+            RecoveryReceipt::Failed { code } => {
+                serde_json::json!({"status": "failed", "code": code})
+            }
+        };
+    }
+    // A closed result pipe must not change the failing exit status.
+    let _ = super::emit(&notice);
 }
 
 /// A disconnected host may have stopped draining stderr. A timeout or
