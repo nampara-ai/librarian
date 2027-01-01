@@ -67,6 +67,10 @@
     const foot = node('div', 'rv-foot');
     pane.append(head, list, foot);
     root.replaceChildren(pane);
+    // A request may replace its own button before Return is released.
+    pane.addEventListener('keydown', event => {
+      if (event.repeat && event.key === 'Enter' && event.target.closest('button')) event.preventDefault();
+    });
 
     let plan, attached, groups, filter, start, selected, target, listeners;
     let manualRows = [];
@@ -272,7 +276,8 @@
       focus();
     }
 
-    function show(sheet, withEdition, findings = []) {
+    function show(sheet, withEdition, findings = [], scope = null) {
+      const resume = !plan && Number.isSafeInteger(scope?.page) && scope.page > 0;
       const same = plan && plan.source_blake3 === sheet.source_blake3;
       const old = same && rows()[selected];
       const oldPairId = inspections.get(old)?.pair_id;
@@ -286,7 +291,7 @@
       const detached = attached && !withEdition;
       const restoreFocus = recovery?.focus || (retain && returnTo === 'mark');
       invalidate();
-      if (restoreFocus) returnTo = 'entry';
+      if (restoreFocus) returnTo = resume ? 'page' : 'entry';
       for (const i of saved) checked.add(i);
       plan = sheet;
       attached = withEdition;
@@ -316,6 +321,16 @@
           plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
         start = list.scrollTop = 0;
       }
+      if (resume) {
+        // Rebuild both views from this revision. No checked set, question,
+        // inspection permission or row number crosses an edit.
+        filter = scope.filter;
+        const ids = groups.get(filter);
+        const near = ids.findIndex(i => plan.questions[i].page >= scope.page);
+        pageView = onPage(scope.page, {
+          filter, selected: -1, slot: -1, start: near < 0 ? Math.max(0, ids.length - 1) : near, scroll: 0
+        });
+      }
       const indices = visible();
       selected = old ? indices.find(i => oldPairId ?
         inspections.get(rows()[i])?.pair_id === oldPairId : samePair(rows()[i], old)) ??
@@ -331,12 +346,16 @@
       // Ordinary tasks also freeze the desk. Keep the last checks in that case.
       const wasBlocked = blocked;
       blocked = Boolean(value);
-      if (uncertain && plan && !recovery) {
-        suspend('Refresh the project to confirm the last save and review status.');
+      const refresh = 'Refresh the project to confirm the last save and review status.';
+      if (uncertain && (plan || recovery) && recovery?.message !== refresh) {
+        suspend(refresh);
         return;
       }
       if (blocked === wasBlocked) return;
       if (plan || recovery) render();
+    }
+    function visiblePane() {
+      return pane.isConnected && !pane.closest('[hidden], [inert], [aria-hidden="true"]') && pane.getClientRects().length > 0;
     }
     function focus() { target?.focus(); }
 
@@ -481,6 +500,11 @@
 
     // Keep the page pinned while following a footnote or comparing a second
     // page of the PDF. Only a deliberate click changes the queue.
+    function pageScope() {
+      if (!pageView || recovery) return null;
+      // Edition guidance is detached on edit. Its lists cannot be restored.
+      return {page: pageView.page, filter: ['questions','open','keep','later'].includes(filter) ? filter : 'open'};
+    }
     function onPage(page, home) {
       const subset = new Map();
       for (const key of pageFilters) {
@@ -618,10 +642,10 @@
         if (inspections.size) {
           const done = inspections.size - left;
           const label = node('div', 'rv-meta');
-          label.append(node('span', '', `${done} of ${inspections.size} inspected`),
+          label.append(node('span', '', `OCR pairs · ${done} of ${inspections.size} inspected`),
             node('span', left ? '' : 'rv-complete', `${left} left`));
           const meter = node('progress', 'rv-progress');
-          meter.setAttribute('aria-label', 'OCR pairs inspected');
+          meter.setAttribute('aria-label', 'OCR pairs inspected in this document');
           meter.max = inspections.size;
           meter.value = done;
           head.append(label, meter);
@@ -721,7 +745,7 @@
           if (epoch === locationEpoch) locationHint = verified < 0 ? 'Retry location' : '';
           pending = false;
           render();
-          if (epoch === locationEpoch && !pane.hidden) {
+          if (epoch === locationEpoch && visiblePane()) {
             list.querySelector('.rv-selected')?.scrollIntoView({block: 'start'});
             focus();
           }
@@ -1143,9 +1167,6 @@
       }
       if (hasOpenChoice()) {
         const next = button('Check & next', checkNext, 'rv-next', !canCheck());
-        next.addEventListener('keydown', event => {
-          if (event.repeat && event.key === 'Enter') event.preventDefault();
-        }, {signal: listeners.signal});
         if (!next.disabled) {
           const q = plan.questions[selected];
           next.setAttribute('aria-label', `Check & next · Page ${q.page}: ${excerpt(q.current, previewLimit)} → ${excerpt(q.alternative, previewLimit)}`);
@@ -1190,16 +1211,16 @@
       if (!returnTo || locked()) return;
       const destination = returnTo;
       returnTo = null;
-      if (!pane.isConnected || pane.closest('[hidden], [inert], [aria-hidden="true"]') || !pane.getClientRects().length) return;
+      if (!visiblePane()) return;
       if (recovery) return focus();
       const accept = destination === 'batch' ? foot.querySelector('button.primary') :
         destination === 'single' ? list.querySelector('.rv-selected button.primary') : null;
-      const entry = list.querySelector('.rv-selected button.rv-open');
+      const entry = list.querySelector(destination === 'page' ? 'button.rv-open:enabled' : '.rv-selected button.rv-open');
       (accept ?? entry ?? head.querySelector('.rv-filter')).focus();
     }
 
     clear();
-    return {show, busy, focus, clear, shownPage, leaveLocation, pagePinned: () => !!pageView, closePrint: () => dismissPrint?.(), suspend, updateReaders, suspended: () => !!recovery,
+    return {show, busy, focus, clear, shownPage, leaveLocation, pageScope, pagePinned: () => !!pageView, closePrint: () => dismissPrint?.(), suspend, updateReaders, suspended: () => !!recovery,
       // The tab signals outstanding actions. View-only evidence stays in the sheet.
       needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
         groups.get('uninspected').length || (manualRows.length && inspectionWarning))),

@@ -537,7 +537,7 @@
     if (data.source_blake3!==summary.source.blake3) throw new Error('Review sheet belongs to another document.');
     return data;
   }
-  async function pullPlan({saved='',focus=false}={}) {
+  async function pullPlan({saved='',focus=false,scope=null}={}) {
     const ticket=++paneTicket, pins=pin();
     const current=()=>ticket===paneTicket && sameTarget(pins);
     plan=null;
@@ -550,7 +550,7 @@
     try {
       const data=await sheet();
       if (!current()) return false;
-      review.show(data,project.attached,findings);
+      review.show(data,project.attached,findings,scope);
       plan=data; paint();
       return true;
     } catch (e) {
@@ -562,7 +562,7 @@
         return change(()=>{
           if (!current() || blocked) return false;
           if (detach) project.attached=false;
-          return pullPlan({saved,focus:true});
+          return pullPlan({saved,focus:true,scope});
         },{keep:true});
       };
       review.suspend(message+guidance+(e.message?' '+e.message:''),{
@@ -796,11 +796,17 @@
     $('mdText').textContent='';
   }
   async function refreshProject(fresh,selection={},options={}) {
-    const previous=project, original=summary;
+    const original=summary;
     if (!fresh) fresh=await send({op:options.disk?'refresh':'snapshot'});
     if (fresh.source.blake3!==original.source.blake3) throw new Error('The project source has changed. Reopen it explicitly.');
     const restoreChecks=options.disk && (review.pendingCount()>0 || review.pagePinned());
+    // A confirmed local edit invalidates every prior question. Retain only
+    // the requested PDF page and filter, independently of the displayed page.
+    const scope=options.saved && fresh.version.revision!==original.version.revision &&
+      plan?.revision===original.version.revision && plan.source_blake3===fresh.source.blake3 ?
+      review.pageScope() : null;
     invalidate(restoreChecks);
+    if (scope) review.suspend('Loading review…');
     summary=fresh;
     // Source frames survive a new revision. The digest check above covers them.
     if (fresh.version.revision!==original.version.revision && project.attached) {
@@ -813,6 +819,7 @@
     await openPage(lastPage,{id:selection.id,cell:selection.cell,reload:true,reveal:false,
       keepPanels:tab==='review' && !folded});
     if (markdownActive) mode('markdown');
+    if (scope && !await pullPlan({scope,saved:options.saved,focus:options.focus})) return false;
     if (restoreChecks && !await pullPlan()) return false;
     if (tab==='review') drawNav();
     paint();
@@ -858,7 +865,7 @@
         const snapshot=await send({op:'snapshot'});
         if (!result.committed || result.version.revision!==snapshot.version.revision) throw new Error('Refresh to confirm the saved changes.');
         lastReview=null;
-        await refreshProject(snapshot,selection);
+        if (!await refreshProject(snapshot,selection,{saved:message,focus:action.op==='accept'})) return true;
       }
       notice(message);
       return true;
@@ -893,8 +900,8 @@
     if (busy() || selecting || blocked || !current || current!==plan) return false;
     if (!await permit() || busy() || selecting || blocked || current!==plan ||
         current.revision!==summary.version.revision || !valid()) return false;
-    const block=action.op==='inspection' ? undefined : current.questions[action.questions[0]-1]?.block;
-    try { return await publish(action,{id:block}); } catch { return false; }
+    const question=action.op==='inspection' ? null : current.questions[action.questions[0]-1];
+    try { return await publish(action,{id:question?.page===lastPage ? question.block : undefined}); } catch { return false; }
   }
   async function insert(kind,bbox) {
     if (busy() || blocked) return;
@@ -1204,7 +1211,11 @@
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     if (e.key==='Escape') {paper.cancel();studioUI.dismiss(true);return;}
     const typing=e.target.closest('input,textarea,select,[contenteditable]');
-    if (typing && e.metaKey && e.key==='Enter') {e.preventDefault();command('save');return;}
+    if (typing && e.metaKey && e.key==='Enter' && $('inspector').contains(typing)) {
+      e.preventDefault();
+      if (!e.repeat) command('save');
+      return;
+    }
     if (!page || typing || e.altKey) return;
     if (e.metaKey && e.key.toLowerCase()==='z') {e.preventDefault();command(e.shiftKey?'redo':'undo');return;}
     // Leave navigation and scrolling to the focused reader, list or disclosure.
