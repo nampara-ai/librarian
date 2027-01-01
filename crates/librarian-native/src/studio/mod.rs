@@ -522,8 +522,8 @@ impl Import<'_> {
             mut stages,
             next,
         } = self.prepare(batch, stop, scan_workers, progress, held)?;
-        let version = storage::initialize(&dir, &map)?;
-        stages.initialize = clock.lap();
+        // A held snapshot may be needed for private OCR. It must never
+        // contain an openable project for the unsupported reading.
         check_stop(stop)?;
         if let Err(error) = storage::check_readings(&map) {
             if matches!(
@@ -538,6 +538,10 @@ impl Import<'_> {
             }
             return Err(error);
         }
+        check_stop(stop)?;
+        let version = storage::initialize(&dir, &map)?;
+        stages.initialize = clock.lap();
+        check_stop(stop)?;
         let raw = studio::markdown(&map, Edition::Transcript, |_| None);
         stages.transcript = clock.lap();
         fs::create_dir(dir.path().join("assets"))?;

@@ -328,10 +328,6 @@ impl Rip {
             self.reader.is_none() || self.recover_on_failure || !matches!(self.ocr, Ocr::Off),
             "Choose --ocr missing, --ocr all, --ocr scan or --recover-on-failure to use a reader"
         );
-        ensure!(
-            !job_errors || !self.recover_on_failure,
-            "Private recovery is unavailable on the single-job error channel"
-        );
         let progress = self.progress;
         let root = root.to_owned();
         let (report, single) =
@@ -346,7 +342,7 @@ impl Rip {
                 }
                 Some(StopReason::ProgressFailed) => job::emit("progress_failed"),
                 None => match report.failed.first() {
-                    Some(failure) => job::emit_at(failure.code, failure.page),
+                    Some(failure) => job::emit_import_failure(failure),
                     None => job::emit("failed"),
                 },
             }

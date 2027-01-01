@@ -5,7 +5,7 @@
     'check-held':'Check print',verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
   const labels={doctor:'Checking local tools',import:'Preparing import',reread:'Planning reread',clean:'Preparing proposal',
     'check-held':'Checking readings against the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
-  const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
+  const phases={read:'Reading PDF',recover:'Reading visible pages for private review',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
     connect:'Preparing model',compare:'Comparing readings',publish:'Preparing edition'};
   const rereadModes={
     focused:{name:'Focused'}, all:{name:'All unread regions and damaged PDF lettering'},
@@ -284,7 +284,14 @@
           ['Structure models',typeof r.structure_installed==='boolean' ? present(r.structure_installed) : 'Unknown'],
           ['GGUF scorer',present(r.ranker_present)],['GGUF generation engine',present(r.server_present)]];
       }
-      if (!result.ok) return [];
+      if (!result.ok) {
+        const review=result.privateReview;
+        if (review?.status!=='saved') return [];
+        const c=review.counts;
+        const outcomes=[['Text found',c.recognized],['Partial text',c.partial],['Rendered white',c.white_render],
+          ['No text detected',c.no_text],['Withheld',c.held],['Could not read',c.failed]];
+        return [['Pages attempted',review.pages],...outcomes.filter(([,n])=>n>0)];
+      }
       const copy=[['Sensitive copy',r.sensitive_copy?'Yes':'No'],['Sensitive pages',r.sensitive_page_count]];
       switch(result.kind) {
         case 'import': return [['Pages',r.pages],['Words',r.words],['Blocks',r.blocks],['Findings',r.findings]];
@@ -331,6 +338,17 @@
         cancelled?'Operation stopped':titles[kind]+' failed';
       const detail=[];
       if (!ok) detail.push(item.message || 'Check the source and destination.');
+      const review=!ok && !cancelled && kind==='import' && item.privateReview;
+      if (review) {
+        if (review.status==='saved') {
+          detail.push('Private review files saved. Compare every page with the PDF before using any text.');
+          if (!review.ticket) detail.push('Check the .private-recovery folder beside the selected destination. Studio could not confirm its location.');
+        } else if (review.status==='unconfirmed') {
+          detail.push('Private files were written, but Studio could not confirm the save. Inspect the .private-recovery folder before retrying.');
+        } else if (review.status==='occupied') {
+          detail.push('The private review location was unavailable. Check for a previous .private-recovery folder or choose a new name.');
+        } else detail.push('Private OCR also failed. Check the destination before retrying.');
+      }
       if (ok && item.memory_stop) detail.push('Publication finished despite the request to stop for memory pressure. The next cleanup or export will use one renderer.');
       else if (ok && cancelled) detail.push('The operation finished before it could be stopped.');
       if (kind==='doctor' && typeof report.rip_ready==='boolean') {
@@ -408,6 +426,7 @@
       const pages=ok && (kind==='reread' || showJoins) ? rereadPages(info,report,showJoins) : null;
       if (report.receipt_blake3) info.append(tag('p','','Receipt digest (BLAKE3)'),tag('code','break',report.receipt_blake3));
       const actions=[['Done','done']];
+      if (review?.ticket) actions.push(['Show private files in Finder','private']);
       if (recovery && edition) actions.push(['Show project folder','recover']);
       if (edition || project || recovery) actions.push([recovery && edition?'Show edition folder':'Show in Finder','show']);
       if (edition) actions.push(['Verify','verify']);
@@ -424,6 +443,7 @@
         if (opened && (kind==='reread' || showJoins)) item.openedTicket=api.pins().project;
         return opened;
       }
+      if (answer==='private') return call('reveal',{ticket:review.ticket});
       if (answer==='recover') return call('reveal',{ticket:recovery.ticket});
       if (answer==='show') return call('reveal',{ticket:(edition||project||recovery).ticket});
       if (answer==='verify') {
@@ -555,11 +575,23 @@
           params.marks=plan.mark_revision;
         }
       }
-      const result=await execute(kind,params);
+      let result=await execute(kind,params);
       if (!result) return;
+      if (kind==='import' && (stopping || result.cancelled)) {
+        // The native job may already have finished while its message was
+        // queued. A late Stop must not open a PDF or offer a private ticket.
+        result={...result,cancelled:true};
+        const status=result.privateReview?.status;
+        if (status==='saved' || status==='unconfirmed') {
+          const saved=status==='saved'?'Private files were saved before Studio could stop.':
+            'Private files were written, but Studio could not confirm the save.';
+          result.message=saved+' Check the .private-recovery folder for sensitive files before retrying.';
+        }
+        delete result.privateReview;
+      }
       if (kind==='reread' && result.ok) savedReread=null;
       remember(result,params.project);
-      if (kind==='import' && result.ok && result.project) {
+      if (kind==='import' && result.ok && !result.cancelled && result.project) {
         const opened=await api.open(result.project,false);
         if (opened) {
           const {pages,words}=result.report;

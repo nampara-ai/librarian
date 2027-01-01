@@ -40,6 +40,8 @@ final class Workspace {
     var writing = false
     var switching = false
     private var locations = [Location]()
+    // This capability expires with the next private review. It is not a Location.
+    var privateSelection: (ticket: String, resolve: () -> URL?)?
     private var generation = UUID()
 
     // The page process is disposable. Keep the most recent unsaved form on
@@ -219,6 +221,13 @@ final class Workspace {
                 reply(response, nil)
             }
         case "reveal":
+            if let link = privateSelection, data["ticket"] as? String == link.ticket {
+                guard let folder = link.resolve() else {
+                    return reply(nil, "The private review folder moved or changed. Check the saved files directly.")
+                }
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                return reply(true, nil)
+            }
             guard let item = resolve(data["ticket"], forReveal: true) else { return reply(nil, "That item is no longer open.") }
             NSWorkspace.shared.activateFileViewerSelecting([item.url])
             reply(true, nil)

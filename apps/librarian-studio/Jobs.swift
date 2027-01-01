@@ -220,6 +220,10 @@ final class StudioJob {
         guard let r = try? JSONDecoder().decode(Record.self, from: line) else { return }
         switch r.phase {
         case "read": guard r.page != nil, r.file != nil, r.files != nil, r.pages != nil else { return }
+        case "recover":
+            guard r.file == 1, r.files == 1, r.step == nil, r.total == nil, r.cached == nil,
+                  r.region == nil, r.regions == nil, let pages = r.pages, pages <= 65_536,
+                  let done = r.done, done > 0, done <= pages, r.page == done else { return }
         case "reread", "check_held":
             guard r.done != nil, r.total != nil, r.page != nil || r.step == .saving else { return }
         case "prepare", "connect", "compare", "publish":

@@ -18,12 +18,20 @@ The window shows **Verifying local resources** while Studio checks its bundled f
 | Task | Where to go |
 | --- | --- |
 | Find an automatic import | **File → Show project in Finder** or the folder at the bottom of the left rail. Projects go in `~/Library/Application Support/com.nampara.librarian.studio/Projects/`. Studio adds a suffix if the name is taken. |
-| Choose where to import | **Choose import destination…** or **File → Import PDF to…**. Choose a PDF, then a new `.librarian` name and location. Choose **Create**. This applies to one import. |
+| Choose where to import | **Choose import destination…** or **File → Import PDF to…**. Choose a PDF, then a new `.librarian` name and location. For a separate copy of visible text if verification fails, select **Try private OCR if Studio can’t verify the text**. Choose **Create**. Both choices apply to one import. |
 | Resume | **Open project** opens a project package or folder. The top bar shows the active project above its source PDF. Copies share the source name. Check the project before editing. If the project folder or its map has been replaced, preserve your draft and reopen the intended copy. Finder also accepts **Open With → Librarian Studio** for PDFs and projects. Drop one PDF or project at a time. |
 | Switch projects | Use the folder beside the document name or **Document actions**. The start screen and open menu offer recent projects from this session, up to four names. Use Finder to distinguish identical names. |
 | Keep the evidence | Copy the entire project together. It contains `source.pdf`, the original `raw.md`, `blocks.json`, schemas and history. Keep any assets, marks, reread records and caches with it. Treat caches as document material. |
 
-Import reads the PDF text layer without running OCR. The project opens on success. The footer result link reopens the latest report while available. Check page, word, block and finding counts. For a destination dialog, choose an unused name in a writable location. Studio does not replace an existing item.
+The default import reads the PDF text layer without running OCR. The project opens on success. The footer result link reopens the latest report while available. Check page, word, block and finding counts. For a destination dialog, choose an unused name in a writable location. Studio does not replace an existing item.
+
+### Private review after a failed import
+
+In **File → Import PDF to…**, the private OCR option starts off. Choose a location with appropriate access and backup settings. If Studio cannot verify the printed text or account for marks covering it, the same worker can read visible pages from its local copy. Studio never sends this job to a model service. Automatic import and **Scan from pixels…** do not enable this fallback.
+
+The original import still fails. Studio reports how many pages had text, partial readings or no usable reading. A white rendering alone cannot establish that a page was intentionally blank. If a review was saved, **Show private files in Finder** selects a new folder alongside the requested project, for example `Packet.librarian.private-recovery`. If that folder already exists, choose a new project name. If you interrupted the job or the save could not be confirmed, check the destination before retrying.
+
+Open `REVIEW.txt` to find pages with text, fragments, holds or failures. Compare `recovery.json` and any numbered Markdown and word files with the original PDF. Forms, annotations and faint print can be missing. The files can contain sensitive material. Keep them private. They are unverified readings and cannot serve as an editable project or an approved edition.
 
 **Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, Reread, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
 
