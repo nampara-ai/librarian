@@ -6,6 +6,8 @@ Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose 
 
 ## PDF Studio projects
 
+**Text decoding.** `rip` and `studio inspect` list `replacement_character_pages` for visible transcript blocks and cells. `studio transcript` and `studio export` accept `--fail-on-replacement`. It stops publication if the selected output contains U+FFFD. Export checks the selected edition. Correcting or hiding a block can clear the warning. An intentional U+FFFD also triggers it. Check the source for omissions and wrong letters even when the list is empty.
+
 **Inspect a reading in Studio.** A dashed outline shows keyboard focus. A blue card highlight means Studio found the position in the PDF. For an unresolved pair, **Page shown** confirms that position. **Unaligned** means Studio lacks a reliable match to editable text. Compare both readings with the page. **Mark inspected** removes the pair from **To inspect** and leaves the saved text unchanged. Use **Reopen** to return it to that list. **Accept checked** still acts on editing questions checked in other views.
 
 A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. The crop keeps both neighboring words visible. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.

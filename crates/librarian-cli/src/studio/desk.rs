@@ -753,6 +753,17 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         return Ok(());
     }
     let mode = [Edition::Reading, Edition::Transcript][kind % 2];
+    let replacement_pages = project.replacement_character_pages(mode);
+    if !replacement_pages.is_empty()
+        && confirm(
+            t,
+            "Replacement characters",
+            &super::replacement_notice(&replacement_pages),
+            &["Back to project", "Export with replacement characters"],
+        )? != Some(1)
+    {
+        return Ok(());
+    }
     let Some(out) = destination(t, path, " - Export")? else {
         return Ok(());
     };
@@ -1247,6 +1258,10 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
                     .join(" and "),
                 hint
             );
+        }
+        let replacement = p.replacement_character_pages(Edition::Transcript).len();
+        if replacement > 0 {
+            hint.push_str(&format!(" · U+FFFD on {replacement} page(s)"));
         }
         let unread = p.pending_ocr_pages().len();
         if unread > 0 {
