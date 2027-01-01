@@ -70,6 +70,10 @@
 
     let plan, attached, groups, filter, start, selected, target, listeners;
     let manualRows = [];
+    // Scope is a view of original question indices. Never renumber a decision.
+    let pageView = null, displayed = 0;
+    const pageFilters = ['questions','open','recommend','held','manual','human','keep','later'];
+    const visible = () => (pageView?.subset ?? groups).get(filter);
     // One receipt per actual reader on this sheet. A null reader means no eligible pages.
     const optical = {held: new Map(), manual: new Map()};
     function clearOptical() {
@@ -151,6 +155,7 @@
       reportChecks();
       plan = groups = target = listeners = null;
       manualRows = [];
+      pageView = null;
       inspections.clear();
       inspectionWarning = '';
       attached = false;
@@ -257,6 +262,7 @@
 
     function switchView(matches) {
       if (locked() || (matches && !withinMatches([...checked], matches))) return;
+      pageView = null; // Matches explicitly spans the document.
       filter = matches ? 'matches' : 'questions';
       if (matches) groups.set(filter, matches);
       start = matches || selected < 0 ? 0 : Math.floor(selected / size) * size;
@@ -270,13 +276,14 @@
       const same = plan && plan.source_blake3 === sheet.source_blake3;
       const old = same && rows()[selected];
       const oldPairId = inspections.get(old)?.pair_id;
-      const slot = old ? groups.get(filter).indexOf(selected) : -1;
+      const slot = old ? visible().indexOf(selected) : -1;
       // The plan pins question order. A mark refresh never grants inspection permission.
       const retain = same && plan.source_blake3 && plan.revision && plan.revision === sheet.revision &&
         plan.plan_id && plan.plan_id === sheet.plan_id;
       const saved = retain ? [...checked].filter(i => sheet.marks[i] === null &&
         samePair(plan.questions[i], sheet.questions[i])) : [];
       const matches = retain && groups.get('matches');
+      const detached = attached && !withEdition;
       const restoreFocus = recovery?.focus || (retain && returnTo === 'mark');
       invalidate();
       if (restoreFocus) returnTo = 'entry';
@@ -284,6 +291,16 @@
       plan = sheet;
       attached = withEdition;
       groupSheet(findings);
+      if (pageView) {
+        const {page, home} = pageView;
+        if (retain && (!detached || ![filter, home.filter].some(k => k === 'manual' || k === 'recommend'))) {
+          pageView = onPage(page, home);
+        } else {
+          pageView = null;
+          filter = home.filter;
+          start = list.scrollTop = 0;
+        }
+      }
       if (filter === 'matches') {
         if (matches && withinMatches(matches, matches) && withinMatches(saved, matches)) {
           groups.set(filter, matches);
@@ -292,14 +309,14 @@
           start = list.scrollTop = 0;
         }
       }
-      if (!same || (!attached && (filter === 'recommend' || filter === 'manual'))) {
+      if (!same || (!attached && !pageView && (filter === 'recommend' || filter === 'manual'))) {
         filter = groups.get('open').length ? 'open' :
           groups.get('uninspected').length ? 'uninspected' :
           groups.get('later').length ? 'later' :
           plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
         start = list.scrollTop = 0;
       }
-      const indices = groups.get(filter);
+      const indices = visible();
       selected = old ? indices.find(i => oldPairId ?
         inspections.get(rows()[i])?.pair_id === oldPairId : samePair(rows()[i], old)) ??
         indices[Math.min(slot, indices.length - 1)] ?? -1 : -1;
@@ -332,6 +349,7 @@
     }
 
     function changePage(offset) {
+      locationEpoch++;
       releaseLocation();
       selected = -1;
       start = offset;
@@ -344,12 +362,13 @@
     // Other live conflicts remain visible in Held, without saved votes.
     function opticalTargets(scope) {
       if (!attached || !Object.hasOwn(optical, scope)) return [];
-      return groups.get(scope).filter(i => scopeFor(plan.questions[i], plan.origins?.[i]) === scope);
+      return (pageView?.subset ?? groups).get(scope)
+        .filter(i => scopeFor(plan.questions[i], plan.origins?.[i]) === scope);
     }
 
     async function checkHeld(reader) {
       const scope = filter;
-      if (locked()) return;
+      if (locked() || pageView) return;
       const ids = opticalTargets(scope);
       if (!ids.length) return;
       const token = generation, sheet = plan, results = optical[scope];
@@ -431,7 +450,7 @@
 
     function offerDisagreements() {
       if (optical[filter].size < 2) return;
-      const ids = groups.get(filter);
+      const ids = visible();
       const conflicts = [];
       ids.forEach((i, slot) => { if (disagreement(filter, i)) conflicts.push(slot); });
       if (!conflicts.length) return;
@@ -444,7 +463,7 @@
         start = Math.floor(slot / size) * size;
         return inspect(ids[slot]);
       }, 'rv-filter rv-next');
-      jump.setAttribute('aria-describedby', 'heldReadStatus');
+      if (!pageView) jump.setAttribute('aria-describedby', 'heldReadStatus');
       head.append(jump);
     }
 
@@ -460,35 +479,76 @@
       else select.removeAttribute('aria-describedby');
     }
 
-    // Jump within the existing filter. This never marks an item inspected
-    // or changes the scope of checked choices.
-    let displayed = 0;
-    function pagePosition() {
-      return groups.get(filter).findIndex(i => rows()[i].page === displayed);
+    // Keep the page pinned while following a footnote or comparing a second
+    // page of the PDF. Only a deliberate click changes the queue.
+    function onPage(page, home) {
+      const subset = new Map();
+      for (const key of pageFilters) {
+        subset.set(key, groups.get(key).filter(i => plan.questions[i].page === page));
+      }
+      return {page, home, subset};
     }
+
     function shownPage(n) {
       displayed = n;
       const jump = head.querySelector('.rv-local');
       if (!jump) return;
+      const here = Number.isSafeInteger(n) && n > 0;
+      const available = here && groups.get('questions').some(i => plan.questions[i].page === n);
+      jump.hidden = !here || pageView?.page === n;
       jump.textContent = 'Page ' + n;
-      const available = Number.isSafeInteger(n) && n > 0 && pagePosition() >= 0;
       jump.disabled = !available || locked();
-      jump.title = available ? 'Jump to the first question on page ' + n + ' in this list' :
-        'No questions on page ' + n + ' in this list';
+      jump.title = available ? 'Show only questions on page ' + n : 'No editable questions on page ' + n;
       jump.setAttribute('aria-label',jump.title);
     }
+
     function jumpToPage() {
-      if (locked() || recovery) return;
-      const offset = pagePosition();
-      if (offset < 0) return;
+      if (locked() || recovery || rows() !== plan.questions || filter === 'matches') return;
+      const ids = visible();
+      const view = onPage(displayed, pageView?.home ?? {
+        filter, selected, question: plan.questions[selected], slot: ids.indexOf(selected),
+        first: ids[start], start, scroll: list.scrollTop
+      });
+      if (!view.subset.get('questions').length) return;
+      pageView = view;
+      if (!visible().length) filter = 'questions';
+      changePage(0);
+    }
+
+    function allPages() {
+      if (locked() || recovery || !pageView) return;
+      const {home} = pageView;
+      pageView = null;
+      locationEpoch++;
       releaseLocation();
-      selected = -1;
-      start = Math.floor(offset / size) * size;
-      list.scrollTop = 0;
+      filter = home.filter;
+      const ids = visible();
+      // Marks can remove the old anchor from this filter. Restore only
+      // list position and selection. Inspect again to authorize a decision.
+      const kept = ids.indexOf(home.selected);
+      selected = kept >= 0 && samePair(home.question, plan.questions[home.selected]) ? home.selected :
+        home.slot < 0 ? -1 : ids[Math.min(home.slot, ids.length - 1)] ?? -1;
+      const anchor = selected < 0 ? ids.indexOf(home.first) : ids.indexOf(selected);
+      const slot = anchor < 0 ? Math.min(home.start, ids.length - 1) : anchor;
+      start = Math.floor(Math.max(0, slot) / size) * size;
       render();
-      const entry = list.children[offset - start]?.querySelector('button.rv-open');
-      entry?.focus({preventScroll:true});
-      entry?.scrollIntoView({block:'start'});
+      list.scrollTop = home.scroll;
+      const row = list.querySelector('.rv-selected button.rv-open');
+      const back = row ?? head.querySelector('.rv-local:enabled') ?? target;
+      back?.focus({preventScroll:true});
+      if (row) {
+        const button = row.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+        if (button.top >= viewport.bottom || button.bottom <= viewport.top) {
+          row.scrollIntoView({block:'nearest'});
+        }
+      }
+    }
+
+    // Accept creates a new revision and invalidates all checked choices.
+    // Never let the scoped view act on or silently clear choices outside it.
+    function hiddenChecks() {
+      if (!pageView || !checked.size) return 0;
+      return checked.size - visible().reduce((n,i) => n + Number(checked.has(i)), 0);
     }
 
     function header() {
@@ -500,12 +560,15 @@
         return;
       }
       const select = node('select', 'rv-filter');
-      select.setAttribute('aria-label', 'Review filter');
+      const scope = pageView?.subset ?? groups;
+      select.setAttribute('aria-label', pageView ? 'Review filter for page ' + pageView.page : 'Review filter');
       select.disabled = locked();
       for (const [key, name] of filters) {
+        if (!scope.has(key)) continue;
+        if (pageView && !attached && key !== filter && (key === 'recommend' || key === 'manual')) continue;
         if (key === 'unaligned' && !groups.get(key).length && filter !== key) continue;
         if (key === 'uninspected' && !inspections.size && filter !== key) continue;
-        const option = node('option', '', `${name} (${groups.get(key).length})`);
+        const option = node('option', '', `${name} (${scope.get(key).length})`);
         option.value = key;
         option.selected = key === filter;
         select.append(option);
@@ -517,8 +580,24 @@
       const summary = node('div', 'rv-meta rv-counts');
       for (const key of ['open', 'keep', 'later']) {
         const counter = node('span');
-        counter.append(node('strong', '', groups.get(key).length), ' ' + filters.get(key));
+        counter.append(node('strong', '', scope.get(key).length), ' ' + filters.get(key));
         summary.append(counter);
+      }
+      if (pageView) {
+        const title = node('div', 'rv-meta rv-page-title');
+        title.append(node('strong', '', 'Page ' + pageView.page + ' only'),
+          button('All pages', allPages, 'rv-back'));
+        const pick = node('div','rv-pick');
+        pick.append(select, button('',jumpToPage,'rv-local'));
+        head.replaceChildren(title, summary, pick);
+        shownPage(displayed);
+        if (hasOpenChoice() && !hiddenChecks()) head.append(node('div','rv-note',impact()));
+        if (opticalTargets(filter).length) {
+          head.append(node('div','rv-note','For OCR across the edition, choose All pages, then ' + filters.get(filter) + '.'));
+          offerDisagreements();
+        }
+        target = select;
+        return;
       }
       const count = opticalTargets(filter).length;
       const canCheck = count > 0;
@@ -591,7 +670,7 @@
     }
 
     function hasOpenChoice() {
-      return rows() === plan.questions && groups.get(filter).some(i => plan.marks[i] === null);
+      return rows() === plan.questions && visible().some(i => plan.marks[i] === null);
     }
 
     function impact() {
@@ -607,7 +686,7 @@
     function checkNext() {
       if (!canCheck()) return;
       checked.add(selected);
-      const indices = groups.get(filter);
+      const indices = visible();
       for (let slot = indices.indexOf(selected, start) + 1; slot < indices.length; slot++) {
         const i = indices[slot];
         if (checked.has(i) || plan.marks[i] !== null) continue;
@@ -676,8 +755,9 @@
       if (locked() || (!batch && (!current(verified) || rows() !== plan.questions))) return;
       const ids = batch ? [...checked] : [verified];
       if (!ids.length || (!status && ids.some(i => plan.marks[i] !== null))) return;
-      if (filter === 'matches') {
-        const allowed = new Set(groups.get(filter));
+      if (!status && hiddenChecks()) return;
+      if (pageView || filter === 'matches') {
+        const allowed = new Set(visible());
         if (ids.some(i => !allowed.has(i))) return;
       }
       const others = checked.size - Number(checked.has(verified));
@@ -708,7 +788,8 @@
             details.push(`Review will close for ${pendingChecks} unselected source ${pendingChecks === 1 ? 'check' : 'checks'}${later}. Cancel to inspect first.`);
           }
           if (batch) {
-            const scope = filter === 'matches' ? 'Apply checked matches across all pages of this set.' :
+            const scope = pageView ? 'Apply checked readings on page ' + pageView.page + ' only.' :
+              filter === 'matches' ? 'Apply checked matches across all pages of this set.' :
               'Apply all checked readings, including those outside this view.';
             if (!await api.confirm(`Accept ${ids.length} checked ${ids.length === 1 ? 'change' : 'changes'}?`,
               [scope, ...details].join(' '))) return;
@@ -916,7 +997,7 @@
         if (plan.compare_print?.includes(i + 1)) {
           actions.append(button('Compare print', e => comparePrint(i, e.currentTarget)));
         }
-        actions.append(button('Accept', () => decide(), 'primary'));
+        actions.append(button('Accept', () => decide(), 'primary', !!hiddenChecks()));
       } else actions.append(button('Clear mark', () => decide('clear')));
       if (mark !== 'keep') actions.append(button('Keep', () => decide('keep')));
       if (mark !== 'later') actions.append(button('Later', () => decide('later')));
@@ -926,7 +1007,7 @@
       if (matches.length < 2) return;
       const outside = !withinMatches([...checked], matches);
       const row = node('div', 'rv-match');
-      row.append(button(`Matches (${matches.length})`, () => switchView(matches), '', outside));
+      row.append(button(`Matches (${matches.length})${pageView ? ' · All pages' : ''}`, () => switchView(matches), '', outside));
       if (outside) row.append(node('span', 'rv-note', 'Uncheck unrelated choices or reset before viewing matches.'));
       card.append(row);
     }
@@ -1045,14 +1126,20 @@
         if (rows() !== plan.questions) {
           foot.append(node('div', 'rv-note', 'Accept checked edits the questions checked elsewhere.'));
         }
+        const hidden = hiddenChecks();
+        if (hidden) {
+          foot.append(node('div', 'rv-note', `${hidden} checked outside this list. Return to All pages to accept changes.`));
+        }
+        const countHere = checked.size - hidden;
         const bar = node('div', 'rv-actions');
-        bar.append(button(`Accept checked (${checked.size})`, () => decide(null, true), 'primary'),
-          button('Reset', () => {
-            checked.clear();
+        bar.append(button(`Accept checked (${countHere})`, () => decide(null, true), 'primary', !!hidden),
+          button(pageView ? 'Reset here' : 'Reset', () => {
+            if (pageView) visible().forEach(i => checked.delete(i));
+            else checked.clear();
             returnTo = 'entry';
             render();
-          }));
-        foot.append(bar);
+          }, !countHere));
+        if (countHere) foot.append(bar);
       }
       if (hasOpenChoice()) {
         const next = button('Check & next', checkNext, 'rv-next', !canCheck());
@@ -1086,10 +1173,11 @@
         }
       } else {
         header();
-        const indices = groups.get(filter);
+        const indices = visible();
         list.replaceChildren(...indices.slice(start, start + size).map(item));
         if (!indices.length) {
-          const message = filter === 'uninspected' && !inspectionWarning ? 'No eligible OCR pairs left to inspect. Unresolved readings remain available.' :
+          const message = pageView ? `No items in this filter on page ${pageView.page}. Choose another filter or return to All pages.` :
+            filter === 'uninspected' && !inspectionWarning ? 'No eligible OCR pairs left to inspect. Unresolved readings remain available.' :
             filter === 'open' ? 'No open questions. Choose another filter to see marks or evidence.' :
             'No items in this view.';
           list.append(node('p', 'rv-empty', message));
@@ -1111,7 +1199,7 @@
     }
 
     clear();
-    return {show, busy, focus, clear, shownPage, leaveLocation, closePrint: () => dismissPrint?.(), suspend, updateReaders, suspended: () => !!recovery,
+    return {show, busy, focus, clear, shownPage, leaveLocation, pagePinned: () => !!pageView, closePrint: () => dismissPrint?.(), suspend, updateReaders, suspended: () => !!recovery,
       // The tab signals outstanding actions. View-only evidence stays in the sheet.
       needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
         groups.get('uninspected').length || (manualRows.length && inspectionWarning))),

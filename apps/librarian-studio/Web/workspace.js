@@ -456,7 +456,7 @@
     paper.select(selected,cell,markers,options.reveal!==false);
     navigator.select(selected);
     if (comparing()) return highlightReading();
-    if (selected && !details && !options.reviewing) toggleInspector(true);
+    if (selected && !details && !options.reviewing && !options.keepPanels) toggleInspector(true);
     const ticket=navTicket;
     if (options.focus) requestAnimationFrame(()=>{
       if (ticket===navTicket && details && appearance==='edit' && !document.querySelector('dialog[open]')) inspector.focus();
@@ -799,7 +799,7 @@
     const previous=project, original=summary;
     if (!fresh) fresh=await send({op:options.disk?'refresh':'snapshot'});
     if (fresh.source.blake3!==original.source.blake3) throw new Error('The project source has changed. Reopen it explicitly.');
-    const restoreChecks=options.disk && review.pendingCount()>0;
+    const restoreChecks=options.disk && (review.pendingCount()>0 || review.pagePinned());
     invalidate(restoreChecks);
     summary=fresh;
     // Source frames survive a new revision. The digest check above covers them.
@@ -809,7 +809,9 @@
     }
     const markdownActive=appearance==='markdown';
     await inspectPage();
-    await openPage(lastPage,{id:selection.id,cell:selection.cell,reload:true,reveal:false});
+    // An automatic selection restore must not close Review on a narrow window.
+    await openPage(lastPage,{id:selection.id,cell:selection.cell,reload:true,reveal:false,
+      keepPanels:tab==='review' && !folded});
     if (markdownActive) mode('markdown');
     if (restoreChecks && !await pullPlan()) return false;
     if (tab==='review') drawNav();
