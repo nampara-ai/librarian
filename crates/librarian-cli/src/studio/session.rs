@@ -36,6 +36,7 @@ enum Action {
         words: bool,
     },
     TraceCell(super::CellTarget),
+    ReferencePreview(super::CellTarget),
     TraceSpan(super::SpanTarget),
     Preview {
         page: u32,
@@ -78,6 +79,16 @@ enum Action {
         #[serde(default)]
         include_alignment: bool,
     },
+    ComparePrint {
+        plan_id: String,
+        mark_revision: String,
+        question: usize,
+        #[serde(default)]
+        attach: bool,
+        #[serde(default)]
+        confirm_only: bool,
+    },
+
     Inspection {
         plan_id: String,
         mark_revision: String,
@@ -186,6 +197,26 @@ impl Session<'_> {
             Action::Page { page, words } => return Ok(serde_json::to_value(p.page(page, words)?)?),
             // Check the on-disk revision without advancing the session's snapshot.
             Action::TraceCell(target) => return target.trace(p, &revision),
+            Action::ReferencePreview(cell) => {
+                let (text, spans) =
+                    p.reference_preview(cell.page, &cell.block, cell.row, cell.col)?;
+                ensure!(
+                    text.len() <= 16384 && spans.len() <= 2048,
+                    "Inspect the cell directly"
+                );
+                let scripts: Vec<_> = spans
+                    .iter()
+                    .filter(|s| s.superscript || s.subscript)
+                    .map(|s| {
+                        json!({"start":s.start,"end":s.end,
+                        "superscript":s.superscript,"subscript":s.subscript})
+                    })
+                    .collect();
+                return Ok(json!({
+                    "version":p.version, "page":cell.page, "block":cell.block, "row":cell.row, "col":cell.col,
+                    "original":{"text":text,"spans":scripts}
+                }));
+            }
             Action::TraceSpan(target) => return target.trace(p, &revision, None),
             Action::Preview { page, width, block } => {
                 let preview = p.preview_in_session(
@@ -293,7 +324,17 @@ impl Session<'_> {
                 self.mark_sheet = None;
                 let sheet = p.review(edition)?;
                 let reply = if include_alignment {
-                    p.private_plan(&sheet)?
+                    let mut reply = p.private_plan(&sheet)?;
+                    // A hint only. Recheck page, examples and bookmarks when opened.
+                    let candidates: Vec<_> = sheet
+                        .questions
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, q)| super::print::eligible(q))
+                        .map(|(i, _)| i + 1)
+                        .collect();
+                    reply["compare_print"] = json!(candidates);
+                    reply
                 } else {
                     sheet.plan_json(false)?
                 };
@@ -304,6 +345,32 @@ impl Session<'_> {
                 }
                 return Ok(reply);
             }
+            Action::ComparePrint {
+                plan_id,
+                mark_revision,
+                question,
+                attach,
+                confirm_only,
+            } => {
+                let edition = if attach {
+                    Some(
+                        self.edition
+                            .ok_or_else(|| anyhow::anyhow!("No edition attached"))?,
+                    )
+                } else {
+                    None
+                };
+                return super::print::in_session(
+                    p,
+                    self.root,
+                    edition,
+                    &plan_id,
+                    &mark_revision,
+                    question,
+                    confirm_only,
+                );
+            }
+
             Action::Inspection {
                 plan_id,
                 mark_revision,

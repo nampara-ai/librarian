@@ -61,7 +61,8 @@ fn compose(before: &[Run], changes: &[Run]) -> Option<Vec<Run>> {
 #[derive(Debug, Clone)]
 pub(super) struct CellSource {
     pub(super) text: String,
-    pub(super) scripts: usize,
+    pub(super) spans: Vec<crate::layout::Span>,
+    pub(super) legacy_ink: bool,
     kept: Option<Vec<Run>>,
 }
 
@@ -69,7 +70,8 @@ impl CellSource {
     pub(super) fn record(
         entry: std::collections::btree_map::Entry<'_, (u32, u32), Self>,
         text: String,
-        scripts: usize,
+        spans: Vec<crate::layout::Span>,
+        legacy_ink: bool,
         kept: Option<Vec<Run>>,
     ) {
         use std::collections::btree_map::Entry;
@@ -77,12 +79,14 @@ impl CellSource {
             Entry::Vacant(slot) => {
                 slot.insert(Self {
                     text,
-                    scripts,
+                    spans,
+                    legacy_ink,
                     kept,
                 });
             }
             Entry::Occupied(slot) => {
                 let old = slot.into_mut();
+                old.legacy_ink |= legacy_ink;
                 old.kept = old
                     .kept
                     .as_deref()

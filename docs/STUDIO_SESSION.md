@@ -253,6 +253,20 @@ For `mark` only, the session can retain one plan’s ordered, distinct question 
 - `mark` takes `keep`, `later` or `clear`. It returns `{version,mark_revision}`. Text history stays unchanged. Adopt the returned stamp even for a repeated status. Bookmarks persist by question identity. Storage is limited to 65,536 marks and 8 MiB.
 - Clear marked questions before accepting them. `accept` rebuilds the choices, checks the pins and applies the selected alternatives together. It takes no replacement strings or offsets. It returns the history write result below.
 
+### Compare the original print
+
+With `include_alignment:true`, `plan` also lists one-based question numbers in `compare_print`. These are possible digit-one versus lowercase-L comparisons. Request an unmarked question with the same edition and the current identifiers.
+
+~~~json
+{"id":42,"request":{"op":"at","revision":"R","action":{"op":"compare_print","plan_id":"P","mark_revision":"M","question":1,"attach":false}}}
+~~~
+
+A successful reply includes the version, source, revision, question list and bookmark identifiers, one-based page and question, two original excerpts (`word` and `line`) and the `digits` and `letters` arrays. Each excerpt has a zero-based source word slot, base64 PNG, integer width and height, and a word rectangle in crop pixels (`left`, `top`, `length` across and `rows` down). The larger excerpt provides context. Show the other excerpts at one common scale. Compare the print directly. The example labels come from OCR and can be wrong.
+
+Send the same request with `confirm_only:true` after decoding the images and before showing them or changing magnification. This rechecks the question, current project and marks without drawing the page again. A successful reply gives the same identifiers, `confirmed:true` and the original word `slot` without any pixels. Compare all identifiers and the slot. This is a point-in-time check. Keep the original revision and mark checks for every decision.
+
+Treat these images as private PDF content. Discard them on navigation or any revision, edition or decision change. A candidate can still be refused, including when no matching example exists for one shape, page coverage is uncertain or the page is sensitive. Opening a comparison does not change review marks, the journal or the active revision.
+
 ### Private OCR inspection
 
 An inspection records that the operator examined a pair. Both readings remain visible. The operation leaves text, history, bookmarks, decisions and `unaligned` unchanged. These rows have no question numbers and cannot be marked or accepted.
@@ -305,6 +319,7 @@ For a disposable project with a sufficiently large first page and an unused ID, 
 | --- | --- | --- |
 | `text` | `before,after` and `edits` for marked text | Replace block text. Tables and pictures have separate operations. |
 | `cell` | `row,col,before,after` and `edits` for marked text | Replace one cell at its top-left address. The worker rebuilds the flattened text and preserves measured marks on untouched cell text. |
+| `restore_cell` | `row,col,before` | Restore a previously edited cell and its original source spans. Use the top-left address and the full current text. Reject a missing original, ambiguous grid or stale address. Earlier readers cannot replay this operation. |
 | `split` | `before,offset,new_id` | Keep the prefix under `id` and insert the suffix immediately after it. Use a UTF-8 boundary leaving both parts nonblank. |
 | `join` | `before,next,next_before` | Absorb the next visible block on the same page by ID. Transfer word slots and mark the second block removed. |
 | `place` | `bbox` | Set destination geometry. Source crop and evidence stay fixed. |
@@ -321,6 +336,8 @@ For a disposable project with a sufficiently large first page and an unused ID, 
 Submitted boxes require finite values, nonnegative `x,y`, positive `w,h`, `x+w <= width+0.001` and `y+h <= height+0.001` in page points. Source boxes can straddle the page. `asset` is the staged PNG's BLAKE3 digest in 64 lowercase hexadecimal characters. The worker checks the regular file under `assets`, the 64 MiB limit, the digest and the PNG signature. This checks file contents, not authorship. A preview also has to decode the image.
 
 `text` and `cell` reject `evidence` and `background` layers. `structure` accepts `title`, `heading`, `paragraph`, `list_item`, `code`, `caption`, `footnote`, `header`, `footer` and `page_number` on non-table, non-picture blocks. The last three use `running`, the others `content`. Reclassifying a nonvisible block checks for slots already visible on that page.
+
+**Checking an edited reference.** For a visible content table with a specific flagged address, `reference_preview` takes the same `page`, `block`, `row` and `col` as `trace_cell`. The session returns the current version, the address and an `original` field with the first text and its superscript or subscript ranges. Keep these original words private. Display the current and original readings with their positions even when the plain strings agree. The operation never restores anything itself. Continue to send the complete current `before` and the same revision with the separately confirmed edit.
 
 **Editing marked text.** For `text` and `cell`, include `edits` for every change to a paragraph or cell with a printed underline, strikeout, highlight, bold span, italic span, superscript or subscript. Supply the UTF-8 replacements even if `before` and `after` are identical. Omit the change to leave the field untouched. The terminal and Mac editors record the selections. In the terminal, the visible marks follow the original letters as you edit. Previously committed operations keep their original replay rules.
 

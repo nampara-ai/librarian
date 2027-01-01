@@ -69,6 +69,14 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edits: Option<Vec<TextEdit>>,
     },
+    /// Restore the first extracted text and spans of one edited cell. The
+    /// address is zero-based. No replacement text or formatting is accepted.
+    RestoreCell {
+        id: String,
+        row: u32,
+        col: u32,
+        before: String,
+    },
     /// Move or resize the block. Its evidence remains anchored on the source.
     Place {
         id: String,
@@ -138,6 +146,7 @@ impl Change {
             | Self::Join { id, .. }
             | Self::Text { id, .. }
             | Self::Cell { id, .. }
+            | Self::RestoreCell { id, .. }
             | Self::Place { id, .. }
             | Self::Crop { id, .. }
             | Self::ReplaceImage { id, .. }
@@ -451,6 +460,20 @@ fn replace_styled(
         });
     }
     Ok((std::mem::replace(current, value), survivors))
+}
+
+fn rebuild_table(e: &mut crate::layout::Element) {
+    let mut table = String::new();
+    let mut previous = None;
+    for v in &e.cells {
+        if let Some(last) = previous {
+            table.push_str(if last == v.row { " | " } else { "\n" });
+        }
+        table.push_str(&v.text);
+        previous = Some(v.row);
+    }
+    e.text = table;
+    e.spans.clear();
 }
 
 fn positions(blocks: &[Block]) -> HashMap<String, usize> {
@@ -821,6 +844,13 @@ impl SourceMap {
             if new_edits {
                 check_new_edit(&blocks, idx, c)?;
             }
+            // Recheck on replay too. Neither equal text nor a deserialized
+            // edited block proves which source bytes carried a mark.
+            if let Change::RestoreCell { row, col, .. } = c
+                && blocks[idx].original_cell(*row, *col).is_none()
+            {
+                return Err(fail("No recorded original for this visible cell"));
+            }
             let block = &mut blocks[idx];
             if let Change::Text { before, after, .. } = c {
                 block.source_position.revise(before, after);
@@ -1036,12 +1066,12 @@ impl SourceMap {
                     if &cell.text != before {
                         return Err(fail("Cell changed since selection. Refresh and retry"));
                     }
-                    block.legacy_ink |= !new_edits && edits.is_none() && has_ink(&cell.spans);
-                    let scripts = cell
-                        .spans
-                        .iter()
-                        .filter(|s| s.superscript || s.subscript)
-                        .count();
+                    let legacy_ink = !new_edits && edits.is_none() && has_ink(&cell.spans);
+                    let spans = if track && !block.original_cells.contains_key(&(*row, *col)) {
+                        cell.spans.clone()
+                    } else {
+                        Vec::new()
+                    };
                     let (original, kept) = replace_styled(
                         &mut cell.text,
                         &mut cell.spans,
@@ -1050,25 +1080,50 @@ impl SourceMap {
                         new_edits,
                     )?;
                     if track {
+                        if block.original_cells.is_empty() {
+                            block.original_table_spans = std::mem::take(&mut e.spans);
+                        }
                         super::origins::CellSource::record(
                             block.original_cells.entry((*row, *col)),
                             original,
-                            scripts,
+                            spans,
+                            legacy_ink,
                             kept,
                         );
+                    } else {
+                        block.legacy_ink |= legacy_ink;
                     }
                     block.edited = true;
-                    let mut table = String::new();
-                    let mut previous = None;
-                    for v in &e.cells {
-                        if let Some(last) = previous {
-                            table.push_str(if last == v.row { " | " } else { "\n" });
-                        }
-                        table.push_str(&v.text);
-                        previous = Some(v.row);
+                    rebuild_table(e);
+                }
+                Change::RestoreCell {
+                    row, col, before, ..
+                } => {
+                    e.legend_owners().map_err(fail)?;
+                    let mut cells = e
+                        .cells
+                        .iter_mut()
+                        .filter(|v| v.row == *row && v.col == *col);
+                    let cell = cells
+                        .next()
+                        .ok_or_else(|| fail("Select the top-left address of a cell"))?;
+                    if cells.next().is_some() || cell.legend_col.is_some() {
+                        return Err(fail("The selected address must identify one original cell"));
                     }
-                    e.text = table;
-                    e.spans.clear();
+                    if &cell.text != before {
+                        return Err(fail("Cell changed since selection. Refresh and retry"));
+                    }
+                    let original = block
+                        .original_cells
+                        .remove(&(*row, *col))
+                        .ok_or_else(|| fail("No recorded original for this cell"))?;
+                    cell.text = original.text;
+                    cell.spans = original.spans;
+                    rebuild_table(e);
+                    if block.original_cells.is_empty() {
+                        block.edited = false;
+                        e.spans = std::mem::take(&mut block.original_table_spans);
+                    }
                 }
                 Change::Place { bbox, .. } => {
                     box_in(self, e.page, *bbox)?;

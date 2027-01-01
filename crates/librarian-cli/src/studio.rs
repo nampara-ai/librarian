@@ -7,6 +7,7 @@ pub(crate) mod desk;
 pub(crate) mod job;
 mod numbers;
 mod original;
+mod print;
 pub(crate) mod reread;
 mod session;
 mod transcript;
@@ -669,6 +670,8 @@ pub enum Action {
     },
     /// Print the live JSON schemas for source blocks and edit patches.
     Schema,
+    /// Save a private read-only sheet of printed examples for a 1 versus l disagreement.
+    ComparePrint(print::ComparePrint),
     /// Reveal the exact source-linked decisions, without starting any model.
     Plan {
         project: PathBuf,
@@ -1268,6 +1271,10 @@ impl Action {
                 report["studio_protocol"] = json!(1);
                 emit(&report)?;
                 return Ok(if report["rip_ready"] == true { 0 } else { 1 });
+            }
+            Self::ComparePrint(command) => {
+                command.run(root)?;
+                return Ok(0);
             }
             Self::Plan {
                 project,
