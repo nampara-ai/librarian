@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -135,6 +136,34 @@ def read(row, path):
     )
 
 
+def retry_changed(root, stock, library, pdfium):
+    """One isolated retry for input change receipts, gated on the original image digest."""
+    index = {r["name"]: r for r in json.loads((root / "index.json").read_text())}
+    retry = root / "retry"
+    images = retry / "0" / "images"
+    cases = []
+    for log in root.glob("[0-9]*/log"):
+        for line in log.read_text().splitlines():
+            if "changed during parsing" not in line:
+                continue
+            receipt = json.loads(line)
+            if receipt.get("status") != "failed":
+                continue
+            name = Path(receipt["source"]).name
+            row = index[name]
+            if row["cropped"]:
+                raise ValueError("retry requires source verification")
+            path = log.parent / "images" / name
+            if hashlib.sha256(path.read_bytes()).hexdigest() != row["image_sha256"]:
+                raise ValueError("source mismatch")
+            images.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, images / name)
+            cases.append(row)
+    if cases:
+        (retry / "index.json").write_text(json.dumps(cases))
+        run(retry, stock, library, pdfium, 1)
+
+
 def collect(root, partial):
     count = 0
     with (root / ("partial.jsonl" if partial else "raw.jsonl")).open("w") as out:
@@ -145,7 +174,13 @@ def collect(root, partial):
             except FileNotFoundError:
                 if partial:
                     continue
-                result = dict(row, status="missing", prediction="", words=[])
+                if (root / "retry" / "index.json").exists() and row in json.loads(
+                    (root / "retry" / "index.json").read_text()
+                ):
+                    result = read(row, root / "retry" / "0")
+                    result["retry"] = "verified_input_change"
+                else:
+                    result = dict(row, status="missing", prediction="", words=[])
             out.write(json.dumps(result, ensure_ascii=False) + "\n")
             count += 1
     print("Collected", count)
@@ -153,7 +188,7 @@ def collect(root, partial):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("prepare", "run", "collect", "partial"))
+    p.add_argument("action", choices=("prepare", "run", "collect", "partial", "retry-changed"))
     p.add_argument("work", type=Path)
     p.add_argument("--dataset", type=Path)
     p.add_argument("--stock", type=Path)
@@ -163,6 +198,8 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.action == "prepare":
         prepare(a.dataset, a.work, a.lanes)
+    elif a.action == "retry-changed":
+        retry_changed(a.work.resolve(), a.stock.resolve(), a.library.resolve(), a.pdfium)
     elif a.action == "run":
         run(a.work.resolve(), a.stock.resolve(), a.library.resolve(), a.pdfium, a.lanes)
     else:

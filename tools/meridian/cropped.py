@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import shutil
 import time
 from pathlib import Path
@@ -32,10 +31,8 @@ def compare(work, out, model, lanes):
             row["lane"] = i % lanes
             target = out / str(row["lane"]) / "images" / row["name"]
             target.parent.mkdir(exist_ok=True, parents=True)
-            try:
-                os.link(path, target)
-            except OSError:
-                shutil.copyfile(path, target)
+            # Linking a live input would modify its change stamp.
+            shutil.copyfile(path, target)
             with Image.open(path) as orig:
                 im = orig.copy()
             im.thumbnail((4096, 512))
