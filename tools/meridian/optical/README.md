@@ -55,3 +55,22 @@ The run used Linux x86-64, GCC 14.2.0, Python 3.12.16, Pillow 13.0.0 and NumPy 2
 | All | 459/792 | 602/6,948 (8.66%) | 715/792 |
 
 Median wall time per crop was 0.332 ms for the loaded Python reader on a shared CPU. Timing excludes training, loading and rendering. The evaluator verified ordered candidate scores and disjoint half-open boxes. Three uniform images and a fully transparent ink control yielded empty readings.
+
+## Paired comparison
+
+`compare.py` makes a second pass on the same controls with persistent instances of both readers. It resets Tesseract adaptation for each image, passes the same grayscale buffer to both readers and removes trailing line terminators from Tesseract output. The local reference used Tesseract 5.5.0, English, single-line mode 7, one OpenMP thread. Its English data SHA-256 was `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`.
+
+| Test | Optical | Tesseract |
+| --- | ---: | ---: |
+| Exact `61` | 36/36 | 36/36 |
+| Exact `6l` with lowercase L | 18/36 | 11/36 |
+| Exact `6I` with capital I | 19/36 | 2/36 |
+| False `61` on the two letter controls | 5/72 | 17/72 |
+| Exact signed amounts | 84/144 | 127/144 |
+| Exact numeric strings | 100/144 | 141/144 |
+| Exact Latin strings and alphabets | 202/396 | 343/396 |
+| Total exact | 459/792 | 660/792 |
+| Character errors | 602/6,948 | 154/6,948 |
+| Median wall time per crop in paired run | 0.474 ms | 20.731 ms |
+
+Tesseract had the lower overall character error rate at 2.22%. The optical reader was uniquely correct on 50 crops. Tesseract was uniquely correct on 251. Both were correct on 409, agreed on an error on 23, and produced different wrong answers on 59. Five of the 36 lowercase L controls were read as `61` by the optical reader. Use the character candidates to flag disagreements and present the visible print for review. Agreement alone still permits shared errors.
