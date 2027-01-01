@@ -134,6 +134,7 @@ def optical_evidence(crop, reader):
                 sha256=sha,
                 text=obs["text"],
                 margin=obs["margin"],
+                recovery=bool(obs.get("recovery", False)),
                 size=list(im.size),
                 glyphs=obs["glyphs"] if len(witnesses) == 0 else [],
             )
@@ -150,6 +151,8 @@ def decision(event, evidence):
         return "preserve", "identifier_context"
     if event["context"] == "untyped" or event["changes"] > 1:
         return "review", "ambiguous_schema"
+    if any(item.get("recovery") for item in reads):
+        return "review", "segmentation_recovery"
     if not reads or reads[0]["text"] != target or agree * 3 < 2 * len(reads):
         return "review", "insufficient_shape_support"
     if evidence.get("second") != target:

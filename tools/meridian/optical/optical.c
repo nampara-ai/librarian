@@ -5,6 +5,11 @@
 #include <string.h>
 
 enum { GW = 12, GH = 16 };
+#ifdef MO_BASELINE
+enum { ORIGINAL = 1, KEEP = 12 };
+#else
+enum { ORIGINAL = 0, KEEP = 8 };
+#endif
 typedef struct {
     int w, h;
     uint8_t *ink;
@@ -140,7 +145,6 @@ int mo_train_sample(const uint8_t *gray, int width, int height, int top,
 
 static void classify(const float *linear, const float *templates,
                      int per_class, const float *f, mo_glyph *g) {
-    enum { KEEP = 12 };
     int shortlist[KEEP] = {0};
     float score[KEEP];
     for (int j = 0; j < KEEP; ++j) score[j] = -FLT_MAX;
@@ -184,7 +188,9 @@ static void classify(const float *linear, const float *templates,
             templates += MO_INPUT;
             if (d < closest) closest = d;
         }
-        float v = 0.5f * response + 0.5f * expf(-closest / 24.0f);
+        float kernel = expf(-closest / 24.0f);
+        float v = ORIGINAL ? 0.5f * response + 0.5f * kernel
+                           : 0.15f * response + 0.85f * kernel;
         /* A literal pipe has indistinguishable forms in many sans faces. */
         if (i + 33 == '|') v -= 0.28f;
         int j = MO_K - 1;
@@ -208,8 +214,50 @@ typedef struct {
     mo_glyph g;
 } Cut;
 
+/* A long ink run can become unreachable if every proposed cut violates a
+   descriptor constraint. Split that run at low overlap and keep the neighboring
+   DP paths. Each fallback candidate owns at least one column, so all repairs
+   together consume at most one extra descriptor per image column. */
+static int recover_run(const Surface *s, const mo_glyph *line, const float *linear,
+                       const float *templates, int per_class, mo_glyph *out,
+                       int capacity, int left, int right) {
+    int h = line->y1 - line->y0;
+    int n = 0;
+    mo_glyph envelope = {.x0 = left, .x1 = right};
+    if (!trim(s, &envelope)) return -1;
+    /* Preserve a long horizontal rule as one object. */
+    int shallow = envelope.y1 - envelope.y0 < h * 0.45f;
+    while (left < right) {
+        if (n == capacity) return -3;
+        int start = left;
+        if (!shallow && right - left > 1.35f * h) {
+            int best = 1000 * h;
+            int lo = max_i(left + 1, right - h);
+            int hi = right - max_i(1, h / 3);
+            for (int edge = lo; edge <= hi; ++edge) {
+                int bridge = 0;
+                for (int y = line->y0; y < line->y1; ++y) {
+                    const uint8_t *p = s->ink + y * s->w + edge;
+                    bridge += p[-1] >= 114 && p[0] >= 114;
+                }
+                int cost = 50 * bridge + abs(10 * (right - edge) - 7 * h);
+                if (cost < best) { best = cost; start = edge; }
+            }
+        }
+        mo_glyph g = {.x0 = start, .x1 = right};
+        if (!trim(s, &g)) return -1;
+        float vec[MO_INPUT];
+        descriptor(s, &g, line->y0, line->y1, vec);
+        classify(linear, templates, per_class, vec, &g);
+        out[n++] = g;
+        right = start;
+    }
+    return n;
+}
+
 static int decode(Surface *s, const mo_glyph *line, const float *linear,
-                  const float *templates, int per_class, mo_glyph *out, int capacity) {
+                  const float *templates, int per_class, mo_glyph *out, int capacity,
+                  unsigned *flags, int repair) {
     int h = line->y1 - line->y0;
     if (h < 3) return 0;
     Cut *cuts = calloc(s->w + 1, sizeof(Cut));
@@ -244,7 +292,8 @@ static int decode(Surface *s, const mo_glyph *line, const float *linear,
     /* Each cut stores the best path to that edge. Limit both span width and
        total candidate count so dense textures cannot trigger quadratic work. */
     cuts[n] = (Cut){.edge = line->x1};
-    int budget = 4 * s->w;
+    int budget = (repair ? 3 : 4) * s->w;
+    int anchor = 0;
     for (int end = 1; end <= n; ++end) {
         cuts[end].cost = FLT_MAX;
         int gaps = 0;
@@ -252,23 +301,28 @@ static int decode(Surface *s, const mo_glyph *line, const float *linear,
             int width = cuts[end].edge - cuts[end].gap - cuts[begin].edge;
             if (begin < end - 1 && (width > 1.6f * h || gaps > 1)) break;
             /* Skip spans which break off tiny connected fragments. */
+            if (repair && budget == 0) { *flags |= MO_BUDGET; break; }
             if (cuts[begin].cost < FLT_MAX &&
                 (width >= h / 10 || (cuts[begin].penalty <= 0.04f &&
                                       cuts[end].penalty <= 0.04f))) {
                 mo_glyph g = {.x0 = cuts[begin].edge, .x1 = cuts[end].edge};
-                if (!trim(s, &g)) continue;
-                if ((cuts[begin].penalty || cuts[end].penalty) &&
-                    (g.y1 - g.y0) < h * 0.45f) continue;
-                if (--budget < 0) { free(cuts); return -3; }
-                float vec[MO_INPUT];
-                descriptor(s, &g, line->y0, line->y1, vec);
-                classify(linear, templates, per_class, vec, &g);
-                float cost = cuts[begin].cost + cuts[begin].penalty + 0.37f
-                           + 0.43f * gaps - g.score[0];
-                if (cost < cuts[end].cost) {
-                    cuts[end].cost = cost;
-                    cuts[end].prev = begin;
-                    cuts[end].g = g;
+                int valid = trim(s, &g) &&
+                            ((!cuts[begin].penalty && !cuts[end].penalty) ||
+                             (g.y1 - g.y0) >= h * 0.45f);
+                /* The original pass skips gap accounting on a rejected span. */
+                if (!valid && !repair) continue;
+                if (valid) {
+                    if (--budget < 0) { free(cuts); return -4; }
+                    float vec[MO_INPUT];
+                    descriptor(s, &g, line->y0, line->y1, vec);
+                    classify(linear, templates, per_class, vec, &g);
+                    float cost = cuts[begin].cost + cuts[begin].penalty + 0.37f
+                               + 0.43f * gaps - g.score[0];
+                    if (cost < cuts[end].cost) {
+                        cuts[end].cost = cost;
+                        cuts[end].prev = begin;
+                        cuts[end].g = g;
+                    }
                 }
             }
             if (cuts[begin].gap) {
@@ -276,12 +330,31 @@ static int decode(Surface *s, const mo_glyph *line, const float *linear,
                 ++gaps;
             }
         }
+        /* Whitespace boundaries and the last edge are mandatory checkpoints.
+           Keep a route across every ink run even after geometric pruning. */
+        if (repair && (end == n || cuts[end].gap)) {
+            if (cuts[end].cost == FLT_MAX) {
+                cuts[end].prev = anchor;
+                cuts[end].cost = cuts[anchor].cost + 1.0f;
+                /* Zeroed glyph id marks a repair arc, decoded on backtrack. */
+            }
+            anchor = end;
+        }
     }
-    if (cuts[n].cost == FLT_MAX) { free(cuts); return -3; }
+    if (cuts[n].cost == FLT_MAX) { free(cuts); return -4; }
     int size = 0;
     for (int i = n; i; i = cuts[i].prev) {
         if (size == capacity) { free(cuts); return -3; }
-        out[size++] = cuts[i].g;
+        if (cuts[i].g.id[0]) {
+            out[size++] = cuts[i].g;
+        } else {
+            *flags |= MO_REPAIRED;
+            int count = recover_run(s, line, linear, templates, per_class, out + size,
+                                    capacity - size, cuts[cuts[i].prev].edge,
+                                    cuts[i].edge - cuts[i].gap);
+            if (count < 0) { free(cuts); return count; }
+            size += count;
+        }
     }
     free(cuts);
     for (int i = 0; i < size / 2; ++i) {
@@ -292,8 +365,11 @@ static int decode(Surface *s, const mo_glyph *line, const float *linear,
     return size;
 }
 
-int mo_read(const uint8_t *gray, int width, int height, const float *linear,
-            const float *templates, int per_class, mo_glyph *out, int capacity) {
+int mo_read_ex(const uint8_t *gray, int width, int height, const float *linear,
+            const float *templates, int per_class, mo_glyph *out, int capacity,
+                  unsigned *flags) {
+    if (!flags) return -1;
+    *flags = 0;
     if (!gray || !linear || !templates || !out || width < 1 || width > MO_LIMIT ||
         height < 1 || height > 512 || capacity <= 0 || per_class < 1 || per_class > 32) return -1;
     Surface s = {width, height, malloc((size_t)width * height), calloc(width, sizeof(int))};
@@ -301,10 +377,23 @@ int mo_read(const uint8_t *gray, int width, int height, const float *linear,
     if (!s.ink || !s.profile) size = -2;
     else {
         mo_glyph line = {.x1 = width};
-        if (prepare(&s, gray) && trim(&s, &line))
-            size = decode(&s, &line, linear, templates, per_class, out, capacity);
+        if (prepare(&s, gray) && trim(&s, &line)) {
+            size = decode(&s, &line, linear, templates, per_class, out, capacity, flags, !ORIGINAL);
+            /* Retry only a disconnected or budget-exhausted original pass.
+               Every previously successful reading follows its original path. */
+            if (ORIGINAL && size == -4) {
+                *flags |= MO_REPAIRED;
+                size = decode(&s, &line, linear, templates, per_class, out, capacity, flags, 1);
+            }
+        }
     }
     free(s.profile);
     free(s.ink);
     return size;
+}
+
+int mo_read(const uint8_t *gray, int width, int height, const float *linear,
+            const float *templates, int per_class, mo_glyph *out, int capacity) {
+    unsigned flags;
+    return mo_read_ex(gray, width, height, linear, templates, per_class, out, capacity, &flags);
 }

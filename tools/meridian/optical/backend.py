@@ -31,6 +31,9 @@ def load_library(directory: Path) -> ct.CDLL:
     lib.mo_train_sample.restype = ct.c_int
     lib.mo_read.argtypes = [*image, FloatPtr, FloatPtr, ct.c_int, ct.POINTER(_Glyph), ct.c_int]
     lib.mo_read.restype = ct.c_int
+    if hasattr(lib, "mo_read_ex"):
+        lib.mo_read_ex.argtypes = [*lib.mo_read.argtypes, ct.POINTER(ct.c_uint)]
+        lib.mo_read_ex.restype = ct.c_int
     return lib
 
 
@@ -60,7 +63,7 @@ class Reader:
             white = Image.new("RGBA", image.size, "white")
             image = Image.alpha_composite(white, image.convert("RGBA"))
         slots = (_Glyph * w)()
-        size = self._lib.mo_read(
+        args = (
             image.convert("L").tobytes(),
             w,
             h,
@@ -70,10 +73,15 @@ class Reader:
             slots,
             w,
         )
+        flags = ct.c_uint()
+        if hasattr(self._lib, "mo_read_ex"):
+            size = self._lib.mo_read_ex(*args, ct.byref(flags))
+        else:
+            size = self._lib.mo_read(*args)
         if size < 0:
             raise RuntimeError(f"Optical reader failed with status {size}")
         if size == 0:
-            return {"text": "", "glyphs": [], "margin": 0.0}
+            return {"text": "", "glyphs": [], "margin": 0.0, "recovery": []}
         height = max(g.y1 for g in slots[:size]) - min(g.y0 for g in slots[:size])
         # A fixed-pitch face may leave large side bearings around punctuation.
         # Estimate pitch from glyph centers when the distances agree.
@@ -100,6 +108,9 @@ class Reader:
             )
         return {
             "text": "".join(text),
+            "recovery": [
+                name for bit, name in ((1, "segmentation"), (2, "work_limit")) if flags.value & bit
+            ],
             "glyphs": glyphs,
             "margin": min(g["margin"] for g in glyphs),
         }

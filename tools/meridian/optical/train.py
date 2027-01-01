@@ -16,8 +16,11 @@ SOURCE = Path(__file__).resolve().parent
 DEFAULT_FONTS = Path("/usr/share/fonts/truetype")
 
 
-def fonts(root: Path = DEFAULT_FONTS) -> list[Path]:
+def fonts(root: Path = DEFAULT_FONTS, baseline: bool = False) -> list[Path]:
     paths = []
+    styles = (".ttf", "-Regular.ttf", "-Bold.ttf")
+    if not baseline:
+        styles += ("-Italic.ttf", "-Oblique.ttf")
     for family in (
         "dejavu/DejaVuSans",
         "dejavu/DejaVuSerif",
@@ -28,7 +31,7 @@ def fonts(root: Path = DEFAULT_FONTS) -> list[Path]:
         "open-sans/OpenSans",
         "noto/NotoSans",
     ):
-        for suffix in (".ttf", "-Regular.ttf", "-Bold.ttf"):
+        for suffix in styles:
             path = root / (family + suffix)
             if path.is_file():
                 paths.append(path)
@@ -38,6 +41,9 @@ def fonts(root: Path = DEFAULT_FONTS) -> list[Path]:
             paths.append(path)
     for family in ("jost", "roboto", "lora", "ibm-plex-sans", "poppins"):
         paths.extend(sorted((root / "artifacts" / family).glob("*_400Regular.ttf")))
+    if not baseline:
+        for family in ("jost", "roboto", "lora", "ibm-plex-sans", "poppins"):
+            paths.extend(sorted((root / "artifacts" / family).glob("*_700Bold.ttf")))
     return paths
 
 
@@ -45,7 +51,7 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def compile_reader(directory: Path) -> None:
+def compile_reader(directory: Path, baseline: bool = False) -> None:
     compiler = shutil.which("cc")
     if compiler is None:
         raise RuntimeError("Training needs a C11 compiler named cc")
@@ -53,6 +59,7 @@ def compile_reader(directory: Path) -> None:
         [
             compiler,
             "-std=c11",
+            *(["-DMO_BASELINE"] if baseline else []),
             "-O3",
             "-ffp-contract=off",
             "-fPIC",
@@ -66,7 +73,7 @@ def compile_reader(directory: Path) -> None:
     )
 
 
-def samples(lib, paths: list[Path]) -> np.ndarray:
+def samples(lib, paths: list[Path], baseline: bool = False) -> np.ndarray:
     settings = [
         (14, "H", 0),
         (19, "Hj", 0.45),
@@ -75,6 +82,8 @@ def samples(lib, paths: list[Path]) -> np.ndarray:
         (37, "x", 0.4),
         (43, "Hg", 0),
     ]
+    if not baseline:
+        settings.extend([(22, "H", 0.55), (28, "Xj", 0.8)])
     rows = np.empty((CLASSES, len(paths) * len(settings), DIM), np.float32)
     for j, path in enumerate(paths):
         for k, (size, context, blur) in enumerate(settings):
@@ -116,15 +125,15 @@ def centroids(rows: np.ndarray, count: int) -> np.ndarray:
     return np.array(centers)
 
 
-def train(directory: Path, paths: list[Path]) -> None:
+def train(directory: Path, paths: list[Path], baseline: bool = False) -> None:
     if not paths:
         raise ValueError("Supply paths to local Latin .ttf or .otf files")
     directory.mkdir(parents=True, exist_ok=True)
     for name in ("optical.so", "parameters.npz", "identity.json"):
         if (directory / name).exists() or (directory / name).is_symlink():
             raise FileExistsError(f"Use a fresh model directory. Found {name}.")
-    compile_reader(directory)
-    rows = samples(load_library(directory), paths)
+    compile_reader(directory, baseline)
+    rows = samples(load_library(directory), paths, baseline)
     x = rows.reshape(-1, DIM)
     gram = x.T @ x + 10 * np.eye(DIM)
     linear = np.linalg.solve(gram, rows.sum(axis=1).T).T
@@ -132,9 +141,16 @@ def train(directory: Path, paths: list[Path]) -> None:
     np.savez(
         directory / "parameters.npz", linear=linear.astype("f"), templates=templates.astype("f")
     )
+    write_manifest(directory, paths, len(x), baseline)
+
+
+def write_manifest(
+    directory: Path, paths: list[Path], sample_count: int, baseline: bool = False
+) -> None:
     identity = {
         "fonts": [{"name": p.name, "sha256": digest(p)} for p in paths],
-        "samples": len(x),
+        "samples": sample_count,
+        "mode": "baseline_with_repair" if baseline else "expanded",
         "source": {
             f: digest(SOURCE / f) for f in ("train.py", "optical.c", "optical.h", "backend.py")
         },
@@ -146,5 +162,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("fonts", nargs="*", type=Path)
+    parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="Original training and recognition settings with recovery on failure",
+    )
     args = parser.parse_args()
-    train(args.directory, args.fonts or fonts())
+    train(args.directory, args.fonts or fonts(baseline=args.baseline), args.baseline)
