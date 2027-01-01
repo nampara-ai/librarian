@@ -35,6 +35,14 @@ def render(doc, sha):
             )
             obs = ev.get("optical", [])
             optical = " / ".join(dict.fromkeys(x["text"] for x in obs)) or "Unavailable"
+            verification = ev.get("verification")
+            proof = ""
+            if verification:
+                pairs = [
+                    esc(item["reader"]) + " · " + esc(item["text"] or "No reading")
+                    for item in verification.get("alternatives", [])
+                ]
+                proof = "<p>Word checks<br>" + ("<br>".join(pairs) or "Unavailable") + "</p>"
             area = ",".join(map(str, ev.get("area", e["box"])))
             decision = (
                 (
@@ -50,7 +58,7 @@ def render(doc, sha):
             <div>{esc(e["reason"].replace("_", " "))}</div>
             <details><summary>Reading evidence</summary>
             <p>C reader &nbsp; {esc(optical)}</p><p>Second reader &nbsp; {esc(ev.get("second", "Skipped"))}</p>
-            <p>{esc(ev.get("unique", 0))} unique views · Word {esc(k)}</p>
+            {proof}<p>{esc(ev.get("unique", 0))} unique views · Word {esc(k)}</p>
             </details>{decision}</article>''')
         if "image" in p:
             picture = f'<img loading="lazy" src="{esc(p["image"])}" alt="Physical page {n}">'

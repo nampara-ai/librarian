@@ -1,0 +1,35 @@
+{
+  "OpenOCRv2": {
+    "files": {
+      "modeling_openocrv2_rec_ar.py": "f540cc03116f7a9111eacf1397aad84a515014449792ea061b986013217ca5ed",
+      "modeling_openocrv2_rec_ctc.py": "46f60ad2ca0813c50cedc47466bf1d3f0e5aa27b16adf9f6c90b02e98e1af542",
+      "rec_ar/characters.json": "f55fd30cc778e42d5af3f6c96abf3a7301d57108b71f82ac465de4a2b6987be6",
+      "rec_ar/config.json": "2d2ddacc0ccf79b3c3c660176426705038cec8f868dd81d8a8c79b7065593ce4",
+      "rec_ar/model.safetensors": "a7b3c3276dcb7e2341da435e38ce878b986b19174e9e61ab7c3c347f02f3b0a1",
+      "rec_ctc/characters.json": "b768c9dcd9f1ec0294730b146a04e18618497828b776899f4c0a6b9041e6581f",
+      "rec_ctc/config.json": "e74fda3c8a98ff632346cd9edda1cf494147bf757d3eff0fc2b227c987a2f8a0",
+      "rec_ctc/model.safetensors": "6fc673c155236dcd019e93569ad42a09eebca6f657296afd8d4e61f5a925d2aa"
+    },
+    "license": "apache-2.0",
+    "repo_id": "Yesianrohn/OpenOCRv2",
+    "revision": "e315659c76f611c02b1062e11cc95d4d71aab605"
+  },
+  "PP-OCRv6_medium_rec_onnx": {
+    "files": {
+      "inference.onnx": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "inference.yml": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129"
+    },
+    "license": "apache-2.0",
+    "repo_id": "PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+    "revision": "50c7eacafc52fa7bcf4194e8cd08e46f8558504b"
+  },
+  "en_PP-OCRv5_mobile_rec_onnx": {
+    "files": {
+      "inference.onnx": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f",
+      "inference.yml": "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067"
+    },
+    "license": "apache-2.0",
+    "repo_id": "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx",
+    "revision": "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b"
+  }
+}

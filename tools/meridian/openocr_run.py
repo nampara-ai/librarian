@@ -177,7 +177,10 @@ def collect(root, partial):
                 if (root / "retry" / "index.json").exists() and row in json.loads(
                     (root / "retry" / "index.json").read_text()
                 ):
-                    result = read(row, root / "retry" / "0")
+                    try:
+                        result = read(row, root / "retry" / "0")
+                    except FileNotFoundError:
+                        result = dict(row, status="missing", prediction="", words=[])
                     result["retry"] = "verified_input_change"
                 else:
                     result = dict(row, status="missing", prediction="", words=[])

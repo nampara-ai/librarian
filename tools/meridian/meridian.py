@@ -133,7 +133,9 @@ def read_page(source, n, options, reader, out):
     if sorted(owned) != list(range(len(words))):
         raise RuntimeError("word ownership violation")
     try:
-        page["events"] = investigate(words, image, reader, options.crops, options.lang)
+        page["events"] = investigate(
+            words, image, reader, options.crops, options.lang, getattr(options, "committee", None)
+        )
     except Exception as e:  # noqa: BLE001
         page["warnings"].append("review_failed_" + type(e).__name__)
     if not options.no_images:
@@ -245,6 +247,25 @@ def run(opt):
             from spot import Spotter
         spot_pins = {key: digest(spot / key / "inference.onnx") for key in ("det", "rec")}
         opt.spotter = Spotter(spot / "det", spot / "rec")
+    opt.committee = None
+    verifier = None
+    engines = getattr(opt, "verify_words", None)
+    if engines:
+        if __package__:
+            from .word import Committee
+        else:
+            from word import Committee
+        policy = getattr(opt, "policy", None)
+        opt.committee = Committee(
+            engines, policy, getattr(opt, "extras", None), getattr(opt, "sequence", None)
+        )
+        verifier = dict(
+            policy_sha256=digest(policy) if policy else None,
+            models=opt.committee.pins,
+            experts=opt.committee.experts,
+        )
+    elif any(getattr(opt, k, None) for k in ["policy", "extras", "sequence"]):
+        raise ValueError("Set --verify-words to the local engines path")
     out = opt.out
     out.mkdir(parents=True, exist_ok=False)
     file_sha = digest(opt.input)
@@ -259,6 +280,7 @@ def run(opt):
         source_sha256=file_sha,
         stock_layout_sha256=digest(opt.layout) if opt.layout else None,
         model=model,
+        verification=verifier,
         spotter_sha256=spot_pins,
         dpi=opt.dpi,
         trusted_native=opt.trusted_native,
@@ -316,6 +338,14 @@ def main():
         type=Path,
         help="trusted engines folder with det and rec for optional text spotting",
     )
+    r.add_argument(
+        "--verify-words",
+        type=Path,
+        help="engines folder for visible-crop checks on numeric anomalies",
+    )
+    r.add_argument("--policy", type=Path, help="frozen word policy")
+    r.add_argument("--extras", type=Path, help="trusted supplemental Paddle model directory")
+    r.add_argument("--sequence", type=Path, help="trusted local OpenOCRv2 model directory")
     r.add_argument("--pages", help="one-based physical page list such as 1,3-7")
     r.add_argument("--dpi", type=int, default=216)
     r.add_argument("--crops", type=int, default=8)

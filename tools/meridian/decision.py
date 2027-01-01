@@ -151,6 +151,9 @@ def decision(event, evidence):
         return "preserve", "identifier_context"
     if event["context"] == "untyped" or event["changes"] > 1:
         return "review", "ambiguous_schema"
+    verification = evidence.get("verification")
+    if verification and (verification.get("needs_review") or verification.get("text") != target):
+        return "review", "line_readers_uncertain"
     if any(item.get("recovery") for item in reads):
         return "review", "segmentation_recovery"
     if not reads or reads[0]["text"] != target or agree * 3 < 2 * len(reads):
@@ -162,7 +165,7 @@ def decision(event, evidence):
     return "suggest", "typed_and_visually_supported"
 
 
-def investigate(words, image, reader, limit, lang="eng"):
+def investigate(words, image, reader, limit, lang="eng", committee=None):
     events = []
     candidates = sorted(
         suspects(words),
@@ -176,6 +179,24 @@ def investigate(words, image, reader, limit, lang="eng"):
             crop = image.crop(area)
             ev = dict(area=area, sha256=hashlib.sha256(crop.tobytes()).hexdigest(), optical=[])
             try:
+                if committee is not None:
+                    try:
+                        result = committee.read(crop)
+                        ev["verification"] = dict(
+                            text=result["text"],
+                            selected=result["selected"],
+                            needs_review=result["needs_review"],
+                            alternatives=[
+                                {
+                                    k: obs[k]
+                                    for k in ("reader", "text", "error", "confidence")
+                                    if k in obs
+                                }
+                                for obs in result["observations"]
+                            ],
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        ev["verification"] = dict(error=type(e).__name__, needs_review=True)
                 ev.update(optical_evidence(crop, reader))
                 if reader and event["context"] != "identifier":
                     sample = ImageOps.expand(crop, border=10, fill="white")
