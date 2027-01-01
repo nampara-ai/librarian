@@ -227,6 +227,23 @@ def edge_coverage(image, words):
     return round(1 - int(edges.sum()) / max(1, total), 4), total
 
 
+def visible_tokens(image, tokens, route, y_offset=0):
+    """Quarantine shape-like OCR on solid dark paint without retaining its text."""
+    keep = []
+    for token in tokens:
+        x, y, r, b = token["box"]
+        crop = image.crop((x, y, r, b)).convert("L")
+        if crop.getpixel((crop.width // 2, crop.height // 2)) <= 48:
+            hist = crop.histogram()
+            # Require both an opaque interior and negligible contrast support.
+            area = crop.width * crop.height
+            if sum(hist[:49]) >= 0.98 * area and sum(hist[96:]) < 0.005 * area:
+                route.setdefault("excluded_paint", []).append([x, y + y_offset, r, b + y_offset])
+                continue
+        keep.append(dict(token, id=len(keep)))
+    return keep
+
+
 def strips(image, lang, route):
     """Choose low-ink cuts and retain tokens by disjoint center ownership."""
     luminance = np.asarray(image.convert("L"))
@@ -244,7 +261,8 @@ def strips(image, lang, route):
         evidence = dict(psm=11, strip=idx, extent=[a, b], owned=[top, bottom])
         route["attempts"].append(evidence)
         try:
-            tokens = tess(image.crop((0, a, w, b)), 11, lang, timeout=24)
+            piece = image.crop((0, a, w, b))
+            tokens = visible_tokens(piece, tess(piece, 11, lang, timeout=24), route, a)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             evidence["error"] = type(exc).__name__
             continue
@@ -286,7 +304,7 @@ def acquire(image, words, reason, lang):
     best, top = [], -1
     for psm in (11, 6):
         try:
-            words = tess(image, psm, lang)
+            words = visible_tokens(image, tess(image, psm, lang), route)
             covered, pixels = edge_coverage(image, words)
             route["attempts"].append(
                 dict(psm=psm, words=len(words), edge_coverage=covered, edges=pixels)

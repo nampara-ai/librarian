@@ -65,9 +65,21 @@ class EngineTests(unittest.TestCase):
         with patch.object(capture, "tess", side_effect=FileNotFoundError):
             self.assertEqual(capture.acquire(im, [], "image", "eng")[0], "failed")
 
+    def test_opaque_paint_and_reverse_print(self):
+        im = Image.new("RGB", (60, 24), "black")
+        ImageDraw.Draw(im).line((42, 6, 42, 16), fill="white", width=2)
+        route = {}
+        words = [
+            dict(id=0, box=[0, 0, 18, 23], text="bad"),
+            dict(id=1, box=[34, 3, 52, 19], text="I"),
+        ]
+        result = capture.visible_tokens(im, words, route, 100)
+        self.assertEqual([(w["id"], w["text"]) for w in result], [(0, "I")])
+        self.assertEqual(route, {"excluded_paint": [[0, 100, 18, 123]]})
+
     def test_strip_overlap_has_one_owner(self):
         im = Image.new("RGB", (200, 400), "white")
-        ImageDraw.Draw(im).rectangle((50, 96, 60, 101), fill="black")
+        ImageDraw.Draw(im).rectangle((50, 96, 60, 101), outline="black")
 
         def reader(crop, psm, lang, timeout=None):
             inverse = capture.ImageOps.invert(crop.convert("L"))
@@ -84,7 +96,7 @@ class EngineTests(unittest.TestCase):
         import subprocess
 
         im = Image.new("RGB", (200, 400), "white")
-        ImageDraw.Draw(im).rectangle((20, 10, 30, 20), fill="black")
+        ImageDraw.Draw(im).rectangle((20, 10, 30, 20), outline="black")
         errors = [subprocess.TimeoutExpired("tesseract", 1)] * 2
         with patch.object(
             capture, "tess", side_effect=errors + [[dict(token(0, "Text"), line="0")], [], [], []]
