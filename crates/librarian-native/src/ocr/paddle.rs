@@ -557,6 +557,26 @@ fn decode(values: &[f32], classes: usize, stride: f32) -> Reading {
     }
 }
 
+/// Only a private recovery reading may request a closer search after
+/// zero proposals. Keep that observation separate from rejected strips.
+pub(crate) enum DetectionMode<'a> {
+    Standard,
+    Recovery(&'a mut Option<EmptyRetry>),
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub(crate) struct EmptyRetry {
+    first_pixels: [u32; 2],
+    closer_pixels: [u32; 2],
+    /// None if the second call did not complete.
+    proposals: Option<usize>,
+}
+
+fn detection_size(page: &RgbImage, scale: f32) -> [u32; 2] {
+    let fit = |side: u32| ((side as f32 * scale / 32.0).round() as u32 * 32).max(32);
+    [fit(page.width()), fit(page.height())]
+}
+
 impl Paddle {
     pub fn load(engines: &Path) -> Result<Self> {
         Self::staffed(engines, crate::inference::threads())
@@ -655,14 +675,23 @@ impl Paddle {
     pub(crate) fn observe(
         &mut self,
         image: &DynamicImage,
+        checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<(OcrResult, super::Observation)> {
+        self.observe_with(image, checkpoint, DetectionMode::Standard)
+    }
+
+    pub(crate) fn observe_with(
+        &mut self,
+        image: &DynamicImage,
         mut checkpoint: impl FnMut() -> Result<()>,
+        mode: DetectionMode<'_>,
     ) -> Result<(OcrResult, super::Observation)> {
         checkpoint()?;
         // A worker can receive unrelated documents in any order. Reuse the
         // script choice only among batches from the current raster.
         self.recent = None;
         let page = image.to_rgb8();
-        let mut quads = self.locate(&page)?;
+        let mut quads = self.locate(&page, mode, &mut checkpoint)?;
         quads.sort_by(|a, b| {
             a[0][1]
                 .total_cmp(&b[0][1])
@@ -1064,7 +1093,12 @@ impl Paddle {
         Ok(best.1)
     }
 
-    fn locate(&mut self, page: &RgbImage) -> Result<Vec<Quad>> {
+    fn locate(
+        &mut self,
+        page: &RgbImage,
+        mode: DetectionMode<'_>,
+        checkpoint: &mut impl FnMut() -> Result<()>,
+    ) -> Result<Vec<Quad>> {
         let longest = page.width().max(page.height()) as f32;
         let view = (VIEW_SHARE * longest).clamp(SHORT_VIEW, LONG_VIEW);
         let scale = (view / longest).min(1.0);
@@ -1076,12 +1110,26 @@ impl Paddle {
                 w.min(h) * scale
             })
             .collect();
+        let closer = (scale * 2.0).min(LONG_VIEW / longest).min(1.0);
         if heights.is_empty() {
+            if let DetectionMode::Recovery(log) = mode
+                && closer > 1.2 * scale
+                && log.is_none()
+            {
+                checkpoint()?;
+                let record = log.insert(EmptyRetry {
+                    first_pixels: detection_size(page, scale),
+                    closer_pixels: detection_size(page, closer),
+                    proposals: None,
+                });
+                let found = self.search(page, closer)?;
+                record.proposals = Some(found.len());
+                return Ok(found);
+            }
             return Ok(quads);
         }
         let middle = heights.len() / 2;
         let typical = *heights.select_nth_unstable_by(middle, f32::total_cmp).1;
-        let closer = (scale * 2.0).min(LONG_VIEW / longest).min(1.0);
         if typical >= LEAST_LINE || closer <= 1.2 * scale {
             return Ok(quads);
         }
@@ -1089,8 +1137,7 @@ impl Paddle {
     }
 
     fn search(&mut self, page: &RgbImage, scale: f32) -> Result<Vec<Quad>> {
-        let fit = |side: u32| ((side as f32 * scale / 32.0).round() as u32 * 32).max(32);
-        let (width, height) = (fit(page.width()), fit(page.height()));
+        let [width, height] = detection_size(page, scale);
         let view = imageops::resize(page, width, height, FilterType::Triangle);
         let input = Tensor::from_array((
             [1usize, 3, height as usize, width as usize],

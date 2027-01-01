@@ -50,6 +50,10 @@ pub(crate) fn stderr_unavailable(error: &anyhow::Error) -> bool {
     ) {
         return false;
     }
+    #[cfg(windows)]
+    if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        return true;
+    }
     #[cfg(unix)]
     {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};

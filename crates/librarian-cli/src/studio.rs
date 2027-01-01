@@ -8,6 +8,7 @@ pub(crate) mod job;
 mod numbers;
 mod original;
 mod print;
+mod recover;
 pub(crate) mod reread;
 mod session;
 mod transcript;
@@ -118,7 +119,11 @@ pub struct Rip {
     /// Additional local recognition. Never uses model or network services.
     #[arg(long,value_enum,default_value_t=Ocr::Off)]
     ocr: Ocr,
-    /// Local reader for --ocr missing, --ocr all or --ocr scan.
+    /// Attempt private visible OCR on an inconclusive cover or unsupported reading.
+    /// The original import still fails. Never publishes recovered text as a project.
+    #[arg(long)]
+    recover_on_failure: bool,
+    /// Local reader for additional OCR or --recover-on-failure.
     #[arg(long, value_enum)]
     reader: Option<LocalReader>,
     /// Installed Tesseract packs in priority order, e.g. mar+eng. Requires --reader tesseract.
@@ -143,72 +148,128 @@ fn emit(value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn wait_for_stderr(
-    err: &io::Stderr,
-    stop: Option<&AtomicBool>,
-    mut signal: std::pin::Pin<&mut impl Future<Output = Result<()>>>,
-) -> Result<bool> {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+// A pipe can stay open without draining. A redirected writer owns
+// only a duplicate handle and one text-free line at a time. Never let
+// it hold the stderr lock, import state, project files or a Tokio worker.
+// If a synchronous OS write stalls, abandon that handle with the worker.
+// The command can still finish its cleanup and report the stop on stdout.
+#[cfg(any(unix, windows))]
+struct ProgressPipe {
+    input: std::sync::mpsc::SyncSender<String>,
+    output: std::sync::mpsc::Receiver<io::Result<()>>,
+}
 
-    if err.is_terminal() {
-        return Ok(true);
+#[cfg(any(unix, windows))]
+impl ProgressPipe {
+    fn open(err: &io::Stderr) -> io::Result<Self> {
+        use std::sync::mpsc::sync_channel;
+        #[cfg(unix)]
+        let handle = std::os::fd::AsFd::as_fd(err).try_clone_to_owned()?;
+        #[cfg(windows)]
+        let handle = std::os::windows::io::AsHandle::as_handle(err).try_clone_to_owned()?;
+        let mut sink = std::fs::File::from(handle);
+        let (input, pending) = sync_channel::<String>(1);
+        let (ack, output) = sync_channel(1);
+        std::thread::Builder::new()
+            .name("studio-progress".into())
+            .spawn(move || {
+                for line in pending {
+                    let result = Self::write(&mut sink, line.as_bytes());
+                    let failed = result.is_err();
+                    if ack.send(result).is_err() || failed {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self { input, output })
     }
-    // One writer. Poll without locking stderr or changing inherited file flags.
-    let mut fds = [PollFd::new(err, PollFlags::OUT)];
-    let timeout = Timespec {
-        tv_sec: 0,
-        tv_nsec: 50_000_000,
-    };
-    let started = std::time::Instant::now();
-    loop {
-        if let Some(stop) = stop {
-            // Import checks stop immediately after its callback. An error here
-            // would misclassify cancellation as a progress failure.
-            if stop.load(Ordering::Acquire) {
-                return Ok(false);
+
+    fn write(sink: &mut std::fs::File, mut line: &[u8]) -> io::Result<()> {
+        let start = std::time::Instant::now();
+        while !line.is_empty() {
+            match sink.write(line) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => line = &line[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(e) => return Err(e),
             }
-        } else {
-            librarian_native::studio::host::check()?;
-            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            if let std::task::Poll::Ready(status) = signal.as_mut().poll(&mut cx) {
-                status?;
-                anyhow::bail!(JobIssue::Cancelled("Stopped while reporting progress"));
+            if start.elapsed() >= std::time::Duration::from_secs(10) {
+                return Err(io::ErrorKind::TimedOut.into());
             }
-            if started.elapsed() >= std::time::Duration::from_secs(10) {
+        }
+        Ok(())
+    }
+
+    fn send(
+        &self,
+        line: String,
+        stop: Option<&AtomicBool>,
+        mut signal: std::pin::Pin<&mut impl Future<Output = Result<()>>>,
+    ) -> Result<()> {
+        use std::sync::mpsc::RecvTimeoutError;
+        use std::time::{Duration, Instant};
+        let started = Instant::now();
+        let closed = || io::Error::from(io::ErrorKind::BrokenPipe);
+        self.input
+            .try_send(line)
+            .map_err(|_| closed())
+            .context(JobIssue::Progress)?;
+        loop {
+            if let Some(stop) = stop {
+                // The caller checks its flag immediately after the callback.
+                if stop.load(Ordering::Acquire) || host::disconnected() {
+                    return Ok(());
+                }
+            } else {
+                host::check()?;
+                let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+                if let std::task::Poll::Ready(status) = signal.as_mut().poll(&mut cx) {
+                    status?;
+                    anyhow::bail!(JobIssue::Cancelled("Stopped while reporting progress"));
+                }
+            }
+            if started.elapsed() >= Duration::from_secs(10) {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "Progress reader stalled",
                 ))
                 .context(JobIssue::Progress);
             }
-        }
-        match poll(&mut fds, Some(&timeout)) {
-            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
-            Err(error) => return Err(error).context(JobIssue::Progress),
-            Ok(_) => return Ok(true), // Let write report a closed pipe or invalid fd.
+            match self.output.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => return result.context(JobIssue::Progress),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(closed()).context(JobIssue::Progress);
+                }
+                Err(RecvTimeoutError::Timeout) => (),
+            }
         }
     }
 }
 
-// Capture the interrupt listener once per writer. A synchronous progress
-// callback can outlive a poll of the outer async task on a full pipe.
 pub(crate) fn progress_writer<T: Serialize>(
     stop: Option<&AtomicBool>,
 ) -> impl FnMut(&T) -> Result<()> + '_ {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let mut signal = Box::pin(crate::proof::shutdown_signal());
+    #[cfg(any(unix, windows))]
+    let mut pipe = None;
     move |record| {
         if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
             return Ok(());
         }
-        // Only fixed labels and counters, under even the POSIX PIPE_BUF minimum.
-        let err = io::stderr();
         let mut line = serde_json::to_string(record).context(JobIssue::Progress)?;
         line.push('\n');
-        #[cfg(unix)]
-        if !wait_for_stderr(&err, stop, signal.as_mut())? {
-            return Ok(());
+        let err = io::stderr();
+        #[cfg(any(unix, windows))]
+        if !err.is_terminal() {
+            let sender = match &mut pipe {
+                Some(sender) => sender,
+                None => pipe.insert(ProgressPipe::open(&err).context(JobIssue::Progress)?),
+            };
+            return sender.send(line, stop, signal.as_mut());
         }
         err.lock()
             .write_all(line.as_bytes())
@@ -264,9 +325,14 @@ async fn job_worker<T: Send + 'static>(
 impl Rip {
     pub async fn run(self, root: &Path, json: bool, job_errors: bool) -> Result<u8> {
         ensure!(
-            self.reader.is_none() || !matches!(self.ocr, Ocr::Off),
-            "Choose --ocr missing, --ocr all or --ocr scan to use a reader"
+            self.reader.is_none() || self.recover_on_failure || !matches!(self.ocr, Ocr::Off),
+            "Choose --ocr missing, --ocr all, --ocr scan or --recover-on-failure to use a reader"
         );
+        ensure!(
+            !job_errors || !self.recover_on_failure,
+            "Private recovery is unavailable on the single-job error channel"
+        );
+        let progress = self.progress;
         let root = root.to_owned();
         let (report, single) =
             job_worker(move |stop| self.import(&root, json, job_errors, stop)).await?;
@@ -286,11 +352,13 @@ impl Rip {
             }
             return Ok(report.exit_code());
         }
-        match report.write_result(single, json) {
+        match report.write_result(single, json, progress) {
             Ok(code) => Ok(code),
             Err(error) => {
                 // A closed progress or result pipe must not turn a failed import into success.
-                let _ = writeln!(io::stderr().lock(), "Cannot write import result: {error:#}");
+                if !progress && report.stop_reason.is_none() {
+                    let _ = writeln!(io::stderr().lock(), "Cannot write import result: {error:#}");
+                }
                 Ok(report.exit_code().max(1))
             }
         }
@@ -301,7 +369,7 @@ impl Rip {
         root: &Path,
         json: bool,
         job_errors: bool,
-        stop: &AtomicBool,
+        stop: &std::sync::Arc<AtomicBool>,
     ) -> Result<(batch::Batch, bool)> {
         let reader = self.reader.unwrap_or(LocalReader::Auto);
         let engine = reader.with_language(self.ocr_language)?;
@@ -360,6 +428,10 @@ impl Rip {
             engine,
             scan_workers,
             stop,
+            recovery: self.recover_on_failure.then_some(batch::Recovery {
+                stop,
+                progress: self.progress,
+            }),
         };
         let report = if folder {
             let out = self
@@ -393,7 +465,7 @@ impl batch::Batch {
         }
     }
 
-    fn write_result(&self, single: bool, json: bool) -> Result<u8> {
+    fn write_result(&self, single: bool, json: bool, progress: bool) -> Result<u8> {
         let code = self.exit_code();
         if let Some(report) = self.completed.first().filter(|_| single) {
             if json {
@@ -429,7 +501,8 @@ impl batch::Batch {
                     )?;
                 }
             }
-        } else if json || code == 130 {
+        } else if json || self.stop_reason.is_some() {
+            // Diagnostics cannot go back through a failed progress pipe.
             emit(self)?;
         } else {
             let mut out = io::stdout().lock();
@@ -449,13 +522,27 @@ impl batch::Batch {
                     )?;
                 }
             }
-            for err in &self.failed {
-                writeln!(
-                    io::stderr().lock(),
-                    "{} · {}",
-                    desk::display(&err.source),
-                    crate::ui::clean(&err.message)
-                )?;
+            // Never send paths, raw failure messages or private review
+            // receipts back to a potentially stalled progress consumer.
+            let failures = |mut sink: &mut dyn Write| -> Result<()> {
+                for err in &self.failed {
+                    writeln!(
+                        sink,
+                        "{} · {}",
+                        desk::display(&err.source),
+                        crate::ui::clean(&err.message)
+                    )?;
+                    if let Some(recovery) = &err.recovery {
+                        recovery.describe(&mut sink)?;
+                    }
+                }
+                Ok(())
+            };
+            if progress {
+                failures(&mut out)?;
+            } else {
+                drop(out);
+                failures(&mut io::stderr().lock())?;
             }
         }
         Ok(code)
@@ -604,6 +691,10 @@ pub enum Action {
     CompareSchema,
     /// Write a new, text-only Markdown file from one PDF. No persistent project.
     Transcript(transcript::Transcript),
+    /// Private OCR of visible PDF pages. Review every result. Missing readings exit 2.
+    Recover(recover::Recover),
+    /// JSON Schemas for the private recovery manifest and word evidence.
+    RecoverSchema,
     /// Keep a single verified project open. Commands and replies are bounded JSON lines.
     Session {
         project: PathBuf,
@@ -1110,6 +1201,7 @@ impl Action {
         matches!(
             self,
             Self::Clean(_)
+                | Self::Recover(_)
                 | Self::Reread(_)
                 | Self::CheckHeld(_)
                 | Self::CheckNumbers(_)
@@ -1198,6 +1290,11 @@ impl Action {
                 return Ok(0);
             }
             Self::Transcript(args) => return args.run(root).await,
+            Self::Recover(args) => return args.run(root).await,
+            Self::RecoverSchema => {
+                emit(&librarian_native::studio::recover::schemas())?;
+                return Ok(0);
+            }
             Self::Session { project, edition } => {
                 session::run(root, &project, edition.as_deref())?;
                 return Ok(0);

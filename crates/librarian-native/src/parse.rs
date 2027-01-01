@@ -25,6 +25,17 @@ mod mixed;
 mod operators;
 mod overprint;
 mod paint;
+
+/// Only a typed, inconclusive check qualifies. Never inspect an
+/// exception's wording to decide whether to retain the private PDF.
+pub(crate) fn inconclusive_cover(error: &anyhow::Error) -> bool {
+    error.is::<paint::Inconclusive>()
+        || error.is::<paint::NoInk>()
+        || matches!(
+            error.downcast_ref::<crate::studio::JobIssue>(),
+            Some(crate::studio::JobIssue::CoverBudget(_))
+        )
+}
 mod pale_overlap;
 mod pictures;
 mod proof;
@@ -51,12 +62,13 @@ pub(crate) mod usage;
 pub(crate) use forms::check_source_annotations;
 pub(crate) use frames::tiff_frames;
 pub use frames::{FrameGeometry, ImageLocations, image_locations};
+pub(crate) use layers::confirm as confirm_optical;
 pub(crate) use pictures::{
     MAX_HEIGHT as IMAGE_HEIGHT, PageWindows, crop_pixels, crop_region, crop_region_with_origin,
     render_page, render_target, target_width as image_width, try_render_crop,
 };
 pub(crate) use refinement::{structure_for_studio, structure_skip};
-pub(crate) use scans::read_page_from_ink;
+pub(crate) use scans::{read_page_from_ink, recognize as read_visible_sheet};
 
 use crate::{
     hands::Stock,
@@ -195,6 +207,12 @@ impl Reader {
 }
 
 impl ReadRaster for Box<dyn ReadRaster + Send> {
+    fn inspect_missing_lines(&self) -> bool {
+        // Paired scans assign the first page to the boxed companion.
+        // Preserve that reader's policy for isolated line checks.
+        (**self).inspect_missing_lines()
+    }
+
     fn local_probe(&mut self) -> Option<&mut crate::ocr::Paddle> {
         (**self).local_probe()
     }
@@ -754,7 +772,7 @@ fn pending_ocr(input: &DocumentInput, selective: bool) -> Vec<u32> {
         .collect()
 }
 
-fn pixel_page(pdf: &PdfDocument<'_>, index: usize) -> Result<PageInput> {
+pub(crate) fn pixel_page(pdf: &PdfDocument<'_>, index: usize) -> Result<PageInput> {
     let page = pdf.pages().get(index as i32)?;
     let (width, height, display) = page_geometry(&page);
     let sheet = Rect::new(0., 0., width, height);

@@ -207,6 +207,15 @@ impl Discovery<'_> {
         );
         let mut folders = vec![source.to_path_buf()];
         while let Some(folder) = folders.pop() {
+            // A staging directory exists briefly before its privacy marker.
+            // Never enumerate it while a project is being assembled.
+            if folder
+                .file_name()
+                .is_some_and(|s| s.as_encoded_bytes().starts_with(b".librarian-"))
+                || librarian_native::studio::recover::is_private_folder(&folder)?
+            {
+                continue;
+            }
             let mut children = Vec::new();
             for entry in fs::read_dir(&folder)
                 .with_context(|| format!("Cannot read {}", folder.display()))?

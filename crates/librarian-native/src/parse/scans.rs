@@ -85,7 +85,7 @@ fn render(pdf: &PdfDocument<'_>, index: usize, page: &PageInput) -> Result<Dynam
         .with_context(|| format!("Cannot render scan page {}", page.number))
 }
 
-fn recognize(
+pub(crate) fn recognize(
     page: &mut PageInput,
     pixels: DynamicImage,
     reader: &mut impl ReadRaster,

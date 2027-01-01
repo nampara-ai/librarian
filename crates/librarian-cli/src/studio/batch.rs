@@ -128,6 +128,58 @@ pub(super) struct Failure {
     #[serde(serialize_with = "librarian_native::studio::serialize_report_path")]
     pub source: PathBuf,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<RecoveryReceipt>,
+}
+
+/// This stays on the failed job. No private wording, OCR lines, or
+/// native content can enter a completed report via visible recovery.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(super) enum RecoveryReceipt {
+    Saved {
+        #[serde(serialize_with = "librarian_native::studio::serialize_report_path")]
+        path: PathBuf,
+        totals: librarian_native::studio::recover::Totals,
+    },
+    Failed {
+        code: &'static str,
+    },
+    SavedUnconfirmed {
+        #[serde(serialize_with = "librarian_native::studio::serialize_report_path")]
+        path: PathBuf,
+    },
+}
+
+impl RecoveryReceipt {
+    pub(super) fn describe(&self, mut out: impl std::io::Write) -> Result<()> {
+        match self {
+            Self::Saved { path, totals: t } => writeln!(
+                out,
+                "  Private review · {} read, {} partial, {} white, {} without text, {} held, {} failed of {} pages · {}",
+                t.recognized,
+                t.partial,
+                t.white_render,
+                t.no_text,
+                t.held,
+                t.failed,
+                t.requested,
+                super::desk::display(path)
+            )?,
+            Self::SavedUnconfirmed { path } => writeln!(
+                out,
+                "  Private review saved. Check durability before retrying · {}",
+                super::desk::display(path)
+            )?,
+            Self::Failed { code } => writeln!(out, "  Private recovery failed · {code}")?,
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Recovery<'a> {
+    pub stop: &'a std::sync::Arc<AtomicBool>,
+    pub progress: bool,
 }
 
 // Check from the root down: even probing a leaf first would follow parent links.
@@ -170,6 +222,9 @@ pub(super) fn queue(
     check_dirs(source, false)?;
     let mut pending = vec![source.to_owned()];
     while let Some(dir) = pending.pop() {
+        if librarian_native::studio::recover::is_private_folder(&dir)? {
+            continue;
+        }
         if stop.load(Ordering::Acquire) {
             return Ok(Batch::interrupted(jobs));
         }
@@ -235,15 +290,19 @@ fn key(path: &Path) -> PathBuf {
 
 // Reject both sides of a conflict, including a project used as another's parent.
 fn conflicts(jobs: &[(PathBuf, PathBuf)]) -> Vec<bool> {
+    collisions(&jobs.iter().map(|(_, p)| p.as_path()).collect::<Vec<_>>())
+}
+
+fn collisions(paths: &[&Path]) -> Vec<bool> {
     let mut owners = HashMap::new();
-    let mut blocked = vec![false; jobs.len()];
-    for (i, (_, target)) in jobs.iter().enumerate() {
+    let mut blocked = vec![false; paths.len()];
+    for (i, target) in paths.iter().enumerate() {
         if let Some(other) = owners.insert(key(target), i) {
             blocked[other] = true;
             blocked[i] = true;
         }
     }
-    for (i, (_, target)) in jobs.iter().enumerate() {
+    for (i, target) in paths.iter().enumerate() {
         for parent in target.ancestors().skip(1) {
             if let Some(&other) = owners.get(&key(parent)) {
                 blocked[other] = true;
@@ -252,6 +311,35 @@ fn conflicts(jobs: &[(PathBuf, PathBuf)]) -> Vec<bool> {
         }
     }
     blocked
+}
+
+// An explicit output can be under a directory alias, e.g. /tmp on
+// macOS. Resolve that existing parent once, before the first stage.
+// Use the same directory for both siblings even if the alias changes.
+// Never resolve the leaf, or change the folder-discovery policy.
+#[cfg(unix)]
+fn single_physical_target(target: &Path) -> Option<PathBuf> {
+    let mut parent = target.parent()?;
+    if check_dirs(parent, true).is_ok() {
+        return None;
+    }
+    let mut suffix = vec![target.file_name()?];
+    loop {
+        match fs::canonicalize(parent) {
+            Ok(mut real) => {
+                if !real.is_dir() {
+                    return None;
+                }
+                real.extend(suffix.into_iter().rev());
+                return Some(real);
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                suffix.push(parent.file_name()?);
+                parent = parent.parent()?;
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
 fn occupied(target: &Path) -> Result<bool> {
@@ -312,6 +400,7 @@ pub(super) fn run(
         engine,
         scan_workers: 1,
         stop,
+        recovery: None,
     };
     run_with_settings(jobs, settings, progress)
 }
@@ -361,9 +450,86 @@ pub(super) struct Settings<'a> {
     pub engine: librarian_native::studio::Engine,
     pub scan_workers: u8,
     pub stop: &'a AtomicBool,
+    pub recovery: Option<Recovery<'a>>,
 }
 
 impl Settings<'_> {
+    fn recover(
+        &self,
+        cfg: &Recovery<'_>,
+        snapshot: librarian_native::studio::recover::Snapshot,
+        path: &Path,
+        blocked: bool,
+        slot: usize,
+        files: usize,
+    ) -> (RecoveryReceipt, Option<StopReason>) {
+        use librarian_native::studio::{JobIssue, host};
+        let mut progress_failed = false;
+        let result = host::with_interrupt(cfg.stop.clone(), || {
+            let busy = target_in_use(path, blocked, &mut HashMap::new()).context(
+                JobIssue::Destination(
+                    "Private output requires an unoccupied path under plain directories".to_owned(),
+                ),
+            )?;
+            ensure!(
+                !busy,
+                JobIssue::Destination("Private output is in use".to_owned())
+            );
+            let mut send = super::progress_writer(None);
+            snapshot.read(
+                self.library,
+                path,
+                self.engine,
+                self.pdfium,
+                &[],
+                |page, done, pages| {
+                    if cfg.progress {
+                        let update = send(&serde_json::json!({"phase":"recover","file":slot,
+                        "files":files,"page":page,"done":done,"pages":pages}));
+                        progress_failed = update.is_err();
+                        update?;
+                    }
+                    Ok(())
+                },
+            )
+        });
+        let mut stop = None;
+        let receipt = match result {
+            Ok(totals) => RecoveryReceipt::Saved {
+                path: path.to_owned(),
+                totals,
+            },
+            Err(err)
+                if matches!(
+                    err.downcast_ref::<librarian_native::studio::ProjectError>(),
+                    Some(librarian_native::studio::ProjectError::DirectoryPublished(
+                        _
+                    ))
+                ) =>
+            {
+                RecoveryReceipt::SavedUnconfirmed {
+                    path: path.to_owned(),
+                }
+            }
+            Err(err) => {
+                let code = if matches!(err.downcast_ref::<JobIssue>(), Some(JobIssue::Cancelled(_)))
+                    || self.stop.load(Ordering::Acquire)
+                    || host::disconnected()
+                {
+                    stop = Some(StopReason::Cancelled);
+                    "cancelled"
+                } else if progress_failed {
+                    stop = Some(StopReason::ProgressFailed);
+                    "progress_failed"
+                } else {
+                    super::job::code(&err)
+                };
+                RecoveryReceipt::Failed { code }
+            }
+        };
+        (receipt, stop)
+    }
+
     // Explicit single paths do not need the folder tree and collision scan.
     pub(super) fn single(
         self,
@@ -371,6 +537,12 @@ impl Settings<'_> {
         target: PathBuf,
         progress: impl FnMut(usize, usize, &Path, usize, usize) -> Result<()>,
     ) -> Batch {
+        #[cfg(unix)]
+        let target = self
+            .recovery
+            .as_ref()
+            .and_then(|_| single_physical_target(&target))
+            .unwrap_or(target);
         self.execute(vec![(source, target)], progress, |_, _, path| {
             occupied(path)
         })
@@ -383,6 +555,27 @@ impl Settings<'_> {
         mut check: impl FnMut(usize, &Path, &Path) -> Result<bool>,
     ) -> Batch {
         let total = jobs.len();
+        // A sibling recovery directory can also be a directory name
+        // mirrored from an input tree. Refuse the private side effect
+        // only, even if that other job has not run yet.
+        let destinations = self.recovery.as_ref().map(|cfg| {
+            let paths: Vec<_> = jobs
+                .iter()
+                .map(|(_, target)| {
+                    let mut name = target.file_name().unwrap_or_default().to_owned();
+                    name.push(".private-recovery");
+                    target.with_file_name(name)
+                })
+                .collect();
+            let blocked = collisions(
+                &paths
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .chain(jobs.iter().map(|(_, p)| p.as_path()))
+                    .collect::<Vec<_>>(),
+            );
+            (cfg, paths, blocked)
+        });
         let mut batch = Batch::pending(jobs);
         let mut imports = ImportBatch::new(self.engine);
         for (i, item) in batch.outcomes.iter_mut().enumerate() {
@@ -391,6 +584,7 @@ impl Settings<'_> {
                 break;
             }
             let mut callback_failed = false;
+            let mut held = None;
             let result = match check(i, &item.source, &item.target) {
                 Err(error) => Err(error),
                 Ok(true) => {
@@ -407,7 +601,7 @@ impl Settings<'_> {
                     pdfium: self.pdfium,
                     ocr: self.ocr,
                 }
-                .run_in_batch(
+                .run_retaining(
                     &mut imports,
                     self.stop,
                     self.scan_workers,
@@ -416,6 +610,7 @@ impl Settings<'_> {
                         callback_failed = update.is_err();
                         update.context("Batch progress callback failed")
                     },
+                    &mut held,
                 ),
             };
             match result {
@@ -433,13 +628,23 @@ impl Settings<'_> {
                     break;
                 }
                 Err(error) => {
-                    // Preflight failures never enter run_in_batch.
+                    // Preflight failures never produce a held snapshot.
                     imports = ImportBatch::new(self.engine);
                     if item.status != Status::ExistingUnverified {
                         item.status = Status::Failed;
                     }
                     item.index = Some(batch.failed.len());
+                    let recovery = match (held, &destinations) {
+                        (Some(snapshot), Some((cfg, paths, blocked))) if !callback_failed => {
+                            let (receipt, stop) =
+                                self.recover(cfg, snapshot, &paths[i], blocked[i], i + 1, total);
+                            batch.stop_reason = stop;
+                            Some(receipt)
+                        }
+                        _ => None,
+                    };
                     batch.failed.push(Failure {
+                        recovery,
                         page: if item.status == Status::ExistingUnverified {
                             None
                         } else {
@@ -453,6 +658,9 @@ impl Settings<'_> {
                         source: item.source.clone(),
                         message: format!("{error:#}"),
                     });
+                    if batch.stop_reason.is_some() {
+                        break;
+                    }
                     if callback_failed {
                         batch.stop_reason = Some(StopReason::ProgressFailed);
                         break;
