@@ -8,11 +8,13 @@ from PIL import Image, ImageDraw
 try:
     if __package__:
         from .rescue import rescue, restore
+        from .tiles import adjudicate, duplicate, inspect, windows
     else:
         from rescue import rescue, restore
+        from tiles import adjudicate, duplicate, inspect, windows
     available = True
 except ModuleNotFoundError as error:
-    if error.name not in ("cv2", "onnxruntime"):
+    if error.name not in ("cv2", "onnxruntime", "rapidfuzz"):
         raise
     available = False
 
@@ -57,3 +59,23 @@ class RecoveryTests(unittest.TestCase):
         words, log = rescue(image, detector)
         self.assertEqual(words, [])
         self.assertEqual(len(log["passes"]), 2)
+
+    def test_tile_boundaries(self):
+        for w, h in [(19, 51), (63, 8), (16, 22)]:
+            counts = Image.new("L", (w, h))
+            for x, y, r, b in windows(w, h):
+                counts.paste(1, (x, y, r, b))
+            self.assertEqual(counts.getextrema(), (1, 1))
+        self.assertTrue(duplicate([5, 10, 35, 37], [4, 10, 34, 35]))
+        self.assertFalse(duplicate([5, 10, 35, 37], [35, 10, 78, 33]))
+        detector = Mock()
+        self.assertEqual(inspect(Image.new("L", (20, 40), 255), detector, None)[0], [])
+        detector.regions.assert_not_called()
+
+    def test_tile_votes(self):
+        a = dict(text="TEN", confidence=0.77)
+        b = dict(text="Ten", confidence=0.69)
+        self.assertIs(adjudicate(a, b), a)
+        self.assertIsNone(adjudicate(a, dict(b, text="Tin")))
+        self.assertIsNone(adjudicate(a, dict(b, unresolved=True)))
+        self.assertIsNone(adjudicate(dict(a, text=""), dict(b, text="")))

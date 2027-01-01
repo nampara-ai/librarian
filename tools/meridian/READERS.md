@@ -116,3 +116,15 @@ python "$lab/frozen_metrics.py" --dataset "$DATASET" --full "$STOCK_RUN/evaluati
 ```
 
 For parallel work use --shards and --shard. Shard zero also retains the unaffected rows. Concatenate every shard once. Use a fresh directory for each configuration. The research run joined affected rows back in the original inventory order. Always report the remaining empty count and task scores. A nonempty guess can be wrong.
+
+### Local tile inspection
+
+For a final review of unresolved visible images, add --tile-review to a document read with --spot, --rescue-empty and the four-reader word policy. The reader constructs four overlapping windows with the original page geometry. Within each it limits the raster to a 1,536-pixel long edge and runs the detector at edge 960. This path can inspect pages that exceeded the preceding contrast transformation's pixel cap. It still requires the source image in memory. The document renderer has its own page pixel limit.
+
+The detector supplies at most 20 deduplicated regions to OpenOCRv2 AR and the small Paddle recognizer. The rule retains case-insensitive agreement with a confidence check, or a strong multi-character observation. It does not fill a page with guessed text when both readers lack sufficient evidence. Original boxes and the need for review remain explicit. Whole detected strips count as one region and can degrade word-level localization. The thresholds are engineering choices. Test the transfer to new documents before integration.
+
+```sh
+python "$lab/tiles.py" "$STOCK_RUN" "$ENGINES" "$SEQUENCE" "$work/recovered.jsonl" "$work/tiles.jsonl"
+python "$lab/openocr_score.py" --dataset "$DATASET" --raw "$work/tiles.jsonl" --output-dir "$work/tiles"
+python "$lab/frozen_metrics.py" --dataset "$DATASET" --full "$STOCK_RUN/evaluation" "$work/mixed" "$work/recovered" "$work/tiles"
+```

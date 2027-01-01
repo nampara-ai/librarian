@@ -82,6 +82,21 @@ def read_page(source, n, options, reader, out):
                 status = "uncertain"
         except Exception as e:  # noqa: BLE001
             route["recovery"] = dict(error=type(e).__name__)
+    if not words and status != "blank" and getattr(options, "tile_review", False):
+        if __package__:
+            from .tiles import inspect
+        else:
+            from tiles import inspect
+        try:
+            candidates, log = inspect(image, options.spotter, options.committee.readers["ar"])
+            route["tile_review"] = log
+            if candidates:
+                route["initial_status"] = status
+                route["needs_coverage_review"] = True
+                words = candidates
+                status = "uncertain"
+        except Exception as e:  # noqa: BLE001
+            route["tile_review"] = dict(error=type(e).__name__)
     if reason == "detected_ctc":
         coverage, pixels = edge_coverage(image, words)
         route["edge_coverage"] = coverage
@@ -309,6 +324,12 @@ def run(opt):
         getattr(opt, k, None) for k in ["policy", "extras", "sequence", "route", "refinement"]
     ):
         raise ValueError("Set --verify-words to the local engines path")
+    if getattr(opt, "tile_review", False) and (
+        opt.rescue_detector is None or opt.committee is None or "ar" not in opt.committee.readers
+    ):
+        raise ValueError(
+            "Tile review needs --spot, --rescue-empty and an AR word verification policy"
+        )
     out = opt.out
     out.mkdir(parents=True, exist_ok=False)
     file_sha = digest(opt.input)
@@ -326,6 +347,7 @@ def run(opt):
         verification=verifier,
         spotter_sha256=spot_pins,
         rescue_empty=opt.rescue_detector is not None,
+        tile_review=getattr(opt, "tile_review", False),
         dpi=opt.dpi,
         trusted_native=opt.trusted_native,
         language=opt.lang,
@@ -401,6 +423,11 @@ def main():
         "--rescue-empty",
         action="store_true",
         help="retry visible empty pages at a higher detector resolution for review",
+    )
+    r.add_argument(
+        "--tile-review",
+        action="store_true",
+        help="inspect unresolved page tiles with the configured local AR reader",
     )
     r.add_argument("--pages", help="one-based physical page list such as 1,3-7")
     r.add_argument("--dpi", type=int, default=216)
