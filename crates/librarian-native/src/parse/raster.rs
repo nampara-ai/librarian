@@ -273,7 +273,50 @@ pub(super) fn read_region(
         reader,
         font,
         save,
-        Policy::Legacy { drawn },
+        Policy::Legacy {
+            drawn,
+            mapping: false,
+        },
+    )
+}
+
+pub(super) fn read_mapping(
+    page: &mut PageInput,
+    image: &DynamicImage,
+    reader: &mut (impl ReadRaster + ?Sized),
+    font: u32,
+    studio: bool,
+) -> Result<()> {
+    let rect = Rect::new(0., 0., page.width, page.height);
+    read(
+        page,
+        rect,
+        Some(image),
+        Some(reader),
+        font,
+        |_| Ok(None),
+        Policy::Legacy {
+            drawn: false,
+            mapping: studio,
+        },
+    )
+}
+
+pub(super) fn read_sheet(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: &DynamicImage,
+    reader: &mut impl ReadRaster,
+    font: u32,
+) -> Result<()> {
+    read(
+        page,
+        bbox,
+        Some(image),
+        Some(reader),
+        font,
+        |_| Ok(None),
+        Policy::Scan,
     )
 }
 
@@ -310,8 +353,9 @@ pub(crate) fn read_slice(
 }
 
 enum Policy {
-    Legacy { drawn: bool },
+    Legacy { drawn: bool, mapping: bool },
     Alternate,
+    Scan,
     Corroborate(Option<PhraseProbe>),
 }
 
@@ -367,7 +411,7 @@ fn read(
             let (ocr_image, rules) = remove_grid(crop);
             region.ruled = !rules.is_empty();
             if !matches!(policy, Policy::Corroborate(_)) {
-                let drawn = matches!(policy, Policy::Legacy { drawn: true });
+                let drawn = matches!(policy, Policy::Legacy { drawn: true, .. });
                 let pictured = |rule: &Rect| {
                     !drawn
                         || page.images.iter().any(|image| {
@@ -379,6 +423,9 @@ fn read(
             }
             let reading = reader.observe(&ocr_image)?;
             let mut words = reading.words;
+            if matches!(policy, Policy::Scan) && !region.ruled && reader.inspect_missing_lines() {
+                super::residual::complete(&ocr_image, sy, &mut words, reader)?;
+            }
             if !matches!(policy, Policy::Corroborate(_)) {
                 // The crop rounds outwards to whole pixels. Its first and last
                 // samples can straddle the placement or page edge.
@@ -406,7 +453,7 @@ fn read(
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
             };
-            if matches!(policy, Policy::Legacy { drawn: true }) {
+            if matches!(policy, Policy::Legacy { drawn: true, .. }) {
                 let within = |boxes: &[Rect], word: &OcrWord| {
                     let rect = word_box(word);
                     boxes
@@ -558,11 +605,29 @@ fn read(
             // images can overlap the same page without confirming any word.
             let mut agreements = Vec::new();
             let mut disputes = Vec::new();
-            for (index, word) in words.iter().enumerate() {
-                let bbox = word.ink.filter(|_| word.turn == 0).map_or_else(
+            let ink_box = |word: &OcrWord| {
+                word.ink.filter(|_| word.turn == 0).map_or_else(
                     || word_box(word),
                     |[x, y, w, h]| to_page(Rect::new(x, y, w, h)),
-                );
+                )
+            };
+            let mappings = if matches!(policy, Policy::Legacy { mapping: true, .. }) {
+                librarian_core::records::corroborated_numbers(
+                    page,
+                    words.iter().map(|word| Word {
+                        text: word.text.clone(),
+                        origin: Origin::Ocr,
+                        bbox: ink_box(word),
+                        rotated: word.turn != 0,
+                        confidence: word.score,
+                        ..Default::default()
+                    }),
+                )
+            } else {
+                Default::default()
+            };
+            for (index, word) in words.iter().enumerate() {
+                let bbox = ink_box(word);
                 let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
                 if !bbox.finite() || bbox.area() <= 0. || text.trim().is_empty() {
                     continue;
@@ -599,6 +664,21 @@ fn read(
                         }
                     }
                 }
+                // Require the normal overlap merger to pick exactly this
+                // source and reject a competing visible owner. Displace
+                // only as we append the matching optical slot below.
+                let replacement = matched.filter(|&i| {
+                    mappings.get(&index) == Some(&i)
+                        && conflicts.is_empty()
+                        && page.words[..native].iter().enumerate().all(|(k, w)| {
+                            k == i
+                                || w.excluded.is_some()
+                                || !(w.bbox.contains_center(&bbox) || bbox.contains_center(&w.bbox))
+                        })
+                });
+                if replacement.is_some() {
+                    matched = None;
+                }
                 // An omitted duplicate never gets a slot. A link to the
                 // next free slot would silently identify a different word.
                 if matched.is_none() && repeated.get(index) == Some(&true) {
@@ -634,7 +714,11 @@ fn read(
                     }
                     continue;
                 }
+                if let Some(i) = replacement {
+                    page.words[i].excluded = Some(Exclusion::Undecodable);
+                }
                 page.words.push(Word {
+                    digit_source: replacement.map(|i| i as u32),
                     hyphen: words
                         .get(index + 1)
                         .is_none_or(|next| next.line != word.line)
@@ -761,14 +845,15 @@ fn raised_ink(
 /// evidence that is physically between the same two printed words. There is
 /// deliberately no number inference from a note elsewhere on the page.
 pub(crate) fn read_raised(
-    source: &PdfPage<'_>,
+    windows: &PageWindows<'_, '_>,
     page: &mut PageInput,
     bbox: Rect,
     reader: &mut impl ReadRaster,
     font: u32,
     probe: PhraseProbe,
 ) -> Result<()> {
-    let (image, window) = super::pictures::mark_crop(source, page.width, page.height, bbox)
+    let (image, window) = windows
+        .mark_crop(page.width, page.height, bbox)
         .context("Cannot render the raised mark")?;
     let sx = window.w / image.width() as f32;
     let sy = window.h / image.height() as f32;
@@ -873,7 +958,7 @@ fn finish_crop(page: &mut PageInput, bbox: Rect, words: &[OcrWord]) {
 /// A damaged index subject has its own small crop. Only a single, independently
 /// supported observation at the original slot can become a manual choice.
 pub(crate) fn read_subject(
-    source: &PdfPage<'_>,
+    windows: &PageWindows<'_, '_>,
     page: &mut PageInput,
     bbox: Rect,
     reader: &mut impl ReadRaster,
@@ -881,7 +966,8 @@ pub(crate) fn read_subject(
     probe: PhraseProbe,
     vocabulary: &librarian_core::studio::targets::SubjectWords,
 ) -> Result<()> {
-    let (image, window) = super::pictures::mark_crop(source, page.width, page.height, bbox)
+    let (image, window) = windows
+        .mark_crop(page.width, page.height, bbox)
         .context("Cannot render the index subject")?;
     let sx = window.w / image.width() as f32;
     let sy = window.h / image.height() as f32;

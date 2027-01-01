@@ -112,7 +112,9 @@
         }
         await capture();
         const {id,page,bbox}=draft;
-        try { await api.commit({op:'insert_text',id,page,bbox,text:input.value},pins); }
+        try {
+          if (!await api.commit({op:'insert_text',id,page,bbox,text:input.value},pins)) continue;
+        }
         catch (e) {
           if (api.stale()) {
             await keep(pins);

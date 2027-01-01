@@ -83,6 +83,7 @@ fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
         Some(GuidanceKind::InvalidAnswer) => "invalid answer",
         Some(GuidanceKind::Votes) => "model votes",
         Some(GuidanceKind::Likelihood) => "model likelihood",
+        None if sheet.source_checks[i] => "both readings need a source check",
         None if sheet.decisions[i].is_none() => return label,
         Some(GuidanceKind::Unknown) | None => "source unknown",
     };
@@ -130,7 +131,7 @@ enum Filter {
     Verified,
     Selected,
     Assessment(Option<Disposition>),
-    // Saved model preference withheld from the decision. Never a batch suggestion.
+    // Live source conflicts plus any saved holds, never batch suggestions.
     Held,
 }
 
@@ -155,9 +156,7 @@ impl Filter {
             Self::Verified => sheet.marks[i] == Some(Mark::Keep),
             Self::Selected => selected,
             Self::Assessment(value) => sheet.decisions[i] == value,
-            Self::Held => {
-                sheet.marks[i].is_none() && sheet.origins[i].is_some_and(|g| g.needs_source_check())
-            }
+            Self::Held => sheet.marks[i].is_none() && sheet.source_checks[i],
         }
     }
 }
@@ -217,12 +216,7 @@ fn question_views(sheet: &ReviewSheet) -> Vec<View> {
     }
     // Keep the shortcut available when the last hold is bookmarked.
     // Clearing it can bring the question back without rebuilding the views.
-    if sheet
-        .origins
-        .iter()
-        .flatten()
-        .any(|g| g.needs_source_check())
-    {
+    if sheet.source_checks.contains(&true) {
         views.push(View::new(Filter::Held));
     }
     views
@@ -352,7 +346,7 @@ fn evidence(sheet: &ReviewSheet, unresolved: bool, i: usize) -> String {
             let comparison = if hit.matches_alternative {
                 "matches the alternative"
             } else {
-                "differs from both readings"
+                "differs from both readings. Select changes individually"
             };
             text.push_str(&format!("\nScan OCR on page {} {comparison}.", hit.page));
             if hit.numeric {
@@ -649,6 +643,7 @@ pub(super) fn review(
     ensure!(
         total == sheet.decisions.len()
             && total == sheet.origins.len()
+            && total == sheet.source_checks.len()
             && total == sheet.marks.len()
             && total == history.len(),
         "Proof sheet question, assessment, origin and mark counts differ"
@@ -723,11 +718,16 @@ fn select(
             additions.clear();
             additions.extend(sheet.questions.iter().enumerate().filter_map(|(i, q)| {
                 (!q.review
+                    && !sheet.source_checks[i]
                     && history[i].is_none()
                     && sheet.decisions[i] == Some(Disposition::Recommend)
                     && sheet.origins[i].and_then(|g| g.batch)
                         == Some(librarian_native::studio::BatchEvidence::Supported)
                     && sheet.marks[i].is_none()
+                    // A scan cannot authorize an edit. A third reading needs an individual choice.
+                    && sheet.optical_evidence.as_ref()
+                        .and_then(|scan| scan.questions.get(&(i + 1)))
+                        .is_none_or(|hit| hit.matches_alternative)
                     && !selected.indices.contains(&i))
                 .then_some(i)
             }));
@@ -1201,13 +1201,35 @@ fn select(
                 let held = selected
                     .indices
                     .iter()
-                    .filter(|&&i| sheet.origins[i].is_some_and(|g| g.needs_source_check()))
+                    .filter(|&&i| sheet.source_checks[i])
                     .count();
                 let mut prompt = format!(
-                    "Apply all selected corrections ({}) across all filters?\nProtected selections: {protected}. Selected holds needing a source check: {held}.\nOnly selected, unmarked readings will change.",
+                    "Apply all selected corrections ({}) across all filters?\nProtected selections: {protected}. Selected readings needing a source check: {held}.\nOnly selected, unmarked readings will change.",
                     selected.indices.len(),
                 );
-                // Use the same live, sheet-wide set as bulk selection.
+                let mut pending_checks = 0;
+                let mut deferred = 0;
+                for (i, &check) in sheet.source_checks.iter().enumerate() {
+                    if !check || sheet.origins[i].is_none() || selected.indices.contains(&i) {
+                        continue;
+                    }
+                    match sheet.marks[i] {
+                        Some(Mark::Keep) => continue,
+                        Some(Mark::Later) => deferred += 1,
+                        None => {}
+                    }
+                    pending_checks += 1;
+                }
+                if pending_checks > 0 {
+                    let plural = if pending_checks == 1 { "" } else { "s" };
+                    prompt.push_str(&format!(
+                        "\nApplying detaches saved guidance for {pending_checks} other source check{plural}"
+                    ));
+                    if deferred > 0 {
+                        prompt.push_str(&format!(" ({deferred} marked Later)"));
+                    }
+                    prompt.push_str(". Press n to inspect first.");
+                }
                 if !additions.is_empty() {
                     prompt.push_str(&format!(
                         "\n\nUnselected recommendations ({}). This edition closes for review after applying. Run Clean again to reassess them.\nPress n or Esc to review them first.",

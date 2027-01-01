@@ -254,7 +254,7 @@ impl Block {
             && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
         {
             let at = e.text.trim_end().len();
-            insert_mark(&mut self.element, at, mark);
+            insert_mark(&mut self.element, at, mark, w);
         }
         self.continuation = None;
         self.element.continues = false;
@@ -262,26 +262,68 @@ impl Block {
     }
 }
 
-// Inherit the preceding character's face. A span starting on the next
-// word stays on that word.
-fn insert_mark(e: &mut Element, at: usize, mark: char) {
+// A measured prefix never includes the last source character. Preserve
+// the other faces and keep any strike on the following word independent.
+fn insert_mark(e: &mut Element, at: usize, mark: char, source: &Word) {
+    let live = matches!(
+        source.marks.strike_shape,
+        Some(crate::layout::StrikeShape::Prefix { .. })
+    );
     let width = mark.len_utf8() as u32;
     e.text.insert(at, mark);
+    let at = at as u32;
+    let mut split = false;
     for s in &mut e.spans {
-        if s.start as usize >= at {
+        if s.start >= at {
             s.start += width;
             s.end += width;
-        } else if s.end as usize >= at {
+        } else if s.end >= at {
+            split |= live && s.strikeout;
             s.end += width;
+        }
+    }
+    if split {
+        let spans = std::mem::take(&mut e.spans);
+        e.spans.reserve(spans.len());
+        for s in spans {
+            if !s.strikeout || s.start >= at || s.end <= at {
+                e.spans.push(s);
+                continue;
+            }
+            let mut before = s.clone();
+            before.end = at;
+            e.spans.push(before);
+            let mut hyphen = s.clone();
+            hyphen.start = at;
+            hyphen.end = at + width;
+            hyphen.strikeout = false;
+            hyphen.overprint = false;
+            if hyphen
+                != (crate::layout::Span {
+                    start: at,
+                    end: at + width,
+                    ..Default::default()
+                })
+            {
+                e.spans.push(hyphen);
+            }
+            if s.end > at + width {
+                e.spans.push(crate::layout::Span {
+                    start: at + width,
+                    ..s
+                });
+            }
         }
     }
 }
 
 // Apply from right to left.
-fn revise(e: &mut Element, change: &HyphenChange<'_>) {
+fn revise(map: &SourceMap, e: &mut Element, change: &HyphenChange<'_>) {
     let at = change.left.byte_offset;
     if let Some(mark) = change.output {
-        insert_mark(e, at, mark);
+        if let Some(w) = word(map, e, change.left.word) {
+            insert_mark(e, at, mark, w);
+        }
     } else {
         let width = change.printed.len_utf8() as u32;
         e.text.remove(at);
@@ -342,7 +384,7 @@ pub(super) fn apply<'a>(map: &'a SourceMap, edition: Edition, plan: &mut Plan<'a
         if first != plan.changes.len() {
             let copy = plan.joins.entry(i).or_insert_with(|| e.clone());
             for change in plan.changes[first..].iter().rev() {
-                revise(copy, change);
+                revise(map, copy, change);
             }
         }
     }

@@ -17,7 +17,10 @@ final class Workspace {
     private let pressure = DispatchSource.makeMemoryPressureSource(
         eventMask: [.normal, .warning, .critical], queue: .main)
     private var memoryPressure = false
-    var canSplitAudit: Bool {
+    // After a renderer failure or critical pressure, wait for a successful
+    // serial publication before asking for a helper again.
+    var recoverWithOneRenderer = false
+    var canSplitRendering: Bool {
         let info = ProcessInfo.processInfo
         return !memoryPressure && info.activeProcessorCount >= 4 &&
             info.physicalMemory >= 8 * 1024 * 1024 * 1024 &&
@@ -31,7 +34,9 @@ final class Workspace {
     private(set) var sourceDigest = ""
     private(set) var pageCount = 0
     var sensitive: [Int] = []
+    var uncertainReferences: [Int]?
     var dirty = false
+    private var checkedReadings = false
     var writing = false
     var switching = false
     private var locations = [Location]()
@@ -160,6 +165,10 @@ final class Workspace {
             }
             self.pendingOffer = nil
             reply(true, nil)
+        case "reviewSelection":
+            // Only remember whether quitting would drop pending choices.
+            if matches(data), let value = data["value"] as? Bool { checkedReadings = value }
+            reply(true,nil)
         case "dirty":
             setDraft(data,reply)
         case "recover":
@@ -187,6 +196,7 @@ final class Workspace {
             let action = (request["action"] as? Object)?["op"] as? String ?? ""
             let write = ["edit", "mark", "inspection", "accept", "undo", "redo"].contains(action)
             let refresh = request["op"] as? String == "refresh"
+            let snapshot = request["op"] as? String == "snapshot"
             guard !switching, !(write || refresh) || !busy else { return reply(nil, "The project is busy.") }
             if write { writing = true }
             if refresh { switching = true }
@@ -194,8 +204,17 @@ final class Workspace {
                 guard let self, self.worker === worker else { return reply(nil, "The project changed.") }
                 if write { self.writing = false }
                 if refresh { self.switching = false }
-                if let result = response["result"] as? Object, write || refresh {
-                    self.adoptVersion(result)
+                if let result = response["result"] as? Object {
+                    if write || refresh {
+                        self.adoptVersion(result)
+                    } else if snapshot, let version = result["version"] as? Object,
+                              !self.revision.isEmpty, !self.sourceDigest.isEmpty,
+                              version["revision"] as? String == self.revision,
+                              version["source_blake3"] as? String == self.sourceDigest {
+                        // A write acknowledges the version. Its following snapshot
+                        // carries the review pages. A late reply must never rewind it.
+                        self.adoptReferencePages(result)
+                    }
                 }
                 reply(response, nil)
             }
@@ -261,11 +280,19 @@ final class Workspace {
 
     private func adoptVersion(_ summary: Object) {
         if let version = summary["version"] as? Object, let value = version["revision"] as? String {
+            if revision != value { uncertainReferences = nil }
             revision = value
             sourceDigest = version["source_blake3"] as? String ?? ""
         }
         if let pages = summary["pages"] as? [Object] { pageCount = pages.count }
         if let pages = summary["sensitive_pages"] as? [Int] { sensitive = pages }
+        if summary["uncertain_reference_pages"] != nil { adoptReferencePages(summary) }
+    }
+
+    private func adoptReferencePages(_ summary: Object) {
+        uncertainReferences = (summary["uncertain_reference_pages"] as? [Any]).flatMap {
+            OCRRequest.indices($0, through: pageCount)
+        }
     }
 
     private func open(_ target: Location, edition: URL?, page: Any?, draftAction: String?, _ reply: @escaping Reply) {
@@ -308,7 +335,9 @@ final class Workspace {
             // Only the result ticket stays pinned. The live project can advance to another revision.
             let item = remember(url, as: .project, edition: edition, binding: binding)
             current = item
+            checkedReadings = false
             sensitive = []
+            uncertainReferences = nil
             adoptVersion(summary)
             keepDraft()
             window.title = item.url.lastPathComponent + " — Librarian Studio"
@@ -358,11 +387,13 @@ final class Workspace {
         generation = UUID()
         worker?.close()
         current = nil
+        checkedReadings = false
         worker = nil
         writing = false
         switching = false
         dirty = false
         revision = ""
+        uncertainReferences = nil
         sourceDigest = ""
         pageCount = 0
         sensitive = []
@@ -388,11 +419,12 @@ final class Workspace {
             emit(["type":"notice","message":"Finish or cancel the current operation before quitting."])
             return false
         }
-        guard dirty || !recovered.isEmpty else { return true }
+        guard dirty || checkedReadings || !recovered.isEmpty else { return true }
         let box = NSAlert()
-        box.messageText = "Discard unsaved edits and quit?"
+        box.messageText = "Discard unsaved work and quit?"
         box.informativeText = recovered.isEmpty ? "Saved revisions stay in the project." :
             "Recover drafts contains unsaved work. It is held only in memory until you quit. Saved revisions stay in the project."
+        if checkedReadings { box.informativeText += " Quitting clears your checked readings without applying them." }
         box.addButton(withTitle: "Keep editing")
         box.addButton(withTitle: "Discard and quit")
         return box.runModal() == .alertSecondButtonReturn

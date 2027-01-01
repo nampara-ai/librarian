@@ -111,10 +111,12 @@ pub struct Run {
     pub reread: bool,
 }
 
-#[derive(Clone, Copy)]
 struct Headings {
     wide: Turn,
     tall: Turn,
+    // At most PROBES per axis, local to one raster. The index refers to the
+    // sorted detector output, before invalid boxes or alternate views are removed.
+    probes: HashMap<usize, (Turn, Reading)>,
 }
 
 struct Line {
@@ -382,13 +384,27 @@ impl Recognizer {
     }
 
     fn trust(&mut self, strips: &[&Strip]) -> Result<f32> {
-        let total: f32 = self.read(strips)?.iter().map(|r| r.score).sum();
-        Ok(total / strips.len().max(1) as f32)
+        self.read(strips).map(|readings| Self::average(&readings))
+    }
+
+    fn average(readings: &[Reading]) -> f32 {
+        readings.iter().map(|r| r.score).sum::<f32>() / readings.len().max(1) as f32
     }
 
     fn read(&mut self, strips: &[&Strip]) -> Result<Vec<Reading>> {
+        self.read_with(strips, |_| None)
+    }
+
+    fn read_with(
+        &mut self,
+        strips: &[&Strip],
+        known: impl Fn(usize) -> Option<Reading> + Sync,
+    ) -> Result<Vec<Reading>> {
         let letters = self.letters.len();
-        self.each(strips, |session, _, strip| {
+        self.each(strips, |session, at, strip| {
+            if let Some(reading) = known(at) {
+                return Ok(reading);
+            }
             listen(session, &strip.image, letters, decode)
         })
     }
@@ -550,6 +566,15 @@ impl Paddle {
         &self.engines
     }
 
+    // Include lazy readers. A newly available script can change the next
+    // survey even when no earlier page used it.
+    pub(crate) fn optional_folders(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.quick
+            .iter()
+            .map(|reader| reader.folder)
+            .chain(self.scripts.iter().map(|script| script.folder))
+    }
+
     pub fn staffed(engines: &Path, cores: usize) -> Result<Self> {
         let detector = crate::assets::locate(engines, "det", "inference.onnx")?;
         let shape = settings(engines, "det").context("Cannot read OCR detector settings")?;
@@ -652,13 +677,13 @@ impl Paddle {
         // can change scripts farther down the sheet. Limit unsuccessful
         // surveys to two per raster, even on thousands of noisy fragments.
         let mut misses = 0u8;
-        for group in quads.chunks(BATCH) {
+        for (batch, group) in quads.chunks(BATCH).enumerate() {
             checkpoint()?;
             for Line {
                 strip,
                 reading,
                 letters,
-            } in self.read(&page, group, headings, &mut misses)?
+            } in self.read(&page, group, batch * BATCH, &headings, &mut misses)?
             {
                 let text = written(&letters);
                 if text.trim().is_empty() || reading.score < LEAST_SCORE {
@@ -713,16 +738,16 @@ impl Paddle {
 
     fn headings(&mut self, page: &RgbImage, quads: &[Quad]) -> Result<Headings> {
         let shape = |quad: &Quad| strip::size(quad);
-        let mut vote = |tall: bool, turns: [Turn; 2]| -> Result<[f32; 2]> {
-            let mut chosen: Vec<&Quad> = quads
-                .iter()
-                .filter(|quad| {
-                    let (w, h) = shape(quad);
+        let mut probes = HashMap::new();
+        let mut vote = |tall: bool, turns: [Turn; 2]| -> Result<Turn> {
+            let mut chosen: Vec<usize> = (0..quads.len())
+                .filter(|&index| {
+                    let (w, h) = shape(&quads[index]);
                     if tall { h >= 3.0 * w } else { w >= 3.0 * h }
                 })
                 .collect();
             if chosen.is_empty() {
-                return Ok([0.0; 2]);
+                return Ok(turns[usize::from(tall)]);
             }
             let ideal = 12.0;
             chosen.sort_by(|a, b| {
@@ -730,20 +755,21 @@ impl Paddle {
                     let (w, h) = shape(quad);
                     (w.max(h) / w.min(h).max(1.0) - ideal).abs()
                 };
-                off(a).total_cmp(&off(b))
+                off(&quads[*a]).total_cmp(&off(&quads[*b]))
             });
             chosen.truncate(PROBES);
-            let strips = turns.map(|turn| -> Vec<Strip> {
+            let strips = turns.map(|turn| {
                 chosen
                     .iter()
-                    .map(|quad| Strip::cut(page, **quad, turn).glimpse())
-                    .collect()
+                    .map(|&index| Strip::cut(page, quads[index], turn).orientation_probe())
+                    .collect::<Vec<_>>()
             });
             let views = strips
                 .each_ref()
-                .map(|strips| strips.iter().collect::<Vec<&Strip>>());
+                .map(|side| side.iter().map(|(strip, _)| strip).collect::<Vec<_>>());
             let reader = self.quick.as_mut().unwrap_or(&mut self.careful);
-            let mut best = [reader.trust(&views[0])?, reader.trust(&views[1])?];
+            let mut samples = [reader.read(&views[0])?, reader.read(&views[1])?];
+            let mut best = samples.each_ref().map(|rows| Recognizer::average(rows));
             let peak = |scores: [f32; 2]| scores[0].max(scores[1]);
             if (tall || best[1] > best[0] + LEAD) && peak(best) < DOUBTED - LEAD {
                 let all: Vec<usize> = (0..self.scripts.len()).collect();
@@ -757,24 +783,35 @@ impl Paddle {
                     best = sure;
                 }
             }
-            Ok(best)
+            let winner = match best {
+                [left, right] if tall && left > right => 0,
+                _ if tall => 1,
+                [upright, over] if over > upright + LEAD => 1,
+                _ => 0,
+            };
+            let turn = turns[winner];
+            // A different script may decide the direction. The reusable
+            // readings still belong to the quick reader, before refinement.
+            if self.quick.is_some() {
+                for (i, reading) in samples[winner].drain(..).enumerate() {
+                    if strips[winner][i].1 {
+                        probes.insert(chosen[i], (turn, reading));
+                    }
+                }
+            }
+            Ok(turn)
         };
-        let wide = match vote(false, [Turn::Upright, Turn::Over])? {
-            [upright, over] if over > upright + LEAD => Turn::Over,
-            _ => Turn::Upright,
-        };
-        let tall = match vote(true, [Turn::Left, Turn::Right])? {
-            [left, right] if left > right => Turn::Left,
-            _ => Turn::Right,
-        };
-        Ok(Headings { wide, tall })
+        let wide = vote(false, [Turn::Upright, Turn::Over])?;
+        let tall = vote(true, [Turn::Left, Turn::Right])?;
+        Ok(Headings { wide, tall, probes })
     }
 
     fn read(
         &mut self,
         page: &RgbImage,
         quads: &[Quad],
-        headings: Headings,
+        offset: usize,
+        headings: &Headings,
         misses: &mut u8,
     ) -> Result<Vec<Line>> {
         let mut views = Vec::new();
@@ -802,7 +839,11 @@ impl Paddle {
         let all: Vec<&Strip> = strips.iter().collect();
         let mut readings = match self.quick.as_mut() {
             Some(quick) => {
-                let readings = quick.read(&all)?;
+                let readings = quick.read_with(&all, |i| {
+                    let (line, turn) = origin[i];
+                    let (probe_turn, reading) = headings.probes.get(&(offset + line))?;
+                    (*probe_turn == turn).then(|| reading.clone())
+                })?;
                 let paired: Vec<_> = readings.into_iter().zip(&strips).collect();
                 shared(&paired, |(reading, strip)| {
                     finish(reading.clone(), strip, &quick.letters)
@@ -1177,8 +1218,27 @@ fn written(letters: &[String]) -> String {
     words.join(" ")
 }
 
+// Decimal and grouping signs fall inside the Arabic Unicode block.
+// A numeric strip is already in visual digit order. In particular,
+// preserving a comma between digits does not decide its numeric value.
+fn numeric_groups(word: &[String]) -> bool {
+    let mut separated = false;
+    let mut digits = false;
+    for c in word.iter().flat_map(|piece| piece.chars()) {
+        match c {
+            '0'..='9' | '\u{0660}'..='\u{0669}' | '\u{06f0}'..='\u{06f9}' => digits = true,
+            '\u{060c}' | '\u{066b}' | '\u{066c}' if digits => {
+                separated = true;
+                digits = false;
+            }
+            _ => return false,
+        }
+    }
+    separated && digits
+}
+
 fn logical(word: &mut [String]) {
-    if !word.iter().any(|l| leftward(l)) {
+    if !word.iter().any(|l| leftward(l)) || numeric_groups(word) {
         return;
     }
     word.reverse();

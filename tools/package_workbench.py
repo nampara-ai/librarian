@@ -108,7 +108,8 @@ def stage_app(app, args):
     executable = studio.copy(built, macos / NAME, executable=True)
     sealed = studio.stage_runtime(runtime, args.binary, args.pdfium, args.inference, args.identity,
                                   rank_only=args.rank_only, structure_engines=args.structure_engines,
-                                  paddle_engines=args.paddle_engines)
+                                  paddle_engines=args.paddle_engines,
+                                  paddle_readers=args.paddle_reader)
     studio.sign(executable, args.identity)
     subprocess.run(['codesign', '--force', '--timestamp=none', '--sign', args.identity, app],
                    check=True)

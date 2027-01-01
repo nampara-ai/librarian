@@ -31,6 +31,8 @@ A local host may send `{"op":"snapshot","include_binding":true}` to obtain an ad
 
 Both return the following summary fields. `studio inspect PROJECT` returns the same summary when `--page` is omitted.
 
+`uncertain_reference_pages` lists one-based PDF pages where an edited table reference needs comparison with the print. This uses the transcript, including running material. After a write, fetch a new snapshot and match its source digest and revision before replacing the list. A write acknowledgement alone says nothing about these warnings.
+
 `history` contains `undo` and `redo`. Each is null or a single `{op,count,page,row,col}` target for the next transaction in that direction. `count` covers all changes. `op` and the location describe only the first change. `page` is one-based or null if unavailable. `row` and `col` are zero-based for a first `cell` change and null otherwise. No block ID or edit text is included. For a large transaction, save the target before undo or redo and use its page to navigate after success. Request a new `snapshot` for the next targets. Write replies omit `history`.
 
 | Field | Meaning |
@@ -63,7 +65,13 @@ On opening an older project, Studio replays the journal against the original wor
 
 `page` returns `{version,page,route,width,height,pdf_to_view,blocks,source_boxes,words,overlays}`. Its `result.page` is the coverage object from `pages[page-1]`. Read the number from `result.page.page`. In a `preview` reply `result.page` is the number itself. `route` may be null.
 
+An optional `printed_grids` array lists edited native table IDs on this page whose cell text and placement still match the original. The editor can retain the printed pixels and physical cell targets for these tables. Discard this hint when changing revisions. It has no bearing on character ownership, reference checks or publication. Without the hint the editor redraws edited grids.
+
+An optional `table_reference_checks` object maps table IDs to findings for this page and revision. For `scope:"cells"`, `cells` contains zero-based [row, column] pairs at physical top-left addresses. For `scope:"table"`, inspect the whole table. Reading a finding does not clear it.
+
 For tables containing recognized printed symbols, `page` and `studio inspect --page` also return `table_symbols[block.id]`. Each entry has a zero-based `row`, `col` and source `crop` in page view points. Show this region of the source image in the corresponding cell for an illustrated reading copy. The text stays available for inspection. A saved change to the cell replaces the symbol with the edited text. Moving or resizing a table changes where the cells appear. Symbol crops stay in the original PDF coordinates. Read the map again after an edit or undo and treat missing entries as ordinary cells. The field is omitted when empty.
+
+When present, `scan_frame` gives the full page bitmap's `width_px`, `height_px` and `deskew_degrees`. The angle is counterclockwise about the image center with the original bitmap dimensions retained. Use the word's `bbox` with `scan_top` in place of y when supplied. Multiply the horizontal and vertical coordinates by the corresponding pixel dimension divided by the page dimension. These coordinates refer to the deskewed image. To locate the region on the unrotated bitmap, rotate all four corners clockwise by the same angle about the bitmap center. A frame records the sampling space only. Individual measurements can be absent. Keep the ordinary geometry for editing.
 
 Use `source_boxes[block.id]` to locate each block's **original** rectangle on this page, even when the current block has moved or was removed. This object also appears in `studio inspect --page N`. Both forms return it with or without the word array. An insertion has no source entry. The current destination is `block.bbox`. For pictures, the selected source crop is `block.crop`. A rectangle can contain ink from adjacent blocks. Match the original word slots to locate a line within it. Older binaries may omit the map altogether.
 
@@ -295,8 +303,8 @@ For a disposable project with a sufficiently large first page and an unused ID, 
 
 | Change `op` | Additional fields | Effect and constraints |
 | --- | --- | --- |
-| `text` | `before,after` | Replace block text. Tables and pictures have separate operations. |
-| `cell` | `row,col,before,after` | Replace one table cell at its top-left address. Rebuilds flattened text and clears table spans. |
+| `text` | `before,after` and `edits` for marked text | Replace block text. Tables and pictures have separate operations. |
+| `cell` | `row,col,before,after` and `edits` for marked text | Replace one cell at its top-left address. The worker rebuilds the flattened text and preserves measured marks on untouched cell text. |
 | `split` | `before,offset,new_id` | Keep the prefix under `id` and insert the suffix immediately after it. Use a UTF-8 boundary leaving both parts nonblank. |
 | `join` | `before,next,next_before` | Absorb the next visible block on the same page by ID. Transfer word slots and mark the second block removed. |
 | `place` | `bbox` | Set destination geometry. Source crop and evidence stay fixed. |
@@ -314,7 +322,11 @@ Submitted boxes require finite values, nonnegative `x,y`, positive `w,h`, `x+w <
 
 `text` and `cell` reject `evidence` and `background` layers. `structure` accepts `title`, `heading`, `paragraph`, `list_item`, `code`, `caption`, `footnote`, `header`, `footer` and `page_number` on non-table, non-picture blocks. The last three use `running`, the others `content`. Reclassifying a nonvisible block checks for slots already visible on that page.
 
-Split and join require unlinked, nonblank `content` paragraphs with valid spans, placement, continuation and distinct usable source slots. List metadata and caption links disqualify a paragraph. A split with evidence must align the entire text to whole source words in order, allowing layout whitespace. Each part gets its word bounds projected into the current placement. Without slots both parts share the clipped placement. A join requires matching origin, evidence and bold state and intact continuation targets. It inserts one space unless the first block is tight or boundary whitespace exists. The result must fit 1 MiB.
+**Editing marked text.** For `text` and `cell`, include `edits` for every change to a paragraph or cell with a printed underline, strikeout, highlight, bold span, italic span, superscript or subscript. Supply the UTF-8 replacements even if `before` and `after` are identical. Omit the change to leave the field untouched. The terminal and Mac editors record the selections. In the terminal, the visible marks follow the original letters as you edit. Previously committed operations keep their original replay rules.
+
+Send 1 to 16,384 replacements in order. Each has `start` and `end` in `before` (end excluded) and `new_end` in `after` (also excluded). All offsets count UTF-8 bytes at character boundaries. The replacement starts after the unchanged bytes since the previous replacement. The reader checks those bytes and the final suffix. Ranges cannot overlap. A cut and its replacement cannot both be empty. Retyping the same letters removes their original marks, even when the full text stays the same. With explicit ranges, styling follows only the original bytes that survive. For a deletion at the start of a block, `new_end` is zero.
+
+Split and join require unlinked, nonblank `content` paragraphs with valid spans, placement, continuation and distinct usable source slots. List metadata and caption links disqualify a paragraph. A new split with evidence must retain the original non-whitespace letters and align the entire text to whole source words in order. Retyping the same characters can change which source words survive. Previously saved operations still replay. For recorded selections, a unique OCR alignment may reopen a question only when the intervening text still belongs to the same source positions. Each part gets its word bounds projected into the current placement. Without slots both parts share the clipped placement. A join requires matching origin, evidence and bold state and intact continuation targets. It inserts one space unless the first block is tight or boundary whitespace exists. The result must fit 1 MiB.
 
 `undo` and `redo` each operate on one transaction. `edit`, `accept`, `undo` and `redo` return `{version,committed:true,refresh_required}`. Invalidate cached pages, hits and review selections. The session retains the projection checked under the write lock. Later changes by other writers are visible after `refresh`. A subsequent write from an old revision will fail. If `refresh_required` is true the write succeeded but the session could not adopt its projection. Only `refresh` can resume this session. Never resend that write.
 

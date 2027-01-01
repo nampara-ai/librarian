@@ -74,9 +74,13 @@ pub struct Settings {
     pub options: RenderOptions,
     pub words: bool,
     pub ocr: Option<String>,
+    #[serde(default)]
+    pub tesseract: bool,
     pub selective: bool,
     #[serde(default)]
     pub multilingual: bool,
+    #[serde(default)]
+    pub scan_layers: bool,
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub careful: Careful,
@@ -277,7 +281,12 @@ impl Bench {
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
-            let mut reader = parse::Reader::for_batch(&self.root, language)?;
+            let mut reader = if self.settings.tesseract {
+                // Confirm again in the worker. Pack failure cannot choose another reader.
+                Some(parse::Reader::Tesseract(super::installed_packs(language)?))
+            } else {
+                parse::Reader::for_batch(&self.root, language)?
+            };
             if self.settings.multilingual {
                 reader
                     .as_mut()
@@ -300,7 +309,7 @@ impl Bench {
         if let Some(scope) = self.settings.structure
             && self.modelled.is_none()
         {
-            let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
+            let mut modelled = parse::Modelled::for_batch(self.root.join("engines"), scope).context(
                 "The page structure models could not be loaded. Run `librarian engines install --structure`",
             )?;
             if self.settings.careful.tables {
@@ -338,6 +347,7 @@ impl Bench {
         if !inputs.invalid.is_empty()
             || settings.careful.lines
             || settings.careful.tables
+            || settings.tesseract
             || settings.multilingual
             || !has("librarian")
             || !has("pdfium")
@@ -433,7 +443,9 @@ impl Bench {
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         let mut told = Instant::now();
         let requested = self.settings.ocr.as_ref().map(|_| {
-            if self.settings.selective {
+            if self.settings.scan_layers {
+                parse::OcrSelection::ScanLayers
+            } else if self.settings.selective {
                 parse::OcrSelection::Selective
             } else {
                 parse::OcrSelection::All
@@ -505,6 +517,11 @@ impl Bench {
             open_ms: parsed.timing.open_ms,
             extract_ms: parsed.timing.extract_ms,
             layout_ms: parsed.timing.layout_ms,
+            ocr_language: if !job.reduced && self.settings.tesseract && parse::drawn(source) {
+                self.settings.ocr.clone()
+            } else {
+                None
+            },
             reader: if job.reduced {
                 None
             } else {
@@ -513,6 +530,7 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             degradation,
             unread_pages,
+            scanned_layers: parsed.scanned_layers,
             blank_text_previews: parsed
                 .input
                 .pages
@@ -520,6 +538,22 @@ impl Bench {
                 .filter(|p| p.blank_text_preview)
                 .map(|p| p.number)
                 .collect(),
+            numeric_word_checks: parsed
+                .input
+                .pages
+                .iter()
+                .filter_map(|page| {
+                    let words: Vec<_> = page
+                        .words
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| layout::decoding::numeric_lookalike_at(page, *i))
+                        .map(|(i, _)| i as u32)
+                        .collect();
+                    (!words.is_empty()).then_some((page.number, words))
+                })
+                .collect(),
+            print_checks: Some(parsed.input.print_checks()),
             covered_text_pages: parsed
                 .input
                 .pages

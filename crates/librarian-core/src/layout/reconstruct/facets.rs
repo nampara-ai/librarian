@@ -314,7 +314,7 @@ fn read(
                 || !w.scripts.is_empty()
                 || w.superscript_start.is_some()
                 || w.ink_font.is_some()
-                || !w.tabular_digits.is_empty()
+                || w.has_glyph_readings()
                 || !w.bbox.finite()
                 || w.bbox.w <= 0.
                 || w.bbox.h <= 0.

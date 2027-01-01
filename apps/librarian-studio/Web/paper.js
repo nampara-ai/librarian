@@ -189,9 +189,13 @@
       }
     }
     // The PDF remains the reference. The working layer sketches the revised placements.
+    let printedGrids=new Set();
     function needsProjection(b) {
       if (b.layer==='evidence' || b.layer==='background') return false;
       const region=original(b);
+      if (b.edited && !b.removed && b.role==='table' && printedGrids.has(b.id) &&
+          page.source_boxes && Object.hasOwn(page.source_boxes,b.id) &&
+          region && ['x','y','w','h'].every(k => region[k]===b.bbox[k])) return false;
       return b.edited || b.removed || !region || different(region,b.bbox);
     }
     const projectedCellLimit=800;
@@ -284,7 +288,7 @@
       const pad=page.width*.006;
       const bbox={x:0,y:0,w:r.w-pad,h:r.h-pad};
       const lines=tag('span','cell-lines');
-      const block={bbox,text:c.text,bold:c.header,font_size:11};
+      const block={bbox,text:c.text,spans:c.spans,bold:c.header,font_size:11};
       if (window.studioTypeset(lines,block,page)) cell.replaceChildren(lines);
     }
     function renderArt() {
@@ -314,12 +318,12 @@
         } else if (b.role==='table' && b.cells?.length) {
           const cells=b.cells.slice(0,projectedCellLimit), symbols=tableSymbols(b.id);
           for (const c of cells) {
-            const cell=tag('span','paper-cell',c.text);
+            const cell=tag('span','paper-cell',window.studioScripts.display(c));
             const src=symbols.get(c.row+':'+c.col);
             if (src) {
               const slot=tag('span','cell-symbol'), image=extract(src);
               slot.style.setProperty('--aspect',src.w/src.h);
-              image.onerror=()=>{ cell.textContent=c.text; };
+              image.onerror=()=>{ cell.textContent=window.studioScripts.display(c); };
               slot.append(image);
               cell.replaceChildren(slot);
             }
@@ -496,6 +500,7 @@
       const reuse=page && page.page.page===next.page.page && !reset && visible;
       seq++; frame++; clearTimeout(delay);
       page=next; mode=nextMode;
+      printedGrids=new Set(page.printed_grids);
       live=page.blocks.filter(roleVisible).sort((a,b)=>area(a.bbox)-area(b.bbox) || b.order-a.order);
       selected=selectedCell=linkedCells=markers=drag=crop=draw=null;
       lens.hidden=true; detail.removeAttribute('src');
@@ -690,13 +695,20 @@
     function cellAt(b,p) {
       if (b?.role!=='table' || !b.cells?.length) return null;
       const projected=mode==='edit' && needsProjection(b);
+      // Saved rectangles use single precision. At a shared edge the sum of
+      // x and width can differ from the next x, even before undoing zoom.
+      // An uncertain border should keep the table selected, never a cell.
+      const margin=8 * 2**(-23) * Math.max(1,page.width,page.height);
       let match=null;
       for (const [i,c] of b.cells.entries()) {
         const rect=cellRect(b,c);
-        if (!rect || !contains(rect,p)) continue;
-        // Borders, overlaps and omitted working-view cells select only the table.
+        if (!rect) continue;
+        const right=rect.x+rect.w, bottom=rect.y+rect.h;
+        if (p.x<rect.x-margin || p.x>right+margin ||
+            p.y<rect.y-margin || p.y>bottom+margin) continue;
         if (match || (projected && i>=projectedCellLimit) ||
-            p.x<=rect.x || p.y<=rect.y || p.x>=rect.x+rect.w || p.y>=rect.y+rect.h) return null;
+            p.x<=rect.x+margin || p.y<=rect.y+margin ||
+            p.x>=right-margin || p.y>=bottom-margin) return null;
         match=c;
       }
       return match?{row:match.row,col:match.col}:null;

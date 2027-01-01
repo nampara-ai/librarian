@@ -5,7 +5,7 @@ use super::{CacheMode, Engine, JobIssue, Project, Revision, engine, host, storag
 use crate::parse;
 use anyhow::{Context, Result, ensure};
 use librarian_core::{
-    layout::{Exclusion, ListMarker, Origin, RasterStatus, Rect, Word},
+    layout::{DocumentInput, Exclusion, ListMarker, Origin, RasterStatus, Rect, Word},
     studio::{self, Edition},
 };
 use serde::Serialize;
@@ -15,6 +15,25 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+
+// A child retains the parent's slots. Reuse a plain OCR face without
+// aliasing a PDF's own font that happens to be named "ocr".
+fn optical_font(input: &mut DocumentInput) -> u32 {
+    let prior = input
+        .fonts
+        .iter()
+        .rposition(|f| f.name == "ocr" && !f.bold && !f.italic && !f.mono);
+    if let Some(slot) = prior
+        && !input.pages.iter().any(|page| {
+            page.words
+                .iter()
+                .any(|w| w.font as usize == slot && w.origin != Origin::Ocr)
+        })
+    {
+        return slot as u32;
+    }
+    parse::ocr_font(&mut input.fonts)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,7 +68,7 @@ pub struct RereadOptions<'a> {
 pub struct ReadRegion {
     pub bbox: Rect,
     /// Indices refer to original placements. None means a line check, a divider gap or
-    /// the whole sheet for a plan whose mode is Scan.
+    /// a complete scan or a page with mapping_words in the plan.
     pub placement: Option<usize>,
     /// First input word of the index entry immediately below a proposed gap.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,8 +88,23 @@ impl ReadRegion {
     }
 }
 
+fn count_slots<S: serde::Serializer>(
+    slots: &[usize],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_u64(slots.len() as u64)
+}
+
 #[derive(Serialize)]
 pub struct PageRead {
+    /// Number of native words nominated for recovery, never an instruction
+    /// to discard the original text layer. Keep private positions in memory.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        rename = "mapping_words",
+        serialize_with = "count_slots"
+    )]
+    pub mapping_slots: Vec<usize>,
     pub page: u32,
     pub regions: Vec<ReadRegion>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -117,6 +151,15 @@ pub struct RereadReport {
     pub words_added: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub words_replaced: Option<usize>,
+    /// Original native slots retained under a successful mapping recovery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mapping_displaced: Option<usize>,
+    /// Pages whose local read displaced a damaged font mapping.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mapping_recovered: Vec<u32>,
+    /// The attempt left the entire native layer in place.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mapping_retained: Vec<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scan_no_text: Vec<u32>,
     pub new_conflicts: usize,
@@ -178,6 +221,12 @@ fn capture_plan(
         marker_probes: 0,
         protected: vec![],
     };
+    let broken =
+        if matches!(mode, RereadMode::Missing | RereadMode::All) && map.input.format == "pdf" {
+            librarian_core::layout::decoding::broken_native_fonts(&map.input)
+        } else {
+            Vec::new()
+        };
     for page in &map.input.pages {
         check()?;
         let n = page.number;
@@ -196,9 +245,24 @@ fn capture_plan(
             }
             continue;
         }
-        if mode == RereadMode::Scan {
+        // A page with no image placements can still contain a failed font.
+        // Never plan marker or line checks against that invalid transcript.
+        let mapping_slots = if !broken.is_empty() && page.raster_regions.is_empty() {
+            parse::studio_candidates(page, &broken)
+        } else {
+            Vec::new()
+        };
+        if mode == RereadMode::Scan || !mapping_slots.is_empty() {
+            ensure!(
+                page.width.is_finite()
+                    && page.height.is_finite()
+                    && page.width > 0.
+                    && page.height > 0.,
+                "Invalid recovery bounds on page {n}"
+            );
             work.regions += 1;
             work.pages.push(PageRead {
+                mapping_slots,
                 page: n,
                 regions: vec![ReadRegion {
                     bbox: Rect::new(0., 0., page.width, page.height),
@@ -269,6 +333,7 @@ fn capture_plan(
             work.pages.push(PageRead {
                 page: n,
                 regions,
+                mapping_slots: Vec::new(),
                 marker_probes,
             });
         }
@@ -358,6 +423,7 @@ impl Project {
         );
         check()?;
         let (mut replaced, mut scan_no_text) = (0, Vec::new());
+        let (mut mapping_recovered, mut mapping_retained) = (Vec::new(), Vec::new());
         let (mut words_added, mut new_conflicts) = (0, 0);
         let (mut used, mut cached, mut recognized, mut reader_id) = (None, 0, 0, None);
         let mut list_markers_found = 0;
@@ -366,6 +432,7 @@ impl Project {
         let mut structure_pages = Vec::new();
         let mut divider_readings = Vec::new();
         let mut rebuild = BTreeSet::new();
+        let mut observed = BTreeSet::new();
         let total = work.regions
             + work.structure_pages.len()
             + work
@@ -448,7 +515,14 @@ impl Project {
                 rebuild.extend(structure_pages.iter().copied());
             } else if total > 0 {
                 let original_fonts = input.fonts.len();
-                let font = parse::ocr_font(&mut input.fonts);
+                // ink::style indexes regular, bold, italic and bold italic
+                // relative to the first face. A single prior OCR font may
+                // be followed by arbitrary native fonts.
+                let font = if work.pages.iter().any(|job| !job.mapping_slots.is_empty()) {
+                    parse::ocr_faces(&mut input.fonts)
+                } else {
+                    optical_font(input)
+                };
                 let mut done = 0;
                 // Cache small grayscale windows on marker-only pages. A page
                 // with text regions already needs its full raster for OCR.
@@ -486,6 +560,7 @@ impl Project {
                         words_added += read;
                         replaced += page.words.iter().filter(|w| w.excluded.is_none()).count();
                         *page = sheet;
+                        observed.insert(n);
                         rebuild.insert(n);
                         pages_rendered += 1;
                         done += 1;
@@ -510,9 +585,48 @@ impl Project {
                         progress(done, total, n)?;
                         continue;
                     }
-                    let image = parse::render_page(&pdf.pages().get(i as i32)?, page.width)?;
+                    let source_page = pdf.pages().get(i as i32)?;
+                    let image = parse::render_page(&source_page, page.width)?;
+                    let windows = parse::PageWindows::new(&source_page);
                     check()?;
                     pages_rendered += 1;
+                    if !job.mapping_slots.is_empty() {
+                        check()?;
+                        let pass = parse::RasterPass::Studio {
+                            only_missing: mode == RereadMode::Missing,
+                        };
+                        let before = page.words.len();
+                        let accepted = parse::recover_mapping(
+                            page,
+                            &image,
+                            &job.mapping_slots,
+                            &mut reader,
+                            font,
+                            pass,
+                        )
+                        .with_context(|| format!("Checking damaged text on page {n}"))?;
+                        check()?;
+                        if let Some(displaced) = accepted {
+                            parse::contrast::observe(page, &image);
+                            for w in &page.words[before..] {
+                                match w.excluded {
+                                    None => words_added += 1,
+                                    Some(Exclusion::OcrConflict(_)) => new_conflicts += 1,
+                                    _ => (),
+                                }
+                            }
+                            replaced += displaced;
+                            rebuild.insert(n);
+                            observed.insert(n);
+                            mapping_recovered.push(n);
+                        } else {
+                            // Preserve existing reader provenance on a rejected trial.
+                            mapping_retained.push(n);
+                        }
+                        done += 1;
+                        progress(done, total, n)?;
+                        continue;
+                    }
                     if !probes.is_empty() {
                         let raw = super::squares::Samples::capture(&image, page, probes);
                         let hits = raw
@@ -530,6 +644,7 @@ impl Project {
                         progress(done, total, n)?;
                     }
                     let from = page.words.len();
+                    let prior_reads = reader.recognized + reader.cached;
                     let mut sheet = (mode == RereadMode::Dividers)
                         .then(|| super::dividers::Sheet::new(&image, page))
                         .transpose()?;
@@ -562,7 +677,7 @@ impl Project {
                             rebuild.insert(n);
                         } else if let Some(probe) = target.probe.filter(|p| p.subject()) {
                             parse::raster::read_subject(
-                                &pdf.pages().get(i as i32)?,
+                                &windows,
                                 page,
                                 target.bbox,
                                 &mut reader,
@@ -573,7 +688,7 @@ impl Project {
                             .with_context(|| format!("Checking an index subject on page {n}"))?;
                         } else if let Some(probe) = target.probe.filter(|p| p.raised()) {
                             parse::raster::read_raised(
-                                &pdf.pages().get(i as i32)?,
+                                &windows,
                                 page,
                                 target.bbox,
                                 &mut reader,
@@ -596,6 +711,12 @@ impl Project {
                         check()?;
                         progress(done, total, n)?;
                     }
+                    if mode != RereadMode::Dividers
+                        && reader.recognized + reader.cached > prior_reads
+                    {
+                        parse::contrast::observe(page, &image);
+                        observed.insert(n);
+                    }
                     for w in &page.words[from..] {
                         match w.excluded {
                             None => words_added += 1,
@@ -604,7 +725,16 @@ impl Project {
                         }
                     }
                 }
-                if mode == RereadMode::Dividers && words_added == 0 {
+                if words_added == 0
+                    && input.fonts.len() > original_fonts
+                    && !input.pages.iter().any(|page| {
+                        page.words.iter().any(|w| {
+                            w.font as usize >= original_fonts
+                                || w.ink_font
+                                    .is_some_and(|slot| slot as usize >= original_fonts)
+                        })
+                    })
+                {
                     input.fonts.truncate(original_fonts);
                 }
                 used = reader.used();
@@ -644,6 +774,20 @@ impl Project {
                 anyhow::bail!(JobIssue::ProtectedContinuation(*page));
             }
             detached_pages.extend(detached);
+            updated.page_readers = mem::take(&mut map.page_readers);
+            if !observed.is_empty() {
+                let engine = used.context("Missing page reader")?;
+                let reader = engine.recorded()?;
+                updated.page_readers.retain(|p| !observed.contains(&p.page));
+                updated
+                    .page_readers
+                    .extend(observed.into_iter().map(|page| studio::PageReader {
+                        page,
+                        reader,
+                        languages: engine.languages(),
+                    }));
+                updated.page_readers.sort_unstable_by_key(|p| p.page);
+            }
             *map = updated;
         }
         check()?;
@@ -684,6 +828,10 @@ impl Project {
             detached_pages,
             words_added,
             words_replaced: (mode == RereadMode::Scan).then_some(replaced),
+            mapping_displaced: (!mapping_recovered.is_empty() || !mapping_retained.is_empty())
+                .then_some(replaced),
+            mapping_recovered,
+            mapping_retained,
             scan_no_text,
             new_conflicts,
             divider_readings,

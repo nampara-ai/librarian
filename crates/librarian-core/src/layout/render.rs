@@ -1,6 +1,14 @@
 //! Deterministic projections of the layout model.
+mod citations;
 use super::text::{list_marker, solid};
 use super::*;
+
+// Reuse the source boundary recognized by reconstruction. Escaping or
+// closing emphasis at a column break must not turn two Chinese characters
+// into two words. Only call this for an established continuation.
+pub(crate) fn continuation_space(left: &Element, right: &Element) -> bool {
+    !left.tight && !solid(&left.text, &right.text)
+}
 
 // A printed run of backticks must stay inside the example in every edition.
 pub(crate) fn ticks(text: &str, minimum: usize) -> String {
@@ -8,7 +16,12 @@ pub(crate) fn ticks(text: &str, minimum: usize) -> String {
     "`".repeat(minimum.max(longest + 1))
 }
 
-pub(crate) fn code_block(text: &str) -> String {
+pub(crate) mod marks;
+pub(crate) fn code_block(element: &Element, styles: bool) -> String {
+    if styles && let Some(marked) = marks::marked_code(element) {
+        return marked;
+    }
+    let text = element.text.as_str();
     let fence = ticks(text, 3);
     let language = super::examples::language(text);
     format!("{fence}{language}\n{text}\n{fence}")
@@ -81,12 +94,48 @@ impl Setting {
         matches!(self, Self::Html)
     }
 
+    // Change printed bytes only at the Markdown boundary. A form field,
+    // formula or literal tag can otherwise become markup in the reader.
     fn write(self, text: &str) -> String {
-        match self {
-            Self::Prose | Self::Heading => text.to_owned(),
-            Self::Cell => text.replace('|', "\\|").replace('\n', "<br>"),
-            Self::Html => escape_html(text).replace('\n', "<br>"),
+        if self.html() {
+            return escape_html(text).replace('\n', "<br>");
         }
+        let mut out = String::with_capacity(text.len());
+        let mut start = 0;
+        let bytes = text.as_bytes();
+        for (i, &byte) in bytes.iter().enumerate() {
+            match byte {
+                b'\\' | b'*' | b'~' | b'`' | b'<' | b'>' => (),
+                b'_' if i > 0
+                    && i + 1 < bytes.len()
+                    && bytes[i - 1].is_ascii_alphanumeric()
+                    && bytes[i + 1].is_ascii_alphanumeric() =>
+                {
+                    continue;
+                }
+                // A printed definition can silently consume a paragraph
+                // and redirect a reference far outside this block.
+                b'_' | b'[' | b']' => (),
+                b'&' if bytes[i + 1..]
+                    .iter()
+                    .take(33)
+                    .find(|c| !c.is_ascii_alphanumeric() && **c != b'#')
+                    == Some(&b';') => {}
+                b'|' if self == Self::Cell => (),
+                b'\n' if self == Self::Cell => {
+                    out.push_str(&text[start..i]);
+                    out.push_str("<br>");
+                    start = i + 1;
+                    continue;
+                }
+                _ => continue,
+            }
+            out.push_str(&text[start..i]);
+            out.push('\\');
+            start = i;
+        }
+        out.push_str(&text[start..]);
+        out
     }
 }
 
@@ -153,19 +202,28 @@ fn linked(piece: &str, label: &str, uri: &str, setting: Setting) -> String {
     }
 }
 
-fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
+enum Piece<'a> {
+    Printed(&'a str),
+    Formatted(&'a str),
+}
+
+fn wrapped(span: &Span, piece: Piece<'_>, setting: Setting, tags: bool) -> String {
     let html = setting.html() || tags;
+    let (core, printed) = match piece {
+        Piece::Printed(text) => (text, true),
+        Piece::Formatted(text) => (text, false),
+    };
     let core_text = core;
-    // A printed footnote mark can consume an emphasis delimiter, e.g.
-    // a bold amount followed by a space and an asterisk. Keep the mark
-    // literal in pipe tables. Escape source backslashes before adding
-    // either the star escape or the table's pipe escapes.
-    let core = if setting == Setting::Cell
-        && !span.code
-        && (span.bold || span.italic)
-        && core.contains('*')
-    {
-        setting.write(&core.replace('\\', "\\\\").replace('*', "\\*"))
+    // Nested content is already escaped. A code span takes its printed
+    // contents verbatim except for the enclosing table's separators.
+    let core = if !printed {
+        core.to_owned()
+    } else if span.code && !html {
+        if setting == Setting::Cell {
+            core.replace('|', "\\|").replace('\n', " ")
+        } else {
+            core.to_owned()
+        }
     } else {
         setting.write(core)
     };
@@ -178,10 +236,18 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     };
     // A fixed-width face can still carry a deletion, a link or a script.
     // Put the code delimiters inside the marks so they remain effective.
-    let raised = span.superscript && script_text(&core);
-    let lowered = span.subscript && script_text(&core);
-    let core = if span.code {
-        enclose(core, "code", "`")
+    let raised = span.superscript && script_text(core_text);
+    let lowered = span.subscript && script_text(core_text);
+    let core = if span.code && !html {
+        let mark = ticks(&core, 1);
+        let pad = if core.starts_with('`') || core.ends_with('`') {
+            " "
+        } else {
+            ""
+        };
+        format!("{mark}{pad}{core}{pad}{mark}")
+    } else if span.code {
+        format!("<code>{core}</code>")
     } else {
         core
     };
@@ -349,19 +415,30 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                     // phrases can only use the remaining mark.
                     let from = start + lead;
                     let content = dressed(&text[..from + core.len()], &inside, from, setting);
-                    wrapped(span, &content, setting, out.ends_with('*'))
+                    wrapped(
+                        span,
+                        Piece::Formatted(&content),
+                        setting,
+                        out.ends_with('*'),
+                    )
                 }
                 None => {
-                    let piece = wrapped(span, core, setting, false);
+                    let piece = wrapped(span, Piece::Printed(core), setting, false);
                     let clash = piece.starts_with(['*', '~', '`'])
                         && piece.chars().next() == out.chars().last();
                     if clash {
-                        wrapped(span, core, setting, true)
+                        wrapped(span, Piece::Printed(core), setting, true)
                     } else {
                         piece
                     }
                 }
             };
+            // A literal exclamation mark pressed against an annotation
+            // must not promote its destination to an image.
+            if !setting.html() && piece.starts_with('[') && out.ends_with('!') {
+                out.pop();
+                out.push_str("\\!");
+            }
             out.push_str(&piece);
         }
         out.push_str(&setting.write(&inner[inner.len() - trail..]));
@@ -393,6 +470,72 @@ fn projected(
     dressed(text, spans, from, setting)
 }
 
+// In a printed API index a monospace run can include the comma
+// separating an identifier from its page number. Do not make that
+// separator part of the name a reader copies from the code span.
+pub(crate) fn index_labels<'a>(
+    elements: impl Iterator<Item = (usize, &'a Element)>,
+) -> std::collections::HashMap<usize, String> {
+    fn label(e: &Element) -> Option<(&str, &str, &str)> {
+        if e.role != Role::Paragraph
+            || e.origin != Origin::Native
+            || e.continues
+            || e.source_figure.is_some()
+        {
+            return None;
+        }
+        let [span] = e.spans.as_slice() else {
+            return None;
+        };
+        let (name, page) = e.text.split_once(", ")?;
+        let (prefix, _) = name.split_once('.')?;
+        if page.is_empty()
+            || page.len() > 6
+            || page.starts_with('0')
+            || !page.bytes().all(|b| b.is_ascii_digit())
+            || name.split('.').any(|s| {
+                let mut b = s.bytes();
+                !b.next()
+                    .is_some_and(|v| v.is_ascii_alphabetic() || v == b'_')
+                    || !b.all(|v| v.is_ascii_alphanumeric() || v == b'_')
+            })
+            // Editing the separator can leave the code span ending just
+            // before it. A split or a replaced identifier is not evidence.
+            || !(name.len()..=name.len() + 1).contains(&(span.end as usize))
+            || span
+                != &(Span {
+                    code: true,
+                    end: span.end,
+                    ..Span::default()
+                })
+        {
+            return None;
+        }
+        Some((prefix, name, page))
+    }
+
+    let mut labels = std::collections::HashMap::new();
+    let mut last = None;
+    for (index, e) in elements {
+        let Some((prefix, name, folio)) = label(e) else {
+            last = None;
+            continue;
+        };
+        if let Some((page, previous, root, prior, number)) = last
+            && e.page == page
+            && root == prefix
+            && name != prior
+        {
+            labels
+                .entry(previous)
+                .or_insert_with(|| format!("`{prior}`, {number}"));
+            labels.insert(index, format!("`{name}`, {folio}"));
+        }
+        last = Some((e.page, index, prefix, name, folio));
+    }
+    labels
+}
+
 fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     let text = element.text.as_str();
     // Letter-spaced headings can arrive as one source word per
@@ -411,7 +554,7 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         }
     }
     if !options.styles {
-        return text[from..].to_owned();
+        return Setting::Prose.write(&text[from..]);
     }
     if element.display
         && element.origin == super::Origin::Ocr
@@ -422,7 +565,7 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         && !piece.trim().is_empty()
         && !piece.contains('*')
     {
-        return format!("**{}**", piece.trim());
+        return format!("**{}**", Setting::Prose.write(piece.trim()));
     }
     // Some academic styles set a numbered subsection title in bold on
     // the same line as its opening sentence. Preserve the title boundary.
@@ -552,14 +695,9 @@ pub(crate) fn html_table(
     out
 }
 
-pub(crate) fn table(
-    element: &Element,
-    options: RenderOptions,
-    mut place: impl FnMut(u32, u32, usize),
-) -> String {
-    let (rows, cols) = (element.rows as usize, element.cols as usize);
-    if rows == 0 || cols == 0 {
-        return element.text.clone();
+fn table(element: &Element, options: RenderOptions, place: impl FnMut(u32, u32, usize)) -> String {
+    if element.rows == 0 || element.cols == 0 {
+        return prose_lines(Setting::Prose.write(&element.text), None);
     }
     let spanning = element.cells.iter().any(|c| c.rowspan > 1 || c.colspan > 1);
     let header_rows = element
@@ -588,9 +726,37 @@ pub(crate) fn table(
                 c.rowspan == 1 && c.colspan == 1
             }
         });
-    if !project_headers && (spanning || header_rows > 1) {
+    // Keep styling separate from a chart's numeric text. Consumers that
+    // split pipe tables can otherwise read the emphasis marks as data.
+    let styled_values = options.styles
+        && !options.reading_edition
+        && element.source_figure.is_some()
+        && element
+            .cells
+            .iter()
+            .any(|c| !c.header && !c.spans.is_empty() && c.text.contains(char::is_numeric));
+    if !project_headers && (spanning || header_rows > 1 || styled_values) {
         return html_table(element, place, |cell| written(cell, &cell.text, true));
     }
+    pipe_table(
+        element,
+        header_rows,
+        project_headers,
+        place,
+        |cell, text| written(cell, text, false),
+    )
+}
+
+// Share column projection and source placement. The caller knows whether
+// a cell contains printed text or a prepared Studio fragment.
+pub(crate) fn pipe_table(
+    element: &Element,
+    header_rows: u32,
+    project_headers: bool,
+    mut place: impl FnMut(u32, u32, usize),
+    written: impl Fn(&Cell, &str) -> String,
+) -> String {
+    let (rows, cols) = (element.rows as usize, element.cols as usize);
     let collapsed = if project_headers {
         header_rows as usize - 1
     } else {
@@ -616,7 +782,7 @@ pub(crate) fn table(
             } else {
                 &cell.text
             };
-            let label = written(cell, text, false)
+            let label = written(cell, text)
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ");
@@ -645,7 +811,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&written(label_cell, &label_cell.text, false));
+            slot.push_str(&written(label_cell, &label_cell.text));
         }
     }
     let mut out = String::new();
@@ -660,6 +826,189 @@ pub(crate) fn table(
         }
     }
     out.trim_end().to_owned()
+}
+
+// A blanket backslash on every printed operator makes worksheets and
+// financial prose hard to edit. Try the literal spelling only in a closed
+// block. Keep it only if both readers see identical events, including the
+// entire text, break kinds, emphasis, links, math and HTML.
+fn printed_punctuation(piece: &str) -> Option<String> {
+    if piece.len() > 16_384 || !piece.contains('\\') || piece.contains(['`', '[', ']']) {
+        return None;
+    }
+    let bytes = piece.as_bytes();
+    let mut start = 0;
+    let mut next = 0;
+    let mut candidate = String::new();
+    while let Some(at) = piece[next..].find('\\') {
+        let i = next + at;
+        let Some(&mark) = bytes.get(i + 1) else { break };
+        // A doubled backslash belongs to the print. Do not revisit it as
+        // an escape. Advance only over ASCII between character boundaries.
+        next = i + if mark.is_ascii() { 2 } else { 1 };
+        let comparison = matches!(mark, b'<' | b'>')
+            && bytes
+                .get(i + 2)
+                .is_some_and(|b| b.is_ascii_digit() || matches!(b, b' ' | b'=' | b'\t'));
+        if comparison || matches!(mark, b'_' | b'*' | b'~') {
+            if start == 0 {
+                candidate.reserve(piece.len());
+            }
+            candidate.push_str(&piece[start..i]);
+            start = i + 1;
+        }
+    }
+    if start == 0 {
+        return None;
+    }
+    candidate.push_str(&piece[start..]);
+    same_events(piece, &candidate).then_some(candidate)
+}
+
+fn same_events(a: &str, b: &str) -> bool {
+    use pulldown_cmark::{Options, Parser, utils::TextMergeStream};
+    [Options::empty(), crate::markdown_options()]
+        .into_iter()
+        .all(|dialect| {
+            TextMergeStream::new(Parser::new_ext(a, dialect))
+                .eq(TextMergeStream::new(Parser::new_ext(b, dialect)))
+        })
+}
+
+// A Markdown ordered list numbers its children from just the first label.
+// Use this syntax only when every printed ordinal will survive that rule.
+fn decimal_prefix(text: &str) -> Option<(&str, u32)> {
+    let (digits, rest) = text.split_once(". ")?;
+    if digits.is_empty()
+        || digits.len() > 9
+        || digits.starts_with('0')
+        || !digits.bytes().all(|c| c.is_ascii_digit())
+        || rest.is_empty()
+        || rest.starts_with(char::is_whitespace)
+    {
+        return None;
+    }
+    Some((&text[..digits.len() + 2], digits.parse().ok()?))
+}
+
+fn omitted_picture(e: &Element, options: RenderOptions) -> bool {
+    e.role == Role::Picture
+        && e.text.trim().is_empty()
+        && if options.reading_edition {
+            e.image_asset.is_none()
+        } else {
+            !options.pictures
+        }
+}
+
+fn ordered_series(sequence: &[&Element], options: RenderOptions) -> bool {
+    let mut prior: Option<u32> = None;
+    let mut paired = false;
+    for e in sequence {
+        if e.role == Role::Hidden
+            || (e.role.furniture() && !options.furniture)
+            || omitted_picture(e, options)
+        {
+            continue;
+        }
+        if e.role != Role::ListItem || (options.page_markers && e.page != sequence[0].page) {
+            break;
+        }
+        let Some((label, n)) = decimal_prefix(&e.text) else {
+            return false;
+        };
+        if e.level.unwrap_or(1) != 1
+            || e.continues
+            || (options.styles
+                && e.spans
+                    .iter()
+                    .any(|s| s.start < label.len() as u32 && s.end > 0))
+        {
+            return false;
+        }
+        if let Some(last) = prior {
+            if n != last + 1 {
+                return false;
+            }
+            paired = true;
+        }
+        prior = Some(n);
+    }
+    paired
+}
+
+fn list_body(element: &Element, body: String, indent: &str, ordered: bool) -> String {
+    // Keep styled labels, form choices, leading zeros and closing parentheses
+    // inside the item. A child line must clear the entire marker width.
+    if ordered
+        && indent.is_empty()
+        && let Some((label, _)) = decimal_prefix(&element.text)
+        && let Some(rest) = body.strip_prefix(label)
+        && !rest.trim().is_empty()
+    {
+        let pad = " ".repeat(label.len() - 2);
+        return format!("{label}{}", prose_lines(rest.to_owned(), Some(&pad)));
+    }
+    format!("{indent}- {}", prose_lines(body, Some(indent)))
+}
+
+// A paragraph can begin with the end of a sentence on the preceding
+// page. CommonMark consumes a year and period there as a list marker.
+// Escape only the punctuation. Real list items have their own emitter.
+fn prose_marker(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let first = *bytes.first()?;
+    let followed_by_space = |at| matches!(bytes.get(at), None | Some(b' ' | b'\t'));
+    if matches!(first, b'-' | b'+' | b'*') && followed_by_space(1) {
+        return Some(0);
+    }
+    if first == b'#' {
+        let count = bytes.iter().take(7).take_while(|&&c| c == b'#').count();
+        if count <= 6 && followed_by_space(count) {
+            return Some(0);
+        }
+    }
+    if first.is_ascii_digit() {
+        let n = bytes
+            .iter()
+            .take(10)
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if n < 10 && matches!(bytes.get(n), Some(b'.' | b')')) && followed_by_space(n + 1) {
+            return Some(n);
+        }
+    }
+    // A single dash or equals sign can underline a setext heading
+    // even after a Markdown hard break.
+    ((first == b'-' && bytes.iter().all(|b| matches!(b, b'-' | b' ' | b'\t')))
+        || (first == b'=' && text.trim_end().bytes().all(|b| b == b'=')))
+    .then_some(0)
+}
+
+fn prose_lines(piece: String, list_indent: Option<&str>) -> String {
+    if !piece.contains('\n') && prose_marker(piece.trim_start()).is_none() {
+        return piece;
+    }
+    let mut out = String::with_capacity(piece.len());
+    for (i, line) in piece.split('\n').enumerate() {
+        if i != 0 {
+            out.push_str("  \n");
+            if let Some(indent) = list_indent {
+                out.push_str(indent);
+                out.push_str("  ");
+            }
+        }
+        let text = line.trim_start();
+        if let Some(at) = prose_marker(text) {
+            let (left, right) = line.split_at(line.len() - text.len() + at);
+            out.push_str(left);
+            out.push('\\');
+            out.push_str(right);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// Reader Markdown. Every body element appears exactly once, in reading order.
@@ -748,11 +1097,13 @@ fn render(
 ) -> String {
     let mut out = String::new();
     let mut page = 0;
-    let mut joining = false;
-    let mut tight = false;
     let mut before: Option<&Element> = None;
+    let mut brackets = citations::Brackets::default();
+    let mut deferred = Vec::new();
+    let first_table = tables.as_deref().map_or(0, Vec::len);
     let mut skip_until = 0usize;
     let mut nest: Vec<u8> = Vec::new();
+    let mut ordered = false;
     let mut sequence = Vec::with_capacity(document.elements.len());
     let figures = if options.reading_edition {
         &document.reading_figures[..]
@@ -771,8 +1122,29 @@ fn render(
             sequence.extend(&figure.parts);
         }
     }
+    // Retain the source document for layout export and accounting.
+    // Stitch tables, compare headers and render using the same projection.
+    let projected: Vec<_> = sequence
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.has_overprint())
+        .map(|(i, e)| {
+            let mut shown = (**e).clone();
+            shown.project_overprints();
+            (i, shown)
+        })
+        .collect();
+    for (i, shown) in &projected {
+        sequence[*i] = shown;
+    }
+    let mut labels = if options.styles {
+        index_labels(sequence.iter().copied().enumerate())
+    } else {
+        Default::default()
+    };
     for (index, &element) in sequence.iter().enumerate() {
         if index < skip_until
+            || omitted_picture(element, options)
             || element.role == Role::Hidden
             || (element.role.furniture() && !options.furniture)
         {
@@ -895,7 +1267,19 @@ fn render(
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
+        // Reconstruction links body text across omitted furniture. Printed
+        // page numbers and running heads need their own paragraph and marker.
+        let previous =
+            before.filter(|e| e.continues && e.role != Role::Table && !element.role.furniture());
+        // An unindented page comment closes every open list container.
+        // Four stale spaces after it would turn a child item into code.
+        if options.page_markers && element.page != page && previous.is_none() {
+            nest.clear();
+        }
         if element.role == Role::ListItem {
+            if nest.is_empty() {
+                ordered = previous.is_none() && ordered_series(&sequence[index..], options);
+            }
             let level = element.level.unwrap_or(1);
             while nest.last().is_some_and(|open| *open >= level) {
                 nest.pop();
@@ -914,16 +1298,18 @@ fn render(
             ),
             Role::ListItem => {
                 // Keep labels and checkboxes in the styled run. A
-                // replacement Markdown bullet consumes only a printed bullet.
-                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
+                // replacement Markdown bullet consumes only a known bullet.
+                // A square, circle, check or private glyph may be an answer.
+                let from = if text
+                    .starts_with(['•', '‣', '⁃', '*', '·', '➢', '►', '▶', '❖', '➤', '-'])
                 {
-                    0
-                } else {
                     list_marker(text).unwrap_or(0)
+                } else {
+                    0
                 };
-                format!("{indent}- {}", body(from))
+                list_body(element, body(from), &indent, ordered)
             }
-            Role::Code => code_block(text),
+            Role::Code => code_block(element, options.styles),
             Role::Table => table(element, options, |row, column, cell_index| {
                 if tables.is_some() {
                     let first = sequence[index];
@@ -977,18 +1363,25 @@ fn render(
                 }
                 piece
             }
+            Role::Paragraph if previous.is_none() => {
+                labels.remove(&index).unwrap_or_else(|| body(0))
+            }
             _ => body(0),
         };
-        let piece = match element.role {
-            Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
-            Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
+        let mut piece = match element.role {
+            Role::Paragraph | Role::Caption => prose_lines(piece, None),
             _ => piece,
         };
-        // Reconstruction links body text across omitted furniture. Printed
-        // page numbers and running heads need their own paragraph and marker.
-        let join = joining && !element.role.furniture();
-        if join {
-            if !tight && !solid(&out, &piece) {
+        if element.continues
+            && piece.ends_with('!')
+            && matches!(element.role, Role::Paragraph | Role::ListItem)
+        {
+            // A later link can touch this byte across a tight page join.
+            // Escape it before recording this block's output interval.
+            piece.insert(piece.len() - 1, '\\');
+        }
+        if let Some(left) = previous {
+            if continuation_space(left, element) {
                 out.push(' ');
             }
         } else {
@@ -1005,12 +1398,37 @@ fn render(
         // not consume a page marker. Keep comments out of source ranges.
         if options.page_markers && element.page != page {
             page = element.page;
-            if !join {
+            if previous.is_none() {
                 out.push_str(&format!("<!-- page {page} -->\n\n"));
             }
         }
+        // Adjacent hard breaks and continued paragraphs can match
+        // delimiters outside this block. Preserve their original escapes.
+        let closed = previous.is_none()
+            && !element.continues
+            && !element.stacked
+            && matches!(
+                element.role,
+                Role::Title | Role::Heading | Role::Paragraph | Role::ListItem | Role::Caption
+            )
+            && (element.role != Role::Paragraph
+                || !sequence.get(index + 1).is_some_and(|e| {
+                    e.stacked
+                        || e.role == Role::Hidden
+                        || e.role == Role::Picture
+                        || e.role.furniture()
+                }));
+        let literal = if closed {
+            printed_punctuation(&piece)
+        } else {
+            None
+        };
+        let piece = literal.as_deref().unwrap_or(&piece);
         let start = out.len();
-        out.push_str(&piece);
+        if closed {
+            brackets.observe(start, piece);
+        }
+        out.push_str(piece);
         if element.tight
             && element.continues
             && options.furniture
@@ -1032,14 +1450,27 @@ fn render(
         }
         for &source in &sequence[index..skip_until.max(index + 1)] {
             if source.id == sequence[index].id || source.role == Role::Table {
-                record(start..out.len(), source);
+                if brackets.pending() {
+                    deferred.push((start..out.len(), source));
+                } else {
+                    record(start..out.len(), source);
+                }
             }
         }
-        joining = element.continues && element.role != Role::Table;
-        tight = element.tight;
         before = Some(sequence[index]);
     }
     out.push('\n');
+    brackets.finish(&mut out);
+    if brackets.pending()
+        && let Some(index) = tables
+    {
+        for table in &mut index[first_table..] {
+            table.range = brackets.translated(table.range.clone());
+        }
+    }
+    for (range, source) in deferred {
+        record(brackets.translated(range), source);
+    }
     out
 }
 

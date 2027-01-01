@@ -27,6 +27,9 @@ pub struct Transcript {
     /// Require a local OCR engine when additional recognition is enabled.
     #[arg(long, value_enum)]
     reader: Option<LocalReader>,
+    /// Installed Tesseract packs in priority order, e.g. mar+eng. Requires --reader tesseract.
+    #[arg(long, requires="reader", value_name="PACKS", hide=librarian_native::studio::restricted())]
+    ocr_language: Option<librarian_core::studio::TesseractLanguages>,
     /// Stop before writing if an included text block or table cell contains U+FFFD.
     #[arg(long)]
     fail_on_replacement: bool,
@@ -87,7 +90,12 @@ impl Transcript {
             pdfium: None,
             ocr: self.ocr.mode(),
         }
-        .transcript(self.reader.unwrap_or(LocalReader::Auto).engine(), stop)?;
+        .transcript(
+            self.reader
+                .unwrap_or(LocalReader::Auto)
+                .with_language(self.ocr_language)?,
+            stop,
+        )?;
         ensure!(
             !self.fail_on_replacement || report.replacement_character_pages.is_empty(),
             "{}",

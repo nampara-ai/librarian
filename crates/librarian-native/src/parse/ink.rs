@@ -2,6 +2,7 @@ use image::{DynamicImage, GrayImage};
 use librarian_core::layout::{self, Font, Origin, PageInput, Rect, Word};
 use std::collections::BTreeMap;
 
+mod crossing;
 mod measure;
 mod stroke;
 mod weigh;
@@ -203,16 +204,17 @@ fn square(c: char) -> bool {
 }
 
 fn barred(c: char) -> bool {
-    matches!(u32::from(c), 0x0600..=0x07FF | 0x08A0..=0x0A7F | 0xFB50..=0xFEFC)
+    matches!(u32::from(c), 0x0600..=0x07FF | 0x08A0..=0x0A7F | 0xA8E0..=0xA8FF | 0xFB50..=0xFEFC)
 }
 
 fn area(word: &Word, gray: &GrayImage, sx: f32, sy: f32) -> [u32; 4] {
+    let bounds = word.scan_bounds();
     let far = |edge: f32, limit: u32| (edge.ceil() as u32).saturating_add(1).min(limit);
     [
-        ((word.bbox.x * sx) as u32).saturating_sub(1),
-        ((word.bbox.y * sy) as u32).saturating_sub(1),
-        far(word.bbox.right() * sx, gray.width()),
-        far(word.bbox.bottom() * sy, gray.height()),
+        ((bounds.x * sx) as u32).saturating_sub(1),
+        ((bounds.y * sy) as u32).saturating_sub(1),
+        far(bounds.right() * sx, gray.width()),
+        far(bounds.bottom() * sy, gray.height()),
     ]
 }
 
@@ -267,7 +269,12 @@ fn faces_from_ink(page: &PageInput, gray: &GrayImage) -> Vec<(usize, bool, bool)
     weigh::faces(&lines)
 }
 
-pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32, tilt: Option<f32>) {
+    page.scan_frame = Some(librarian_core::layout::ScanFrame {
+        width_px: image.width(),
+        height_px: image.height(),
+        deskew_degrees: tilt.unwrap_or(0.),
+    });
     measure(page, image, first, stroke::Boxes::Recognized);
 }
 
@@ -347,16 +354,23 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
         .collect();
     let drawn = std::mem::replace(&mut page.rules, lines);
     let pastels = marker_fills(page, image, sx, sy);
-    let original: Vec<_> = page
-        .words
-        .iter()
-        .map(|w| (w.marks.strikeout, w.marks.highlight))
-        .collect();
+    let original: Vec<_> = page.words.iter().map(|w| w.marks).collect();
+    // Measure a partial strike before the general rule pass. That pass
+    // unions its whole-word flags with these marks and preserves a
+    // measured prefix even when a rule overlaps most of the word.
+    if matches!(boxes, stroke::Boxes::Recognized) {
+        crossing::observe(page, &gray, sx, sy);
+    }
     layout::mark_words(page, &pastels, &[]);
-    for (word, (struck, highlighted)) in page.words.iter_mut().zip(original) {
-        word.marks.strikeout &= struck || !word.text.chars().any(barred);
+    for (word, prior) in page.words.iter_mut().zip(original) {
+        // A small OCR repair can trigger this raster pass on an otherwise
+        // native page. A headline inside a legacy font can look exactly
+        // like a deletion and the extracted bytes may be plain ASCII.
+        // Keep native marks from the PDF, including explicit annotations.
         if !read(word) {
-            word.marks.highlight = highlighted;
+            word.marks = prior;
+        } else {
+            word.marks.strikeout &= prior.strikeout || !word.text.chars().any(barred);
         }
     }
     let sampled = std::mem::replace(&mut page.rules, drawn);
@@ -650,17 +664,17 @@ mod tests {
             w.origin = Origin::Ocr;
             w.hidden = false;
         }
-        style(&mut recognized, &image, 2);
+        style(&mut recognized, &image, 2, None);
         assert_eq!(recognized.rules, page.rules);
         recognized.rules.clear();
         recognized.words[0].origin = Origin::Native;
-        style(&mut recognized, &image, 2);
+        style(&mut recognized, &image, 2, None);
         assert!(recognized.rules.is_empty());
         recognized.words[0].origin = Origin::Ocr;
         for w in &mut recognized.words[2..] {
             w.rotated = true;
         }
-        style(&mut recognized, &image, 2);
+        style(&mut recognized, &image, 2, None);
         assert!(recognized.rules.is_empty());
         let vector = Rect::new(12., 118., 80., 0.);
         page.rules = vec![vector];

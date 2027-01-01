@@ -9,7 +9,7 @@ use ort::{
     session::Session,
     value::{DynValue, Tensor},
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod decoder;
 mod markup;
@@ -105,8 +105,14 @@ impl Tag {
 }
 
 pub struct Structure {
-    _environment: Environment,
     layout: Session,
+    tables: Option<TableSessions>,
+    engines: PathBuf,
+    threads: usize,
+    environment: Environment,
+}
+
+struct TableSessions {
     encoder: Session,
     decoder: Decoder,
     boxes: Session,
@@ -163,37 +169,61 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
     area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
 }
 
+fn open_session(environment: &Environment, path: &Path, threads: usize) -> Result<Session> {
+    // Layout, tables and OCR share one worker. Do not retain a peak
+    // activation arena for each model.
+    Ok(Session::builder(environment)?
+        .with_execution_providers([ort::ep::CPU::default()
+            .with_arena_allocator(false)
+            .build()
+            .error_on_failure()])
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+        .with_intra_threads(threads)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+        .with_config_entry("session.x64quantprecision", "1")
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+        .commit_from_file(path)?)
+}
+
 impl Structure {
+    /// Onboarding exercises every installed model, even without a document.
     pub fn load(engines: &Path, threads: usize) -> Result<Self> {
+        let mut reader = Self::for_pages(engines, threads)?;
+        reader.tables()?;
+        Ok(reader)
+    }
+
+    /// Keep the complete manifest and file checks on the startup path.
+    /// Only building the three table runtimes waits for a table crop.
+    pub(crate) fn for_pages(engines: &Path, threads: usize) -> Result<Self> {
         let environment = crate::inference::environment(engines)?;
         let threads = threads.clamp(1, 8);
-        let open = |folder: &str| -> Result<Session> {
-            let path = crate::assets::locate(engines, folder, "model.onnx")?;
-            // Tables and page detection share the worker with OCR. Keep the
-            // weights resident without retaining a peak arena for every model.
-            Ok(Session::builder(&environment)?
-                .with_execution_providers([ort::ep::CPU::default()
-                    .with_arena_allocator(false)
-                    .build()
-                    .error_on_failure()])
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
-                .with_intra_threads(threads)
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
-                .with_config_entry("session.x64quantprecision", "1")
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
-                .commit_from_file(path)?)
-        };
+        let path = crate::assets::locate(engines, "layout", "model.onnx")?;
+        for folder in ["table-encoder", "table-decoder", "table-boxes"] {
+            crate::assets::locate(engines, folder, "model.onnx")?;
+        }
         Ok(Self {
-            layout: open("layout")?,
-            encoder: open("table-encoder")?,
-            decoder: Decoder::read(&std::fs::read(crate::assets::locate(
-                engines,
-                "table-decoder",
-                "model.onnx",
-            )?)?)?,
-            boxes: open("table-boxes")?,
-            _environment: environment,
+            layout: open_session(&environment, &path, threads)?,
+            tables: None,
+            engines: engines.to_owned(),
+            threads,
+            environment,
         })
+    }
+
+    fn tables(&mut self) -> Result<&mut TableSessions> {
+        if let Some(ref mut ready) = self.tables {
+            return Ok(ready);
+        }
+        // Recheck each file at first use. Install only a complete set
+        // and propagate failures rather than returning a partial table.
+        let model = |folder: &str| crate::assets::locate(&self.engines, folder, "model.onnx");
+        let sessions = TableSessions {
+            encoder: open_session(&self.environment, &model("table-encoder")?, self.threads)?,
+            decoder: Decoder::read(&std::fs::read(model("table-decoder")?)?)?,
+            boxes: open_session(&self.environment, &model("table-boxes")?, self.threads)?,
+        };
+        Ok(self.tables.insert(sessions))
     }
 
     pub fn read(
@@ -350,8 +380,11 @@ impl Structure {
         area: Rect,
         most_rows: usize,
     ) -> Result<Option<TableShape>> {
+        let tables = self
+            .tables()
+            .context("Cannot initialize local table models for a detected region")?;
         crate::parse::usage::record("table-encoder");
-        let encoded = self.encoder.run(ort::inputs![
+        let encoded = tables.encoder.run(ort::inputs![
             "imgs" => Tensor::from_array(([1, 3, TABLE_SIDE as usize, TABLE_SIDE as usize], table_pixels(crop)))?,
         ])?;
         let keys = memory(&encoded["mem_k"])?;
@@ -367,10 +400,10 @@ impl Structure {
             let guesses = foresee(&history, reach.min(MAX_TAGS - history.len()));
             let tried = [&history[past..], &guesses].concat();
             crate::parse::usage::record("table-decoder");
-            let states = self
+            let states = tables
                 .decoder
                 .advance(&tried, past, (&keys, &values), &mut progress);
-            let choices = self.decoder.choices(&states);
+            let choices = tables.decoder.choices(&states);
             let mut agreed = 0;
             for (choice, state) in choices.into_iter().zip(states.rows()) {
                 if choice == END {
@@ -416,7 +449,7 @@ impl Structure {
         for states in cells.states.chunks(CELLS * WIDTH) {
             let count = states.len() / WIDTH;
             crate::parse::usage::record("table-boxes");
-            let output = self.boxes.run(ort::inputs![
+            let output = tables.boxes.run(ort::inputs![
                 "bbox_enc_flat" => &encoded["bbox_enc"],
                 "tag_H" => Tensor::from_array(([count, WIDTH], states.to_vec()))?,
             ])?;

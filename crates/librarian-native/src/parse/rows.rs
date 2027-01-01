@@ -194,7 +194,11 @@ pub fn level(page: &mut PageInput, first: u32, drawn: usize) -> Bend {
                 }
                 word.baseline += shift;
             }
+            let top = word.bbox.y;
             word.bbox.y += shift;
+            if word.bbox.y != top && word.scan_top.is_none() {
+                word.scan_top = Some(top);
+            }
         }
     }
     for rule in rules {

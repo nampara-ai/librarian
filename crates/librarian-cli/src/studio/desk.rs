@@ -135,7 +135,7 @@ fn destination(t: &mut Term, p: &Path, label: &str) -> Result<Option<PathBuf>> {
     Ok(Some(result))
 }
 
-fn reader(t: &mut Term) -> Result<Option<(&'static str, Engine)>> {
+pub(super) fn reader(t: &mut Term, suggested: Engine) -> Result<Option<(&'static str, Engine)>> {
     let restricted = librarian_native::studio::restricted();
     let mut readers = vec![
         #[cfg(target_os = "macos")]
@@ -159,21 +159,33 @@ fn reader(t: &mut Term) -> Result<Option<(&'static str, Engine)>> {
         ("PaddleOCR  · Bundled reader", Engine::Paddle),
         ("Tesseract  · Installed locally", Engine::Tesseract),
         #[cfg(target_os = "macos")]
-        ("Apple Vision  · Accurate", Engine::Vision),
+        ("Apple Vision  · English", Engine::Vision),
         #[cfg(target_os = "macos")]
-        ("Apple Vision  · Fast", Engine::VisionFast),
+        ("Apple Vision  · Detect language", Engine::VisionDetect),
+        #[cfg(target_os = "macos")]
+        ("Apple Vision  · Fast English", Engine::VisionFast),
     ];
     if restricted {
         readers.retain(|r| r.1 != Engine::Tesseract);
     }
-    Ok(menu(
+    let Some(i) = menu(
         t,
         "PDF Studio · reader",
         "Runs on this computer.",
         &readers.iter().map(|r| r.0).collect::<Vec<_>>(),
-        0,
+        readers
+            .iter()
+            .position(|r| r.1 == suggested)
+            .unwrap_or_default(),
     )?
-    .map(|i| readers[i]))
+    else {
+        return Ok(None);
+    };
+    let (label, engine) = readers[i];
+    if engine != Engine::Tesseract {
+        return Ok(Some((label, engine)));
+    }
+    Ok(ui::choose_packs(t, None)?.map(|packs| (label, Engine::TesseractWith(packs))))
 }
 
 fn import_totals(report: &batch::Batch) -> String {
@@ -208,8 +220,8 @@ fn import(t: &mut Term, library: &Path, source: PathBuf) -> Result<Option<PathBu
         &display(&source),
         &[
             "Embedded text  · Fast. Keep scans available as pictures.",
-            "Missing regions  · Run local OCR only where text is missing.",
-            "All raster regions  · Slower. Compare the competing readings.",
+            "Missing text  · Read gaps in scans and badly damaged fonts.",
+            "All images  · Read even overlapping images and badly damaged fonts.",
             "Scan from pixels  · OCR every page and ignore PDF text. Keeps the PDF.",
         ],
         0,
@@ -226,7 +238,7 @@ fn import(t: &mut Term, library: &Path, source: PathBuf) -> Result<Option<PathBu
     let engine = if ocr == Recognize::Off {
         Engine::Auto
     } else {
-        let Some((_, engine)) = reader(t)? else {
+        let Some((_, engine)) = reader(t, Engine::Auto)? else {
             return Ok(None);
         };
         engine
@@ -698,37 +710,72 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
     let lib = library.to_owned();
     let hint = match cache {
         CacheMode::Off => "Esc stops work. Decisions are not cached.",
-        _ => "Esc stops work. Completed decisions can be reused.",
+        _ if profile == Profile::Likelihood => {
+            "Esc requests a stop. Allow up to five seconds to confirm scored comparisons."
+        }
+        _ => "Esc stops work. Saved decisions can be reused.",
     };
     let saved = ui::studio_task(t, "Clean with AI", hint, move |tx, cancel| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        runtime.block_on(async {
+        let summary = runtime.block_on(async {
+            let scores = crate::proof::ScoreCheckpoint::default();
             let run = project.clean_with_chat_mode(&lib, options, chat_mode, |p| {
+                scores.observe(&p);
                 ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
                 let _ = tx.send(p.to_string());
                 Ok(())
             });
+            // The synchronous save cannot poll the timer. Read the flag
+            // again under the project lock, immediately before publication.
+            let guard = cancel.clone();
+            let run = librarian_native::studio::host::with_publication_check(
+                move || {
+                    ensure!(!guard.load(Ordering::Relaxed), ui::StudioStopped);
+                    Ok(())
+                },
+                run,
+            );
+            tokio::pin!(run);
             let stop = async {
                 while !cancel.load(Ordering::Relaxed) {
                     tokio::time::sleep(Duration::from_millis(80)).await;
                 }
             };
-            let r = tokio::select! {biased; r=run=>r?,_=stop=>anyhow::bail!(ui::StudioStopped)};
-            let _ = tx.send(format!(
+            let r = tokio::select! {
+                biased;
+                result = run.as_mut() => result?,
+                _ = stop => {
+                    ensure!(scores.pending(profile, cache), ui::StudioStopped);
+                    crate::proof::ScoreCheckpoint::finish(
+                        run.as_mut(),
+                        "Stopped. Could not confirm the last checkpoint. Choose Recompute decisions and cache them to retry.",
+                    ).await?
+                }
+            };
+            Ok::<_, anyhow::Error>(format!(
                 "{} proposed · {} kept · {} for review · {} unresolved. Saved {}",
                 r.recommended,
                 r.kept,
                 r.review,
                 r.unresolved,
                 display(&r.output)
-            ));
-            Ok(r)
-        })
+            ))
+        })?;
+        let _ = tx.send(summary.clone());
+        Ok((summary, cancel))
     })?;
-    if matches!(saved, ui::Ended::Continue(_)) {
-        review(t, library, path, Some(&out), None)?;
+    match saved {
+        ui::Ended::Continue(_) => review(t, library, path, Some(&out), None)?,
+        ui::Ended::Back(Some((summary, cancel))) if cancel.load(Ordering::Relaxed) => {
+            ui::notice(
+                t,
+                "PDF Studio · edition saved despite stop request",
+                &summary,
+            )?;
+        }
+        ui::Ended::Back(_) => {}
     }
     Ok(())
 }
@@ -753,6 +800,39 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         return Ok(());
     }
     let mode = [Edition::Reading, Edition::Transcript][kind % 2];
+    let amounts = project.amount_review();
+    if !amounts.is_empty()
+        && confirm(
+            t,
+            "Review table amounts",
+            &super::amount_notice(&amounts),
+            &["Back to project", "Export a working copy"],
+        )? != Some(1)
+    {
+        return Ok(());
+    }
+    let legacy_marks = project.legacy_mark_pages(mode);
+    if !legacy_marks.is_empty()
+        && confirm(
+            t,
+            "Check earlier edits",
+            &super::legacy_mark_notice(&legacy_marks),
+            &["Back to project", "Export with advisory"],
+        )? != Some(1)
+    {
+        return Ok(());
+    }
+    let references = project.uncertain_reference_pages(mode);
+    if !references.is_empty()
+        && confirm(
+            t,
+            "Check edited references",
+            &super::reference_notice(&references),
+            &["Back to project", "Export with advisory"],
+        )? != Some(1)
+    {
+        return Ok(());
+    }
     let replacement_pages = project.replacement_character_pages(mode);
     if !replacement_pages.is_empty()
         && confirm(
@@ -821,6 +901,14 @@ fn verify_edition(t: &mut Term, path: &Path) -> Result<()> {
             check.files
         ),
     ];
+    match &check.print_summary {
+        None => rows.push("No source measurement report. Coverage unknown.".into()),
+        Some(report) if report.pages == 0 => rows.push("No print checks recorded on this source.".into()),
+        Some(report) => rows.push(format!(
+            "Source counts match on {} pages. Readings with ink measurements {}. Without {}. Contrasting ink {}. Recovered signs {}.",
+            report.pages, report.ink_measured, report.ink_unmeasured, report.contrasting_ink, report.math_signs
+        )),
+    }
     if check.proposal {
         rows.push(format!(
             "Replayed proposed readings against the project ({})",
@@ -946,6 +1034,19 @@ fn reread_result(report: &RereadReport, child: &Project) -> String {
                     report.scan_no_text
                 ));
             }
+            if let Some(slots) = report.mapping_displaced {
+                summary.push_str(&format!(
+                    "{} · {slots} original words retained for inspection\n{}\n",
+                    page_summary(
+                        "Font recovery accepted",
+                        report.mapping_recovered.iter().copied()
+                    ),
+                    page_summary(
+                        "Original text kept",
+                        report.mapping_retained.iter().copied()
+                    )
+                ));
+            }
             if let Some(before) = report.words_replaced {
                 summary.push_str(&format!(
                     "Words on selected pages · {before} before · {} after\n",
@@ -1056,16 +1157,26 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
                 plan.regions == 0,
             )
         }
-        _ => (
-            format!(
+        _ => {
+            let mut summary = format!(
                 "{} pages · {} OCR regions · {} bullet checks · {} protected pages skipped",
                 plan.pages.len(),
                 plan.regions,
                 plan.marker_probes,
                 plan.protected.len()
-            ),
-            plan.pages.is_empty(),
-        ),
+            );
+            let mut mappings = plan
+                .pages
+                .iter()
+                .filter(|job| !job.mapping_slots.is_empty())
+                .map(|job| job.page)
+                .peekable();
+            if mappings.peek().is_some() {
+                summary.push('\n');
+                summary.push_str(&page_summary("Check damaged text against print", mappings));
+            }
+            (summary, plan.pages.is_empty())
+        }
     };
     if empty {
         let title = match mode {
@@ -1082,7 +1193,10 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     } else if plan.regions == 0 {
         ("Marker check", Engine::Auto)
     } else {
-        let Some(chosen) = reader(t)? else {
+        // The terminal always asks for an explicit choice, including after a move
+        // to a platform where the previous page reader is unavailable.
+        let suggested = super::reread::default_reader(&project, mode, &pages).unwrap_or_default();
+        let Some(chosen) = reader(t, suggested)? else {
             return Ok(None);
         };
         chosen
@@ -1258,6 +1372,10 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
                     .join(" and "),
                 hint
             );
+        }
+        let marked = p.legacy_mark_pages(Edition::Transcript).len();
+        if marked > 0 {
+            hint.push_str(&format!(" · Check earlier marks on {marked} page(s)"));
         }
         let replacement = p.replacement_character_pages(Edition::Transcript).len();
         if replacement > 0 {

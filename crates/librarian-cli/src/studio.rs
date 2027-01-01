@@ -5,6 +5,7 @@ mod comparison;
 mod decide;
 pub(crate) mod desk;
 pub(crate) mod job;
+mod numbers;
 mod original;
 pub(crate) mod reread;
 mod session;
@@ -29,9 +30,9 @@ use std::{
 enum Ocr {
     /// Use the existing PDF text layer, including embedded OCR.
     Off,
-    /// Run a local engine only in raster regions without usable words.
+    /// Read images without usable words and pages with severely damaged native fonts.
     Missing,
-    /// Read every raster region, preserving competing readings.
+    /// Read all image regions, including overlaps, and recover severely damaged native fonts.
     All,
     /// OCR every rendered page. Ignore PDF text, links and bookmarks.
     Scan,
@@ -59,18 +60,35 @@ pub(crate) enum LocalReader {
     Auto,
     /// Require the bundled engine with word timings.
     Paddle,
-    /// Require the local Tesseract executable and English data.
+    /// Require local Tesseract. Defaults to English unless --ocr-language is set.
     #[value(hide = restricted())]
     Tesseract,
-    /// Use the accurate Apple Vision worker.
+    /// Let Apple Vision detect the script for accurate recognition and language correction.
+    #[cfg(target_os = "macos")]
+    VisionDetect,
+    /// Use the accurate English Apple Vision worker.
     #[cfg(target_os = "macos")]
     Vision,
-    /// Use the fast Apple Vision worker.
+    /// Use the fast English Apple Vision worker.
     #[cfg(target_os = "macos")]
     VisionFast,
 }
 
 impl LocalReader {
+    pub(crate) fn with_language(
+        self,
+        language: Option<librarian_core::studio::TesseractLanguages>,
+    ) -> Result<Engine> {
+        if let Some(packs) = language {
+            ensure!(
+                !restricted() && matches!(self, Self::Tesseract),
+                "--ocr-language requires --reader tesseract in the full librarian command"
+            );
+            return Ok(Engine::TesseractWith(packs));
+        }
+        Ok(self.engine())
+    }
+
     pub(crate) fn engine(self) -> Engine {
         match self {
             Self::Auto => Engine::Auto,
@@ -80,6 +98,8 @@ impl LocalReader {
             Self::Vision => Engine::Vision,
             #[cfg(target_os = "macos")]
             Self::VisionFast => Engine::VisionFast,
+            #[cfg(target_os = "macos")]
+            Self::VisionDetect => Engine::VisionDetect,
         }
     }
 }
@@ -100,6 +120,9 @@ pub struct Rip {
     /// Local reader for --ocr missing, --ocr all or --ocr scan.
     #[arg(long, value_enum)]
     reader: Option<LocalReader>,
+    /// Installed Tesseract packs in priority order, e.g. mar+eng. Requires --reader tesseract.
+    #[arg(long, requires="reader", value_name="PACKS", hide=librarian_native::studio::restricted())]
+    ocr_language: Option<librarian_core::studio::TesseractLanguages>,
     /// Cap concurrent page workers for --ocr scan (1 or 2). Defaults to 2 for Apple Vision, 1 otherwise.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=2))]
     scan_workers: Option<u8>,
@@ -280,7 +303,7 @@ impl Rip {
         stop: &AtomicBool,
     ) -> Result<(batch::Batch, bool)> {
         let reader = self.reader.unwrap_or(LocalReader::Auto);
-        let engine = reader.engine();
+        let engine = reader.with_language(self.ocr_language)?;
         let ocr = self.ocr.mode();
         ensure!(
             self.scan_workers.is_none() || ocr == Recognize::Scan,
@@ -290,7 +313,7 @@ impl Rip {
             && !matches!(reader, LocalReader::Paddle | LocalReader::Tesseract);
         ensure!(
             self.scan_workers != Some(2) || can_use_vision,
-            "--scan-workers 2 requires Apple Vision on macOS (reader auto, vision or vision-fast)"
+            "--scan-workers 2 requires Apple Vision on macOS (reader auto, vision, vision-detect or vision-fast)"
         );
         let scan_workers = if ocr == Recognize::Scan && can_use_vision {
             self.scan_workers.unwrap_or(2)
@@ -479,6 +502,66 @@ impl CellTarget {
     }
 }
 
+/// Inspect original positions without transferring a decision or proposing an edit.
+#[derive(Args, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpanTarget {
+    /// One-based PDF page.
+    #[arg(long, value_name = "N")]
+    page: u32,
+    /// Visible block at this revision.
+    #[arg(long, value_name = "ID")]
+    block: String,
+    /// First UTF-8 byte of the first selected word.
+    #[arg(long, value_name = "A")]
+    start: usize,
+    /// UTF-8 byte immediately after the last selected word.
+    #[arg(long, value_name = "B")]
+    end: usize,
+    /// Zero-based top row of a table cell. Requires --col.
+    #[arg(long, requires = "col", value_name = "R")]
+    row: Option<u32>,
+    /// Zero-based left column of a table cell. Requires --row.
+    #[arg(long, requires = "row", value_name = "C")]
+    col: Option<u32>,
+}
+impl SpanTarget {
+    fn trace(
+        &self,
+        project: &Project,
+        revision: &str,
+        against: Option<(&Project, &str)>,
+    ) -> Result<serde_json::Value> {
+        let require = |p: &Project, v: &str| -> Result<()> {
+            ensure!(
+                !v.is_empty() && v == p.version.revision,
+                librarian_native::studio::ProjectError::Stale
+            );
+            Ok(())
+        };
+        require(project, revision)?;
+        if let Some((other, v)) = against {
+            require(other, v)?
+        }
+        let cell = match (self.row, self.col) {
+            (None, None) => None,
+            (Some(r), Some(c)) => Some([r, c]),
+            _ => anyhow::bail!("Choose both row and column for a table cell"),
+        };
+        let trace = project.span_trace(
+            self.page,
+            &self.block,
+            cell,
+            [self.start, self.end],
+            against.map(|(p, _)| p),
+        )?;
+        Ok(
+            json!({"schema":"librarian-span-v1","version":&project.version,
+            "against_version":against.map(|(p,_)|&p.version),"basis":"text_replay","trace":trace}),
+        )
+    }
+}
+
 #[derive(Subcommand)]
 pub enum Action {
     /// Compare two verified Studio projects, including words, tables and rendered source pages.
@@ -653,6 +736,10 @@ pub enum Action {
     Reread(reread::Reread),
     /// Compare open holds or manual questions with fresh page pixels. Emits evidence only.
     CheckHeld(reread::CheckHeld),
+    /// Check up to 32 disputed amounts, weak OCR or suspect native numbers on one page at two scales. A damaged_encoding hold identifies one native word at both addresses. Evidence only, no model, cache or edits.
+    /// The comma_evidence field lists positions supporting a possible grouping mark in an unnamed font. Check the print before changing the amount.
+    /// A possible_missing_sign flag asks you to check the original even if the two readings match.
+    CheckNumbers(reread::CheckNumbers),
     /// Compare alternate readings locally and publish a separate reading edition.
     Clean(Box<crate::proof::Clean>),
     /// Show the current revision and page coverage, or one page with all its blocks.
@@ -662,8 +749,30 @@ pub enum Action {
         page: Option<u32>,
         #[arg(long)]
         words: bool,
+        /// Include the current visible table records and amount holds. Use with --page and optionally --words.
+        #[arg(long, requires = "page")]
+        tables: bool,
+        /// Require the current saved revision. A mismatch aborts before any report is written.
+        #[arg(long, value_name = "TOKEN")]
+        revision: Option<String>,
+    },
+    /// Trace whole words by exact UTF-8 bytes in a visible block or physical cell.
+    /// Compare a second saved project only when source slots and geometry agree.
+    TraceSpan {
+        project: PathBuf,
+        #[arg(long, value_name = "TOKEN")]
+        revision: String,
+        #[command(flatten)]
+        target: SpanTarget,
+        /// Saved project for the same PDF. A changed owner may split the selection.
+        #[arg(long, requires = "against_revision", value_name = "OTHER")]
+        against: Option<PathBuf>,
+        #[arg(long, requires = "against", value_name = "TOKEN")]
+        against_revision: Option<String>,
     },
     /// Trace a table cell at the current revision as JSON.
+    /// A dot_leader points to measured dots, even when the text layer reports dashes.
+    /// A paired_dash locates two printed dashes under a single OCR separator in a row label.
     TraceCell {
         project: PathBuf,
         #[arg(long, value_name = "TOKEN")]
@@ -701,6 +810,10 @@ pub enum Action {
     /// Start a JSON patch at the current source and revision.
     Template { project: PathBuf },
     /// Apply a JSON patch atomically. Use - to read from stdin.
+    ///
+    /// Include edits for marked, emphasized, raised or lowered text, even when retyping the same letters.
+    /// Each replacement uses UTF-8 byte offsets start and end in before,
+    /// and new_end in after. Both end offsets are exclusive.
     Apply { project: PathBuf, patch: PathBuf },
     /// Undo one transaction at the requested revision.
     Undo {
@@ -756,6 +869,7 @@ pub enum Action {
         expected_receipt: Option<String>,
     },
     /// Save a new Markdown edition, its local images and a revision receipt.
+    /// Reading preserves raised table references supported by source positions and spans.
     /// Use studio audit --against to compare original input words with an optical reading.
     Export {
         project: PathBuf,
@@ -784,6 +898,15 @@ pub enum Action {
         /// Stop before writing if an included text block or table cell contains U+FFFD.
         #[arg(long)]
         fail_on_replacement: bool,
+        /// Stop before publishing if an earlier edit could have moved a strike, underline or highlight.
+        #[arg(long)]
+        fail_on_legacy_marks: bool,
+        /// Stop if edited table cells could lose the printed position of a reference.
+        #[arg(long)]
+        fail_on_uncertain_reference: bool,
+        /// Stop before publishing if any visible table has a disputed amount or an incomplete amount review.
+        #[arg(long)]
+        fail_on_disputed_amount: bool,
         /// Allow an internal working copy despite redactions, covered text, blank previews with text or missing annotation checks.
         #[arg(long)]
         sensitive_copy: bool,
@@ -809,6 +932,28 @@ fn page_notice(pages: &[u32], label: &str) -> String {
 
 fn pending_ocr_notice(pages: &[u32]) -> String {
     page_notice(pages, "Pages needing OCR")
+}
+
+fn reference_notice(pages: &[u32]) -> String {
+    let list = page_notice(pages, "Check edited table references on pages");
+    format!(
+        "{list}. Raised or lowered digits can run into a date or amount. Compare the edited cell and its Markdown with the PDF."
+    )
+}
+
+fn legacy_mark_notice(pages: &[u32]) -> String {
+    let list = page_notice(pages, "Check printed marks on pages");
+    format!(
+        "{list}. An earlier edit did not record the selected letters. Compare strikes, underlines and highlights with the PDF."
+    )
+}
+
+fn amount_notice(review: &[librarian_core::records::AmountReview]) -> String {
+    let pages: Vec<_> = review.iter().map(|r| r.page).collect();
+    let list = page_notice(&pages, "Check table amounts on pages");
+    format!(
+        "{list}. Resolve disputed values or incomplete checks against the PDF. Use studio check-numbers for source readings."
+    )
 }
 
 fn replacement_notice(pages: &[u32]) -> String {
@@ -938,7 +1083,12 @@ fn summary(p: &Project) -> serde_json::Value {
         "pixels_only": p.pixels_only(),
         "embedded_pages": p.embedded_pages().ok(),
         "pending_ocr_pages": p.pending_ocr_pages(),
+        "recovery_pages": p.recovery_pages(),
+        "amount_review": p.amount_review(),
+        "page_readers": p.map.page_readers,
         "replacement_character_pages": p.replacement_character_pages(Edition::Transcript),
+        "legacy_mark_pages": p.legacy_mark_pages(Edition::Transcript),
+        "uncertain_reference_pages": p.uncertain_reference_pages(Edition::Transcript),
         "reading_hold": reading_hold,
         "damaged_images": p.damaged_images(),
         "source": p.map.source,
@@ -959,6 +1109,7 @@ impl Action {
             Self::Clean(_)
                 | Self::Reread(_)
                 | Self::CheckHeld(_)
+                | Self::CheckNumbers(_)
                 | Self::Export { .. }
                 | Self::Verify { .. }
                 | Self::Image { .. }
@@ -1206,6 +1357,10 @@ impl Action {
                 desk::terminal(|t| desk::run(t, root, project))?;
                 return Ok(0);
             }
+            Self::CheckNumbers(args) => {
+                args.run(root)?;
+                return Ok(0);
+            }
             Self::CheckHeld(args) => {
                 args.run(root)?;
                 return Ok(0);
@@ -1271,14 +1426,43 @@ impl Action {
                 project,
                 page,
                 words,
+                tables,
+                revision,
             } => {
                 let p = Project::open(&project)?;
+                if let Some(token) = revision {
+                    ensure!(
+                        !token.is_empty() && token == p.version.revision,
+                        librarian_native::studio::ProjectError::Stale
+                    );
+                }
                 if let Some(n) = page {
-                    emit(&p.page(n, words)?)?;
+                    if tables {
+                        emit(&p.page_with_tables(n, words)?)?;
+                    } else {
+                        emit(&p.page(n, words)?)?;
+                    }
                 } else {
                     ensure!(!words, "Choose --page N to include --words");
                     emit(&summary(&p))?;
                 }
+                return Ok(0);
+            }
+            Self::TraceSpan {
+                project,
+                revision,
+                target,
+                against,
+                against_revision,
+            } => {
+                let p = Project::open(&project)?;
+                let other = against.as_deref().map(Project::open).transpose()?;
+                let report = target.trace(
+                    &p,
+                    &revision,
+                    other.as_ref().zip(against_revision.as_deref()),
+                )?;
+                emit(&report)?;
                 return Ok(0);
             }
             Self::TraceCell {
@@ -1400,6 +1584,9 @@ impl Action {
                 text_only,
                 fail_on_pending_ocr,
                 fail_on_replacement,
+                fail_on_legacy_marks,
+                fail_on_uncertain_reference,
+                fail_on_disputed_amount,
                 progress,
                 no_cache,
                 sensitive_copy,
@@ -1409,7 +1596,7 @@ impl Action {
                     output.to_str().is_some(),
                     "Choose a UTF-8 path for the export receipt"
                 );
-                let (output, pending, replacements, images, sensitive, version) = render_worker(move |stop| {
+                let (output, pending, recovery, replacements, legacy_marks, references, amount_review, images, sensitive, version) = render_worker(move |stop| {
                 let p = open_bound(&project, project_binding.as_deref())?
                     .with_audit_workers(audit_workers)?
                     .with_image_workers(image_workers)?;
@@ -1425,7 +1612,18 @@ impl Action {
                     Edition::Reading
                 };
                 let pending = p.pending_ocr_pages();
+                let amount_review = p.amount_review();
+                ensure!(
+                    !fail_on_disputed_amount || amount_review.is_empty(),
+                    "{}",
+                    amount_notice(&amount_review)
+                );
+                let recovery = p.recovery_pages();
                 let replacements=p.replacement_character_pages(mode);
+                let legacy_marks=p.legacy_mark_pages(mode);
+                let references=p.uncertain_reference_pages(mode);
+                ensure!(!fail_on_uncertain_reference || references.is_empty(), "{}", reference_notice(&references));
+                ensure!(!fail_on_legacy_marks||legacy_marks.is_empty(),"{}",legacy_mark_notice(&legacy_marks));
                 ensure!(
                     !fail_on_replacement || replacements.is_empty(),
                     "{}",
@@ -1455,11 +1653,11 @@ impl Action {
                     },
                 )?;
                     // The rename is authoritative even if a signal arrives during final sync.
-                    Ok((output, pending, replacements, images, p.sensitive_pages(), p.version))
+                    Ok((output, pending, recovery, replacements, legacy_marks, references, amount_review, images, p.sensitive_pages(), p.version))
                 }).await?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(
-                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"replacement_character_pages":replacements,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"recovery_pages":recovery,"amount_review":amount_review,"replacement_character_pages":replacements,"legacy_mark_pages":legacy_marks,"uncertain_reference_pages":references,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
                 )?;
                 return Ok(0);
             }

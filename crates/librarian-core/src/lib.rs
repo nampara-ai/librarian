@@ -8,6 +8,7 @@ pub mod editor;
 pub mod editorial;
 pub mod layout;
 mod lexicon;
+pub mod locations;
 mod markdown;
 mod money;
 pub mod records;

@@ -5,6 +5,10 @@ use crate::layout::{Cell, Element, Origin, PageInput, Rect, Role};
 const MAX_CELLS: usize = 65_536;
 
 pub(super) fn grid_text_matches(e: &Element) -> bool {
+    walk_grid(e, |_| {})
+}
+
+fn walk_grid(e: &Element, mut cell_at: impl FnMut(usize)) -> bool {
     if e.cells.len() > MAX_CELLS {
         return false;
     }
@@ -22,6 +26,7 @@ pub(super) fn grid_text_matches(e: &Element) -> bool {
             };
             text = rest;
         }
+        cell_at(e.text.len() - text.len());
         let Some(rest) = text.strip_prefix(c.text.as_str()) else {
             return false;
         };
@@ -31,9 +36,22 @@ pub(super) fn grid_text_matches(e: &Element) -> bool {
 }
 
 impl Block {
-    fn source_reading<'a>(&'a self, cell: &'a Cell) -> &'a str {
+    /// Byte offset of each cell in the compact table text, in storage order.
+    /// A missing or stale grid has no trustworthy offsets. Do not use string
+    /// search to guess them when different cells contain identical values.
+    pub fn cell_text_offsets(&self) -> Option<Vec<usize>> {
+        let e = &self.element;
+        if e.role != Role::Table || e.cells.is_empty() || e.cells.len() > MAX_CELLS {
+            return None;
+        }
+        let mut offsets = Vec::with_capacity(e.cells.len());
+        walk_grid(e, |at| offsets.push(at)).then_some(offsets)
+    }
+
+    pub(crate) fn source_reading<'a>(&'a self, cell: &'a Cell) -> &'a str {
         self.original_cells
             .get(&(cell.row, cell.col))
+            .map(|source| &source.text)
             .unwrap_or(&cell.text)
     }
 }

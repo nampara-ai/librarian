@@ -218,7 +218,9 @@ fn split_period(first: &mut Table, next: &mut Table) {
     let (Some(a), Some(b)) = (roles::calendar_year(tail), roles::calendar_year(head)) else {
         return;
     };
-    if a.abs_diff(b) != 1
+    if first.amount_holds.iter().any(|h| h.row == tail.row)
+        || next.amount_holds.iter().any(|h| h.row == head.row)
+        || a.abs_diff(b) != 1
         || !captioned(section, tail)
         || !head.section_rows.is_empty()
         || first.review.contains("duplicate_header_path")

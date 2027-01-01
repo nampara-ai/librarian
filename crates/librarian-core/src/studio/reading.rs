@@ -1,4 +1,8 @@
-//! Produce a transcript or an edition. Keep review diagnostics out of both.
+//! Preserve the transcript. Mark unresolved table amounts in Reading.
+//! Detailed review evidence belongs in the receipt.
+mod positions;
+pub(super) use positions::selection_ranges;
+
 use super::lists::selection;
 use super::{Block, Element, Layer, Role, SourceMap};
 use std::fmt::Write;
@@ -25,16 +29,31 @@ fn alt(text: &str) -> String {
 }
 
 fn escape_line(text: &str, at_start: bool, image_alt: bool) -> String {
+    escape_linked(text, at_start, image_alt, |_, _| {})
+}
+
+// Record boundaries before escaping. A consumed CRLF has no interior
+// boundary in the emitted <br>, even when a caller requests one.
+fn escape_linked(
+    text: &str,
+    at_start: bool,
+    image_alt: bool,
+    mut mark: impl FnMut(usize, usize),
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
+    let mut offset = 0;
     let mut leading = at_start;
     let mut digits = false;
     let mut ws = 0usize;
     while let Some(ch) = chars.next() {
+        mark(offset, out.len());
+        offset += ch.len_utf8();
         match ch {
             '\r' | '\n' => {
                 if ch == '\r' && chars.peek() == Some(&'\n') {
                     chars.next();
+                    offset += 1;
                 }
                 out.push_str("<br>");
             }
@@ -67,13 +86,14 @@ fn escape_line(text: &str, at_start: bool, image_alt: bool) -> String {
         leading &= ch.is_whitespace();
         ws = if matches!(ch, 'W' | 'w') { ws + 1 } else { 0 };
     }
+    mark(offset, out.len());
     out
 }
 
-const ITALIC: u8 = 1;
-const BOLD: u8 = 2;
-const CODE: u8 = 4;
-const SUP: u8 = 8;
+use crate::layout::render::marks::{
+    BOLD, CODE, HIGHLIGHT, ITALIC, STRUCK, SUP, UNDERLINE, close_marks, mark_style, open_marks,
+    segments,
+};
 
 struct Run {
     start: usize,
@@ -81,37 +101,19 @@ struct Run {
     style: u8,
 }
 
-// Resolve overlapping byte ranges before trimming, escaping or normalizing
-// line breaks. A separate count for each face retains nested combinations.
-fn runs(text: &str, mut events: Vec<(usize, u8, bool)>, base: u8) -> Vec<Run> {
-    events.push((text.len(), 0, false));
-    events.sort_unstable();
-    let mut active = [0usize; 4];
+// A separate count for each face retains nested combinations.
+fn runs(text: &str, events: Vec<(usize, u8, bool)>, base: u8, respect_gaps: bool) -> Vec<Run> {
     let mut result: Vec<Run> = Vec::new();
-    let mut start = 0;
-    for (end, mask, open) in events {
-        let mut style = base;
-        for (count, bit) in active.iter_mut().zip([ITALIC, BOLD, CODE, SUP]) {
-            if *count != 0 {
-                style |= bit;
-            }
-            if mask & bit != 0 {
-                if open {
-                    *count += 1;
-                } else {
-                    *count -= 1;
-                }
-            }
-        }
+    let mut interrupted = 0;
+    for (start, end, style) in segments(text.len(), events, base) {
         let part = &text[start..end];
         let core = part.trim();
         if !core.is_empty() {
             let a = end - part.trim_start().len();
             let b = a + core.len();
-            if let Some(last) = result
-                .last_mut()
-                .filter(|r| r.style == style && (style & SUP == 0 || r.end == a))
-            {
+            if let Some(last) = result.last_mut().filter(|r| {
+                r.style == style && style & interrupted == 0 && (style & SUP == 0 || r.end == a)
+            }) {
                 last.end = b;
             } else {
                 result.push(Run {
@@ -120,8 +122,12 @@ fn runs(text: &str, mut events: Vec<(usize, u8, bool)>, base: u8) -> Vec<Run> {
                     style,
                 });
             }
+            interrupted = 0;
+        } else if respect_gaps && !part.is_empty() {
+            // A blank inserted between marked letters carries no original
+            // ink. A style event without any intervening text is not a gap.
+            interrupted |= (STRUCK | UNDERLINE | HIGHLIGHT | BOLD | ITALIC) & !style;
         }
-        start = end;
     }
     result
 }
@@ -142,6 +148,7 @@ fn inline(out: &mut String, text: &str, style: u8, isolated: bool, at_start: boo
     };
     let bold = mark.is_empty() && face & BOLD != 0;
     let italic = mark.is_empty() && face & ITALIC != 0;
+    open_marks(out, style);
     out.push_str(mark);
     if bold {
         out.push_str("<strong>");
@@ -177,6 +184,7 @@ fn inline(out: &mut String, text: &str, style: u8, isolated: bool, at_start: boo
         out.push_str("</strong>");
     }
     out.push_str(mark);
+    close_marks(out, style);
 }
 
 // Combine continued paragraphs before projecting: a tight join can complete
@@ -212,6 +220,19 @@ fn selection_prefix<'a>(map: &'a SourceMap, block: &Block, text: &str) -> Option
         && mark.starts_with(selection)
         && !after_label.starts_with(selection))
     .then_some(mark)
+}
+
+fn list_label(map: &SourceMap, b: &Block, text: &str) -> (Option<u32>, String, String) {
+    let shape = selection_prefix(map, b, text);
+    let number = ordinal(text)
+        .filter(|_| shape.is_none())
+        .and_then(|(digits, _)| digits.parse::<u32>().ok());
+    let label = number.map_or_else(|| "-".to_owned(), |n| format!("{n}."));
+    (
+        number,
+        label,
+        shape.map_or_else(String::new, |v| format!("{v} ")),
+    )
 }
 
 /// Item text after the label that the Markdown marker replaces. Always a
@@ -261,6 +282,55 @@ fn digit_suffix(word: &crate::layout::Word) -> Option<usize> {
     .then_some(offset)
 }
 
+// In new native imports a font-size and baseline transition can mark
+// the end of the word, even when it contains date separators. Its UTF-8
+// interval must also be present on the composed surface.
+fn printed_suffix(
+    word: &crate::layout::Word,
+    spans: &[crate::layout::Span],
+    at: usize,
+) -> Option<usize> {
+    let [tail] = word.scripts.as_slice() else {
+        return None;
+    };
+    let offset = tail.start as usize;
+    let end = tail.end as usize;
+    if tail.lowered
+        || offset == 0
+        || offset >= end
+        || end != word.text.len()
+        || !word.text.is_char_boundary(offset)
+        || word.origin != crate::layout::Origin::Native
+        || word.hidden
+        || word.rotated
+        || word.leftward
+        || word.quarter_turns != 0
+        || word.excluded.is_some()
+        || word.reread
+        || word.has_glyph_readings()
+        || word.native_measurements.is_some()
+        || word.superscript_start.is_some()
+        || word.size <= 0.
+        || word.baseline <= 0.
+        || word.bbox.area() <= 0.
+    {
+        return None;
+    }
+    let a = at.checked_add(offset)?;
+    let b = at.checked_add(end)?;
+    let k = spans.partition_point(|s| s.end as usize <= a);
+    let s = spans.get(k)?;
+    (s.start as usize == a
+        && s.end as usize == b
+        && s.superscript
+        && !s.subscript
+        && !s.strikeout
+        && !s.overprint
+        && !s.code
+        && s.link.is_none())
+    .then_some(offset)
+}
+
 fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, usize)> {
     use crate::layout::Origin;
     if block.edited || e.origin != Origin::Native || e.text != block.element.text {
@@ -272,11 +342,22 @@ fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, 
     // ranges checked the page and replayed the original slots in order.
     let page = &map.input.pages[block.element.page as usize - 1];
     let mut suffixes = Vec::new();
+    let ordered = e.spans.windows(2).all(|w| w[0].end <= w[1].start);
     for (&slot, range) in block.element.words.iter().zip(ranges) {
         let Some(word) = page.words.get(slot as usize) else {
             continue;
         };
-        let Some(offset) = digit_suffix(word) else {
+        let Some(offset) = digit_suffix(word).or_else(|| {
+            if !ordered
+                || page
+                    .links
+                    .iter()
+                    .any(|l| l.rect.contains_center(&word.bbox))
+            {
+                return None;
+            }
+            printed_suffix(word, &e.spans, range.start)
+        }) else {
             continue;
         };
         if e.text.get(range.clone()) != Some(word.text.as_str()) {
@@ -294,16 +375,32 @@ fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, 
     suffixes
 }
 
-fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrated: bool) -> String {
-    if reading
-        && let [(e, b)] = elements
+fn contents_row(map: &SourceMap, elements: &[Projected<'_>]) -> Option<super::contents::Leader> {
+    if let [(e, b)] = elements
         && e.role == Role::ListItem
         && b.layer == Layer::Contents
         && e.spans.is_empty()
         && (!b.edited || super::contents::locators::appended(map, b))
         && let Some(row) = super::contents::compact_leader(item_body(map, b, &e.text))
     {
-        return literal_line(&row, true);
+        return Some(row);
+    }
+    None
+}
+
+fn body_part<'a>(map: &SourceMap, e: &'a Element, block: &Block) -> (usize, &'a str) {
+    let part = if e.role == Role::ListItem {
+        item_body(map, block, &e.text)
+    } else {
+        e.text.trim()
+    };
+    let from = e.text.trim_end().len() - part.len();
+    (from, part)
+}
+
+fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrated: bool) -> String {
+    if reading && let Some(leader) = contents_row(map, elements) {
+        return literal_line(&leader.row, true);
     }
     let mut text = String::new();
     let mut events = Vec::new();
@@ -312,19 +409,15 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
     let role = elements[0].0.role;
     let heading = matches!(role, Role::Title | Role::Heading);
     for (index, &(e, block)) in elements.iter().enumerate() {
-        if index > 0 && !elements[index - 1].0.tight {
+        if index > 0 && crate::layout::render::continuation_space(elements[index - 1].0, e) {
             text.push(' ');
         }
-        let part = if e.role == Role::ListItem {
-            item_body(map, block, &e.text)
-        } else {
-            e.text.trim()
-        };
-        let from = e.text.trim_end().len() - part.len();
+        let (from, part) = body_part(map, e, block);
         let mut measured = None;
         let prose = reading && e.typewritten_prose();
         for span in &e.spans {
-            if !reading && !span.superscript {
+            let marks = mark_style(span);
+            if !reading && !span.superscript && marks == 0 {
                 continue;
             }
             let (a, b) = (span.start as usize, span.end as usize);
@@ -338,6 +431,7 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
             } else {
                 0
             };
+            style |= marks;
             // Never clip a measured suffix or infer one from the digits alone.
             if span.superscript
                 && a >= from
@@ -368,7 +462,8 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
     }
     let mut out = String::new();
     let mut cursor = 0;
-    for run in runs(&text, events, base) {
+    let edited = elements.iter().any(|(_, b)| b.edited);
+    for run in runs(&text, events, base, edited) {
         out.push_str(&literal_line(
             &text[cursor..run.start],
             !heading && cursor == 0,
@@ -419,6 +514,35 @@ fn valid_grid(e: &Element) -> bool {
     occupied.iter().all(|&slot| slot)
 }
 
+impl Block {
+    /// The page editor may keep the printed grid when every cell is back at
+    /// its original text and position. This says nothing about style or
+    /// ownership of individual characters after an edit.
+    pub fn keeps_printed_grid(&self) -> bool {
+        let e = &self.element;
+        if !self.edited
+            || self.removed
+            || e.role != Role::Table
+            || e.origin != crate::layout::Origin::Native
+            || self.original_cells.is_empty()
+            || self.source_bbox() != Some(e.bbox)
+            || !valid_grid(e)
+        {
+            return false;
+        }
+        let mut found = 0;
+        for cell in &e.cells {
+            if let Some(first) = self.original_cells.get(&(cell.row, cell.col)) {
+                if cell.text != first.text {
+                    return false;
+                }
+                found += 1;
+            }
+        }
+        found == self.original_cells.len()
+    }
+}
+
 // Keep the bands separate: a continuation may repeat only the column labels.
 fn header(e: &Element) -> Option<Vec<Vec<String>>> {
     let two_rows = e.cells.iter().any(|c| c.header && c.row == 1);
@@ -448,15 +572,249 @@ struct TableLink<'a> {
 
 type CellPublisher<'a> = &'a dyn Fn(&Block, u32, u32) -> Option<String>;
 
-// A cell has source slots but no style spans. Replay the whole reading,
-// including the separators, before using a measured glyph offset. If that
-// fails the cell keeps the ordinary literal projection.
+// A separate raised number must have an exact style range and an adjacent
+// baseline in this cell. A smaller type size by itself could be a second line.
+fn raised_word(
+    page: &super::PageInput,
+    cell: &crate::layout::Cell,
+    i: usize,
+    word: &crate::layout::Word,
+    at: usize,
+) -> bool {
+    let spans = &cell.spans;
+    let Some(s) = spans.get(spans.partition_point(|s| s.end as usize <= at)) else {
+        return false;
+    };
+    if !s.superscript || s.start as usize != at || s.end as usize != at + word.text.len() {
+        return false;
+    }
+    let visible = |w: &crate::layout::Word| {
+        w.origin == crate::layout::Origin::Native
+            && w.excluded.is_none()
+            && !w.hidden
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && !w.reread
+            && !w.has_glyph_readings()
+            && w.measured_runs().is_empty()
+            && w.superscript_start.is_none()
+            && w.size > 0.
+            && w.baseline > 0.
+            && w.bbox.area() > 0.
+            && cell.bbox.grow(1.).contains_center(&w.bbox)
+            && !page.links.iter().any(|l| l.rect.contains_center(&w.bbox))
+    };
+    visible(word)
+        && [i.checked_sub(1), Some(i + 1)]
+            .into_iter()
+            .flatten()
+            .any(|j| {
+                let Some(main) = cell
+                    .words
+                    .get(j)
+                    .and_then(|&id| page.words.get(id as usize))
+                else {
+                    return false;
+                };
+                let gap = if j < i {
+                    word.bbox.x - main.bbox.right()
+                } else {
+                    main.bbox.x - word.bbox.right()
+                };
+                main.line == word.line
+                    && visible(main)
+                    && main.text.chars().any(char::is_alphanumeric)
+                    && crate::layout::raised_digits(
+                        &word.text,
+                        word.size,
+                        main.size,
+                        gap,
+                        main.baseline - word.baseline,
+                    )
+            })
+}
+
+/// Evidence for a warning on the current revision, without any cell text.
+/// An address is always the physical, zero-based top left of a cell.
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum ReferenceCheck {
+    Cells {
+        cells: Vec<[u32; 2]>,
+    },
+    /// A missing history cannot establish that a current span was always absent.
+    Table,
+}
+
+impl SourceMap {
+    pub fn needs_table_reference_check(&self, block: &Block) -> bool {
+        self.table_reference_check(block).is_some()
+    }
+
+    /// Page notices and inspector navigation must agree, including equal-text edits.
+    pub fn table_reference_check(&self, block: &Block) -> Option<ReferenceCheck> {
+        let e = &block.element;
+        if !block.edited || e.role != Role::Table {
+            return None;
+        }
+        let Some(page) = e
+            .page
+            .checked_sub(1)
+            .and_then(|i| self.input.pages.get(i as usize))
+            .filter(|p| p.number == e.page)
+        else {
+            return Some(ReferenceCheck::Table);
+        };
+        // A deserialized edit or a malformed source grid may already have
+        // lost every span. Never infer a reassuring empty list in that case.
+        if block.original_cells.is_empty() {
+            return Some(ReferenceCheck::Table);
+        }
+        let mut cells = Vec::new();
+        let mut found = 0usize;
+        for cell in &e.cells {
+            let Some(history) = block.original_cells.get(&(cell.row, cell.col)) else {
+                continue;
+            };
+            found += 1;
+            let mut source = 0usize;
+            for &slot in &cell.words {
+                let Some(w) = page.words.get(slot as usize) else {
+                    return Some(ReferenceCheck::Table);
+                };
+                source += w.scripts.len() + usize::from(w.superscript_start.is_some());
+            }
+            // Both editions require one surviving source measurement per
+            // event pair. Detached markers need the unedited original.
+            let expected = source.max(history.scripts);
+            if expected != 0
+                && cell_suffixes(block, page, cell, false)
+                    .is_none_or(|events| events.len() / 2 < expected)
+            {
+                cells.push([cell.row, cell.col]);
+            }
+        }
+        if found != block.original_cells.len() {
+            return Some(ReferenceCheck::Table);
+        }
+        cells.sort_unstable();
+        if !cells.is_empty() && !valid_grid(e) {
+            return Some(ReferenceCheck::Table);
+        }
+        (!cells.is_empty()).then_some(ReferenceCheck::Cells { cells })
+    }
+}
+
+fn cell_suffixes(
+    block: &Block,
+    page: &super::PageInput,
+    cell: &crate::layout::Cell,
+    reading: bool,
+) -> Option<Vec<(usize, u8, bool)>> {
+    let edited = block.cell_replaced(cell);
+    if block.element.origin != crate::layout::Origin::Native || block.element.page != page.number {
+        return None;
+    }
+    let source = if edited {
+        Some(block.original_cells.get(&(cell.row, cell.col))?)
+    } else {
+        None
+    };
+    let initial = source.map_or(cell.text.as_str(), |s| s.text.as_str());
+    // Only use a binary lookup on disjoint source ranges. Overprints
+    // and conflicting styles do not establish a raised reference.
+    let ordered = cell.spans.iter().any(|s| s.superscript)
+        && cell.spans.iter().all(|s| {
+            s.start < s.end
+                && !s.overprint
+                && !s.strikeout
+                && !s.code
+                && !s.subscript
+                && s.link.is_none()
+        })
+        && cell.spans.windows(2).all(|p| p[0].end <= p[1].start);
+    // A detached note also needs the position of its neighbor. Use
+    // it only on the original grid, not across a manual replacement.
+    let separate = reading && ordered && !edited;
+    if !ordered
+        && !cell.words.iter().any(|&id| {
+            page.words
+                .get(id as usize)
+                .is_some_and(|w| w.superscript_start.is_some())
+        })
+    {
+        return None;
+    }
+    let mut at = 0;
+    let mut events = Vec::new();
+    for (i, &slot) in cell.words.iter().enumerate() {
+        let word = page.words.get(slot as usize)?;
+        if i > 0 {
+            if initial.as_bytes().get(at) != Some(&b' ') {
+                return None;
+            }
+            at += 1;
+        }
+        if !initial.get(at..)?.starts_with(&word.text) {
+            return None;
+        }
+        let from = at;
+        at += word.text.len();
+        let position = if let Some(history) = source {
+            let Some(pos) = history.position(from, at) else {
+                continue;
+            };
+            let end = pos.checked_add(word.text.len())?;
+            if !ordered
+                || cell.text.get(pos..end)? != word.text
+                || cell.text[..pos]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| !ch.is_whitespace())
+                || cell.text[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| !ch.is_whitespace())
+            {
+                continue;
+            }
+            pos
+        } else {
+            from
+        };
+        let offset = digit_suffix(word)
+            .filter(|_| !edited)
+            .or_else(|| {
+                if ordered {
+                    printed_suffix(word, &cell.spans, position)
+                } else {
+                    None
+                }
+            })
+            .or_else(|| (separate && raised_word(page, cell, i, word, position)).then_some(0));
+        if let Some(offset) = offset
+            && cell.bbox.grow(1.).contains_center(&word.bbox)
+            && !page
+                .links
+                .iter()
+                .any(|link| link.rect.contains_center(&word.bbox))
+        {
+            events.push((position + offset, SUP, true));
+            events.push((position + word.text.len(), SUP, false));
+        }
+    }
+    (at == initial.len()).then_some(events)
+}
+
+// Cell spans refer to the current composed text. Measured superscripts
+// refer to source words, so only those offsets require exact replay.
 fn cell_reading(
     block: &Block,
     page: &super::PageInput,
     cell: &crate::layout::Cell,
-    source_row: u32,
     html: bool,
+    reading: bool,
 ) -> String {
     let escape = |s: &str| {
         if html {
@@ -467,55 +825,38 @@ fn cell_reading(
             literal(s)
         }
     };
-    let project = || -> Option<String> {
-        if block.element.origin != crate::layout::Origin::Native
-            || block.element.page != page.number
-            || (block.edited && block.original_cells.is_empty())
-            || block.original_cells.contains_key(&(source_row, cell.col))
-            || !cell.words.iter().any(|&id| {
-                page.words
-                    .get(id as usize)
-                    .is_some_and(|w| w.superscript_start.is_some())
-            })
-        {
-            return None;
+    // A cell can have an exact edit even when a damaged or oversized grid
+    // could not retain its per-cell history. Preserve gaps conservatively.
+    let edited = block.cell_replaced(cell);
+    let mut events = cell_suffixes(block, page, cell, reading).unwrap_or_default();
+    for span in &cell.spans {
+        let style = mark_style(span);
+        let (a, b) = (span.start as usize, span.end as usize);
+        if style != 0 && a < b && cell.text.get(a..b).is_some() {
+            events.push((a, style, true));
+            events.push((b, style, false));
         }
-        let mut at = 0;
-        let mut marked = 0;
-        let mut text = String::new();
-        for (i, &slot) in cell.words.iter().enumerate() {
-            let word = page.words.get(slot as usize)?;
-            if i > 0 {
-                if cell.text.as_bytes().get(at) != Some(&b' ') {
-                    return None;
-                }
-                at += 1;
-            }
-            if !cell.text.get(at..)?.starts_with(&word.text) {
-                return None;
-            }
-            if let Some(offset) = digit_suffix(word)
-                && cell.bbox.grow(1.).contains_center(&word.bbox)
-                && !page
-                    .links
-                    .iter()
-                    .any(|link| link.rect.contains_center(&word.bbox))
-            {
-                text.push_str(&escape(&cell.text[marked..at + offset]));
-                text.push_str("<sup>");
-                text.push_str(&word.text[offset..]);
-                text.push_str("</sup>");
-                marked = at + word.text.len();
-            }
-            at += word.text.len();
+    }
+    if events.is_empty() {
+        return escape(&cell.text);
+    }
+    let mut out = String::new();
+    let mut at = 0;
+    for run in runs(&cell.text, events, 0, edited) {
+        out.push_str(&escape(&cell.text[at..run.start]));
+        open_marks(&mut out, run.style);
+        if run.style & SUP != 0 {
+            out.push_str("<sup>");
         }
-        if at != cell.text.len() || marked == 0 {
-            return None;
+        out.push_str(&escape(&cell.text[run.start..run.end]));
+        if run.style & SUP != 0 {
+            out.push_str("</sup>");
         }
-        text.push_str(&escape(&cell.text[marked..]));
-        Some(text)
-    };
-    project().unwrap_or_else(|| escape(&cell.text))
+        close_marks(&mut out, run.style);
+        at = run.end;
+    }
+    out.push_str(&escape(&cell.text[at..]));
+    out
 }
 
 fn table<'a>(
@@ -524,7 +865,26 @@ fn table<'a>(
     reading: bool,
     link: &mut Option<TableLink<'a>>,
     cell_asset: Option<CellPublisher<'_>>,
+    review: Option<&crate::records::AmountReview>,
+    leaders: Option<&crate::records::leaders::Cells>,
 ) -> String {
+    let render_cell = |cell: &crate::layout::Cell, html| {
+        let mut body = if let Some(run) = leaders.and_then(|cs| cs.dots.get(&(cell.row, cell.col)))
+        {
+            ".".repeat(usize::from(run.count))
+        } else if leaders.is_some_and(|cs| cs.dashes.contains_key(&(cell.row, cell.col))) {
+            let mut label = cell.clone();
+            label.text = label.text.replacen(" - ", " -- ", 1);
+            label.words.clear();
+            cell_reading(b, page, &label, html, reading)
+        } else {
+            cell_reading(b, page, cell, html, reading)
+        };
+        if review.is_some_and(|r| cell.words.iter().any(|w| r.words.binary_search(w).is_ok())) {
+            body.insert_str(0, "Unverified amount · ");
+        }
+        body
+    };
     let e = &b.element;
     let previous = link.take();
     if !valid_grid(e) {
@@ -536,7 +896,7 @@ fn table<'a>(
             if index != 0 {
                 out.push_str(" &#124; ");
             }
-            out.push_str(&literal(&cell.text));
+            out.push_str(&render_cell(cell, false));
         }
         return out;
     }
@@ -590,6 +950,8 @@ fn table<'a>(
     for slot in &symbols {
         let cell = &mut safe.cells[slot.row as usize * e.cols as usize + slot.col as usize];
         if !cell.header {
+            cell.spans.clear();
+            cell.words.clear();
             cell.text = if cell.text.trim().is_empty() {
                 "No reliable reading"
             } else {
@@ -604,7 +966,7 @@ fn table<'a>(
         return crate::layout::render::html_table(
             &safe,
             |_, _, _| {},
-            |cell| cell_reading(b, page, cell, cell.row, true),
+            |cell| render_cell(cell, true),
         );
     }
     // The common renderer supplies the empty heading after source lookup.
@@ -625,14 +987,19 @@ fn table<'a>(
         {
             format!("![Symbol]({path})")
         } else {
-            cell_reading(b, page, cell, cell.row, false)
+            render_cell(cell, false)
         };
     }
-    let options = crate::layout::RenderOptions {
-        reading_edition: reading,
-        ..crate::layout::RenderOptions::plain()
-    };
-    crate::layout::render::table(&safe, options, |_, _, _| {})
+    // Multiline headings and merged cells already took the HTML path.
+    // cell_reading has escaped the source and inserted trusted inline marks.
+    // Treating its output as printed text again exposes those marks.
+    crate::layout::render::pipe_table(
+        &safe,
+        u32::from(!first_is_data),
+        reading && !first_is_data,
+        |_, _, _| {},
+        |_, fragment| fragment.to_owned(),
+    )
 }
 
 // The publisher supplies a relative path, not an already encoded URI.
@@ -721,6 +1088,15 @@ pub fn page_markdown_ranges(
     edition: Edition,
     page: u32,
 ) -> (String, Vec<ReadingRange>) {
+    linked_ranges(map, edition, page, |_, _, _| {})
+}
+
+fn linked_ranges(
+    map: &SourceMap,
+    edition: Edition,
+    page: u32,
+    mut record: impl FnMut(usize, &str, &[Projected<'_>]),
+) -> (String, Vec<ReadingRange>) {
     let mut eligible = std::collections::BTreeMap::new();
     for b in map.blocks.iter().filter(|b| b.element.page == page) {
         let id = b.element.id.as_str();
@@ -740,6 +1116,7 @@ pub fn page_markdown_ranges(
                 .iter()
                 .all(|(e, _)| e.page == page && eligible.get(e.id.as_str()) == Some(&true))
         {
+            record(start, body.trim_end(), elements);
             ranges.push(ReadingRange {
                 start,
                 end,
@@ -1070,13 +1447,38 @@ fn project_linked(
         list_tails,
         ..
     } = plan;
+    let mut index_names = if reading {
+        crate::layout::render::index_labels(
+            map.blocks
+                .iter()
+                .enumerate()
+                .filter(|(i, b)| included[*i] && b.visible() && !moved.contains(i))
+                .map(|(i, b)| (i, joins.get(&i).unwrap_or(&b.element))),
+        )
+    } else {
+        Default::default()
+    };
     let mut blocks = map.blocks.iter().enumerate().peekable();
     let mut paragraph = Vec::new();
     let mut expected: Option<&str> = None;
     // For each list depth retain the body column and last printed ordinal.
     let mut columns: Vec<(usize, Option<u32>)> = Vec::new();
     let mut table_link = None;
+    let review = if reading {
+        crate::records::amount_review(map, only_page)
+    } else {
+        Vec::new()
+    };
     for p in &map.input.pages {
+        let leaders = if reading && only_page.is_none_or(|n| n == p.number) {
+            crate::records::leaders::current(p, map.blocks.iter())
+        } else {
+            Default::default()
+        };
+        let amounts = review
+            .binary_search_by_key(&p.number, |r| r.page)
+            .ok()
+            .map(|i| &review[i]);
         if !reading && only_page.is_none_or(|n| n == p.number) {
             let _ = write!(out, "<!-- page {} -->\n\n", p.number);
             columns.clear();
@@ -1143,14 +1545,25 @@ fn project_linked(
                     let level = super::navigation::heading_level(e);
                     format!("{} {}", "#".repeat(level as usize), render(&[(e, b)]))
                 }
-                Role::Code => crate::layout::render::code_block(&e.text),
-                Role::Table => table(b, p, reading, &mut table_link, cell_asset),
+                Role::Code => crate::layout::render::code_block(e, true),
+                Role::Table => {
+                    let body = table(
+                        b,
+                        p,
+                        reading,
+                        &mut table_link,
+                        cell_asset,
+                        amounts,
+                        leaders.get(&e.id),
+                    );
+                    if amounts.is_some_and(|r| r.incomplete) {
+                        format!("Amount review incomplete on page {}.\n\n{body}", p.number)
+                    } else {
+                        body
+                    }
+                }
                 Role::ListItem => {
-                    let shape = selection_prefix(map, b, text);
-                    let number = ordinal(text)
-                        .filter(|_| shape.is_none())
-                        .and_then(|(digits, _)| digits.parse::<u32>().ok());
-                    let label = number.map_or_else(|| "-".to_owned(), |n| format!("{n}."));
+                    let (number, label, shape) = list_label(map, b, text);
                     let depth = usize::from(b.indent.unwrap_or(0)).min(6).min(columns.len());
                     let start = columns[..depth].last().map_or(0, |&(column, _)| column);
                     // CommonMark counts siblings from the first ordinal even
@@ -1174,11 +1587,7 @@ fn project_linked(
                     } else {
                         render(&[(e, b)])
                     };
-                    format!(
-                        "{}{label} {}{content}",
-                        " ".repeat(start),
-                        shape.map_or_else(String::new, |v| format!("{v} "))
-                    )
+                    format!("{}{label} {}{content}", " ".repeat(start), shape)
                 }
                 Role::Paragraph => {
                     paragraph.push((e, b));
@@ -1186,7 +1595,13 @@ fn project_linked(
                         expected = b.continuation.as_deref();
                         continue;
                     }
-                    render(&paragraph)
+                    if paragraph.len() == 1
+                        && let Some(label) = index_names.remove(&index)
+                    {
+                        label
+                    } else {
+                        render(&paragraph)
+                    }
                 }
                 _ => render(&[(e, b)]),
             };

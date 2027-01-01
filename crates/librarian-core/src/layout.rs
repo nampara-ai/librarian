@@ -11,6 +11,7 @@ mod aside;
 pub mod bidi;
 mod blocks;
 mod bookmarks;
+pub mod decoding;
 mod examples;
 pub mod finder;
 mod geom;
@@ -21,6 +22,7 @@ mod legend;
 mod marks;
 mod numbering;
 mod outline;
+mod overprint;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
@@ -33,6 +35,7 @@ mod turns;
 mod typewriter;
 
 pub use geom::Rect;
+pub(crate) use geom::raised_digits;
 pub use guide::table_extent;
 pub use judge::{
     FACE as SCAN_FACE_FEATURES, bold as scan_weight_score, italic as scan_slant_score,
@@ -44,6 +47,7 @@ pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
     markdown_with_pages, markdown_with_sources,
 };
+pub use tables::strips::unread_header_cells;
 
 pub(crate) use text::ends_with_break_hyphen;
 
@@ -90,14 +94,29 @@ pub enum Exclusion {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+// Decode once, then apply a missing-score default according to the origin.
+// The remote derive keeps all field names and aliases on the same type.
+#[serde(remote = "Self")]
 pub struct Word {
+    /// Source-only measurements on a damaged native font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_measurements: Option<Box<NativeMeasurements>>,
     /// Exceptions to the PDF text mapping. Verify these values against the print.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabular_digits: Vec<GlyphReading>,
+    /// Printed symbols with a conflicting text mapping. Check the original.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub currency_signs: Vec<GlyphReading>,
+    /// Printed math sign with an isolated native slot and a measured crop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub math_sign: Option<Box<GlyphReading>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded: Option<Exclusion>,
     pub text: String,
     pub bbox: Rect,
+    /// Top in the scan frame before aligning baselines, when different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_top: Option<f32>,
     /// Index into [`DocumentInput::fonts`].
     pub font: u32,
     /// Face inferred from visible strokes behind a hidden transcript.
@@ -115,6 +134,10 @@ pub struct Word {
     /// observed by OCR. For OCR the mark may be part of an identifier.
     #[serde(default)]
     pub hyphen: bool,
+    /// Color inside dark print in this source box. A review cue only.
+    /// False means sampled below threshold. Absent means unmeasured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contrasting_ink: Option<bool>,
     /// Drawn with an invisible render mode.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -137,12 +160,23 @@ pub struct Word {
     pub marks: Marks,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reread: bool,
+    /// Original page-local native slot behind an independently supported
+    /// optical number. Both readings stay in this page's word list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digit_source: Option<u32>,
     /// A local reader returned this exact word at the same source position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub corroborated: bool,
     #[serde(default)]
     pub origin: Origin,
-    #[serde(default = "full_confidence")]
+    /// Scores are in 0..=1. An older OCR word may have no recorded score.
+    /// Use recorded_confidence to distinguish absence from an observed zero.
+    #[serde(
+        default = "absent_score",
+        skip_serializing_if = "unreported_score",
+        deserialize_with = "explicit_score"
+    )]
+    #[schemars(range(min = 0., max = 1.))]
     pub confidence: f32,
 }
 
@@ -154,10 +188,230 @@ pub struct ScriptRun {
     pub lowered: bool,
 }
 
+/// Physical observations from a damaged native font. Keep these separate
+/// from display styling. A replacement trial may fail or never be run.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct NativeMeasurements {
+    /// Tight bounds of the glyph immediately before the last three ASCII
+    /// slots. Its spelling alone cannot identify it as punctuation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Rect>,
+    /// Same physical measurement when the PDF supplies no face name.
+    /// A reader that only knows named marks must not promote this evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anonymous_mark: Option<Rect>,
+    /// Individual tight bounds of an evenly spaced run of low dots.
+    /// These can be mapped to hyphens by the font. Keep the original text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dots: Vec<Rect>,
+    /// Two adjacent short horizontal glyphs in an otherwise damaged word.
+    /// Their role still requires a separately observed separator in a label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash_pair: Option<[Rect; 2]>,
+    /// A leading raised run and any other measured runs. Do not discard
+    /// subsequent runs to make an ambiguous word appear simple.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<ScriptRun>,
+}
+
+impl Word {
+    pub fn recorded_confidence(&self) -> Option<f32> {
+        (0.0..=1.0)
+            .contains(&self.confidence)
+            .then_some(self.confidence)
+    }
+
+    /// Only damaged-source analysis consults these observations.
+    pub(crate) fn measured_runs(&self) -> &[ScriptRun] {
+        if self.scripts.is_empty()
+            && let Some(data) = &self.native_measurements
+        {
+            &data.scripts
+        } else {
+            &self.scripts
+        }
+    }
+
+    /// A single repeated code between two missing mappings. This locates
+    /// two glyphs to inspect. No code point is assumed to mean a dash.
+    pub fn isolated_pair(&self) -> Option<(usize, u8)> {
+        if self.text.len() > 512 || !self.text.contains(decoding::lost) {
+            return None;
+        }
+        let chars: Vec<_> = self.text.chars().collect();
+        let mut pairs = chars.windows(4).enumerate().filter(|(_, v)| {
+            decoding::lost(v[0]) && decoding::lost(v[3]) && v[1] == v[2] && v[1].is_ascii_graphic()
+        });
+        let (i, seq) = pairs.next()?;
+        pairs.next().is_none().then_some((i + 1, seq[1] as u8))
+    }
+
+    fn valid_dash_pair(&self, [a, b]: [Rect; 2], width: f32, height: f32) -> bool {
+        let em = self.size;
+        let gap = b.x - a.right();
+        self.isolated_pair().is_some()
+            && !self.hyphen
+            && !self.reread
+            && !self.has_glyph_readings()
+            && self.measured_runs().is_empty()
+            && self.superscript_start.is_none()
+            && (0.02..=0.18).contains(&(gap / em))
+            && (a.w - b.w).abs() <= 0.01 * em
+            && (a.h - b.h).abs() <= 0.01 * em
+            && (a.y - b.y).abs() <= 0.01 * em
+            && [a, b].iter().all(|r| {
+                r.finite()
+                    && (0.20..=0.5).contains(&(r.w / em))
+                    && (0.04..=0.14).contains(&(r.h / em))
+                    && (1.9..=7.).contains(&(r.w / r.h))
+                    && (0.14..=0.43).contains(&((self.baseline - r.cy()) / em))
+                    && r.x >= self.bbox.x.max(0.) - 0.01
+                    && r.y >= self.bbox.y.max(0.) - 0.01
+                    && r.right() <= self.bbox.right().min(width) + 0.01
+                    && r.bottom() <= self.bbox.bottom().min(height) + 0.01
+            })
+    }
+
+    /// Require every glyph to be small and square at the same baseline.
+    /// A dash, a sign, a lowered comma or a nearby digit vetoes the run.
+    fn valid_dots(&self, dots: &[Rect], width: f32, height: f32) -> bool {
+        if !(4..=12).contains(&dots.len())
+            || dots.len() != self.text.len()
+            || !self.text.bytes().all(|b| b == b'-')
+            || self.hyphen
+            || self.reread
+            || self.has_glyph_readings()
+            || !self.measured_runs().is_empty()
+            || self.superscript_start.is_some()
+            || self.bbox.x < 0.
+            || self.bbox.y < 0.
+            || self.bbox.right() > width
+            || self.bbox.bottom() > height
+        {
+            return false;
+        }
+        let em = self.size;
+        let first = dots[0];
+        let step = dots[1].x - first.x;
+        if !(0.18..=0.55).contains(&(step / em)) || step < 1.6 * first.w {
+            return false;
+        }
+        let mut bounds = first;
+        for (i, r) in dots.iter().enumerate() {
+            if !r.finite()
+                || !(0.055..=0.17).contains(&(r.h / em))
+                || !(0.83..=1.20).contains(&(r.w / r.h))
+                || (r.bottom() - self.baseline).abs() > 0.025 * em
+                || (r.w - first.w).abs() > 0.01 * em
+                || (r.h - first.h).abs() > 0.01 * em
+                || (r.x - first.x - i as f32 * step).abs() > 0.02 * em
+            {
+                return false;
+            }
+            bounds = bounds.union(r);
+        }
+        bounds == self.bbox
+    }
+
+    pub fn valid_native_measurements(&self, width: f32, height: f32) -> bool {
+        let Some(data) = &self.native_measurements else {
+            return true;
+        };
+        if self.origin != Origin::Native
+            || self.hidden
+            || self.rotated
+            || self.leftward
+            || self.quarter_turns != 0
+            || !matches!(self.excluded, None | Some(Exclusion::Undecodable))
+            || !self.bbox.finite()
+            || self.bbox.w <= 0.
+            || self.bbox.h <= 0.
+            || !self.size.is_finite()
+            || self.size <= 0.
+            || !self.baseline.is_finite()
+            || (data.mark.is_some() && data.anonymous_mark.is_some())
+            || (data.mark.is_none()
+                && data.anonymous_mark.is_none()
+                && data.scripts.is_empty()
+                && data.dots.is_empty()
+                && data.dash_pair.is_none())
+            || data.dash_pair.is_some_and(|pair| {
+                data.mark.is_some()
+                    || data.anonymous_mark.is_some()
+                    || !data.dots.is_empty()
+                    || !data.scripts.is_empty()
+                    || !self.valid_dash_pair(pair, width, height)
+            })
+            || (!data.dots.is_empty()
+                && (data.mark.is_some()
+                    || data.anonymous_mark.is_some()
+                    || !data.scripts.is_empty()
+                    || !self.valid_dots(&data.dots, width, height)))
+        {
+            return false;
+        }
+        if let Some(r) = data.mark.or(data.anonymous_mark) {
+            let b = self.bbox;
+            if !(5..=32).contains(&self.text.len())
+                || !self.text.bytes().all(|b| b.is_ascii_graphic())
+                || !r.finite()
+                || r.w <= 0.
+                || r.h <= 0.
+                || r.x < b.x.max(0.) - 0.01
+                || r.y < b.y.max(0.) - 0.01
+                || r.right() > b.right().min(width) + 0.01
+                || r.bottom() > b.bottom().min(height) + 0.01
+            {
+                return false;
+            }
+        }
+        if let Some(first) = data.scripts.first() {
+            if first.start != 0
+                || first.lowered
+                || first.end as usize >= self.text.len()
+                || !self.scripts.is_empty()
+                || data.scripts.len() > self.text.len()
+            {
+                return false;
+            }
+            let mut end = 0;
+            for r in &data.scripts {
+                if r.start < end
+                    || r.start >= r.end
+                    || !self.text.is_char_boundary(r.start as usize)
+                    || !self.text.is_char_boundary(r.end as usize)
+                {
+                    return false;
+                }
+                end = r.end;
+            }
+        }
+        true
+    }
+}
+
+/// A visible stroke that a single whole-word flag cannot fully describe.
+/// The source word, its byte offsets and its original owner stay fixed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StrikeShape {
+    /// A measured strike stops at this UTF-8 boundary. An independent underline can continue.
+    Prefix { end: u16 },
+    /// One en dash painted over each letter. Offsets refer to the source.
+    Overprint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space_before: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continuation_of: Option<u32>,
+    },
+}
+
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
 pub struct Marks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike_shape: Option<StrikeShape>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub underline: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -173,6 +427,54 @@ impl Marks {
 }
 
 impl Word {
+    /// Use the sampled row for ink measurements, without moving the layout.
+    pub fn scan_bounds(&self) -> Rect {
+        let mut bounds = self.bbox;
+        if matches!(self.origin, Origin::Ocr | Origin::OcrLayer)
+            && let Some(top) = self.scan_top.filter(|v| v.is_finite())
+        {
+            bounds.y = top;
+        }
+        bounds
+    }
+
+    /// A stored optical choice must still identify the corresponding
+    /// native word on this page. This is independent of its spelling proof.
+    pub fn valid_digit_source(&self, words: &[Word]) -> bool {
+        let Some(id) = self.digit_source else {
+            return true;
+        };
+        let Some(s) = words.get(id as usize) else {
+            return false;
+        };
+        self.origin == Origin::Ocr
+            && s.origin == Origin::Native
+            && s.excluded == Some(Exclusion::Undecodable)
+            && !s.has_glyph_readings()
+            && s.measured_runs().is_empty()
+            && !s.reread
+            && !s.corroborated
+            && !s.hyphen
+            && !self.hyphen
+            && !s.leftward
+            && !self.leftward
+            && s.quarter_turns == 0
+            && self.quarter_turns == 0
+            && !s.hidden
+            && !s.rotated
+            && !self.hidden
+            && !self.rotated
+            && decoding::digit_support(&s.text, &self.text).is_some()
+            && self.scan_bounds().contains_center(&s.bbox)
+            && s.bbox.contains_center(&self.scan_bounds())
+    }
+
+    pub fn has_glyph_readings(&self) -> bool {
+        !self.tabular_digits.is_empty()
+            || !self.currency_signs.is_empty()
+            || self.math_sign.is_some()
+    }
+
     /// The slot records a second painting of another word. It is
     /// evidence for that reading, never a second editable reading.
     pub fn repeated_paint(&self) -> bool {
@@ -195,6 +497,39 @@ impl Word {
 
 fn full_confidence() -> f32 {
     1.0
+}
+
+fn explicit_score<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let score = f32::deserialize(d)?;
+    (0.0..=1.0)
+        .contains(&score)
+        .then_some(score)
+        .ok_or_else(|| serde::de::Error::custom("Word confidence must be between zero and one"))
+}
+
+// Reserve a value outside the wire range for absent OCR scores.
+fn absent_score() -> f32 {
+    -1.
+}
+
+fn unreported_score(score: &f32) -> bool {
+    *score == absent_score()
+}
+
+impl Serialize for Word {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Word::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Word {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut w = Word::deserialize(deserializer)?;
+        if w.origin != Origin::Ocr && unreported_score(&w.confidence) {
+            w.confidence = full_confidence();
+        }
+        Ok(w)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -360,11 +695,11 @@ pub struct Overlays {
     pub items: Vec<PageOverlay>,
 }
 
-/// A painted digit recovered from a named, shape-equivalent tabular variant.
+/// A printed digit or symbol recovered from the exact embedded font.
 /// The index refers to the source PDFium character, independent of word grouping.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GlyphReading {
-    /// UTF-8 start of this digit in its owning word.
+    /// UTF-8 start of this reading in its owning word.
     pub byte: u32,
     pub index: u32,
     pub original: u32,
@@ -431,7 +766,7 @@ impl LigatureReading {
             && !w.hyphen
             && w.scripts.is_empty()
             && w.superscript_start.is_none()
-            && w.tabular_digits.is_empty()
+            && !w.has_glyph_readings()
             && w.marks.is_empty()
             && a.finite()
             && b.finite()
@@ -524,8 +859,19 @@ pub struct ClipReading {
     pub characters: Vec<u32>,
 }
 
+/// Full page bitmap used to classify the recognized type, after deskew.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScanFrame {
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Counterclockwise rotation applied around the image center.
+    pub deskew_degrees: f32,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_frame: Option<ScanFrame>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_reading: Option<ClipReading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -655,8 +1001,8 @@ impl PageInput {
                 && w.bbox.area() > 0.
                 && !w.rotated
                 && region.contains_center(&w.bbox)
-                // An inferred digit alone cannot establish raster coverage.
-                && (w.tabular_digits.is_empty() || w.corroborated)
+                // An inferred glyph alone cannot establish raster coverage.
+                && (!w.has_glyph_readings() || w.corroborated)
                 && !w.text.contains('\u{fffd}')
                 && w.text.contains(char::is_alphanumeric)
             {
@@ -777,6 +1123,51 @@ pub struct DocumentInput {
     pub outline: Vec<OutlineItem>,
 }
 
+/// Source slots, independent of editorial changes. Disputed readings can
+/// occupy the same patch of paper and have separate observations.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrintCheck {
+    pub page: u32,
+    pub math_signs: usize,
+    pub ink_measured: usize,
+    pub ink_unmeasured: usize,
+    pub contrasting_ink: usize,
+}
+
+impl DocumentInput {
+    /// Summarize observations already in the map without rendering a page.
+    pub fn print_checks(&self) -> Vec<PrintCheck> {
+        self.pages
+            .iter()
+            .filter_map(|page| {
+                let mut row = PrintCheck {
+                    page: page.number,
+                    ..PrintCheck::default()
+                };
+                for word in &page.words {
+                    if word.math_sign.is_some() && word.excluded.is_none() {
+                        row.math_signs += 1;
+                    }
+                    if !matches!(word.excluded, None | Some(Exclusion::OcrConflict(_)))
+                        || !(word.hidden || matches!(word.origin, Origin::Ocr | Origin::OcrLayer))
+                    {
+                        continue;
+                    }
+                    if let Some(mixed) = word.contrasting_ink {
+                        row.ink_measured += 1;
+                        row.contrasting_ink += usize::from(mixed);
+                    } else {
+                        row.ink_unmeasured += 1;
+                    }
+                }
+                (row.math_signs > 0 || row.ink_measured > 0 || row.ink_unmeasured > 0)
+                    .then_some(row)
+            })
+            .collect()
+    }
+}
+
 #[derive(
     Debug,
     Clone,
@@ -885,6 +1276,9 @@ pub struct Span {
     pub underline: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strikeout: bool,
+    /// Raw PDF glyphs printed on top of the struck letters in this run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overprint: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub highlight: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

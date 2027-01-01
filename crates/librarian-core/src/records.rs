@@ -3,12 +3,23 @@
 mod amounts;
 mod bands;
 mod continuation;
+pub(crate) mod leaders;
+pub use leaders::{DotLeader, PairedDash};
+mod optical;
 mod prices;
+pub use optical::{
+    AmountHold, AmountReason, CommaEvidence, OpticalCheck, Witness, corroborated_numbers,
+};
+mod units;
+pub use units::PrintedUnit;
 mod roles;
 mod schedules;
 pub use schedules::{PrintedColumn, PrintedRow, PrintedSlot, PrintedText, Schedule, ScheduleCheck};
 mod trace;
-pub use trace::{Anchor, CellTrace, Relation, trace_cell};
+pub use trace::{
+    AmountReview, Anchor, CellTrace, DisputedNumber, Relation, amount_review, disputed_numbers,
+    page_tables, trace_cell,
+};
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
 use schemars::JsonSchema;
@@ -45,9 +56,11 @@ struct WordPage {
 // Validate the saved word shape without retaining a second transcript.
 #[derive(Deserialize)]
 struct SavedWord {
-    #[serde(rename = "text")]
-    _text: String,
-    origin: Option<serde::de::IgnoredAny>,
+    text: String,
+    origin: Option<layout::Origin>,
+    confidence: Option<serde::de::IgnoredAny>,
+    native_measurements: Option<serde::de::IgnoredAny>,
+    excluded: Option<layout::Exclusion>,
     bbox: layout::Rect,
 }
 
@@ -56,6 +69,9 @@ struct SavedWord {
 struct WordSlot {
     valid_box: bool,
     explicit_origin: bool,
+    scored: bool,
+    damaged: bool,
+    optical: bool,
     claimed: bool,
 }
 
@@ -64,6 +80,12 @@ impl From<SavedWord> for WordSlot {
         Self {
             valid_box: valid_box(word.bbox),
             explicit_origin: word.origin.is_some(),
+            scored: word.confidence.is_some(),
+            damaged: word.native_measurements.is_some()
+                || word.excluded == Some(layout::Exclusion::Undecodable)
+                || (word.origin == Some(layout::Origin::Native)
+                    && word.text.chars().any(layout::decoding::lost)),
+            optical: word.origin == Some(layout::Origin::Ocr),
             claimed: false,
         }
     }
@@ -101,8 +123,19 @@ pub struct Table {
     /// always point into this table, even on a continuation page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit_source: Option<UnitSource>,
+    /// Exact note between this table and its title. No amount is rescaled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printed_unit: Option<PrintedUnit>,
+    /// Measured dot runs on the original page. Cell text and ownership are unchanged.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dot_leaders: Vec<DotLeader>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paired_dashes: Vec<PairedDash>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
+    /// Source disagreements retained for review and excluded from arithmetic.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub amount_holds: Vec<AmountHold>,
     /// Same-row observations with no inferred heading or arithmetic role.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub printed_prices: Vec<PrintedPrice>,
@@ -249,11 +282,7 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
     read_layout(bytes, expected, false)
 }
 
-fn read_layout(
-    bytes: &[u8],
-    expected: Option<&str>,
-    require_origin: bool,
-) -> Result<Report, &'static str> {
+pub(crate) fn layout_digest(bytes: &[u8], expected: Option<&str>) -> Result<String, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("Parse layout exceeds 128 MiB");
     }
@@ -261,6 +290,56 @@ fn read_layout(
     if expected.is_some_and(|expected| expected != digest) {
         return Err("Layout digest differs from the expected parse receipt");
     }
+    Ok(digest)
+}
+
+pub(crate) fn validate_document(
+    doc: &Document,
+    source_blake3: &str,
+    positioned: bool,
+) -> Result<bool, &'static str> {
+    let stats = &doc.stats;
+    let character_mismatch = stats
+        .chars_out
+        .checked_add(u64::from(stats.hyphens_removed))
+        != Some(stats.chars_in);
+    if doc.schema != layout::SCHEMA
+        || blake3::Hash::from_hex(source_blake3).is_err()
+        || stats.elements as usize != doc.elements.len()
+        || stats.pages as usize != doc.pages.len()
+        || u64::from(stats.words) != doc.pages.iter().map(|p| u64::from(p.words)).sum::<u64>()
+        || stats.unassigned_words != 0
+        || stats.duplicated_words != 0
+        || (character_mismatch && (positioned || !reported_character_mismatch(doc)))
+    {
+        return Err("Unsupported layout or inconsistent parse accounting");
+    }
+    Element::check_legend_sources(doc.elements.iter()).map_err(|_| SOURCE)?;
+    Ok(character_mismatch)
+}
+
+// Borrow the page summaries alone so the records path can consume each table in place.
+pub(crate) fn index_pages(
+    summaries: &[layout::PageSummary],
+) -> Result<BTreeMap<u32, &layout::PageSummary>, &'static str> {
+    let pages: BTreeMap<_, _> = summaries.iter().map(|p| (p.number, p)).collect();
+    if pages.len() != summaries.len()
+        || pages.contains_key(&0)
+        || summaries
+            .iter()
+            .any(|p| !p.width.is_finite() || !p.height.is_finite() || p.width < 0. || p.height < 0.)
+    {
+        return Err(SOURCE);
+    }
+    Ok(pages)
+}
+
+fn read_layout(
+    bytes: &[u8],
+    expected: Option<&str>,
+    require_origin: bool,
+) -> Result<Report, &'static str> {
+    let digest = layout_digest(bytes, expected)?;
     let Input {
         source_blake3,
         document: doc,
@@ -278,58 +357,110 @@ fn read_layout(
             "Schedule checks require a positioned PDF layout with explicit word origins from parse --words",
         );
     }
-    let stats = &doc.stats;
-    let character_mismatch = stats
-        .chars_out
-        .checked_add(u64::from(stats.hyphens_removed))
-        != Some(stats.chars_in);
-    if doc.schema != layout::SCHEMA
-        || blake3::Hash::from_hex(&source_blake3).is_err()
-        || stats.elements as usize != doc.elements.len()
-        || stats.pages as usize != doc.pages.len()
-        || u64::from(stats.words) != doc.pages.iter().map(|p| u64::from(p.words)).sum::<u64>()
-        || stats.unassigned_words != 0
-        || stats.duplicated_words != 0
-        || (character_mismatch && (!positioned.is_empty() || !reported_character_mismatch(&doc)))
-    {
-        return Err("Unsupported layout or inconsistent parse accounting");
-    }
-    let pages: BTreeMap<_, _> = doc.pages.iter().map(|p| (p.number, p)).collect();
-    if pages.len() != doc.pages.len()
-        || pages.contains_key(&0)
-        || doc
-            .pages
-            .iter()
-            .any(|p| !p.width.is_finite() || !p.height.is_finite() || p.width < 0. || p.height < 0.)
-    {
-        return Err(SOURCE);
-    }
+    let character_mismatch = validate_document(&doc, &source_blake3, !positioned.is_empty())?;
+    let pages = index_pages(&doc.pages)?;
     let priced = doc.format == "pdf"
         && !positioned.is_empty()
         && positioned
             .iter()
             .all(|p| p.words.iter().all(|w| w.explicit_origin));
-    Element::check_legend_sources(doc.elements.iter()).map_err(|_| SOURCE)?;
+    let inspect = doc.format == "pdf"
+        && doc.elements.iter().any(|e| e.role == Role::Table)
+        && positioned.iter().any(|p| p.words.iter().any(|w| w.damaged));
+    // Require an explicit score in the original layout before a
+    // disputed observation can contribute to a numeric value.
+    let scored: BTreeSet<_> = positioned
+        .iter()
+        .filter(|p| inspect && p.words.iter().all(|w| !w.optical || w.scored))
+        .map(|p| p.number)
+        .collect();
     check_references(&doc, &pages, positioned)?;
+    let evidence = if inspect {
+        Some(serde_json::from_slice::<bands::Pages>(bytes).map_err(|_| SOURCE)?)
+    } else {
+        None
+    };
+    let mut remaining = optical::MAX_PAIRS;
+    let mut risks = BTreeMap::new();
+    let mut tables: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut joins: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    if evidence.is_some() {
+        for element in doc.elements.iter().filter(|e| e.role == Role::Table) {
+            tables.entry(element.page).or_default().push(element);
+            joins.entry(element.page).or_default().extend(
+                element
+                    .cells
+                    .iter()
+                    .filter(|c| c.words.len() == 2)
+                    .map(|c| (c, c.text.as_str())),
+            );
+        }
+    }
+    for page in evidence.iter().flat_map(|v| &v.pages) {
+        let info = pages.get(&page.number).ok_or(SOURCE)?;
+        if !page
+            .words
+            .iter()
+            .all(|w| w.valid_native_measurements(info.width, info.height))
+        {
+            return Err(SOURCE);
+        }
+        let mut index = optical::examine(
+            &page.words,
+            joins.remove(&page.number).unwrap_or_default(),
+            &BTreeSet::new(),
+            &mut remaining,
+        )?;
+        index.leaders = leaders::locate(
+            &page.words,
+            info.width,
+            info.height,
+            tables
+                .remove(&page.number)
+                .into_iter()
+                .flatten()
+                .flat_map(|e| e.cells.iter().map(move |c| (e.id.as_str(), c, true))),
+        );
+        if !index.is_empty() || !index.leaders.is_empty() {
+            risks.insert(page.number, index);
+        }
+    }
     let mut result = Vec::new();
     let mut budget = Budget::default();
     let mut cells = 0;
     let captions = continuation::captions(&doc.elements);
+    let mut notes = if priced && !character_mismatch {
+        units::candidates(&doc.elements)
+    } else {
+        BTreeMap::new()
+    };
     for e in doc.elements {
         if e.role != Role::Table {
             continue;
         }
         let page = pages.get(&e.page).ok_or(SOURCE)?;
         cells += e.cells.len();
-        let mut projected = table(e, page.tier, &mut budget)?;
+        let mut projected = table(e, page.tier, &mut budget, risks.get(&page.number))?;
+        if projected.header_rows > 0 && projected.header_source == "layout" {
+            projected.printed_unit = notes.remove(&projected.element);
+        }
         if character_mismatch {
             projected.review.insert("character_count_mismatch".into());
         }
         result.push(projected);
     }
     continuation::link(&mut result, captions);
+    if priced && !character_mismatch {
+        for table in &mut result {
+            if scored.contains(&table.page)
+                && let Some(index) = risks.get(&table.page)
+            {
+                amounts::references::checked_ocr(table, index, None);
+            }
+        }
+    }
     if priced {
-        prices::verify(&mut result, bytes)
+        prices::verify(&mut result, bytes, evidence.as_ref())
     } else {
         for table in &mut result {
             table.printed_prices.clear()
@@ -363,20 +494,25 @@ pub fn verify_source(
     len: u64,
 ) -> Result<(), &'static str> {
     report.source_verified = false;
+    match_source(&report.source_blake3, source, len)?;
+    report.source_verified = true;
+    Ok(())
+}
+
+pub(crate) fn match_source(
+    declared: &str,
+    source: impl std::io::Read,
+    len: u64,
+) -> Result<(), &'static str> {
     let mut hash = blake3::Hasher::new();
     let size = std::io::copy(&mut source.take(len.saturating_add(1)), &mut hash)
         .map_err(|_| "Cannot read original source")?;
     if size != len {
         return Err("Source size changed while reading");
     }
-    if !hash
-        .finalize()
-        .to_hex()
-        .eq_ignore_ascii_case(&report.source_blake3)
-    {
+    if !hash.finalize().to_hex().eq_ignore_ascii_case(declared) {
         return Err("Source digest differs from the declaration in the parse layout");
     }
-    report.source_verified = true;
     Ok(())
 }
 
@@ -399,7 +535,12 @@ pub fn check_schedules(
     Ok(report)
 }
 
-fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static str> {
+fn table(
+    e: Element,
+    tier: Tier,
+    budget: &mut Budget,
+    evidence: Option<&optical::Index>,
+) -> Result<Table, &'static str> {
     if !valid_box(e.bbox) || (e.rows == 0) != (e.cols == 0) {
         return Err(INVALID);
     }
@@ -424,6 +565,10 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         review.insert("no_cells".into());
     }
     e.legend_owners().map_err(|_| INVALID)?;
+    let adjacent = layout::tables::parallel::headings(&e).is_some();
+    if adjacent {
+        review.insert("check_parallel_schedules".into());
+    }
     for c in e.cells {
         if c.rowspan == 0
             || (c.legend_col.is_some() && e.source_figure.is_none())
@@ -542,8 +687,47 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             review.insert("duplicate_header_path".into());
         }
     }
-    let checks = amounts::check(&mut records, &columns, &mut review);
-    let printed_prices = if header_rows == 0
+    // Digits in a broken native mapping can be coincidental ASCII. A
+    // routed page alone is insufficient evidence: require substantial
+    // character loss in this table or in its own headings. Retain every
+    // printed cell and source address for a subsequent optical read.
+    let damaged = |rows: &[Row]| {
+        layout::decoding::severe_glyph_loss(
+            rows.iter()
+                .flat_map(|r| r.cells.iter().map(|c| c.text.as_str())),
+        )
+    };
+    let unreadable = e.origin == layout::Origin::Native
+        && tier != Tier::Deterministic
+        && (damaged(headers) || damaged(&records));
+    let amount_holds = optical::holds(&records, evidence);
+    if !amount_holds.is_empty() {
+        review.insert("ambiguous_amount".into());
+        for hold in &amount_holds {
+            review.insert(
+                match hold.reason {
+                    AmountReason::DamagedEncoding => "damaged_native_number",
+                    AmountReason::DigitMapping => "ocr_digit_mapping",
+                    AmountReason::ConflictingDigits => "ocr_conflicting_digits",
+                    AmountReason::GroupSeparator => "ocr_group_separator",
+                    AmountReason::RaisedPrefix => "ocr_raised_prefix",
+                    AmountReason::SignConflict { .. } => "ocr_sign_conflict",
+                }
+                .into(),
+            );
+        }
+    }
+    let checks = if unreadable {
+        review.insert("unreadable_table_encoding".into());
+        Vec::new()
+    } else if adjacent {
+        Vec::new()
+    } else {
+        amounts::check(&mut records, &columns, &mut review, &amount_holds)
+    };
+    let printed_prices = if !unreadable
+        && amount_holds.is_empty()
+        && header_rows == 0
         && e.cols == 2
         && e.origin == layout::Origin::Native
         && !records.iter().flat_map(|r| &r.cells).any(|c| c.header)
@@ -553,6 +737,17 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         Vec::new()
     };
     Ok(Table {
+        paired_dashes: evidence
+            .and_then(|index| index.leaders.get(&e.id))
+            .into_iter()
+            .flat_map(|cs| cs.dashes.values().copied())
+            .collect(),
+        dot_leaders: evidence
+            .and_then(|index| index.leaders.get(&e.id))
+            .into_iter()
+            .flat_map(|cs| cs.dots.values().copied())
+            .collect(),
+        amount_holds,
         printed_prices,
         element: e.id,
         page: e.page,
@@ -565,6 +760,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         records,
         checks,
         unit_source: None,
+        printed_unit: None,
         band: None,
         review,
     })

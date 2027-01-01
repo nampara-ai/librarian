@@ -3,7 +3,8 @@
 
 Use trusted, stable local inputs, a populated Cargo cache and a private output
 parent. Probe the staged CLI with --help and studio doctor. Structure models
-are included only with --structure-engines. Add --paddle-engines to stage OCR weights.
+are included only with --structure-engines. Add --paddle-engines for base OCR.
+Repeat --paddle-reader for any additional installed recognizers to include.
 """
 
 import argparse
@@ -33,7 +34,10 @@ TARGET = "aarch64-apple-darwin"
 DYLIB = "lib/libpdfium.dylib"
 DYLIB_ROOT = 'engines/pdfium/' + DYLIB
 RUNTIME_LIMIT = 512 * 1024 * 1024
-# assets::STRUCTURE. These are the only folders selected from an engines install.
+# Mirror assets::LANGUAGES. Select optional folders explicitly from local inputs.
+PADDLE_READERS = ('quick', 'cyrillic', 'arabic', 'devanagari', 'korean',
+                  'thai', 'tamil', 'telugu', 'greek')
+# assets::STRUCTURE, excluding the shared runtime.
 STRUCTURE_MODELS = ('layout', 'table-encoder', 'table-decoder', 'table-boxes')
 ORT_DYLIB = 'lib/libonnxruntime.1.22.0.dylib'
 ORT_ROOT = 'engines/onnxruntime/' + ORT_DYLIB
@@ -247,7 +251,7 @@ def workspace_version():
     return version
 
 
-def check_mode(binary, rank_only, *, structure=False, paddle=False):
+def check_mode(binary, rank_only, *, structure=False, paddle=False, readers=()):
     expected = {'rank_only': rank_only, 'cli_rank_only': rank_only,
                 'studio_protocol': 1, 'studio_version': workspace_version(),
                 'scorer_protocol': 'librarian.rank.v1'}
@@ -276,6 +280,10 @@ def check_mode(binary, rank_only, *, structure=False, paddle=False):
         status = ocr.get('paddle') if isinstance(ocr, dict) else None
         if not isinstance(status, dict) or status.get('assets_present') is not True:
             raise ValueError('studio doctor did not find the staged PaddleOCR files')
+        optional = status.get('optional_readers')
+        if (not isinstance(optional, dict) or optional.get('ready') != sorted(readers)
+                or optional.get('invalid') != []):
+            raise ValueError('studio doctor did not confirm the requested optional PaddleOCR readers')
     for key, name in (('ranker', inference_build.RANKER), ('llama_server', llama.SERVER)):
         path = runtime / name
         disabled = rank_only and key == 'llama_server'
@@ -347,7 +355,17 @@ def stage_pdfium(runtime, source, signer):
     return {'archive_sha256': pin['sha256'], 'input_sha256': expected[DYLIB], 'sha256': sha}, names
 
 
-def onnx_plan(*, structure, paddle):
+def reader_folders(paddle, requested):
+    if requested and not paddle:
+        raise ValueError('--paddle-reader requires --paddle-engines')
+    if len(set(requested)) != len(requested):
+        raise ValueError('select each --paddle-reader only once')
+    if set(requested).difference(PADDLE_READERS):
+        raise ValueError('unknown --paddle-reader')
+    return tuple('rec-' + name for name in PADDLE_READERS if name in requested)
+
+
+def onnx_plan(*, structure, paddle, readers=()):
     """Select by folder, never by a path supplied by an installed manifest."""
     pins = read_json(ROOT / 'crates/librarian-native/src/engine-assets.json')
 
@@ -375,7 +393,7 @@ def onnx_plan(*, structure, paddle):
     if paddle:
         # Both config files are pinned. In particular the recognizer uses
         # its own alphabet and cannot safely borrow a different YAML file.
-        for folder in ('det', 'rec'):
+        for folder in ('det', 'rec', *readers):
             pin = select(pins['common'], folder, multipart=True)
             parts = pin.get('parts')
             if (pin['archive'] != 'file' or pin['members'] != {'inference.onnx': 'inference.onnx'}
@@ -440,9 +458,9 @@ def engine_manifest(source, pin, required):
     return records
 
 
-def stage_onnx(runtime, structure, paddle, signer):
+def stage_onnx(runtime, structure, paddle, signer, *, readers=()):
     engines = directory(runtime / 'engines')
-    plan = onnx_plan(structure=structure is not None, paddle=paddle is not None)
+    plan = onnx_plan(structure=structure is not None, paddle=paddle is not None, readers=readers)
     # Both readers use the same pinned runtime. Only stage and sign it once.
     common = structure if structure is not None else paddle
     available = {source: {p.name for p in directory(source).iterdir()}
@@ -452,7 +470,7 @@ def stage_onnx(runtime, structure, paddle, signer):
     remaining = RUNTIME_LIMIT
     for pin, required in plan:
         folder = pin['folder']
-        source = paddle if folder in ('det', 'rec') else common
+        source = paddle if folder in ('det', 'rec', *readers) else common
         if folder not in available[source]:
             raise ValueError(f'missing required engine {folder} in {source}')
         installed = source / folder
@@ -637,7 +655,8 @@ def verify_runtime(runtime, sealed):
 def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | None,
                   signer: str = '-', *, rank_only: bool = False,
                   structure_engines: Path | None = None,
-                  paddle_engines: Path | None = None) -> dict[str, str]:
+                  paddle_engines: Path | None = None,
+                  paddle_readers=()) -> dict[str, str]:
     """Populate a private directory. Retain the returned digests across outer signing."""
     if sys.platform != 'darwin' or platform.machine() != 'arm64':
         raise ValueError('use native arm64 Python on macOS')
@@ -652,6 +671,7 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
     paddle_engines = engine_source(paddle_engines, runtime)
     structure = structure_engines is not None
     paddle = paddle_engines is not None
+    readers = reader_folders(paddle, paddle_readers)
     cli = copy_cli(binary, runtime / 'librarian')
     sign(cli, signer)
     check_help(cli)
@@ -668,11 +688,11 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
              'vision': {'minimum_system': package.MINIMUM_SYSTEM, 'sha256': digests['librarian-vision']},
              'pdfium': library}
     if structure or paddle:
-        installed, hashes = stage_onnx(runtime, structure_engines, paddle_engines, signer)
+        installed, hashes = stage_onnx(runtime, structure_engines, paddle_engines, signer, readers=readers)
         if structure:
             build['structure'] = {k: installed[k] for k in ('onnxruntime', *STRUCTURE_MODELS)}
         if paddle:
-            build['paddle'] = {k: installed[k] for k in ('onnxruntime', 'det', 'rec')}
+            build['paddle'] = {k: installed[k] for k in ('onnxruntime', 'det', 'rec', *readers)}
         digests.update(hashes)
     if inference is not None:
         tools = stage_inference(runtime, directory(inference), signer, rank_only=rank_only)
@@ -683,7 +703,7 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
         if not rank_only:
             digests[llama.SERVER] = tools['sha256']
     names.update(digests)
-    build.update(check_mode(cli, rank_only, structure=structure, paddle=paddle))
+    build.update(check_mode(cli, rank_only, structure=structure, paddle=paddle, readers=readers))
     check_identity(runtime, signer, onnx=structure or paddle)
     if rank_only:
         build['fallback'] = 'STUDIO_OFFLINE.md'
@@ -713,6 +733,9 @@ def add_engine_options(parser):
     parser.add_argument('--paddle-engines', type=Path, metavar='PATH',
                         help='include the pinned PP-OCRv6 small detector and recognizer from an offline '
                              'engines directory, with ONNX Runtime')
+    parser.add_argument('--paddle-reader', action='append', default=[], choices=PADDLE_READERS,
+                        help='stage one installed recognizer and its dictionary from --paddle-engines. '
+                             'Repeat for more. Default is the base reader alone.')
     parser.add_argument('--structure-engines', type=Path, metavar='PATH',
                         help='include ONNX Runtime and the layout and table models from the unmodified '
                              'offline engines directory created by librarian engines install --structure')
@@ -735,7 +758,8 @@ def main():
             runtime.mkdir(mode=0o700)
             stage_runtime(runtime, args.binary, args.pdfium, args.inference, args.identity,
                           rank_only=args.rank_only, structure_engines=args.structure_engines,
-                          paddle_engines=args.paddle_engines)
+                          paddle_engines=args.paddle_engines,
+                          paddle_readers=args.paddle_reader)
             distribution_modes(runtime)
             llama.publish(runtime, output)
         print(output)

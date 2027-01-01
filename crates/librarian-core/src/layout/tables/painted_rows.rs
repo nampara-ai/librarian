@@ -90,6 +90,16 @@ fn wraps(ctx: &Ctx, first: &TableCell, second: &TableCell, after: Option<&TableC
     !sibling || (x.bbox.x - y.bbox.x).abs() < 0.3 * em
 }
 
+fn figure(ctx: &Ctx, cell: &TableCell) -> bool {
+    cell.words
+        .iter()
+        .any(|&id| ctx.word(id).text.chars().any(char::is_numeric))
+        && !cell
+            .words
+            .iter()
+            .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic))
+}
+
 /// A split must separate at least two records with a label and an amount
 /// in the same column. Never split a wrapped number, even inside one fill.
 fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize], measure: usize) -> bool {
@@ -112,14 +122,7 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize], measure:
             return false;
         }
         for (i, c) in row.iter().enumerate().skip(measure) {
-            if !c
-                .words
-                .iter()
-                .any(|&id| ctx.word(id).text.chars().any(char::is_numeric))
-                || c.words
-                    .iter()
-                    .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic))
-            {
+            if !figure(ctx, c) {
                 continue;
             }
             let lines = lines_from(ctx, &c.words);
@@ -146,23 +149,24 @@ fn records(ctx: &Ctx, body: &[TableCell], cols: usize, spans: &[usize], measure:
     populated * 2 >= body.len() / cols && supported
 }
 
-fn years(ctx: &Ctx, cells: &[TableCell]) -> bool {
-    let year = |c: &TableCell| {
-        let [id] = c.words.as_slice() else {
-            return None;
-        };
-        let text = &ctx.word(*id).text;
-        if text.len() != 4 || !text.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        text.parse::<u32>()
-            .ok()
-            .filter(|n| (1000..=2999).contains(n))
+fn year(ctx: &Ctx, cell: &TableCell) -> Option<u32> {
+    let [id] = cell.words.as_slice() else {
+        return None;
     };
+    let text = &ctx.word(*id).text;
+    if text.len() != 4 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>()
+        .ok()
+        .filter(|n| (1000..=2999).contains(n))
+}
+
+fn years(ctx: &Ctx, cells: &[TableCell]) -> bool {
     let mut order = None;
     cells.len() >= 2
         && cells.windows(2).all(|w| {
-            let (Some(x), Some(y)) = (year(&w[0]), year(&w[1])) else {
+            let (Some(x), Some(y)) = (year(ctx, &w[0]), year(ctx, &w[1])) else {
                 return false;
             };
             let direction = x.cmp(&y);
@@ -207,10 +211,59 @@ fn printed_years(ctx: &Ctx, groups: &[TableCell], labels: &[TableCell]) -> bool 
     start == labels.len()
 }
 
+// A single year cannot repeat its measure headings. Require two named
+// columns that carry figures together down the page. Section labels are
+// allowed only when both amount cells in their printed band are empty.
+fn paired_measures(
+    ctx: &Ctx,
+    titles: &[TableCell],
+    labels: &[TableCell],
+    body: &[TableCell],
+) -> bool {
+    let ([_, period], [left, right]) = (titles, labels) else {
+        return false;
+    };
+    if period.col != 1 || period.colspan != 2 || year(ctx, period).is_none() {
+        return false;
+    }
+    let name = |cell: &TableCell| {
+        cell.words
+            .iter()
+            .map(|&id| ctx.word(id).text.as_str())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let names = [name(left), name(right)];
+    if names[0] == names[1]
+        || names
+            .iter()
+            .any(|s| !s.chars().any(char::is_alphabetic) || s.chars().any(char::is_numeric))
+    {
+        return false;
+    }
+    let mut pairs = 0;
+    for row in body.chunks_exact(3) {
+        if row[1..].iter().all(|c| c.words.is_empty()) {
+            continue;
+        }
+        if !row[1..].iter().all(|cell| figure(ctx, cell)) {
+            return false;
+        }
+        pairs += 1;
+    }
+    pairs >= 2
+}
+
 // The columns over the first painted row must be explicit. A left
 // label can span both heading rows, and adjacent years can each sit
 // above a single identical measure or a repeating set of measures.
-fn measure_start(ctx: &Ctx, head: &[TableCell], cols: usize, depth: u32) -> Option<usize> {
+fn measure_start(
+    ctx: &Ctx,
+    head: &[TableCell],
+    cols: usize,
+    depth: u32,
+    body: &[TableCell],
+) -> Option<usize> {
     let row = depth - 2;
     let head = if row == 0 {
         head
@@ -241,7 +294,9 @@ fn measure_start(ctx: &Ctx, head: &[TableCell], cols: usize, depth: u32) -> Opti
         return None;
     }
 
-    if stub == 1 && printed_years(ctx, &titles[1..], labels) {
+    if stub == 1
+        && (printed_years(ctx, &titles[1..], labels) || paired_measures(ctx, titles, labels, body))
+    {
         return Some(1);
     }
     if row != 0 {
@@ -441,7 +496,7 @@ fn split(ctx: &Ctx, table: &TableNode, header: u32) -> Option<TableNode> {
     let body = body.into_iter().collect::<Option<Vec<_>>>()?;
     // A numeric stub or a level number cannot establish a dated measure.
     let measure = if header >= 2 {
-        measure_start(ctx, &head, cols, header)?
+        measure_start(ctx, &head, cols, header, &body)?
     } else {
         1
     };

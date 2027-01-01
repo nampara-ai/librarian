@@ -7,6 +7,19 @@ use super::{
 use image::{DynamicImage, GenericImageView, imageops::FilterType};
 use unicode_normalization::char::is_combining_mark;
 
+mod padding;
+
+// A reader can attach a shared comma or sentence mark to the word.
+// Strip one terminal mark for script checks only. The printed mark must
+// agree in all three observations, including the original.
+fn parts(w: &OcrWord) -> (&str, &str) {
+    let text = w.text.as_str();
+    let stem = text
+        .strip_suffix([',', '.', '।', '॥', '!', '?', ';', ':'])
+        .unwrap_or(text);
+    text.split_at(stem.len())
+}
+
 fn lexical(s: &str) -> bool {
     // Independent script evidence is available for these upright scripts.
     (2..=64).contains(&s.chars().count())
@@ -22,20 +35,34 @@ fn lexical(s: &str) -> bool {
 }
 
 fn uncertain(w: &OcrWord) -> bool {
-    w.turn == 0 && !w.reread && (0.0..0.8).contains(&w.score) && lexical(&w.text)
+    w.turn == 0 && !w.reread && (0.0..0.8).contains(&w.score) && lexical(parts(w).0)
 }
 
 fn reliable(w: &OcrWord, pack: &str) -> bool {
+    let (stem, _) = parts(w);
     w.turn == 0
         && (0.8..=1.).contains(&w.score)
-        && lexical(&w.text)
-        && w.text.chars().all(|c| supports(pack, c))
+        && lexical(stem)
+        && stem.chars().all(|c| supports(pack, c))
+}
+
+// Keep the page admission gates independent of punctuation recovery.
+fn anchors(words: &[OcrWord], pack: &str) -> bool {
+    words
+        .iter()
+        .filter(|w| parts(w).1.is_empty() && reliable(w, pack))
+        .nth(23)
+        .is_some()
 }
 
 pub(super) fn eligible(primary: &[OcrWord], words: &[OcrWord], pack: &str) -> bool {
     primary.len().saturating_mul(words.len()) <= 1_500_000
-        && primary.iter().filter(|w| uncertain(w)).nth(3).is_some()
-        && words.iter().filter(|w| reliable(w, pack)).nth(23).is_some()
+        && primary
+            .iter()
+            .filter(|w| parts(w).1.is_empty() && uncertain(w))
+            .nth(3)
+            .is_some()
+        && anchors(words, pack)
 }
 
 fn unique(list: &[OcrWord], word: &OcrWord) -> Option<usize> {
@@ -68,7 +95,7 @@ fn consistent(
             continue;
         };
         let next = &first[a];
-        if next.text == old.text || !reliable(next, pack) {
+        if next.text == old.text || parts(old).1 != parts(next).1 || !reliable(next, pack) {
             continue;
         }
         let Some(b) = unique(second, old) else {
@@ -128,5 +155,10 @@ pub(super) fn retry(
             }
         }
     }
-    consistent(primary, first, &second, pack)
+    let mut changes = consistent(primary, first, &second, pack).unwrap_or_default();
+    if pack == "ben" {
+        padding::add(image, primary, first, &second, &mut changes);
+        changes.sort_unstable_by_key(|v| v.0);
+    }
+    (!changes.is_empty()).then_some(changes)
 }

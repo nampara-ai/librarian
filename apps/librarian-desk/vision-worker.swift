@@ -98,10 +98,15 @@ private struct Word: Encodable {
     let score: Float
 }
 
-private func recognize(_ frame: Frame, level: VNRequestTextRecognitionLevel) throws -> Data {
+private func recognize(_ frame: Frame, level: VNRequestTextRecognitionLevel, detect: Bool) throws -> Data {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = level
-    request.recognitionLanguages = ["en-US"]
+    if detect {
+        guard #available(macOS 13.0, *) else { throw Failure.vision }
+        request.automaticallyDetectsLanguage = true
+    } else {
+        request.recognitionLanguages = ["en-US"]
+    }
     request.usesLanguageCorrection = level == .accurate
     let handler = VNImageRequestHandler(cgImage: try frame.image(), orientation: .up, options: [:])
     do { try handler.perform([request]) } catch { throw Failure.vision }
@@ -109,7 +114,8 @@ private func recognize(_ frame: Frame, level: VNRequestTextRecognitionLevel) thr
 
     // Encode incrementally, but publish nothing until the entire reply fits.
     let limit = 8 * 1024 * 1024
-    var reply = Data("{\"words\":[".utf8)
+    let prefix = detect ? "{\"detected_v1\":[" : "{\"words\":["
+    var reply = Data(prefix.utf8)
     let suffix = Data("]}\n".utf8)
     let encoder = JSONEncoder()
     var line = 0
@@ -143,7 +149,7 @@ private func recognize(_ frame: Frame, level: VNRequestTextRecognitionLevel) thr
     return reply
 }
 
-private func run(_ level: VNRequestTextRecognitionLevel) -> Int32 {
+private func run(_ level: VNRequestTextRecognitionLevel, detect: Bool = false) -> Int32 {
     while true {
         let status: Int32? = autoreleasepool {
             let frame: Frame
@@ -155,7 +161,7 @@ private func run(_ level: VNRequestTextRecognitionLevel) -> Int32 {
                 return send(((error as? Failure) ?? .readFailed).reply) ? 1 : 2
             }
             let reply: Data
-            do { reply = try recognize(frame, level: level) }
+            do { reply = try recognize(frame, level: level, detect: detect) }
             catch { reply = ((error as? Failure) ?? .vision).reply }
             return send(reply) ? nil : 2
         }
@@ -167,6 +173,7 @@ signal(SIGPIPE, SIG_IGN)
 guard CommandLine.arguments.count == 2 else { exit(64) }
 switch CommandLine.arguments[1] {
 case "accurate": exit(run(.accurate))
+case "detect": exit(run(.accurate, detect: true))
 case "fast": exit(run(.fast))
 default: exit(64)
 }

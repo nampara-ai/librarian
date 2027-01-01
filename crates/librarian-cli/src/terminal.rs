@@ -233,9 +233,9 @@ a  Parse PDFs now
    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
    becomes a Markdown file and a JSON file of typed blocks: headings,
    paragraphs, lists, tables, pictures. Needs only the workspace; the
-   PDF engine is installed the first time if it is missing. Two boxes
-   in the form add local OCR for scanned pages and local models for
-   tables and headings; what they need is installed when first used.
+   PDF engine can be installed with confirmation. Open Local OCR to
+   choose a reader. A separate box enables table and heading models.
+   Prepare Tesseract and its language packs before choosing them.
    Parsing the same folder again continues where it stopped.
    Use librarian records FILE.layout.json in a shell to inspect
    table rows, grouped headings and totals. Keep this output private.
@@ -353,7 +353,15 @@ Esc                                          Back
 
 FORMS (Parse PDFs, Clean documents)
 
-Parse → Local OCR  Choose Off, Standard, Selective, Multilingual or Careful.
+Parse → Local OCR  Choose Off, Standard, Selective, Multilingual, Careful
+                   or Tesseract. For Tesseract, enter installed names in
+                   priority order, joined with +. Esc keeps your previous choice.
+Multilingual       Checks scripts and broken font mappings at printed locations.
+                   A page with one failed font may use a specialist. Check
+                   any recovered values, separators and units against the PDF.
+                   A second language in the same script can fill weak slots
+                   only when previously accepted text agrees.
+                   Compare unreadable words and figures to the original.
 Missing engines    Return offline or choose to download. Esc goes back.
 
 Up / Down / Left / Right / Tab / Shift+Tab   Move

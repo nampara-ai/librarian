@@ -1306,10 +1306,68 @@ pub(in crate::layout) fn numbered_pairs(ctx: &Ctx, table: &mut TableNode) {
     }
 }
 
+// Units can occupy a separate strip of the same colored heading. The
+// value columns must agree on the strip, the type and the right edge.
+// A short label in the stub column makes this a potential data record.
+fn column_units(ctx: &Ctx, table: &TableNode) -> bool {
+    if table.cols < 3 || table.rows < 4 || table.ruled {
+        return false;
+    }
+    let n = table.cols as usize;
+    let Some(rows) = table.cells.get(..3 * n) else {
+        return false;
+    };
+    if rows.iter().enumerate().any(|(i, c)| {
+        c.row as usize != i / n || c.col as usize != i % n || c.colspan != 1 || c.rowspan != 1
+    }) || !rows[n].words.is_empty()
+        || rows[2 * n].words.is_empty()
+    {
+        return false;
+    }
+    let mut baseline = None::<f32>;
+    (1..n).all(|j| {
+        let [id] = rows[n + j].words.as_slice() else {
+            return false;
+        };
+        let w = ctx.word(*id);
+        if w.origin != crate::layout::Origin::Native
+            || w.hidden
+            || w.rotated
+            || w.text.len() != 3
+            || !w.text.bytes().all(|b| b.is_ascii_uppercase())
+        {
+            return false;
+        }
+        let size = w.size.max(1.);
+        let y = level(ctx, *id);
+        if (y - *baseline.get_or_insert(y)).abs() > 0.25 * size {
+            return false;
+        }
+        let title = &rows[j].words;
+        let data = &rows[2 * n + j].words;
+        if !title
+            .iter()
+            .any(|&k| ctx.word(k).font == w.font && ctx.word(k).text.contains(char::is_alphabetic))
+            || !amount(&content(ctx, data))
+        {
+            return false;
+        }
+        [title, data].iter().all(|v| {
+            let edges = v.iter().map(|&k| ctx.word(k).bbox.right());
+            edges
+                .max_by(f32::total_cmp)
+                .is_some_and(|edge| (edge - w.bbox.right()).abs() <= size)
+        })
+    })
+}
+
 pub(super) fn settle_headers(ctx: &Ctx, table: &mut TableNode) {
     let mut heading = heading_rows(table);
     if let Some(row) = first_amounts(ctx, table).filter(|row| *row > 0) {
-        if heading == 1 && row == 2 && continued_labels(ctx, table) && wrapped(ctx, table, 0) {
+        if heading == 1
+            && row == 2
+            && (column_units(ctx, table) || continued_labels(ctx, table) && wrapped(ctx, table, 0))
+        {
             heading = 2;
         }
         heading = heading.min(row);

@@ -118,4 +118,97 @@ pub(in crate::layout) fn align(ctx: &Ctx, table: &mut TableNode) {
         x.fit(i, i + c.colspan as usize, &mut r.x, &mut r.w);
         y.fit(j, j + c.rowspan as usize, &mut r.y, &mut r.h);
     }
+    include_currency(ctx, table);
+}
+
+// A model may assign a currency prefix to the right amount but leave
+// the entire glyph outside that cell. The axis pass keeps detached ink
+// locked. Adjust only the two rectangles in this row, in existing space.
+// No new word assignment and no inference of the sign or amount.
+fn include_currency(ctx: &Ctx, table: &mut TableNode) {
+    use crate::layout::Origin;
+    if ctx.page.rules.len() > 2048 || table.cells.len() > 16384 {
+        return;
+    }
+    let em = ctx.stats.body;
+    if !em.is_finite() || em <= 0. {
+        return;
+    }
+    for n in 1..table.cells.len() {
+        let (left, right) = table.cells.split_at_mut(n);
+        let prev = &mut left[n - 1];
+        let cell = &mut right[0];
+        let [s, d] = cell.words.as_slice() else {
+            continue;
+        };
+        let prefix = ctx.word(*s);
+        let price = ctx.word(*d);
+        if cell.header
+            || prev.header
+            || cell.row != prev.row
+            || cell.rowspan != 1
+            || prev.rowspan != 1
+            || cell.colspan != 1
+            || prev.col.checked_add(prev.colspan) != Some(cell.col)
+            || !matches!(prefix.text.trim(), "$" | "£" | "€" | "¥" | "₹")
+            || !price.text.contains(char::is_numeric)
+            || !super::numeric_field(&price.text)
+        {
+            continue;
+        }
+        if [prefix, price].iter().any(|w| {
+            w.origin != Origin::Native
+                || w.hidden
+                || w.rotated
+                || w.leftward
+                || w.quarter_turns != 0
+                || w.reread
+                || w.excluded.is_some()
+                || w.baseline <= 0.
+                || !w.baseline.is_finite()
+                || !w.bbox.finite()
+                || w.bbox.area() <= 0.
+        }) || (prefix.baseline - price.baseline).abs() > 0.35 * em
+        {
+            continue;
+        }
+        let glyph = prefix.bbox;
+        let mut a = prev.rect;
+        let mut b = cell.rect;
+        if !a.finite()
+            || !b.finite()
+            || a.area() <= 0.
+            || b.area() <= 0.
+            || glyph.right() > b.x
+            || glyph.x < b.x - 4. * em
+            || glyph.x < a.x + 0.4 * em
+            || glyph.y < b.y - 0.1 * em
+            || glyph.bottom() > b.bottom() + 0.1 * em
+            || !b.contains_center(&price.bbox)
+            || glyph.right() > price.bbox.x
+            || prev
+                .words
+                .iter()
+                .any(|&i| ctx.word(i).bbox.right() > glyph.x)
+        {
+            continue;
+        }
+        if ctx.page.rules.iter().any(|bar| {
+            bar.h > em
+                && bar.h > bar.w
+                && bar.right() >= glyph.x
+                && bar.x <= b.x
+                && bar.y < glyph.bottom()
+                && bar.bottom() > glyph.y
+        }) {
+            continue;
+        }
+        let end = b.right();
+        // Leave the pre-existing gap alone when it already clears the sign.
+        a.w = a.w.min(glyph.x - a.x);
+        b.x = glyph.x;
+        b.w = end - b.x;
+        prev.rect = a;
+        cell.rect = b;
+    }
 }

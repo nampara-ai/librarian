@@ -16,10 +16,37 @@ pub enum Engine {
     Auto,
     Paddle,
     Tesseract,
+    TesseractWith(librarian_core::studio::TesseractLanguages),
     #[cfg(target_os = "macos")]
     Vision,
     #[cfg(target_os = "macos")]
     VisionFast,
+    #[cfg(target_os = "macos")]
+    VisionDetect,
+}
+
+impl Engine {
+    pub(super) fn languages(self) -> Option<librarian_core::studio::TesseractLanguages> {
+        if let Self::TesseractWith(languages) = self {
+            Some(languages)
+        } else {
+            None
+        }
+    }
+    pub(super) fn recorded(self) -> Result<librarian_core::studio::OpticalReader> {
+        use librarian_core::studio::OpticalReader;
+        Ok(match self {
+            Self::Auto => anyhow::bail!("Automatic OCR must resolve before recording its reader"),
+            Self::Paddle => OpticalReader::Paddle,
+            Self::Tesseract | Self::TesseractWith(_) => OpticalReader::Tesseract,
+            #[cfg(target_os = "macos")]
+            Self::Vision => OpticalReader::Vision,
+            #[cfg(target_os = "macos")]
+            Self::VisionFast => OpticalReader::VisionFast,
+            #[cfg(target_os = "macos")]
+            Self::VisionDetect => OpticalReader::VisionDetect,
+        })
+    }
 }
 
 enum Active {
@@ -98,13 +125,36 @@ impl<'a> Session<'a> {
     pub fn used(&self) -> Option<Engine> {
         match self.active.as_ref()? {
             Active::Standard(Reader::Paddle(_)) => Some(Engine::Paddle),
-            Active::Standard(Reader::Tesseract(_)) => Some(Engine::Tesseract),
-            #[cfg(target_os = "macos")]
-            Active::Apple(_) => Some(if self.choice == Engine::VisionFast {
-                Engine::VisionFast
-            } else {
-                Engine::Vision
+            Active::Standard(Reader::Tesseract(_)) => Some(match self.choice {
+                choice @ Engine::TesseractWith(_) => choice,
+                _ => Engine::Tesseract,
             }),
+            #[cfg(target_os = "macos")]
+            Active::Apple(worker) => Some(worker.engine()),
+        }
+    }
+
+    pub(super) fn read_lines(&mut self, images: &[DynamicImage]) -> Result<Vec<Vec<OcrWord>>> {
+        if images.len() > 1 {
+            if self.active.is_none() {
+                self.active = Some(self.start()?);
+            }
+            if let Some(Active::Standard(Reader::Tesseract(language))) = self.active.as_ref() {
+                return crate::ocr::studio_lines(images, language);
+            }
+        }
+        images.iter().map(|image| self.read_line(image)).collect()
+    }
+
+    /// Read a narrow strip without populating the full-page observation cache.
+    pub(super) fn read_line(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+        if self.active.is_none() {
+            self.active = Some(self.start()?);
+        }
+        if let Some(Active::Standard(Reader::Tesseract(language))) = self.active.as_ref() {
+            crate::ocr::studio_tesseract(image, language, crate::ocr::TextRegion::Line)
+        } else {
+            Ok(self.observe(image)?.words)
         }
     }
 
@@ -116,12 +166,12 @@ impl<'a> Session<'a> {
         }
         if super::diagnostics::restricted() {
             match self.choice {
-                Engine::Tesseract => anyhow::bail!(
+                Engine::Tesseract | Engine::TesseractWith(_) => anyhow::bail!(
                     "Tesseract is not available in restricted Studio. Use the full librarian command for Tesseract or use --ocr off"
                 ),
                 #[cfg(target_os = "macos")]
-                Engine::Auto | Engine::Vision | Engine::VisionFast => {
-                    let worker = super::vision::Vision::start(self.choice == Engine::VisionFast)
+                Engine::Auto | Engine::Vision | Engine::VisionFast | Engine::VisionDetect => {
+                    let worker = super::vision::Vision::start(self.choice)
                         .context("Studio requires the sibling librarian-vision helper for Apple OCR and Automatic. Restore the helper or use --ocr off")?;
                     return Ok(Active::Apple(worker));
                 }
@@ -132,10 +182,7 @@ impl<'a> Session<'a> {
             let engines = super::diagnostics::engines_path(self.root)?;
             // Paddle::load resolves these same manifest entries again. Check
             // containment before it can load the runtime or open model sessions.
-            for (_, folder, name) in super::diagnostics::paddle_files() {
-                super::diagnostics::bundled_asset(&engines, folder, name)
-                    .context("Studio requires staged Paddle OCR assets beside the executable. Restore the bundle or use --ocr off")?;
-            }
+            super::diagnostics::check_staged_paddle(&engines)?;
             let paddle =
                 Paddle::load(&engines).context("Cannot load the staged Paddle OCR engine")?;
             return Ok(Active::Standard(Reader::Paddle(Box::new(paddle))));
@@ -144,7 +191,7 @@ impl<'a> Session<'a> {
         // the receipt and observation cache identify the reader actually used.
         #[cfg(target_os = "macos")]
         if self.choice == Engine::Auto
-            && let Ok(worker) = super::vision::Vision::start(false)
+            && let Ok(worker) = super::vision::Vision::start(Engine::Vision)
         {
             return Ok(Active::Apple(worker));
         }
@@ -155,13 +202,22 @@ impl<'a> Session<'a> {
                 Paddle::load(&self.root.join("engines"))
                     .context("Cannot load the bundled Paddle OCR engine")?,
             )),
+            Engine::TesseractWith(languages) => {
+                let installed = crate::ocr::tesseract_languages()?;
+                for requested in languages.as_str().split('+') {
+                    anyhow::ensure!(
+                        installed.iter().any(|l| l == requested),
+                        "Tesseract pack '{requested}' is missing. Installed packs: {}",
+                        installed.join(", ")
+                    );
+                }
+                Reader::Tesseract(languages.as_str().to_owned())
+            }
             Engine::Tesseract => Reader::find(self.root, "tesseract", "eng")
                 .context("Tesseract needs to be installed locally with English language data")?,
             #[cfg(target_os = "macos")]
-            Engine::Vision | Engine::VisionFast => {
-                return Ok(Active::Apple(super::vision::Vision::start(
-                    self.choice == Engine::VisionFast,
-                )?));
+            Engine::Vision | Engine::VisionFast | Engine::VisionDetect => {
+                return Ok(Active::Apple(super::vision::Vision::start(self.choice)?));
             }
         };
         Ok(Active::Standard(reader))
@@ -170,12 +226,20 @@ impl<'a> Session<'a> {
 
 #[cfg(target_os = "macos")]
 impl ReadRaster for super::vision::Vision {
+    fn inspect_missing_lines(&self) -> bool {
+        self.accurate()
+    }
     fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
         super::vision::Vision::read(self, image).map(Into::into)
     }
 }
 
 impl ReadRaster for Session<'_> {
+    #[cfg(target_os = "macos")]
+    fn inspect_missing_lines(&self) -> bool {
+        matches!(self.used(), Some(Engine::Vision | Engine::VisionDetect))
+    }
+
     fn companion(&mut self) -> Result<Option<Box<dyn ReadRaster + Send>>> {
         if self.scan_limit < 2
             || self.paired
@@ -186,17 +250,16 @@ impl ReadRaster for Session<'_> {
         #[cfg(target_os = "macos")]
         if matches!(
             self.choice,
-            Engine::Auto | Engine::Vision | Engine::VisionFast
+            Engine::Auto | Engine::Vision | Engine::VisionFast | Engine::VisionDetect
         ) {
             // Resolve Auto exactly once. Both helpers must use the same reader.
             if self.active.is_none() {
                 self.active = Some(self.start()?);
             }
             if let Some(Active::Apple(_)) = &self.active {
-                let partner = super::vision::Vision::start(self.choice == Engine::VisionFast)
-                    .context(
-                        "Cannot start the second Vision reader. Retry with --scan-workers 1",
-                    )?;
+                let partner = super::vision::Vision::start(self.choice).context(
+                    "Cannot start the second Vision reader. Retry with --scan-workers 1",
+                )?;
                 self.paired = true;
                 return Ok(Some(Box::new(partner)));
             }
@@ -210,7 +273,10 @@ impl ReadRaster for Session<'_> {
         }
         match self.active.as_mut().context("OCR did not start")? {
             Active::Standard(Reader::Paddle(engine)) => Ok(engine.observe(image, || Ok(()))?.1),
-            Active::Standard(engine) => engine.observe(image),
+            Active::Standard(Reader::Tesseract(language)) => {
+                crate::ocr::studio_tesseract(image, language, crate::ocr::TextRegion::Page)
+                    .map(Into::into)
+            }
             #[cfg(target_os = "macos")]
             Active::Apple(engine) => engine.observe(image),
         }
@@ -220,27 +286,45 @@ impl ReadRaster for Session<'_> {
 /// Reuse is deliberately limited to readers whose executable and language
 /// assets we can identify. The system Tesseract installation may change
 /// its dictionaries or build in place.
-fn reader_id(root: &Path, engine: Engine) -> Result<Option<String>> {
+fn reader_id(session: &Session<'_>) -> Result<Option<String>> {
+    let engine = session.used().context("No active reader")?;
     let mut hash = blake3::Hasher::new();
     hash.update(b"librarian.read.v1");
     hash.update(std::env::consts::ARCH.as_bytes());
     hash.update(std::env::consts::OS.as_bytes());
     hash.update(&serde_json::to_vec(&engine)?);
-    let mut file = |path: &Path| -> Result<()> {
-        let digest = crate::export::stream_digest(&mut super::storage::regular(path)?)?;
-        hash.update(digest.as_bytes());
-        Ok(())
-    };
+    // Older detection observations did not confirm the effective mode.
+    #[cfg(target_os = "macos")]
+    if engine == Engine::VisionDetect {
+        hash.update(b"detected_v1");
+    }
     match engine {
-        Engine::Auto | Engine::Tesseract => return Ok(None),
+        Engine::Auto | Engine::Tesseract | Engine::TesseractWith(_) => return Ok(None),
         Engine::Paddle => {
-            let engines = super::diagnostics::engines_path(root)?;
-            for (_, folder, name) in super::diagnostics::paddle_files() {
-                file(&super::diagnostics::bundled_asset(&engines, folder, name)?)?;
+            let Some(Active::Standard(Reader::Paddle(reader))) = &session.active else {
+                anyhow::bail!("No active Paddle reader");
+            };
+            // Bump this tag when scan observations change without new assets.
+            // Old keys omitted detector settings and optional readers.
+            hash.update(b"paddle-observations-v2\0");
+            let required = super::diagnostics::paddle_files()
+                .into_iter()
+                .map(|(_, folder, name)| (folder, name));
+            let optional = reader
+                .optional_folders()
+                .flat_map(|folder| super::diagnostics::RECOGNIZER_FILES.map(|name| (folder, name)));
+            for (folder, name) in required.chain(optional) {
+                let digest = crate::assets::verified_sha256(reader.engines(), folder, name)?;
+                hash.update(&serde_json::to_vec(&(folder, name, digest))?);
             }
         }
         #[cfg(target_os = "macos")]
-        Engine::Vision | Engine::VisionFast => {
+        Engine::Vision | Engine::VisionFast | Engine::VisionDetect => {
+            let mut file = |path: &Path| -> Result<()> {
+                let digest = crate::export::stream_digest(&mut super::storage::regular(path)?)?;
+                hash.update(digest.as_bytes());
+                Ok(())
+            };
             file(&std::env::current_exe()?.with_file_name("librarian-vision"))?;
             file(Path::new(
                 "/System/Library/CoreServices/SystemVersion.plist",
@@ -291,7 +375,7 @@ impl CachedReader<'_> {
         if self.session.active.is_none() {
             self.session.active = Some(self.session.start()?);
             let active = self.session.used().context("No active reader")?;
-            self.identity = reader_id(self.session.root, active)?;
+            self.identity = reader_id(&self.session)?;
             if self.mode != super::CacheMode::Off
                 && let Some(id) = self.identity.as_deref()
             {
@@ -309,17 +393,16 @@ impl CachedReader<'_> {
         #[cfg(target_os = "macos")]
         if self.session.active.is_none()
             && self.session.choice == Engine::Auto
-            && let Ok(worker) = super::vision::Vision::start(true)
+            && let Ok(worker) = super::vision::Vision::start(Engine::VisionFast)
         {
             self.session.choice = Engine::VisionFast;
             self.session.active = Some(Active::Apple(worker));
-            self.identity = reader_id(self.session.root, Engine::VisionFast)?;
+            self.identity = reader_id(&self.session)?;
         }
         self.ensure_active()?;
         if let Some(Active::Standard(Reader::Tesseract(language))) = &self.session.active {
-            let file = tempfile::Builder::new().suffix(".png").tempfile()?;
-            image.save_with_format(file.path(), image::ImageFormat::Png)?;
-            let words = crate::ocr::tesseract_letter(file.path(), language)?;
+            let words =
+                crate::ocr::studio_tesseract(image, language, crate::ocr::TextRegion::Divider)?;
             self.recognized += 1;
             Ok(words)
         } else {
@@ -329,6 +412,11 @@ impl CachedReader<'_> {
 }
 
 impl ReadRaster for CachedReader<'_> {
+    #[cfg(target_os = "macos")]
+    fn inspect_missing_lines(&self) -> bool {
+        matches!(self.used(), Some(Engine::Vision | Engine::VisionDetect))
+    }
+
     fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
         self.ensure_active()?;
         let entry = self.store.as_ref().map(|store| (store, store.key(image)));

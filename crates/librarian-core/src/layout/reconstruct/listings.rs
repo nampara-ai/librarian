@@ -98,7 +98,7 @@ fn framed(ctx: &Ctx, available: &[bool], rect: Rect) -> Option<Element> {
     let text: Vec<_> = lines.iter().map(|l| l.text(ctx)).collect();
     let indent = levels(&lines, &text, em)?;
     let rows: Vec<_> = lines.iter().collect();
-    let composed = compose_indented(ctx, &rows, Join::Lines, &indent);
+    let composed = compose_indented(ctx, &rows, Join::Lines, &indent, false);
     // Composition must not fuse, repair or move a token in a displayed record.
     if !composed
         .text

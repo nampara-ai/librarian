@@ -239,7 +239,7 @@ fn lines(page: &PageInput) -> Result<Vec<Vec<Mark<'_>>>, &'static str> {
             || w.quarter_turns != 0
             || w.leftward
             || w.marks.strikeout
-            || !w.tabular_digits.is_empty()
+            || w.has_glyph_readings()
             || w.text.len() > 512
             || w.text.trim().is_empty()
             || w.text.chars().any(|c| {
@@ -325,7 +325,7 @@ fn inspect(
         -1.,
     )
     .ok_or("no_printed_heading")?;
-    if body::wrapped(&mut lines[grid.start..], &page.rules, &head.edges, grid.em) {
+    if body::wrapped(&mut lines[grid.start..], page, &head.edges, grid.em) {
         rows = lines
             .iter()
             .enumerate()

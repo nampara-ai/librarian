@@ -234,12 +234,14 @@ fn execute(
         options,
         words: plan.options.words,
         pdfium: None,
+        tesseract: false,
         ocr: plan
             .options
             .ocr
             .then_some(&plan.config.processing.ocr_language),
         selective: false,
         multilingual: false,
+        scan_layers: false,
         server: None,
         careful: Default::default(),
         structure: None,

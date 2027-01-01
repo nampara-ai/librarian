@@ -234,10 +234,11 @@ impl Inputs {
         add("librarian".into())?;
         if visual {
             add("pdfium".into())?;
-            if request.structure.is_some() || request.ocr.is_some() {
+            let bundled = request.ocr.is_some() && !request.tesseract;
+            if request.structure.is_some() || bundled {
                 add(format!("onnxruntime/{}", assets::runtime_name()))?;
             }
-            if request.ocr.is_some() {
+            if bundled {
                 for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
                     add(format!("{folder}/inference.onnx"))?;
                     add(format!("{folder}/inference.yml"))?;

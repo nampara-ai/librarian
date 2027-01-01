@@ -85,6 +85,17 @@
     let inspectionWarning = '';
     let blocked = false, pending = false, spent = false, generation = 0;
     const checked = new Set();
+    // A suspended review keeps its choices for identity checks, even
+    // though they cannot be applied until the replacement sheet arrives.
+    const pendingCount = () => spent ? 0 : checked.size;
+    let reported = false;
+    function reportChecks() {
+      const any = pendingCount() > 0;
+      if (reported !== any) {
+        reported = any;
+        api.selectionChanged(any);
+      }
+    }
     let verified = -1, locationEpoch = 0, locatedRow = null;
     let locationHint = '';
 
@@ -136,6 +147,7 @@
 
     function clear() {
       invalidate();
+      reportChecks();
       plan = groups = target = listeners = null;
       manualRows = [];
       inspections.clear();
@@ -191,7 +203,7 @@
         groups.get('questions').push(i);
         groups.get(plan.marks[i] ?? 'open').push(i);
         if (decision === 'recommend') groups.get('recommend').push(i);
-        const scope = scopeFor(q, origin);
+        const scope = scopeFor(q, origin) ?? (plan.source_checks?.[i] ? 'held' : null);
         if (plan.marks[i] === null && scope) groups.get(scope).push(i);
         if (q.review || decision === 'review') groups.get('human').push(i);
       });
@@ -279,7 +291,7 @@
           start = list.scrollTop = 0;
         }
       }
-      if (!same || (!attached && (filter === 'recommend' || filter === 'held' || filter === 'manual'))) {
+      if (!same || (!attached && (filter === 'recommend' || filter === 'manual'))) {
         filter = groups.get('open').length ? 'open' :
           groups.get('uninspected').length ? 'uninspected' :
           groups.get('later').length ? 'later' :
@@ -299,10 +311,13 @@
     function busy(value, uncertain = false) {
       // A failed save or refresh can leave the sheet visible but unconfirmed.
       // Ordinary tasks also freeze the desk. Keep the last checks in that case.
-      const discard = uncertain && (optical.held.size || optical.manual.size);
-      if (discard) clearOptical();
-      if (!discard && blocked === Boolean(value)) return;
+      const wasBlocked = blocked;
       blocked = Boolean(value);
+      if (uncertain && plan && !recovery) {
+        suspend('Refresh the project to confirm the last save and review status.');
+        return;
+      }
+      if (blocked === wasBlocked) return;
       if (plan || recovery) render();
     }
     function focus() { target?.focus(); }
@@ -324,10 +339,19 @@
       focus();
     }
 
+    // A one-page edition supplies optical-check targets only on that page.
+    // Other live conflicts remain visible in Held, without saved votes.
+    function opticalTargets(scope) {
+      if (!attached || !Object.hasOwn(optical, scope)) return [];
+      return groups.get(scope).filter(i => scopeFor(plan.questions[i], plan.origins?.[i]) === scope);
+    }
+
     async function checkHeld(reader) {
       const scope = filter;
-      if (locked() || !attached || !Object.hasOwn(optical, scope) || !groups.get(scope).length) return;
-      const token = generation, sheet = plan, ids = groups.get(scope), results = optical[scope];
+      if (locked()) return;
+      const ids = opticalTargets(scope);
+      if (!ids.length) return;
+      const token = generation, sheet = plan, results = optical[scope];
       results.delete(reader);
       results.delete(null);
       pending = true;
@@ -464,9 +488,12 @@
         counter.append(node('strong', '', groups.get(key).length), ' ' + filters.get(key));
         summary.append(counter);
       }
-      const canCheck = attached && Object.hasOwn(optical, filter) && groups.get(filter).length > 0;
+      const count = opticalTargets(filter).length;
+      const canCheck = count > 0;
       const reading = filter === 'manual' ? 'manual readings' : 'held words';
-      const hint = canCheck ? `Check ${reading} in PDF · On this Mac` :
+      const hint = canCheck && count < groups.get(filter).length ?
+        `Check the ${count} of ${groups.get(filter).length} ${reading} covered by this edition · On this Mac` :
+        canCheck ? `Check ${reading} in PDF · On this Mac` :
         filter === 'settled' ? 'These readings are already in the text.' :
         rows() === manualRows ? '' :
         groups.get(filter).length === 0 ? '' :
@@ -627,11 +654,32 @@
       pending = true;
       render();
       try {
-        if (batch && !await api.confirm(`Accept ${ids.length} checked ${ids.length === 1 ? 'change' : 'changes'}?`,
-          filter === 'matches' ? `Apply checked matches across all pages of this set. ${impact()}` :
-            `Apply all checked readings, including those outside this view. ${impact()}`)) return;
-        if (!batch && !status && others && !await api.confirm('Accept only this change?',
-          `${impact()} Your other ${others === 1 ? 'checked choice' : `${others} checked choices`} will be cleared. Cancel to use Accept checked instead.`)) return;
+        if (!status) {
+          const selected = new Set(ids);
+          const held = groups.get('held');
+          const source = held.filter(i => selected.has(i)).length;
+          // Later keeps its own filter, but accepting still detaches its evidence.
+          const deferred = attached ? groups.get('later').filter(i => {
+            const origin = plan.origins?.[i];
+            return origin && (plan.source_checks?.[i] || scopeFor(plan.questions[i], origin) === 'held');
+          }).length : 0;
+          const pendingChecks = attached ? deferred + held.filter(i => !selected.has(i) && plan.origins?.[i]).length : 0;
+          const details = [impact()];
+          if (source) details.push(`Check the PDF before accepting ${source === 1 ? 'this held reading' : 'these ' + source + ' held readings'}.`);
+          if (pendingChecks) {
+            const later = deferred ? ` (${deferred} marked Later)` : '';
+            details.push(`Review will close for ${pendingChecks} unselected source ${pendingChecks === 1 ? 'check' : 'checks'}${later}. Cancel to inspect first.`);
+          }
+          if (batch) {
+            const scope = filter === 'matches' ? 'Apply checked matches across all pages of this set.' :
+              'Apply all checked readings, including those outside this view.';
+            if (!await api.confirm(`Accept ${ids.length} checked ${ids.length === 1 ? 'change' : 'changes'}?`,
+              [scope, ...details].join(' '))) return;
+          } else if (others || source || pendingChecks) {
+            if (others) details.push(`Your other ${others === 1 ? 'checked choice' : `${others} checked choices`} will be cleared. Cancel to use Accept checked instead.`);
+            if (!await api.confirm('Accept only this change?', details.join(' '))) return;
+          }
+        }
         if (!valid()) return;
         const ok = await api.decide(action, plan, valid);
         if (token === generation && ok) spent = true;
@@ -746,7 +794,7 @@
           }
         }
         const scope = scopeFor(q, origin);
-        if (origin?.both_require_review === true && !origin.held && origin.kind !== 'inspect_source') {
+        if ((plan.source_checks?.[i] || origin?.both_require_review === true) && !origin?.held && origin?.kind !== 'inspect_source') {
           tags.append(node('span', 'rv-warn', 'Both readings need a source check.'));
         }
         if (scope && disagreement(scope, i)) tags.append(node('span', 'rv-warn', 'OCR readers disagree'));
@@ -813,6 +861,7 @@
     }
 
     function render() {
+      reportChecks();
       const scroll = list.scrollTop;
       listeners?.abort();
       listeners = new AbortController();
@@ -857,6 +906,6 @@
       // The tab signals outstanding actions. View-only evidence stays in the sheet.
       needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
         groups.get('uninspected').length || (manualRows.length && inspectionWarning))),
-      checkedCount: () => recovery || spent ? 0 : checked.size};
+      pendingCount, checkedCount: () => recovery ? 0 : pendingCount()};
   };
 })();

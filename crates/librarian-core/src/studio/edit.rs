@@ -1,5 +1,9 @@
 //! The same optimistic, all-or-nothing edit contract for CLI and GUI clients.
-use super::{Block, Footprint, Layer, SourceMap, piece, renumber};
+use super::{
+    Block, Footprint, Layer, SourceMap,
+    origins::{Origins, Run},
+    piece, renumber,
+};
 use crate::layout::{Rect, Role};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,6 +40,9 @@ pub enum Change {
         id: String,
         before: String,
         after: String,
+        /// Ordered replacements required on marked text. Omitted by legacy journals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edits: Option<Vec<TextEdit>>,
     },
     /// Keep the prefix under id. Offset counts UTF-8 bytes in the exact before text.
     Split {
@@ -58,6 +65,9 @@ pub enum Change {
         col: u32,
         before: String,
         after: String,
+        /// Ordered replacements required on marked text. Omitted by legacy journals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edits: Option<Vec<TextEdit>>,
     },
     /// Move or resize the block. Its evidence remains anchored on the source.
     Place {
@@ -185,14 +195,18 @@ fn text(s: &str) -> Result<String> {
     Ok(s.to_owned())
 }
 
-/// A replacement in original byte coordinates, with its end in the new text.
-struct TextEdit {
-    start: usize,
-    end: usize,
-    new_end: usize,
+/// One half-open replacement in UTF-8 byte offsets. Start and end address
+/// the original string. New end addresses the entire resulting string.
+/// All bytes between replacements must agree in the two strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TextEdit {
+    pub start: usize,
+    pub end: usize,
+    pub new_end: usize,
 }
 
-fn trimmed_edit(old: &str, new: &str, base: usize, new_base: usize) -> TextEdit {
+pub(super) fn trimmed_edit(old: &str, new: &str, base: usize, new_base: usize) -> TextEdit {
     let prefix: usize = old
         .chars()
         .zip(new.chars())
@@ -303,15 +317,119 @@ fn style_boundary(edits: &[TextEdit], pos: usize, is_start: bool) -> Option<usiz
     Some(edit.new_end + pos.checked_sub(edit.end)?)
 }
 
+// A cut is expressed in the original and resulting UTF-8 strings. Verify the
+// unchanged bytes, including both tails, before applying any style offsets.
+fn surviving_bytes(old: &str, new: &str, edits: &[TextEdit]) -> Result<Vec<Run>> {
+    let invalid = || {
+        EditError(
+            "Edit ranges must describe the exact before and after text at ordered UTF-8 boundaries"
+                .into(),
+        )
+    };
+    if edits.is_empty() || edits.len() > MAX_CHANGES {
+        return Err(invalid());
+    }
+    let (mut left, mut right) = (0, 0usize);
+    let mut kept = Vec::with_capacity(edits.len() + 1);
+    for edit in edits {
+        let gap = old.get(left..edit.start).ok_or_else(invalid)?;
+        let dst = right.checked_add(gap.len()).ok_or_else(invalid)?;
+        // Retyping a letter is a replacement even when the new glyph
+        // matches the old one. Only an empty cut plus empty insert is inert.
+        let cut = old.get(edit.start..edit.end).ok_or_else(invalid)?;
+        let insert = new.get(dst..edit.new_end).ok_or_else(invalid)?;
+        if new.get(right..dst) != Some(gap) || (cut.is_empty() && insert.is_empty()) {
+            return Err(invalid());
+        }
+        if !gap.is_empty() {
+            kept.push((left, edit.start, right));
+        }
+        (left, right) = (edit.end, edit.new_end);
+    }
+    if old[left..] != new[right..] {
+        return Err(invalid());
+    }
+    if left < old.len() {
+        kept.push((left, old.len(), right));
+    }
+    Ok(kept)
+}
+
+/// True for visible revision, emphasis or baseline marks measured on the source.
+pub fn is_printed_mark(span: &crate::layout::Span) -> bool {
+    span.strikeout
+        || span.underline
+        || span.highlight
+        || span.bold
+        || span.italic
+        || span.superscript
+        || span.subscript
+}
+
+// Measured ink belongs to surviving source bytes only. Inserting new text
+// inside a deletion must split the stroke instead of extending it.
+fn carry_print(
+    old: &str,
+    spans: &[crate::layout::Span],
+    kept: &[Run],
+) -> Result<Vec<crate::layout::Span>> {
+    let mut out = Vec::new();
+    let mut links = 0usize;
+    for span in spans {
+        let (a, b) = (span.start as usize, span.end as usize);
+        if b <= a || old.get(a..b).is_none() {
+            continue;
+        }
+        let first = kept.partition_point(|&(_, end, _)| end <= a);
+        for &(start, end, at) in &kept[first..] {
+            if start >= b {
+                break;
+            }
+            links = links.saturating_add(span.link.as_ref().map_or(0, String::len));
+            if out.len() >= spans.len().saturating_add(MAX_CHANGES) || links > 16 * 1024 * 1024 {
+                return Err(EditError(
+                    "Too many retained style fragments. Apply a smaller edit.".into(),
+                ));
+            }
+            let mut part = span.clone();
+            part.start = (at + (a.max(start) - start)) as u32;
+            part.end = (at + (b.min(end) - start)) as u32;
+            out.push(part);
+        }
+    }
+    if !out.is_sorted_by_key(|s| s.start) {
+        out.sort_by_key(|s| s.start);
+    }
+    Ok(out)
+}
+
+fn has_ink(spans: &[crate::layout::Span]) -> bool {
+    spans
+        .iter()
+        .any(|s| s.strikeout || s.underline || s.highlight)
+}
+
 // Paragraph and cell spans both address UTF-8 bytes in the current reading.
 // Keep the old text for the journal without changing the source word anchors.
 fn replace_styled(
     current: &mut String,
     spans: &mut Vec<crate::layout::Span>,
     after: &str,
-) -> Result<String> {
+    exact: Option<&[TextEdit]>,
+    fresh: bool,
+) -> Result<(String, Option<Vec<Run>>)> {
     let value = text(after)?;
-    if !spans.is_empty() && value != *current {
+    let mut survivors = None;
+    if let Some(edits) = exact {
+        let kept = surviving_bytes(current, &value, edits)?;
+        *spans = carry_print(current, spans, &kept)?;
+        survivors = Some(kept);
+    } else if fresh && spans.iter().any(is_printed_mark) {
+        // Identical strings can hide a replacement, just as a pasted
+        // suffix can hide which of two adjacent letters survived.
+        return Err(EditError("Text with a printed mark requires exact UTF-8 replacements in edits. Use the block editor or supply the selected ranges.".into()));
+    } else if !spans.is_empty() && value != *current {
+        // Infer only for legacy journals or unmarked text.
         let old = current.as_str();
         let outer = trimmed_edit(old, &value, 0, 0);
         let local = local_edits(old, &value, &outer);
@@ -332,7 +450,7 @@ fn replace_styled(
             end > start
         });
     }
-    Ok(std::mem::replace(current, value))
+    Ok((std::mem::replace(current, value), survivors))
 }
 
 fn positions(blocks: &[Block]) -> HashMap<String, usize> {
@@ -729,7 +847,20 @@ impl SourceMap {
                         return Err(fail("Both parts must contain non-whitespace text"));
                     }
                     let left = &mut blocks[idx];
+                    let trusted = left.element.words.is_empty() || left.origins.intact(before);
+                    if new_edits && !trusted {
+                        return Err(fail(
+                            "Cannot assign the edited letters to their original source words. Undo the text edits before splitting.",
+                        ));
+                    }
                     let (cut, a, b) = split_geometry(page, &left.element, *offset)?;
+                    // Legacy splits still replay. Never revive a lost binding
+                    // on either side by assigning a new block ID.
+                    left.origins = if trusted {
+                        Origins::Original
+                    } else {
+                        Origins::Unknown
+                    };
                     left.edited = true;
                     let mut right = left.clone();
                     left.continuation = None;
@@ -805,12 +936,19 @@ impl SourceMap {
                     }
                     let (head, tail) = blocks.split_at_mut(j);
                     let (left, right) = (&mut head[idx], &mut tail[0]);
+                    left.legacy_ink |= right.legacy_ink;
                     left.footprint = left
                         .source_bbox()
                         .into_iter()
                         .chain(right.source_bbox())
                         .reduce(|a, b| a.union(&b))
                         .map_or(Footprint::Inserted, Footprint::Fixed);
+                    left.origins =
+                        if left.origins.intact(before) && right.origins.intact(next_before) {
+                            Origins::Original
+                        } else {
+                            Origins::Unknown
+                        };
                     let (l, r) = (&mut left.element, &mut right.element);
                     if l.origin != r.origin || l.evidence != r.evidence || l.bold != r.bold {
                         return Err(fail("Incompatible paragraph provenance or emphasis"));
@@ -843,14 +981,29 @@ impl SourceMap {
                     left.edited = true;
                     right.removed = true;
                 }
-                Change::Text { before, after, .. } => {
+                Change::Text {
+                    before,
+                    after,
+                    edits,
+                    ..
+                } => {
                     if matches!(e.role, Role::Table | Role::Picture) {
                         return Err(fail("Use cell or image operations here"));
                     }
                     if &e.text != before {
                         return Err(fail("Text changed since selection. Refresh and retry"));
                     }
-                    replace_styled(&mut e.text, &mut e.spans, after)?;
+                    block.legacy_ink |= !new_edits && edits.is_none() && has_ink(&e.spans);
+                    let (old, kept) = replace_styled(
+                        &mut e.text,
+                        &mut e.spans,
+                        after,
+                        edits.as_deref(),
+                        new_edits,
+                    )?;
+                    if !e.words.is_empty() {
+                        block.origins.replace(old, &e.text, kept);
+                    }
                     block.edited = true;
                 }
                 Change::Cell {
@@ -858,6 +1011,7 @@ impl SourceMap {
                     col,
                     before,
                     after,
+                    edits,
                     ..
                 } => {
                     if e.role != Role::Table {
@@ -882,9 +1036,26 @@ impl SourceMap {
                     if &cell.text != before {
                         return Err(fail("Cell changed since selection. Refresh and retry"));
                     }
-                    let original = replace_styled(&mut cell.text, &mut cell.spans, after)?;
+                    block.legacy_ink |= !new_edits && edits.is_none() && has_ink(&cell.spans);
+                    let scripts = cell
+                        .spans
+                        .iter()
+                        .filter(|s| s.superscript || s.subscript)
+                        .count();
+                    let (original, kept) = replace_styled(
+                        &mut cell.text,
+                        &mut cell.spans,
+                        after,
+                        edits.as_deref(),
+                        new_edits,
+                    )?;
                     if track {
-                        block.original_cells.entry((*row, *col)).or_insert(original);
+                        super::origins::CellSource::record(
+                            block.original_cells.entry((*row, *col)),
+                            original,
+                            scripts,
+                            kept,
+                        );
                     }
                     block.edited = true;
                     let mut table = String::new();

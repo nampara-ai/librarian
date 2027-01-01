@@ -57,6 +57,32 @@ enum Command {
     ///
     /// Use --json for per-project wall times in stages_ms, from setup to publication.
     Rip(studio::Rip),
+    /// Print proposed location blocks without rewriting text or reading order.
+    ///
+    /// Run parse --words --json first. Supply the original file and the layout_blake3
+    /// from that receipt. The JSON references slots in the unchanged private layout.
+    Locate {
+        #[arg(required_unless_present = "schema")]
+        layout: Option<PathBuf>,
+        /// Expected layout_blake3 from the trusted parse receipt.
+        #[arg(long, required_unless_present = "schema")]
+        expect_layout: Option<String>,
+        /// Report an image's oriented display points using the separate image schema.
+        #[arg(long)]
+        image: bool,
+        /// Index complete elements and table cells for read-only word selection.
+        #[arg(long)]
+        targets: bool,
+        /// Resolve a unique word interior in top-left display points.
+        #[arg(long,value_name="PAGE,X,Y", requires="targets",conflicts_with="schema",value_parser=hit_point)]
+        hit: Option<Point>,
+        /// The original PDF or image. Its bytes must match the layout declaration.
+        #[arg(long, required_unless_present = "schema")]
+        source: Option<PathBuf>,
+        /// Print the JSON Schema instead.
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source"])]
+        schema: bool,
+    },
     /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
         /// Input .layout.json from parse. Keep the output private.
@@ -383,9 +409,22 @@ enum Command {
         /// Verify amounts and language changes against the original.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
-        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
+        /// with Paddle and installed Tesseract language packs (requires osd).
+        /// On a failed text layer it can select a whole-page reader by word position.
+        /// Shorter damaged faces need separate agreement at their own positions.
+        /// A changed numeric suffix requires confirmation at a second scale.
+        /// A mixed page can use a second language in the same script to fill gaps.
+        /// Check any remaining garbled words and figures against the original.
+        /// `scan-layers` reads the visible page afresh on scans with a fully
+        /// invisible transcript. Other pages use standard OCR. Verify the printed values.
+        /// `tesseract` selects only the installed packs even if Paddle is present.
+        /// `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
+        /// Installed packs in priority order for --ocr=tesseract, e.g. mar+kan+eng.
+        /// Omit to use processing.ocr_language. Missing data stops the run.
+        #[arg(long, requires = "ocr", value_name = "PACKS")]
+        ocr_language: Option<librarian_core::studio::TesseractLanguages>,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
@@ -450,6 +489,8 @@ enum ConfigCommand {
 enum OcrEffort {
     Selective,
     Multilingual,
+    ScanLayers,
+    Tesseract,
     Standard,
     Careful,
 }
@@ -619,10 +660,164 @@ fn records_input(path: &std::path::Path) -> Result<(std::fs::File, u64)> {
     Ok((file, metadata.len()))
 }
 
+fn read_sidecar(path: &std::path::Path) -> Result<Vec<u8>> {
+    use librarian_core::records;
+    use std::io::Read;
+    let (file, len) = records_input(path).context("Cannot open parse layout")?;
+    anyhow::ensure!(
+        len <= records::MAX_BYTES as u64,
+        "Parse layout exceeds 128 MiB"
+    );
+    let mut bytes = Vec::with_capacity(len as usize + 1);
+    file.take(len + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() as u64 == len,
+        "Layout size changed while reading"
+    );
+    Ok(bytes)
+}
+
+// Report schemas describe bytes produced by the CLI. The default
+// deserialization contract requires some lists that we omit when empty.
+fn output_schema<T: schemars::JsonSchema>() -> schemars::Schema {
+    schemars::generate::SchemaSettings::default()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>()
+}
+
+// The optional wrapper keeps both v1 location responses byte-compatible.
+#[derive(Clone, Copy, Debug, serde::Serialize, schemars::JsonSchema)]
+struct Point {
+    page: u32,
+    x: f64,
+    y: f64,
+}
+
+fn hit_point(value: &str) -> std::result::Result<Point, &'static str> {
+    let err = "Expected a positive page number and two finite display coordinates (PAGE,X,Y)";
+    let mut parts = value.split(',').map(str::trim);
+    let page: u32 = parts.next().ok_or(err)?.parse().map_err(|_| err)?;
+    let x: f64 = parts.next().ok_or(err)?.parse().map_err(|_| err)?;
+    let y: f64 = parts.next().ok_or(err)?.parse().map_err(|_| err)?;
+    if page == 0 || !x.is_finite() || !y.is_finite() || parts.next().is_some() {
+        return Err(err);
+    }
+    Ok(Point { page, x, y })
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+enum SelectionSchema {
+    #[serde(rename = "librarian.targets.v1")]
+    V1,
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct PointResult {
+    point: Point,
+    result: librarian_core::locations::Hit,
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct Selection<T> {
+    schema: SelectionSchema,
+    /// The unchanged v1 location report for this source and layout.
+    locations: T,
+    /// One index per reported page. Match by number.
+    targets: Vec<librarian_core::locations::TargetPage>,
+    /// Null unless a point was requested.
+    hit: Option<PointResult>,
+}
+
+fn describe_locations<T: schemars::JsonSchema>(targets: bool) -> schemars::Schema {
+    if targets {
+        output_schema::<Selection<T>>()
+    } else {
+        output_schema::<T>()
+    }
+}
+
+fn emit_locations<T: serde::Serialize>(
+    out: impl io::Write,
+    locations: T,
+    targets: Option<Vec<librarian_core::locations::TargetPage>>,
+    point: Option<Point>,
+) -> Result<()> {
+    use serde::Serialize;
+    let mut writer = serde_json::Serializer::with_formatter(out, parse_cmd::Coordinates);
+    if let Some(targets) = targets {
+        let hit = if let Some(point) = point {
+            let page = targets
+                .iter()
+                .find(|p| p.number == point.page)
+                .context("Hit page is absent from the layout")?;
+            Some(PointResult {
+                point,
+                result: page.hit(point.x, point.y),
+            })
+        } else {
+            None
+        };
+        Selection {
+            schema: SelectionSchema::V1,
+            locations,
+            targets,
+            hit,
+        }
+        .serialize(&mut writer)?;
+    } else {
+        locations.serialize(&mut writer)?;
+    }
+    Ok(())
+}
+
 async fn run(cli: Cli) -> Result<u8> {
     #[cfg(target_os = "macos")]
     librarian_native::config::read_distribution()?;
     match &cli.command {
+        Some(Command::Locate {
+            layout,
+            image,
+            targets,
+            hit,
+            expect_layout,
+            source,
+            schema,
+        }) => {
+            use librarian_core::locations;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            if *schema {
+                let contract = if *image {
+                    describe_locations::<librarian_native::parse::ImageLocations>(*targets)
+                } else {
+                    describe_locations::<locations::Report>(*targets)
+                };
+                serde_json::to_writer(&mut out, &contract)?;
+            } else {
+                let bytes = read_sidecar(layout.as_deref().context("Choose a parse layout")?)?;
+                let receipt = expect_layout.as_deref().context("Supply --expect-layout")?;
+                let (file, len) = records_input(source.as_deref().context("Supply --source")?)
+                    .context("Cannot open original source")?;
+                let mut index = targets.then(Vec::new);
+                if *image {
+                    let report = librarian_native::parse::image_locations(
+                        &bytes,
+                        receipt,
+                        file,
+                        len,
+                        index.as_mut(),
+                    )?;
+                    emit_locations(&mut out, report, index, *hit)?;
+                } else {
+                    let report = locations::locate_pdf(&bytes, receipt, file, len, index.as_mut())
+                        .map_err(anyhow::Error::msg)?;
+                    emit_locations(&mut out, report, index, *hit)?;
+                }
+            }
+            writeln!(out)?;
+            out.flush()?;
+            return Ok(0);
+        }
         Some(Command::Records {
             layout,
             expect_layout,
@@ -633,23 +828,12 @@ async fn run(cli: Cli) -> Result<u8> {
         }) => {
             use librarian_core::records;
             use serde::Serialize;
-            use std::io::Read;
             let mut out = io::BufWriter::new(io::stdout().lock());
             if *schema {
-                serde_json::to_writer(&mut out, &schemars::schema_for!(records::Report))?;
+                serde_json::to_writer(&mut out, &output_schema::<records::Report>())?;
             } else {
                 let path = layout.as_ref().context("Choose a parse layout")?;
-                let (file, len) = records_input(path).context("Cannot open parse layout")?;
-                anyhow::ensure!(
-                    len <= records::MAX_BYTES as u64,
-                    "Parse layout exceeds 128 MiB"
-                );
-                let mut bytes = Vec::with_capacity(len as usize + 1);
-                file.take(len + 1).read_to_end(&mut bytes)?;
-                anyhow::ensure!(
-                    bytes.len() as u64 == len,
-                    "Layout size changed while reading"
-                );
+                let bytes = read_sidecar(path)?;
                 let original = source
                     .as_ref()
                     .map(|path| records_input(path).context("Cannot open original source"))
@@ -787,6 +971,7 @@ async fn run(cli: Cli) -> Result<u8> {
             link_labels,
             words,
             ocr,
+            ocr_language,
             ref llama_server,
             structure,
             jobs,
@@ -795,10 +980,19 @@ async fn run(cli: Cli) -> Result<u8> {
             replace,
             ref pdfium,
         } => {
-            let language = ocr
-                .is_some()
-                .then(|| parse_cmd::configured_language(&config_path))
-                .transpose()?;
+            let tesseract = ocr == Some(OcrEffort::Tesseract);
+            let language = match (ocr, ocr_language) {
+                (_, Some(_)) if !tesseract => bail!("Use --ocr-language with --ocr=tesseract"),
+                (Some(_), packs) if tesseract => {
+                    let configured = match packs {
+                        Some(names) => names.as_str().to_owned(),
+                        None => parse_cmd::configured_language(&config_path)?,
+                    };
+                    Some(parse_cmd::installed_packs(&configured)?)
+                }
+                (Some(_), _) => Some(parse_cmd::configured_language(&config_path)?),
+                (None, _) => None,
+            };
             let mut options = if plain {
                 librarian_core::layout::RenderOptions::plain()
             } else {
@@ -816,8 +1010,10 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: language.as_deref(),
+                tesseract,
                 selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
                 multilingual: ocr == Some(OcrEffort::Multilingual),
+                scan_layers: ocr == Some(OcrEffort::ScanLayers),
                 server: llama_server.as_deref(),
                 careful: parse_cmd::Careful {
                     lines: ocr == Some(OcrEffort::Careful),

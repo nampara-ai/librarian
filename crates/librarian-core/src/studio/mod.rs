@@ -22,6 +22,7 @@ mod margins;
 pub mod navigation;
 mod numbered;
 mod openers;
+mod origins;
 mod outline;
 mod posters;
 mod project_art;
@@ -33,16 +34,20 @@ mod spelling;
 mod subheads;
 pub mod table_art;
 pub mod targets;
+pub mod trace;
 mod tracking;
 mod variants;
 
 use crate::layout::{
     Document, DocumentInput, Element, Evidence, Origin, PageInput, Rect, Role, Stats,
 };
-pub use edit::{Change, EditError, MAX_CHANGES, Patch, PatchFormat, digest};
+pub use edit::{
+    Change, EditError, MAX_CHANGES, Patch, PatchFormat, TextEdit, digest, is_printed_mark,
+};
 pub use reading::{
-    Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, hyphen_changes, line_joins, markdown,
-    markdown_filtered, markdown_with_cells, page_markdown, page_markdown_ranges, text_markdown,
+    Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, ReferenceCheck, hyphen_changes,
+    line_joins, markdown, markdown_filtered, markdown_with_cells, page_markdown,
+    page_markdown_ranges, text_markdown,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -221,6 +226,14 @@ pub struct Block {
     pub(super) continuation: Option<String>,
     #[serde(skip)]
     source_position: flow::Position,
+    /// Private replay state for original word ownership. This is never a
+    /// second text field in the saved project or part of a model request.
+    #[serde(skip)]
+    origins: origins::Origins,
+    /// Derived from the active journal only. Keep the original map and
+    /// per-block edit digests compatible with older projects.
+    #[serde(skip)]
+    legacy_ink: bool,
     /// Journal evidence that an edited description still uses the automatic crop.
     /// Unknown after deserialization until replay, so edited crops default to strict.
     #[serde(skip)]
@@ -233,7 +246,7 @@ pub struct Block {
     footprint: Footprint,
     /// First source reading per explicit cell edit. Membership survives equal-text edits.
     #[serde(skip)]
-    original_cells: std::collections::BTreeMap<(u32, u32), String>,
+    original_cells: std::collections::BTreeMap<(u32, u32), origins::CellSource>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -258,6 +271,15 @@ impl Block {
     pub(crate) fn cell_replaced(&self, c: &crate::layout::Cell) -> bool {
         self.edited
             && (self.original_cells.is_empty() || self.original_cells.contains_key(&(c.row, c.col)))
+    }
+
+    // Retyping the source reading does not resolve a disputed amount.
+    // Keep the edit in the journal, including any style changes. Without
+    // the original text we cannot infer which cells still use the source.
+    pub(crate) fn uses_cell_reading(&self, cell: &crate::layout::Cell) -> bool {
+        !self.edited
+            || (!self.original_cells.is_empty()
+                && self.source_reading(cell).trim() == cell.text.trim())
     }
 
     /// A description or placement edit does not turn a detected figure into
@@ -285,12 +307,37 @@ impl Block {
             .chain(self.marker)
     }
 
+    /// A changed value invalidates only its own reading. Returning to
+    /// the original text makes that source available for checking again.
+    /// A table also has
+    /// aggregate word claims, which cannot locate the changed cell.
+    pub fn unedited_source_slots(&self) -> impl Iterator<Item = u32> + '_ {
+        let whole = (!self.edited).then(|| self.source_slots());
+        let retained = (self.edited && self.element.role == Role::Table).then(|| {
+            self.element
+                .cells
+                .iter()
+                .filter(|c| self.uses_cell_reading(c))
+                .flat_map(|c| c.words.iter().copied())
+        });
+        whole
+            .into_iter()
+            .flatten()
+            .chain(retained.into_iter().flatten())
+    }
+
     pub fn visible(&self) -> bool {
         !self.removed
             && matches!(
                 self.layer,
                 Layer::Content | Layer::Index | Layer::Contents | Layer::Divider
             )
+    }
+
+    /// This block descends from a marked text or cell edit for which
+    /// the active history has no exact selected byte ranges.
+    pub fn has_legacy_ink(&self) -> bool {
+        self.legacy_ink
     }
 
     fn new(element: Element, layer: Layer) -> Self {
@@ -309,9 +356,99 @@ impl Block {
             automatic_crop: false,
             inherited_alt: false,
             footprint: Footprint::InPlace,
+            origins: Default::default(),
+            legacy_ink: false,
             original_cells: Default::default(),
         }
     }
+}
+
+/// An explicit Tesseract language selection. This value travels with
+/// copyable reader settings. It never names an executable or data directory.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String")]
+pub struct TesseractLanguages([u8; 64]);
+
+impl TesseractLanguages {
+    pub fn as_str(&self) -> &str {
+        // Construction accepts only ASCII names. Padding is private.
+        std::str::from_utf8(&self.0)
+            .expect("ASCII language tags")
+            .trim_end_matches('\0')
+    }
+}
+
+impl std::fmt::Debug for TesseractLanguages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for TesseractLanguages {
+    type Err = &'static str;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let mut buf = [0; 64];
+        let mut seen = Vec::new();
+        if value.len() > buf.len() {
+            return Err("Use at most 64 bytes of language names");
+        }
+        for name in value.split('+') {
+            let pack = name.strip_prefix("script/").unwrap_or(name);
+            if !pack
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                || !pack
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                || seen.contains(&name)
+            {
+                return Err(
+                    "Choose distinct installed Tesseract language names such as eng or mar+eng",
+                );
+            }
+            seen.push(name);
+        }
+        buf[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self(buf))
+    }
+}
+
+impl TryFrom<String> for TesseractLanguages {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl From<TesseractLanguages> for String {
+    fn from(value: TesseractLanguages) -> String {
+        value.as_str().to_owned()
+    }
+}
+
+/// Last page or region reader used in a successful import or reread.
+/// A page may retain earlier words. This does not attribute each word to that reader.
+/// Index initials have independent evidence and never change this setting.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+pub struct PageReader {
+    pub page: u32,
+    pub reader: OpticalReader,
+    /// Explicit installed packs in request order. Never used to launch a reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub languages: Option<TesseractLanguages>,
+}
+
+/// Names describe the resolved reader even on a machine without that engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OpticalReader {
+    Paddle,
+    Tesseract,
+    Vision,
+    VisionFast,
+    VisionDetect,
 }
 
 /// Array order is reading order. Dimensions and rectangles use points from
@@ -323,6 +460,9 @@ pub struct SourceMap {
     pub source: Source,
     pub input: DocumentInput,
     pub coverage: Vec<Coverage>,
+    /// Sparse, unique, ascending PDF pages. Absence means no reader was recorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub page_readers: Vec<PageReader>,
     /// Original parser routing, including unexamined raster placements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routing: Vec<crate::layout::Route>,
@@ -438,6 +578,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     let mut anchored = std::collections::BTreeSet::new();
     let mut pages = vec![Vec::new(); input.pages.len()];
     for mut element in document.elements {
+        element.project_overprints();
         if element.role != Role::Hidden
             && let Some(&role) = margins.get(&element.order)
         {
@@ -760,6 +901,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         source,
         input,
         coverage,
+        page_readers: Vec::new(),
         routing: document.routing,
         stats: document.stats,
         blocks,

@@ -63,12 +63,7 @@ impl Ctx<'_> {
                 .is_some_and(|source| source.joined[left as usize])
     }
     pub fn divided(&self, a: Rect, b: Rect) -> bool {
-        let top = a.y.max(b.y);
-        let bottom = a.bottom().min(b.bottom());
-        top < bottom
-            && self.page.rules.iter().any(|r| {
-                r.h > r.w && r.cx() > a.cx() && r.cx() < b.cx() && r.bottom() > top && r.y < bottom
-            })
+        divider(self.page, a, b)
     }
     pub fn font(&self, id: u32) -> Option<&Font> {
         let word = self.word(id);
@@ -451,6 +446,78 @@ fn stacked(ctx: &Ctx, ids: &[u32]) -> bool {
     false
 }
 
+// An OCR observation can contain letter boxes with very different
+// heights. Two runs may overlap as a whole even though at the same
+// horizontal positions there are two separate rows of ink. A superscript
+// or an isolated mark cannot establish that pattern on its own.
+fn separate_runs(ctx: &Ctx, small: &Line, body: &Line) -> bool {
+    if small.words.len() < 2 || body.words.len() < 2 {
+        return false;
+    }
+    let eligible = |w: &Word| {
+        w.origin == super::Origin::Ocr
+            && !w.rotated
+            && w.quarter_turns == 0
+            && !w.leftward
+            && w.superscript_start.is_none()
+            && w.scripts.is_empty()
+            && w.bbox.w > 0.
+            && w.bbox.h > 0.
+    };
+    let first = ctx.source_word(small.words[0]).line;
+    if !small.words.iter().all(|&i| {
+        let w = ctx.source_word(i);
+        eligible(w) && w.line == first
+    }) {
+        return false;
+    }
+    // Line::build may apply bidi reordering. Walk only monotone runs
+    // here to keep the number of box comparisons linear.
+    let monotone = |l: &Line| {
+        l.words
+            .windows(2)
+            .all(|pair| ctx.source_word(pair[0]).bbox.x <= ctx.source_word(pair[1]).bbox.x)
+    };
+    if !monotone(small) || !monotone(body) {
+        return false;
+    }
+    let mut witness = None;
+    let (mut i, mut j) = (0, 0);
+    while i < small.words.len() && j < body.words.len() {
+        let a = ctx.source_word(small.words[i]);
+        let b = ctx.source_word(body.words[j]);
+        let (x, y) = (a.scan_bounds(), b.scan_bounds());
+        if b.line != first
+            && eligible(b)
+            && x.overlap_x(&y) >= 0.5 * x.w.min(y.w)
+            && x.overlap_y(&y) == 0.
+            && a.text
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .nth(1)
+                .is_some()
+            && b.text
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .nth(1)
+                .is_some()
+        {
+            let direction = (b.line, x.cy() < y.cy());
+            if witness == Some(direction) {
+                return true;
+            }
+            witness = Some(direction);
+            i += 1;
+            j += 1;
+        } else if x.right() <= y.right() {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    false
+}
+
 /// Group words of one column flow into text lines, top to bottom.
 pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut ids: Vec<u32> = words.to_vec();
@@ -508,7 +575,7 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
             let anchored = anchors.is_some_and(|(before, after)| {
                 other.words.contains(&before) && other.words.contains(&after)
             });
-            if anchored || (attached && anchors.is_none()) {
+            if anchored || (attached && anchors.is_none() && !separate_runs(ctx, small, other)) {
                 target = Some(neighbour);
                 break;
             }
@@ -582,8 +649,61 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
         }
     };
     let rest = &text[marker_end..];
+    // An area code followed by the complete exchange and line number
+    // is a telephone number, even at the start of a line.
+    if marker_end == 5
+        && text.starts_with('(')
+        && text.as_bytes()[1..4].iter().all(u8::is_ascii_digit)
+        && text.as_bytes()[4] == b')'
+        && let Some(local) = rest.split_whitespace().next()
+        && local.len() == 8
+        && local.bytes().enumerate().all(|(i, b)| {
+            if i == 3 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    {
+        return None;
+    }
     let space = rest.len() - rest.trim_start().len();
     (space > 0 && !rest.trim_start().is_empty()).then_some(marker_end + space)
+}
+
+// The calendar conventions used by printed dates and column labels.
+pub(super) fn month_day_year(month: &str, d: &str, year: &str) -> bool {
+    let month = month.trim_end_matches('.');
+    if !(3..=9).contains(&month.len()) || !month.is_ascii() {
+        return false;
+    }
+    let Some(index) = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ]
+    .iter()
+    .position(|m| m.eq_ignore_ascii_case(month) || m[..3].eq_ignore_ascii_case(month)) else {
+        return false;
+    };
+    if year.len() != 4 || !matches!(year.parse::<u16>(), Ok(1800..=2199)) {
+        return false;
+    }
+    let bound = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][index];
+    let d = d.strip_suffix(',').unwrap_or(d);
+    !d.is_empty()
+        && d.len() <= 2
+        && d.bytes().all(|c| c.is_ascii_digit())
+        && d.parse::<u8>().is_ok_and(|v| (1..=bound).contains(&v))
 }
 
 /// Section numbering such as `3`, `3.1`, `A.2`, `IV.` followed by a title.
@@ -706,6 +826,8 @@ pub(crate) enum Join {
     Flow,
     /// Flowing cell value with source typography and explicit marks.
     Cell,
+    /// A printed caption keeps each row and the cell reader's source evidence.
+    Caption,
     /// Lines stay on separate lines (code, stacked cell items).
     Lines,
 }
@@ -716,6 +838,7 @@ struct Style {
     italic: bool,
     code: bool,
     marks: super::Marks,
+    overprint: bool,
     script: Script,
     link: Option<String>,
 }
@@ -936,6 +1059,161 @@ fn smaller_internal_gap(ctx: &Ctx, first: u32, second: u32, size: f32) -> bool {
         .all(|space| (0.2 * size..=0.6 * size).contains(&space) && 1.5 * gap <= space)
 }
 
+// Keep an OCR caption's original letters. A second instance of the whole
+// name, including both neighbors, can establish which blanks were spurious.
+// Restrict the search to short runs on the same unmasked sheet.
+fn caption_joins(ctx: &Ctx, line: &Line) -> Vec<bool> {
+    let words = &line.words;
+    let page = ctx.page;
+    if !(4..=64).contains(&words.len())
+        || page.words.len() > 4096
+        || !page.covered_text.is_empty()
+        || page.overlays.as_ref().is_some_and(|s| {
+            !s.complete
+                || s.items
+                    .iter()
+                    .any(|a| a.kind == super::OverlayKind::Redaction)
+        })
+        || !words.iter().any(|&id| ctx.word(id).hidden)
+        || !page.has_hidden_ocr_layer()
+    {
+        return Vec::new();
+    }
+    let mut together = vec![false; words.len()];
+    let plain = |w: &Word| {
+        w.excluded.is_none()
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && w.marks.is_empty()
+            && w.scripts.is_empty()
+            && w.superscript_start.is_none()
+            && w.contrasting_ink != Some(true)
+    };
+    for start in 1..words.len() - 2 {
+        let first = ctx.word(words[start]);
+        if together[start] || !first.hidden || !plain(first) {
+            continue;
+        }
+        let before = ctx.word(words[start - 1]);
+        let size = word_size(first);
+        let cap =
+            |s: &str| (1..=30).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_uppercase());
+        if !plain(before)
+            || !cap(&before.text)
+            || !cap(&first.text)
+            || first.bbox.x - before.bbox.right() < 0.24 * size
+        {
+            continue;
+        }
+        let mut token = first.text.clone();
+        for end in start + 1..(start + 4).min(words.len() - 1) {
+            let left = ctx.word(words[end - 1]);
+            let next = ctx.word(words[end]);
+            let after = ctx.word(words[end + 1]);
+            if !plain(next)
+                || !next.hidden
+                || !cap(&next.text)
+                || next.font != first.font
+                || next.line != first.line
+                || (next.baseline - first.baseline).abs() > 0.12 * size
+                || !(-0.04 * size..=0.22 * size).contains(&(next.bbox.x - left.bbox.right()))
+                || ctx.divided(left.bbox, next.bbox)
+            {
+                break;
+            }
+            token.push_str(&next.text);
+            if token.len() < 6
+                || !plain(after)
+                || !cap(&after.text)
+                || after.bbox.x - next.bbox.right() < 0.24 * size
+                || !ctx.stats.vocab.contains(&token.to_ascii_lowercase())
+            {
+                continue;
+            }
+            if page.words.windows(3).any(|run| {
+                run[1].text.eq_ignore_ascii_case(&token)
+                    && run[0].text.eq_ignore_ascii_case(&before.text)
+                    && run[2].text.eq_ignore_ascii_case(&after.text)
+                    && (run[1].bbox.cy() - first.bbox.cy()).abs() > size
+                    && run
+                        .iter()
+                        .all(|w| plain(w) && w.line == run[1].line && page.readable(w, true))
+                    && run.windows(2).all(|p| p[0].bbox.right() <= p[1].bbox.x)
+            }) {
+                together[start + 1..=end].fill(true);
+                break;
+            }
+        }
+    }
+    together
+}
+
+fn divider(page: &PageInput, a: Rect, b: Rect) -> bool {
+    let top = a.y.max(b.y);
+    let bottom = a.bottom().min(b.bottom());
+    top < bottom
+        && page.rules.iter().any(|r| {
+            r.h > r.w && r.cx() > a.cx() && r.cx() < b.cx() && r.bottom() > top && r.y < bottom
+        })
+}
+
+fn obstructed(page: &PageInput, span: Rect) -> bool {
+    page.links
+        .iter()
+        .any(|link| link.rect.intersection_area(&span) > 0.)
+        || page.overlays.as_ref().is_some_and(|s| {
+            !s.complete
+                || s.items.iter().any(|x| {
+                    (x.kind.is_field() || x.kind == super::OverlayKind::Redaction)
+                        && x.bbox.is_none_or(|r| r.intersection_area(&span) > 0.)
+                })
+        })
+}
+
+// Two adjacent OCR words can be pieces of a single printed number. They
+// stay separate in the source. Neither can establish a column edge.
+pub(super) fn split_group(page: &PageInput, first: u32, second: u32) -> bool {
+    if first.checked_add(1) != Some(second) || page.words.len() > 4096 {
+        return false;
+    }
+    let left = &page.words[first as usize];
+    let right = &page.words[second as usize];
+    let a = left.bbox;
+    let b = right.bbox;
+    let h = a.h.min(b.h);
+    let Some(rest) = right.text.strip_prefix(',') else {
+        return false;
+    };
+    let span = a.union(&b);
+    adjacent_ocr(left, right)
+        && left.font == right.font
+        && left.confidence >= 0.85
+        && right.confidence >= 0.85
+        && h >= 0.75 * a.h.max(b.h)
+        && (a.cy() - b.cy()).abs() <= 0.25 * h
+        && (0.0..=0.5 * h).contains(&(b.x - a.right()))
+        && (1..=3).contains(&left.text.len())
+        && left.text.bytes().all(|c| c.is_ascii_digit())
+        && rest
+            .split(',')
+            .all(|g| g.len() == 3 && g.bytes().all(|c| c.is_ascii_digit()))
+        && !divider(page, a, b)
+        && !obstructed(page, span)
+        && page.covered_text.is_empty()
+        && !page.words.iter().enumerate().any(|(i, other)| {
+            i != first as usize
+                && i != second as usize
+                && other.bbox.intersection_area(&span) > 0.
+                && !(other.origin == super::Origin::Native
+                    && other.excluded == Some(super::Exclusion::Undecodable)
+                    && !other.hidden
+                    && !other.rotated
+                    && other.bbox.contains_center(&a)
+                    && other.bbox.contains_center(&b))
+        })
+}
+
 fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
     let a = ctx.source_word(first);
     let b = ctx.source_word(second);
@@ -952,19 +1230,7 @@ fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
         return false;
     }
     let span = a.bbox.union(&b.bbox);
-    if ctx
-        .page
-        .links
-        .iter()
-        .any(|link| link.rect.intersection_area(&span) > 0.)
-        || ctx.page.overlays.as_ref().is_some_and(|s| {
-            !s.complete
-                || s.items.iter().any(|x| {
-                    (x.kind.is_field() || x.kind == super::OverlayKind::Redaction)
-                        && x.bbox.is_none_or(|r| r.intersection_area(&span) > 0.)
-                })
-        })
-    {
+    if obstructed(ctx.page, span) {
         return false;
     }
     if a.text.len() == 1 {
@@ -998,7 +1264,7 @@ fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
         Join::Flow => true,
         // A blank inside a cell may mark a field boundary. Only collapse
         // touching ink if the document also contains the intact word.
-        Join::Cell => {
+        Join::Cell | Join::Caption => {
             a.text.len() >= 2
                 && (a.bbox.right() - b.bbox.x).abs() <= 0.01 * word_size(a).min(word_size(b))
                 && ctx
@@ -1170,6 +1436,30 @@ fn supports_one_word(left: &Word, right: &Word, prior: Rect) -> bool {
             && !recognized(&tail))
 }
 
+// A nasal sign in Devanagari belongs to its preceding syllable. A
+// recognizer can put the dot alone in a new box, even though ordinary
+// spaces do not separate it from its base. Omit only the synthetic
+// separator in running prose. Both source slots still own their glyphs.
+fn nasal_sign(left: &Word, right: &Word) -> bool {
+    let reliable = left.confidence >= 0.9 && right.confidence >= 0.9;
+    let mut rest = right.text.chars();
+    if !matches!(rest.next(), Some('\u{901}' | '\u{902}'))
+        || !rest.all(|c| matches!(c, '।' | '॥' | ',' | '.' | ';' | ':' | '?' | '!'))
+        || !same_ocr_run(left, right)
+        || !reliable
+        || !left.text.ends_with(
+            |c| matches!(c, '\u{905}'..='\u{939}' | '\u{93e}'..='\u{94c}' | '\u{958}'..='\u{95f}'),
+        )
+    {
+        return false;
+    }
+    let em = word_size(left).min(word_size(right));
+    let gap = right.bbox.x - left.bbox.right();
+    (-0.1..=0.25).contains(&(gap / em))
+        && (word_size(left) - word_size(right)).abs() <= 0.15 * em
+        && (word_baseline(left) - word_baseline(right)).abs() <= 0.25 * em
+}
+
 // The recognizer can emit a false blank inside a single word. Leave the
 // source boxes intact. Compose only adjacent fragments of ordinary prose.
 fn split_ocr_word(left: &Word, right: &Word) -> bool {
@@ -1207,23 +1497,71 @@ fn split_ocr_word(left: &Word, right: &Word) -> bool {
     crate::lexicon::listed(&joined)
 }
 
-/// Join lines into text with inline style spans and repaired line breaks.
-pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
-    compose_indented(ctx, lines, join, &[])
+// The scan reader estimates weight independently for each line. At
+// a removed hyphen the two observations describe one word. If they
+// disagree, keep the optical readings on their original slots but do
+// not introduce emphasis halfway through the reconstructed word.
+fn disputed_weight(ctx: &Ctx, lines: &[&Line]) -> HashSet<u32> {
+    let mut plain = HashSet::new();
+    let mut pieces = Vec::new();
+    for pair in lines.windows(2) {
+        let Some((&left, &right)) = pair[0].words.last().zip(pair[1].words.first()) else {
+            continue;
+        };
+        let (a, b) = (ctx.word(left), ctx.word(right));
+        if !a.ocr_typography()
+            || !b.ocr_typography()
+            || !ends_with_break_hyphen(&a.text)
+            || !a.text.chars().rev().nth(1).is_some_and(char::is_alphabetic)
+            || !b.text.starts_with(char::is_lowercase)
+            || keep_at_wrap(ctx.stats, a, &b.text)
+        {
+            continue;
+        }
+        // A narrow column can wrap one long word more than once.
+        if pieces.last() != Some(&left) {
+            pieces.clear();
+            pieces.push(left);
+        }
+        pieces.push(right);
+        let bold = |id| ctx.font(id).is_some_and(|f| f.bold);
+        if plain.contains(&left) {
+            plain.insert(right);
+        } else if bold(left) != bold(right) {
+            plain.extend(pieces.iter().copied());
+        }
+    }
+    plain
 }
 
-pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: &[u8]) -> Composed {
+/// Join lines into text with inline style spans and repaired line breaks.
+pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
+    compose_indented(ctx, lines, join, &[], false)
+}
+
+pub(super) fn compose_indented(
+    ctx: &Ctx,
+    lines: &[&Line],
+    join: Join,
+    indents: &[u8],
+    preserve_rows: bool,
+) -> Composed {
     let mut out = Composed::default();
+    let plain = if join == Join::Flow && lines.len() > 1 {
+        disputed_weight(ctx, lines)
+    } else {
+        HashSet::new()
+    };
     let mut run: Option<(Style, u32)> = None;
     let style_of = |id: u32| -> Style {
         let word = ctx.word(id);
-        // A table often uses a different weight from the surrounding prose.
-        // Page-wide OCR estimates can mark entire numeric columns as bold.
+        // Tables and captions can differ from the surrounding prose.
+        // Page-wide OCR estimates can mark whole columns or names as bold.
         // Keep that estimate on the word. Cell values retain native styling,
         // links and visible marks such as a strike through a deleted amount.
         let font = ctx
             .font(id)
-            .filter(|_| join != Join::Cell || !word.ocr_typography());
+            .filter(|_| !matches!(join, Join::Cell | Join::Caption) || !word.ocr_typography());
         let link = ctx
             .page
             .links
@@ -1231,10 +1569,21 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
             .find(|l| l.uri.is_some() && l.rect.contains_center(&word.bbox))
             .and_then(|l| l.uri.clone());
         Style {
-            bold: font.is_some_and(|f| f.bold),
+            bold: font.is_some_and(|f| f.bold) && !plain.contains(&id),
             italic: font.is_some_and(|f| f.italic),
             code: font.is_some_and(|f| f.mono),
-            marks: word.marks,
+            marks: super::Marks {
+                // A partial deletion must never fall back to a deletion
+                // of the whole word, even when its extent cannot be used.
+                strikeout: word.marks.strikeout
+                    && !matches!(
+                        word.marks.strike_shape,
+                        Some(super::StrikeShape::Prefix { .. })
+                    ),
+                strike_shape: None,
+                ..word.marks
+            },
+            overprint: false,
             script: Script::Level,
             link,
         }
@@ -1254,6 +1603,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 subscript: style.script == Script::Lowered,
                 underline: style.marks.underline,
                 strikeout: style.marks.strikeout,
+                overprint: style.overprint,
                 highlight: style.marks.highlight,
                 link: style.link,
             });
@@ -1261,6 +1611,11 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
     };
     let mut previous: Option<u32> = None;
     for (line_index, line) in lines.iter().enumerate() {
+        let joined = if join == Join::Caption {
+            caption_joins(ctx, line)
+        } else {
+            Vec::new()
+        };
         for (word_index, &id) in line.words.iter().enumerate() {
             let word = ctx.word(id);
             let mut style = style_of(id);
@@ -1316,10 +1671,44 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     style.bold = rest.bold;
                 }
             }
+            let detail = word.marks.strike_shape.filter(|shape| {
+                word.marks.strikeout
+                    && (word.origin == super::Origin::Native
+                        || (word.origin == super::Origin::Ocr
+                            && matches!(shape, super::StrikeShape::Prefix { .. })))
+                    && word.scripts.is_empty()
+                    && word.superscript_start.is_none()
+                    && !word.hidden
+                    && word.excluded.is_none()
+                    && !word.rotated
+                    && word.quarter_turns == 0
+                    && match *shape {
+                        super::StrikeShape::Prefix { end } => {
+                            end > 0
+                                && usize::from(end) < word.text.len()
+                                && word.text.is_char_boundary(usize::from(end))
+                                && first.0 == (0..word.text.len())
+                        }
+                        super::StrikeShape::Overprint { .. } => {
+                            first.0 == (0..word.text.len())
+                                && super::overprint::overprinted(&word.text)
+                                && !style.code
+                                && style.link.is_none()
+                                && style.script == Script::Level
+                                && !line.mono
+                        }
+                    }
+            });
+            if matches!(detail, Some(super::StrikeShape::Prefix { .. })) {
+                style.marks.strikeout = true;
+            }
+            style.overprint = matches!(detail, Some(super::StrikeShape::Overprint { .. }));
+            let from_prior = matches!(detail,Some(super::StrikeShape::Overprint{continuation_of:Some(link),..}) if previous==Some(link)&&link.checked_add(1)==Some(id));
             // Separator before this word.
             let mut separator = "";
             if let Some(before) = previous {
-                let addressed = join != Join::Lines || word_index > 0;
+                let separate = preserve_rows || matches!(join, Join::Lines | Join::Caption);
+                let addressed = !separate || word_index > 0;
                 if addressed
                     && one_address(style.link.as_deref(), &ctx.word(before).text, &word.text)
                 {
@@ -1344,36 +1733,52 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         && run.as_ref().is_some_and(|(s, _)| {
                             !s.code && s.link.is_none() && s.script == Script::Level
                         });
-                    let trailing = (attached_stop || gap < 0.15 * word_size(word))
+                    let suffix = if run.as_ref().is_some_and(|(s, _)| s.overprint) {
+                        left.text.trim_end_matches('–')
+                    } else {
+                        &left.text
+                    };
+                    let caption_stop = join == Join::Caption
+                        && left.hidden
+                        && word.hidden
+                        && left.line == word.line
+                        && matches!(word.text.as_str(), "." | ".," | ",")
+                        && left.text.bytes().all(|c| c.is_ascii_uppercase())
+                        && (left.baseline - word.baseline).abs() <= 0.1 * word_size(left)
+                        && gap < 0.30 * word_size(left);
+                    let trailing = (attached_stop || caption_stop || gap < 0.15 * word_size(word))
                         && word.text.starts_with([',', ';', '.', ')'])
                         && !word.text.contains(char::is_alphanumeric)
                         && !word.text.starts_with("..")
-                        && left.text.ends_with(char::is_alphanumeric);
+                        && suffix.ends_with(char::is_alphanumeric);
                     // A label and its colon are often separate PDF spans.
                     let label = word.text == ":"
-                        && left.text.ends_with(char::is_alphabetic)
+                        && suffix.ends_with(char::is_alphabetic)
                         && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
                         && gap < 0.4 * word_size(word);
-                    separator = if (word_index == 1 && line.drop_cap)
+                    separator = if from_prior
+                        || (word_index == 1 && line.drop_cap)
                         || stretched
                         || trailing
                         || label
                         || cjk_ordinal(ctx, line, word_index)
                         || (join != Join::Lines
-                            && (ctx.stats.ocr_english || !ctx.whole.is_empty())
                             && !line.mono
                             && !style.code
                             && style.link.is_none()
                             && style.script == Script::Level
                             && run.as_ref().is_some_and(|(active, _)| *active == style)
-                            && one_ocr_word(ctx, before, id, join)
+                            && (joined.get(word_index) == Some(&true)
+                                || (join == Join::Flow && nasal_sign(left, word))
+                                || ((ctx.stats.ocr_english || !ctx.whole.is_empty())
+                                    && one_ocr_word(ctx, before, id, join)))
                             && !ctx.divided(left.bbox, word.bbox))
                     {
                         ""
                     } else {
                         " "
                     };
-                } else if join == Join::Lines {
+                } else if separate {
                     separator = "\n";
                 } else {
                     let left = ctx.word(before);
@@ -1408,7 +1813,30 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
             if run.is_none() {
                 run = Some((style, out.text.len() as u32));
             }
-            out.text.push_str(&word.text[first.0]);
+            match detail {
+                Some(super::StrikeShape::Overprint { space_before, .. }) => {
+                    for (byte, c) in word.text.char_indices() {
+                        if space_before.is_some_and(|at| usize::from(at) == byte) {
+                            out.text.push(' ');
+                        }
+                        out.text.push(c);
+                    }
+                }
+                Some(super::StrikeShape::Prefix { end })
+                    if end > 0
+                        && usize::from(end) < word.text.len()
+                        && word.text.is_char_boundary(usize::from(end)) =>
+                {
+                    let (left, right) = word.text.split_at(usize::from(end));
+                    out.text.push_str(left);
+                    close(&mut run, out.text.len(), &mut out.spans);
+                    let mut tail = style_of(id);
+                    tail.script = first.1;
+                    run = Some((tail, out.text.len() as u32));
+                    out.text.push_str(right);
+                }
+                _ => out.text.push_str(&word.text[first.0]),
+            }
             for (range, script) in parts {
                 let mut next = style_of(id);
                 next.script = script;

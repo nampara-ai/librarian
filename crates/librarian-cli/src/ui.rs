@@ -423,12 +423,7 @@ fn choose_impl(
                 );
             })?
             .area;
-        let pressed = if confirm {
-            stable_key(terminal, drawn)?
-        } else {
-            key()?
-        };
-        let Some(k) = pressed else {
+        let Some(k) = stable_key(terminal, drawn)? else {
             if confirm {
                 selected = 0;
                 description_scroll = 0;
@@ -484,6 +479,64 @@ fn choose_impl(
         {
             query.push(c);
         }
+    }
+}
+
+pub(crate) fn choose_packs(
+    t: &mut ratatui::DefaultTerminal,
+    previous: Option<librarian_core::studio::TesseractLanguages>,
+) -> Result<Option<librarian_core::studio::TesseractLanguages>> {
+    let installed = match librarian_native::ocr::tesseract_languages() {
+        Ok(names) => names,
+        Err(err) => {
+            notice(t, "Tesseract unavailable", &format!("{err:#}"))?;
+            return Ok(None);
+        }
+    };
+    let names: Vec<_> = installed
+        .iter()
+        .filter(|s| {
+            s.parse::<librarian_core::studio::TesseractLanguages>()
+                .is_ok()
+        })
+        .map(String::as_str)
+        .collect();
+    if names.is_empty() {
+        notice(
+            t,
+            "Tesseract languages",
+            "No supported language packs were found.",
+        )?;
+        return Ok(None);
+    }
+    let hint = format!(
+        "Join names with + in reading order. Installed packs include {}",
+        names.join(", ")
+    );
+    let first = if let Some(packs) = &previous
+        && packs.as_str().split('+').all(|p| names.contains(&p))
+    {
+        packs.as_str()
+    } else if names.contains(&"eng") {
+        "eng"
+    } else {
+        names.first().copied().unwrap_or_default()
+    };
+    loop {
+        let Some(packs) = input(t, "Tesseract languages", &hint, first, false)? else {
+            return Ok(None);
+        };
+        let packs = packs.trim();
+        if let Ok(languages) = packs.parse()
+            && packs.split('+').all(|p| names.contains(&p))
+        {
+            return Ok(Some(languages));
+        }
+        notice(
+            t,
+            "Tesseract languages",
+            "Choose distinct installed language names such as eng or mar+eng.",
+        )?;
     }
 }
 
@@ -594,9 +647,8 @@ pub fn input(
                 areas[2],
             );
         })?;
-        if !event::poll(Duration::from_millis(100))? {
-            continue;
-        }
+        // This field has no background updates. Wake for a real event,
+        // including paste and resize, without repainting on an idle timer.
         match event::read()? {
             Event::Paste(value) => {
                 let value = Zeroizing::new(value);
@@ -1053,6 +1105,27 @@ pub(crate) fn studio_task<T: Send + 'static>(
     description: &str,
     work: impl FnOnce(StudioProgress, Arc<AtomicBool>) -> Result<T> + Send + 'static,
 ) -> Result<Ended<T>> {
+    studio_work(terminal, title, description, work, TaskMode::Studio)
+}
+
+/// The caller presents the results of a read-only check itself. Retain
+/// ownership through cancellation, but skip the progress-only report.
+pub(crate) fn studio_check<T: Send + 'static>(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    work: impl FnOnce(StudioProgress, Arc<AtomicBool>) -> Result<T> + Send + 'static,
+) -> Result<Ended<T>> {
+    studio_work(terminal, title, description, work, TaskMode::StudioCheck)
+}
+
+fn studio_work<T: Send + 'static>(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    work: impl FnOnce(StudioProgress, Arc<AtomicBool>) -> Result<T> + Send + 'static,
+    mode: TaskMode,
+) -> Result<Ended<T>> {
     let updates = StudioProgress::default();
     let messages = updates.clone();
     run_task(
@@ -1061,7 +1134,7 @@ pub(crate) fn studio_task<T: Send + 'static>(
         description,
         move |flag| work(messages, flag),
         || updates.take(),
-        TaskMode::Studio,
+        mode,
     )
 }
 
@@ -1122,6 +1195,7 @@ enum TaskMode {
     Inspect,
     Setup,
     Studio,
+    StudioCheck,
     Publish,
 }
 
@@ -1169,7 +1243,7 @@ fn run_task<T: Send + 'static>(
     let flag = cancel.clone();
     let name = match mode {
         TaskMode::Setup | TaskMode::Inspect => "librarian-setup",
-        TaskMode::Studio | TaskMode::Publish => "librarian-studio",
+        TaskMode::Studio | TaskMode::StudioCheck | TaskMode::Publish => "librarian-studio",
     };
     let handle = std::thread::Builder::new()
         .name(name.into())
@@ -1181,7 +1255,7 @@ fn run_task<T: Send + 'static>(
             drop(handle);
             None
         }
-        TaskMode::Studio | TaskMode::Publish => Some(StudioWorker {
+        TaskMode::Studio | TaskMode::StudioCheck | TaskMode::Publish => Some(StudioWorker {
             handle: Some(handle),
             stop: Some(cancel.clone()),
         }),
@@ -1238,7 +1312,7 @@ fn run_task<T: Send + 'static>(
                         return Ok(Ended::Back(Some(result?)));
                     }
                 }
-                if matches!(mode, TaskMode::Inspect) {
+                if matches!(mode, TaskMode::Inspect | TaskMode::StudioCheck) {
                     return Ok(Ended::Continue(result?));
                 }
                 completed = Some(result?);
@@ -1335,7 +1409,7 @@ fn run_task<T: Send + 'static>(
         if let Some(worker) = &mut studio {
             if completed.is_none() && next.as_ref().is_err_and(|err| err.is::<SaveExit>()) {
                 exiting = true;
-                if matches!(mode, TaskMode::Studio) {
+                if matches!(mode, TaskMode::Studio | TaskMode::StudioCheck) {
                     worker.request_stop();
                 }
                 continue;

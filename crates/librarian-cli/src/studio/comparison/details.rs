@@ -16,6 +16,7 @@ pub(super) fn label(kind: Kind) -> &'static str {
         Kind::Rewrite => "Wording",
         Kind::Spacing => "Spacing",
         Kind::CellValue => "Cell values",
+        Kind::TextMarks => "Text marks",
         Kind::TableReview => "Table review",
         Kind::OcrReading => "OCR readings",
         Kind::OcrEvidence => "OCR evidence",
@@ -195,6 +196,20 @@ fn excerpt(s: &mut String, name: &str, p: Option<&Passage>) {
     if let Some(hidden) = &p.hidden_overlap {
         let _ = write!(s, " · excluded hidden words nearby {}", hidden.total);
     }
+    if let Some(marks) = p.marks {
+        if marks.strikeout {
+            s.push_str(" · struck through");
+        }
+        if marks.underline {
+            s.push_str(" · underlined");
+        }
+        if marks.highlight {
+            s.push_str(" · highlighted");
+        }
+        if !(marks.strikeout || marks.underline || marks.highlight) {
+            s.push_str(" · unmarked");
+        }
+    }
     if p.words.iter().any(|w| w.hidden) {
         s.push_str(" · hidden words");
     }
@@ -244,7 +259,8 @@ fn address(s: &mut String, name: &str, p: &Passage) {
             } else {
                 ""
             },
-            w.confidence,
+            w.confidence
+                .map_or_else(|| "unavailable".to_owned(), |score| score.to_string()),
             bbox(w.bbox)
         );
     }
@@ -292,6 +308,8 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
             let mut s = check(v.uncertain).to_owned();
             if v.kind == Kind::OcrEvidence {
                 s.push_str("Matching reading · check OCR evidence\n");
+            } else if v.kind == Kind::TextMarks {
+                s.push_str("Same text · marks differ in the saved revisions\n");
             } else if v.kind == Kind::SourceEvidence {
                 s.push_str("Matching text · check edits and excluded source words\n");
             }

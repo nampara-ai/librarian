@@ -43,7 +43,7 @@ fn locate(
                     origin: w.origin,
                     hidden: w.hidden,
                     corroborated: w.corroborated,
-                    confidence: w.confidence,
+                    confidence: w.recorded_confidence(),
                 });
             }
         }
@@ -56,6 +56,7 @@ fn locate(
         edited: b.edited,
         cell: cell.map(|c| [c.row, c.col]),
         bytes: [range.start, range.end],
+        marks: None,
         excerpt: excerpt[..cut].to_owned(),
         clipped: cut < excerpt.len(),
         placement: e.bbox,
@@ -246,6 +247,38 @@ impl<'a> Reading<'a> {
     }
 }
 
+/// For identical readings, compare printed marks independently of
+/// provenance. The changed range belongs to the projection. Its exact
+/// source word membership can be unknowable after a retype.
+pub(super) fn marks(
+    out: &mut Comparison,
+    left: &SourceMap,
+    x: &Block,
+    right: &SourceMap,
+    y: &Block,
+    cells: Option<(&Cell, &Cell)>,
+) {
+    let (u, v) = cells.unzip();
+    let text = u.map_or(&x.element.text, |c| &c.text);
+    let a = u.map_or(&x.element.spans, |c| &c.spans);
+    let b = v.map_or(&y.element.spans, |c| &c.spans);
+    if a == b {
+        return;
+    }
+    for (range, before, after) in super::marks::differences(text, a, b) {
+        out.record(Kind::TextMarks, true, || {
+            let at = |map, block: &Block, cell: Option<&Cell>, style| {
+                let mut p = locate(map, block, cell, range.clone(), &[]);
+                p.edited = cell.map_or(block.edited, |c| replaced(block, c));
+                p.source_bbox = None;
+                p.marks = Some(super::TextMarks::from_style(style));
+                Some(p)
+            };
+            (at(left, x, u, before), at(right, y, v, after))
+        });
+    }
+}
+
 pub(super) fn diff(
     out: &mut Comparison,
     left: &SourceMap,
@@ -256,6 +289,9 @@ pub(super) fn diff(
 ) {
     let (e, f) = (&x.element, &y.element);
     let identical = e.text == f.text;
+    if identical {
+        marks(out, left, x, right, y, None);
+    }
     if identical
         && x.edited != y.edited
         && !e.text.is_empty()

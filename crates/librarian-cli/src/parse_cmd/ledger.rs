@@ -245,9 +245,24 @@ struct Line {
     attempt: Option<Box<PreservedRead>>,
 }
 
+pub(super) struct Recipes {
+    pub(super) drawn: String,
+    pub(super) office: String,
+}
+
+impl Recipes {
+    fn for_source(&self, source: &Path) -> &str {
+        if super::parse::drawn(source) {
+            &self.drawn
+        } else {
+            &self.office
+        }
+    }
+}
+
 pub struct Ledger {
     destination: Option<Destination>,
-    settings: String,
+    recipes: Recipes,
     known: HashMap<Spot, Line>,
 }
 
@@ -369,7 +384,7 @@ impl Ledger {
     /// even an empty journal in the user's output directory.
     pub fn plan(
         folder: Option<&Path>,
-        settings: String,
+        recipes: Recipes,
         sources: Vec<PathBuf>,
         base: Option<&Path>,
     ) -> Result<(Self, Vec<Item>)> {
@@ -377,7 +392,7 @@ impl Ledger {
             Some(dir) => regular(&dir.join(NAME))?.is_none(),
             None => false,
         };
-        let mut ledger = Self::open(if fresh { None } else { folder }, settings)?;
+        let mut ledger = Self::open(if fresh { None } else { folder }, recipes)?;
         let items = plan::named(sources, base, &ledger);
         if let Some(dir) = folder {
             let check = || -> Result<()> {
@@ -403,7 +418,7 @@ impl Ledger {
         Ok((ledger, items))
     }
 
-    fn open(folder: Option<&Path>, settings: String) -> Result<Self> {
+    fn open(folder: Option<&Path>, recipes: Recipes) -> Result<Self> {
         let destination = folder.map(Destination::open).transpose()?;
         let known = match &destination {
             Some(destination) => destination.load()?,
@@ -411,7 +426,7 @@ impl Ledger {
         };
         Ok(Self {
             destination,
-            settings,
+            recipes,
             known,
         })
     }
@@ -441,7 +456,8 @@ impl Ledger {
         result.layout_blake3.as_ref()?;
         Some((
             result,
-            line.settings == self.settings && line.program == env!("CARGO_PKG_VERSION"),
+            line.settings == self.recipes.for_source(source)
+                && line.program == env!("CARGO_PKG_VERSION"),
         ))
     }
 
@@ -480,7 +496,7 @@ impl Ledger {
                 source_units,
                 status: result.map_or("failed", Parsed::status).into(),
                 program: env!("CARGO_PKG_VERSION").into(),
-                settings: self.settings.clone(),
+                settings: self.recipes.for_source(&item.source).to_owned(),
                 name: item.name.to_string_lossy().into_owned(),
                 error: result.err().map(|e| e.message.clone()),
                 attempt: result.err().and_then(|e| e.attempt.clone()),

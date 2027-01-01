@@ -29,6 +29,12 @@ pub(super) fn configured_language(path: &Path) -> Result<String> {
     Ok(config.processing.ocr_language)
 }
 
+pub(super) fn installed_packs(names: &str) -> Result<String> {
+    use librarian_native::ocr;
+    let installed = ocr::tesseract_languages()?;
+    ocr::tesseract_language(names, &installed)
+}
+
 pub struct Request<'a> {
     pub root: &'a Path,
     pub source: &'a Path,
@@ -39,8 +45,10 @@ pub struct Request<'a> {
     pub words: bool,
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
+    pub tesseract: bool,
     pub selective: bool,
     pub multilingual: bool,
+    pub scan_layers: bool,
     pub server: Option<&'a Path>,
     pub careful: Careful,
     pub structure: Option<parse::Scope>,
@@ -96,6 +104,9 @@ pub struct Parsed {
     pub format: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader: Option<String>,
+    /// Installed packs requested on a Tesseract-only run. See engines for actual use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_language: Option<String>,
     /// Number of distinct pages passed to each engine on this attempt.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub engines: BTreeMap<String, u32>,
@@ -134,8 +145,16 @@ pub struct Parsed {
     /// Source review separate from operational OCR failures.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blank_text_previews: Vec<u32>,
+    /// One-based image pages read from the composite instead of an invisible transcript.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scanned_layers: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered_text_pages: Vec<u32>,
+    /// One-based page numbers and zero-based word positions, without source text.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub numeric_word_checks: BTreeMap<u32, Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_checks: Option<Vec<layout::PrintCheck>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -216,7 +235,7 @@ impl Parsed {
         Some(message)
     }
 
-    fn appearance_note(&self) -> Option<String> {
+    pub(super) fn appearance_note(&self) -> Option<String> {
         let location = |pages: &[u32]| match pages {
             [] => None,
             [page] => Some(format!("page {page}")),
@@ -226,8 +245,49 @@ impl Parsed {
         if let Some(place) = location(&self.covered_text_pages) {
             notes.push(format!("Filled areas cover source text on {place}. Check the visible page and keep the PDF and word data private."));
         }
+        if let Some(place) = location(&self.scanned_layers) {
+            notes.push(format!(
+                "Read a fresh rendering on {place}. Verify the OCR against the visible print."
+            ));
+        }
         if let Some(place) = location(&self.blank_text_previews) {
             notes.push(format!("The preview was blank despite text on {place}. Check the original in a second viewer."));
+        }
+        let numeric: Vec<_> = self.numeric_word_checks.keys().copied().collect();
+        if let Some(place) = location(&numeric) {
+            notes.push(format!(
+                "Check possible digit misreads against the original on {place}."
+            ));
+        }
+        if let Some(rows) = &self.print_checks {
+            let mut math = Vec::new();
+            let mut mixed = Vec::new();
+            let mut measured = 0u64;
+            let mut unmeasured = 0u64;
+            for r in rows {
+                if r.math_signs > 0 {
+                    math.push(r.page);
+                }
+                if r.contrasting_ink > 0 {
+                    mixed.push(r.page);
+                }
+                measured = measured.saturating_add(r.ink_measured as u64);
+                unmeasured = unmeasured.saturating_add(r.ink_unmeasured as u64);
+            }
+            if let Some(place) = location(&math) {
+                notes.push(format!(
+                    "Check the recovered mathematical symbols against the print on {place}."
+                ));
+            }
+            if let Some(place) = location(&mixed) {
+                notes.push(format!("Contrasting ink near text on {place}. Inspect the original before accepting a reading."));
+            }
+            if unmeasured > 0 {
+                notes.push(format!(
+                    "Ink check covered {measured} of {} OCR and hidden text positions.",
+                    measured.saturating_add(unmeasured)
+                ));
+            }
         }
         (!notes.is_empty()).then(|| notes.join(" "))
     }
@@ -238,6 +298,9 @@ impl Parsed {
             line.insert("format".into(), self.format.clone().into());
             line.insert("attempts".into(), self.attempts.into());
             line.insert("reader".into(), self.reader.clone().into());
+            if let Some(packs) = &self.ocr_language {
+                line.insert("ocr_language".into(), packs.clone().into());
+            }
             line.insert("already_parsed".into(), self.kept.into());
             if self.kept
                 && let Some(timing) = line.get_mut("timing_ms")
@@ -264,12 +327,13 @@ impl Parsed {
     }
 
     pub fn summary(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut summary = serde_json::json!({
             "status": self.status(),
             "degradation": self.degradation,
             "unread_pages": self.unread_pages,
             "blank_text_previews": self.blank_text_previews,
             "covered_text_pages": self.covered_text_pages,
+            "print_checks": self.print_checks,
             "note": self.note,
             "source": self.source.display().to_string(),
             "pages": self.pages,
@@ -289,7 +353,14 @@ impl Parsed {
                 "layout": self.layout_ms,
                 "total": self.total_ms,
             },
-        })
+        });
+        if !self.scanned_layers.is_empty() {
+            summary["scanned_layers"] = serde_json::json!(self.scanned_layers);
+        }
+        if !self.numeric_word_checks.is_empty() {
+            summary["numeric_word_checks"] = serde_json::json!(self.numeric_word_checks);
+        }
+        summary
     }
 }
 
@@ -300,6 +371,8 @@ pub struct PreservedRead {
     source: String,
     source_blake3: Option<String>,
     reader: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ocr_language: Option<String>,
     pages: u32,
     engines: BTreeMap<String, u32>,
     engine_files_blake3: BTreeMap<String, String>,
@@ -307,7 +380,13 @@ pub struct PreservedRead {
     unread_pages: Vec<u32>,
     blank_text_previews: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scanned_layers: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     covered_text_pages: Vec<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    numeric_word_checks: BTreeMap<u32, Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    print_checks: Option<Vec<layout::PrintCheck>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,13 +422,17 @@ impl ReadError {
                 source: record.source.display().to_string(),
                 source_blake3: record.source_blake3,
                 reader: record.reader,
+                ocr_language: record.ocr_language,
                 pages: record.pages,
                 engines: record.engines,
                 engine_files_blake3: record.engine_files_blake3,
                 degradation,
                 unread_pages: record.unread_pages,
                 blank_text_previews: record.blank_text_previews,
+                scanned_layers: record.scanned_layers,
                 covered_text_pages: record.covered_text_pages,
+                numeric_word_checks: record.numeric_word_checks,
+                print_checks: record.print_checks,
             })),
         }
     }
@@ -597,7 +680,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 97;
+const PARSE_REVISION: u32 = 120;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
@@ -621,7 +704,9 @@ fn work(
         bail!("This platform cannot sample reader memory");
     }
     let started = Instant::now();
-    let mut settings = vec![
+    // Native Office documents never enter a visual reader. Adding a scan to
+    // the batch or repairing OCR must not invalidate their completed files.
+    let mut office = vec![
         serde_json::json!({
             "parser": PARSE_REVISION,
             "layout": layout::SCHEMA,
@@ -630,9 +715,16 @@ fn work(
         }),
         serde_json::to_value(request.options)?,
         serde_json::to_value(request.words)?,
-        serde_json::to_value(request.ocr)?,
-        serde_json::to_value(request.structure)?,
     ];
+    let mut settings = office.clone();
+    settings.push(serde_json::to_value(request.ocr)?);
+    settings.push(serde_json::to_value(request.structure)?);
+    if request.tesseract {
+        settings.push("tesseract".into());
+    }
+    if request.scan_layers {
+        settings.push("scan_layers".into());
+    }
     if request.selective {
         settings.push("selective".into());
     }
@@ -647,7 +739,7 @@ fn work(
     }
     let visual = sources.iter().any(|path| parse::drawn(path));
     let resumable = request.output.is_some() && visual;
-    let optional = if visual && request.ocr.is_some() {
+    let optional = if visual && request.ocr.is_some() && !request.tesseract {
         librarian_native::assets::optional_readers(&request.root.join("engines"))
     } else {
         librarian_native::assets::OptionalReaders::default()
@@ -694,13 +786,23 @@ fn work(
         }
     }
     if request.output.is_some() {
+        let binary = inputs
+            .digests
+            .get("librarian")
+            .context("Missing executable digest")?;
+        office.push(serde_json::json!({"office":binary}));
         settings.push(serde_json::to_value((&inputs.digests, &inputs.invalid))?);
     }
-    let settings = serde_json::Value::Array(settings);
-    let settings = blake3::hash(settings.to_string().as_bytes())
-        .to_hex()
-        .to_string();
-    let (ledger, items) = ledger::Ledger::plan(request.output, settings, sources, base)?;
+    let digest = |values| {
+        blake3::hash(serde_json::Value::Array(values).to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    };
+    let recipes = ledger::Recipes {
+        drawn: digest(settings),
+        office: digest(office),
+    };
+    let (ledger, items) = ledger::Ledger::plan(request.output, recipes, sources, base)?;
     let outputs = request.output.map(Outputs::open).transpose()?;
     let scratch = match outputs {
         Some(_) => None,

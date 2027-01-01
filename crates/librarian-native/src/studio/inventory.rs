@@ -144,6 +144,41 @@ impl Inventory {
     }
 }
 
+// A missing file shifts every later record. The next path observed
+// on disk might be completely intact. Read an approved name only to
+// explain a failed byte comparison. Never open a path from this text.
+fn inventory_mismatch(
+    files: &BTreeMap<PathBuf, String>,
+    remaining: &[u8],
+    found: Option<&Path>,
+) -> String {
+    let expected = remaining
+        .split(|&b| b == b'\n')
+        .next()
+        .filter(|line| {
+            (67..=1090).contains(&line.len())
+                && line[..64].iter().all(u8::is_ascii_hexdigit)
+                && &line[64..66] == b"  "
+        })
+        .and_then(|line| std::str::from_utf8(&line[66..]).ok())
+        .filter(|s| !s.chars().any(char::is_control));
+    match (expected, found) {
+        (Some(name), _) if !files.contains_key(Path::new(name)) => {
+            format!("Missing Studio file: {name:?}")
+        }
+        (Some(name), Some(actual)) if actual.to_str() == Some(name) => {
+            format!("Studio bytes or inventory record differ at {name:?}")
+        }
+        (Some(name), Some(actual)) => {
+            format!("Studio inventory expected {name:?}, found {actual:?}")
+        }
+        (None, Some(actual)) if remaining.is_empty() => {
+            format!("Unexpected Studio file: {actual:?}")
+        }
+        _ => "Studio inventory records differ from the package".to_owned(),
+    }
+}
+
 /// The caller obtains the expected digest independently. A successful
 /// comparison describes this read, not future use or publisher identity.
 pub fn verify_kit(path: &Path, expected: &str) -> Result<Value> {
@@ -185,12 +220,11 @@ pub fn verify_kit(path: &Path, expected: &str) -> Result<Value> {
         let line = format!("{hash}  {}\n", name.display());
         remaining = remaining
             .strip_prefix(line.as_bytes())
-            .with_context(|| format!("Studio inventory or bytes differ at {}", name.display()))?;
+            .with_context(|| inventory_mismatch(&actual.files, remaining, Some(name)))?;
     }
-    ensure!(
-        remaining.is_empty(),
-        "Missing files or extra inventory records"
-    );
+    if !remaining.is_empty() {
+        anyhow::bail!(inventory_mismatch(&actual.files, remaining, None));
+    }
     Ok(
         json!({"schema":"librarian.kit_check.v1","inventory_sha256":pin,
               "payload_files":actual.files.len(),"payload_bytes":actual.bytes + actual.build_bytes}),

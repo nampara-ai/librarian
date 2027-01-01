@@ -201,6 +201,9 @@
         return evidence;
       } finally { jobsBusy=false; paint(); }
     },
+    selectionChanged:value=>{
+      if (project) call('reviewSelection',{...pin(),value}).catch(error);
+    },
     release:paper.release,
     showing:(q,sheet)=>sheet===plan && paperMode()==='source' && !!page &&
       sheet.revision===summary.version.revision && page.version.revision===sheet.revision &&
@@ -341,7 +344,7 @@
   async function permit() {
     if (!inspector.dirty()) return true;
     if (blocked) { notice('Refresh to keep or discard the draft first.',true); return false; }
-    const pending=plan ? review.checkedCount() : 0;
+    const pending=review.pendingCount();
     const effects=['Saving adds this page to edit history. Reread will skip it, even after Undo.'];
     if (pending) {
       const choices=pending===1 ? 'one checked change' : pending+' checked changes';
@@ -352,7 +355,7 @@
       [['Cancel','stay'],['Discard','discard','danger'],['Save block','save','primary']]);
     if (result==='discard') { inspector.discard(); return true; }
     if (result!=='save') return false;
-    try { await inspector.save(); return !blocked && !inspector.dirty(); } catch { return false; }
+    try { await inspector.save(pending); return !blocked && !inspector.dirty(); } catch { return false; }
   }
   async function change(fn,{keep=false}={}) {
     if (busy() || selecting) return false;
@@ -718,18 +721,20 @@
   function inspectPage() {
     return at({op:'findings'}).then(data=>{findings=data.findings;});
   }
-  function invalidate() {
+  function invalidate(restoreChecks=false) {
     ++generation; ++navTicket; ++paneTicket; ++textTicket;
     clearReading();
     plan=null; findings=[]; checked=0;
-    review.clear();
+    if (restoreChecks) review.suspend('Rechecking choices…');
+    else review.clear();
     $('mdText').textContent='';
   }
   async function refreshProject(fresh,selection={},options={}) {
     const previous=project, original=summary;
     if (!fresh) fresh=await send({op:options.disk?'refresh':'snapshot'});
     if (fresh.source.blake3!==original.source.blake3) throw new Error('The project source has changed. Reopen it explicitly.');
-    invalidate();
+    const restoreChecks=options.disk && review.pendingCount()>0;
+    invalidate(restoreChecks);
     summary=fresh;
     // Source frames survive a new revision. The digest check above covers them.
     if (fresh.version.revision!==original.version.revision && project.attached) {
@@ -740,8 +745,10 @@
     await inspectPage();
     await openPage(lastPage,{id:selection.id,cell:selection.cell,reload:true,reveal:false});
     if (markdownActive) mode('markdown');
+    if (restoreChecks && !await pullPlan()) return false;
     if (tab==='review') drawNav();
     paint();
+    return true;
   }
   async function publish(action,selection={}) {
     if (!project || blocked || saving || changing || jobsBusy) throw new Error('Finish the current operation first.');
@@ -800,7 +807,12 @@
       throw failure;
     } finally { saving=false; paint(); }
   }
-  function edit(changes,focusId) {
+  async function edit(changes,focusId,confirmedChecks=0) {
+    const count=review.pendingCount();
+    if (count && count!==confirmedChecks) {
+      const before=pin();
+      if (!await leaveChecks('Saving this edit','Save anyway') || !sameTarget(before)) return false;
+    }
     return publish({op:'edit',changes},{id:focusId,cell:focusId===selected?.id?cell:null});
   }
   async function place(b,bbox) {
@@ -851,15 +863,20 @@
     $('originalPage').textContent=''; $('readingPage').textContent='Page text';
     inspector.show({page:null});
   }
+  async function leaveChecks(action,verb,recheck=false) {
+    const count=review.pendingCount();
+    if (!count) return true;
+    const what=count===1?'one checked change':count+' checked changes';
+    const detail=recheck
+      ? 'You have '+what+'. Refresh keeps unmarked choices only if the revision, review plan and readings still match.'
+      : action+' clears '+what+'. Return to Review to accept them first.';
+    return await dialog(recheck?'Refresh checked changes?':'Leave checked changes?',detail,
+      [['Stay here','stay','primary'],[verb,'leave']])==='leave';
+  }
   async function openProject(item,reviewing=false,options={}) {
-    const count=plan ? review.checkedCount() : 0;
-    if (count && item.ticket!==project?.ticket) {
-      const what=count===1?'one checked change':count+' checked changes';
-      const decision=await dialog('Leave checked changes?',
-        'Opening another project clears '+what+'. Return to Review to accept them first.',
-        [['Stay here','stay','primary'],['Open anyway','open']]);
-      if (decision!=='open') return false;
-    }
+    const action=options.edition?'Attaching an edition':
+      item.ticket===project?.ticket?'Reopening this project':'Opening another project';
+    if (!await leaveChecks(action,'Open anyway')) return false;
     const result=await call('open',{ticket:item.ticket,...options});
     reset();
     project=result.project; summary=result.summary;
@@ -897,8 +914,12 @@
         }
         return ok;
       }
-      try { await refreshProject(null,{id:selected?.id,cell},{disk:true}); notice('Project refreshed'); }
-      catch(e) { blocked=true; throw e; }
+      const count=review.pendingCount();
+      if (!await leaveChecks('Refreshing','Refresh',true)) return false;
+      try {
+        if (!await refreshProject(null,{id:selected?.id,cell},{disk:true})) return false;
+        notice(count?'Project refreshed · '+review.pendingCount()+' of '+quantity(count,'checked change')+' retained':'Project refreshed');
+      } catch(e) { blocked=true; throw e; }
     },{keep:failed});
   }
   async function attach() {
@@ -907,7 +928,7 @@
     return openProject(project,true,{edition:folder.ticket,page:lastPage});
   }
   async function closeProject() {
-    if (!project) return;
+    if (!project || !await leaveChecks('Closing this project','Close anyway')) return;
     await call('close',pin()); reset(); setup.clear(); paint();
   }
   // Finder may deliver a document before boot or in the middle of a modal.
@@ -1074,9 +1095,11 @@
         if (!current()) return;
         const {verb,text,guard}=historyTarget(name);
         const selection={id:selected?.id,cell};
-        if (guard || (reviewPin && sameTarget(reviewPin))) {
+        const count=review.pendingCount();
+        if (guard || count || (reviewPin && sameTarget(reviewPin))) {
           if (!await confirm(`${verb} ${text}?`,
-            'This changes document edits only. Review marks and inspections are saved separately.',verb)) return;
+            (count?'This clears '+quantity(count,'checked change')+'. ':'')+
+            'Review marks and inspections are saved separately.',verb)) return;
           if (!current()) return notice('The workspace changed. Check the edit and try again.',true);
         }
         return await publish({op:name},selection);

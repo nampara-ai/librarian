@@ -51,7 +51,7 @@ struct OCRRequest {
             reader = nil
         } else {
             guard let name = (data["reader"] ?? "vision") as? String,
-                  ["vision", "vision-fast"].contains(name) else { return nil }
+                  ["vision", "vision-fast", "vision-detect"].contains(name) else { return nil }
             reader = name
         }
         if let value = data["pages"] {
@@ -136,12 +136,21 @@ struct OCRRequest {
         let pages = mode == .structure ? structure : ocr
         guard covers(pages, protected: protected, skipped: skipped) else { return nil }
         var regions = 0, probes = 0
-        for job in jobs {
+        // A mapping job rereads a full page but replaces only nominated
+        // slots. Keep its counts independent of destructive scan mode.
+        var mapping = [Int: Int](), nominated = 0
+        for (page, job) in zip(ocr, jobs) {
             guard let crops = job["regions"] as? [Any],
                   let markers = (job["marker_probes"] ?? []) as? [Any],
                   mode == .focused || mode == .all || markers.isEmpty,
                   mode != .scan || crops.count == 1,
                   !crops.isEmpty || !markers.isEmpty else { return nil }
+            if let value = job["mapping_words"] {
+                guard mode == .missing || mode == .all, crops.count == 1, markers.isEmpty,
+                      let n = Self.count(value), n > 0, n <= Int.max - nominated else { return nil }
+                mapping[page] = n
+                nominated += n
+            }
             regions += crops.count
             probes += markers.count
         }
@@ -153,7 +162,25 @@ struct OCRRequest {
             "structure_pages": structure, "structure_skipped": skipped,
             "regions": regions, "marker_probes": probes
         ]
+        if !mapping.isEmpty {
+            result["mapping_pages"] = ocr.filter { mapping[$0] != nil }
+            result["mapping_words"] = nominated
+        }
         if planOnly { return result }
+        if mapping.isEmpty {
+            guard raw["mapping_displaced"] == nil, raw["mapping_recovered"] == nil,
+                  raw["mapping_retained"] == nil else { return nil }
+        } else {
+            guard let recovered = optionalPages(raw["mapping_recovered"]),
+                  let retained = optionalPages(raw["mapping_retained"]),
+                  Set(recovered).isDisjoint(with: retained),
+                  Set(recovered).union(retained) == Set(mapping.keys),
+                  let displaced = Self.count(raw["mapping_displaced"]),
+                  displaced == recovered.compactMap({ mapping[$0] }).reduce(0, +) else { return nil }
+            result["mapping_recovered"] = recovered
+            result["mapping_retained"] = retained
+            result["mapping_displaced"] = displaced
+        }
 
         // The child has its own revision. It must retain the source PDF.
         // Detachment can affect pages outside this pass's selection.
@@ -190,8 +217,9 @@ struct OCRRequest {
             guard raw["reader"] is NSNull, raw["reader_id"] is NSNull,
                   counts["words_added"] == 0, counts["new_conflicts"] == 0 else { return nil }
         } else {
-            // Clap takes vision-fast. Serde reports vision_fast.
-            let expected = reader == "vision-fast" ? "vision_fast" : "vision"
+            // Match the requested mode exactly. Clap uses hyphens and Serde uses underscores.
+            guard let reader else { return nil }
+            let expected = reader.replacingOccurrences(of: "-", with: "_")
             guard raw["reader"] as? String == expected else { return nil }
         }
         return counts

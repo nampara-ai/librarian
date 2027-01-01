@@ -119,10 +119,18 @@ fn on_row(first: Rect, r: Rect) -> bool {
 
 // A low OCR box can miss the row center. Require ordinary row anchors on
 // both sides so an exception cannot itself anchor another exception.
-fn low_box(first: Rect, left: Rect, r: Rect, right: Rect) -> bool {
+fn low_box(first: Rect, left: Rect, word: &Word, right: Rect, optical: bool) -> bool {
+    let r = word.bbox;
+    // OCR can include a low comma in a short box. Still require two
+    // independent, closely spaced neighbors on the measured baseline.
+    let overlap = if optical && word.text.ends_with([',', ';']) {
+        r.h / 4.0
+    } else {
+        r.h / 3.0
+    };
     let h = left.h.max(right.h);
     let gap = 0.0..=1.5 * h;
-    let overlaps = |a: Rect| a.bottom().min(r.bottom()) - a.y.max(r.y) >= r.h / 3.0;
+    let overlaps = |a: Rect| a.bottom().min(r.bottom()) - a.y.max(r.y) >= overlap;
     r.h <= 0.75 * first.h
         && r.h < left.h.min(right.h)
         && r.cy() > left.cy().max(right.cy())
@@ -144,6 +152,7 @@ enum Reading {
 
 fn lines(page: &PageInput, b: &Block, block: usize, reading: Reading) -> Option<Vec<Line>> {
     let probe = reading == Reading::Probe;
+    let optical = probe || page.markers_checked;
     let e = &b.element;
     if b.layer != Layer::Content
         || b.edited
@@ -206,7 +215,7 @@ fn lines(page: &PageInput, b: &Block, block: usize, reading: Reading) -> Option<
             if !on_row(first, r)
                 && !words
                     .get(end + 1)
-                    .is_some_and(|next| low_box(first, left, r, next.bbox))
+                    .is_some_and(|next| low_box(first, left, w, next.bbox, optical))
             {
                 break;
             }
@@ -224,7 +233,7 @@ fn lines(page: &PageInput, b: &Block, block: usize, reading: Reading) -> Option<
         let boundary = start == 0 || e.text[..offsets[start]].ends_with(char::is_whitespace);
         let limit = offsets.get(end).copied().unwrap_or(e.text.len());
         let text = e.text[offsets[start]..limit].trim_end();
-        let mark = marker(row, height, probe || page.markers_checked).filter(|_| {
+        let mark = marker(row, height, optical).filter(|_| {
             boundary
                 && ((probe && b.marker == Some(e.words[start]))
                     || text.chars().nth(1).is_some_and(char::is_whitespace))
@@ -345,16 +354,60 @@ fn column_len(rows: &[Line]) -> usize {
         .take_while(|pair| {
             let r = &pair[1];
             let scale = pair[0].height.max(r.height);
+            // On a skewed scan the far end of a column can move by more
+            // than half a letter. Require local agreement as well as a
+            // bounded overall displacement. A new indent still breaks it.
+            let limit = h.max(r.height);
+            let drift = (r.body.x - first.body.x).abs();
+            let aligned = drift <= 0.5 * limit
+                || (drift <= limit && (r.body.x - pair[0].body.x).abs() <= 0.5 * scale);
             (0.6..=4.0).contains(&((r.body.cy() - pair[0].body.cy()) / scale))
                 && (0.5..=2.0).contains(&(r.height / h))
-                && (r.body.x - first.body.x).abs() <= 0.5 * h.max(r.height)
+                && aligned
         })
         .count()
 }
 
 const MAX_PROBES: usize = 128;
 
-fn probe_columns(page: &PageInput, rows: &mut [Line], out: &mut Vec<ListMarker>) {
+// A heading can separate two columns of prose with the same hanging
+// margin. Borrow only the position of the gutter. This is a search window,
+// never a positive marker. The image and a second square are still required.
+fn earlier_gutter(page: &PageInput, probes: &[ListMarker], first: &Line) -> Option<f32> {
+    let h = first.height;
+    let mut gaps = Vec::new();
+    for probe in probes {
+        let body = page.words.get(probe.body as usize)?.bbox;
+        let center = probe.bbox.x + probe.bbox.w * 0.5;
+        let gap = body.x - center;
+        if (body.x - first.body.x).abs() <= 0.5 * h
+            && first.body.cy() - body.cy() > h
+            && (1.0..=3.0).contains(&(gap / h))
+            && (0.7..=1.5).contains(&(probe.bbox.h / (1.1 * h + 4.0)))
+        {
+            gaps.push(gap);
+        }
+    }
+    if gaps.len() < 2 {
+        return None;
+    }
+    gaps.sort_unstable_by(f32::total_cmp);
+    let median = gaps[gaps.len() / 2];
+    (gaps
+        .iter()
+        .filter(|&&x| (x - median).abs() <= 0.4 * h)
+        .take(2)
+        .count()
+        == 2)
+        .then_some(median)
+}
+
+fn probe_columns(
+    page: &PageInput,
+    rows: &mut [Line],
+    out: &mut Vec<ListMarker>,
+    extra: &mut Vec<ListMarker>,
+) {
     prepare_columns(rows);
     let mut start = 0;
     while start < rows.len() && out.len() < MAX_PROBES {
@@ -377,6 +430,21 @@ fn probe_columns(page: &PageInput, rows: &mut [Line], out: &mut Vec<ListMarker>)
                 ((1.35..=3.2).contains(&dx) && (edge.body.cy() - n.first.cy()).abs() <= 5.0 * h)
                     .then_some(n.first.x)
             });
+        let mut borrowed = None;
+        // A colon can fall at a wrap within a sentence. Only search
+        // there for a long line continued inside the same paragraph.
+        // A freestanding label cannot lend support for a borrowed margin.
+        let paragraph = |i: usize| {
+            let r = &run[i];
+            r.slot == 0
+                && !r.field
+                && r.count >= 3
+                && (!r.colon
+                    || (r.count >= 5
+                        && run.get(i + 1).is_some_and(|next| {
+                            next.block == r.block && !next.field && next.count >= 3
+                        })))
+        };
         let x = match margin.or(neighbor) {
             Some(x) => x,
             None => {
@@ -397,16 +465,32 @@ fn probe_columns(page: &PageInput, rows: &mut [Line], out: &mut Vec<ListMarker>)
                     .take(3)
                     .count();
                 if spaced < 2 && fragments < 3 {
-                    continue;
+                    if (0..run.len()).filter(|&i| paragraph(i)).take(2).count() < 2 {
+                        continue;
+                    }
+                    let Some(gap) = earlier_gutter(page, out, &run[0]) else {
+                        continue;
+                    };
+                    borrowed = Some(gap);
                 }
                 run[0].body.x - 2.1 * h
             }
         };
-        for r in run {
-            if !r.boundary || out.len() >= MAX_PROBES {
+        let target = if borrowed.is_some() {
+            &mut *extra
+        } else {
+            &mut *out
+        };
+        for (i, r) in run.iter().enumerate() {
+            if !r.boundary || target.len() >= MAX_PROBES {
                 continue;
             }
-            let (cx, cy) = if r.marker.is_some() {
+            let (cx, cy) = if let Some(gap) = borrowed {
+                if !paragraph(i) {
+                    continue;
+                }
+                (r.body.x - gap, r.body.cy())
+            } else if r.marker.is_some() {
                 (r.first.x + r.first.w * 0.5, r.first.cy())
             } else {
                 (x + 0.45 * h, r.body.cy())
@@ -419,7 +503,7 @@ fn probe_columns(page: &PageInput, rows: &mut [Line], out: &mut Vec<ListMarker>)
                 (cy + pad).min(page.height),
             );
             if bbox.finite() && bbox.w >= 0.7 * h && bbox.h >= 0.7 * h {
-                out.push(ListMarker {
+                target.push(ListMarker {
                     first: r.key,
                     body: r.body_key,
                     bbox,
@@ -437,6 +521,7 @@ pub fn candidates(map: &super::SourceMap) -> BTreeMap<u32, Vec<ListMarker>> {
     for page in &map.input.pages {
         let mut rows = Vec::new();
         let mut probes = Vec::new();
+        let mut extra = Vec::new();
         while blocks
             .peek()
             .is_some_and(|(_, b)| b.element.page == page.number)
@@ -448,11 +533,13 @@ pub fn candidates(map: &super::SourceMap) -> BTreeMap<u32, Vec<ListMarker>> {
             if let Some(group) = lines(page, b, i, Reading::Probe) {
                 rows.extend(group);
             } else {
-                probe_columns(page, &mut rows, &mut probes);
+                probe_columns(page, &mut rows, &mut probes, &mut extra);
                 rows.clear();
             }
         }
-        probe_columns(page, &mut rows, &mut probes);
+        probe_columns(page, &mut rows, &mut probes, &mut extra);
+        // Give existing probes first claim on the bounded page budget.
+        probes.extend(extra.into_iter().take(MAX_PROBES - probes.len()));
         if probes.len() >= 2 {
             result.insert(page.number, probes);
         }
@@ -464,9 +551,18 @@ fn supported_pair(rows: &[Line], a: Rect, b: Rect, phrases: bool) -> bool {
     let first = &rows[0];
     let last = &rows[rows.len() - 1];
     let h = first.height.max(last.height);
-    // Allow six intervening lines, but don't use a distant square across
-    // an unrelated paragraph as corroboration for a short label.
-    if rows.len() > 8
+    // A longer passage can be one wrapped paragraph between marked
+    // starts. Never extend this exception across a separate text block.
+    let single_paragraph = rows.len() <= 12
+        && first.slot == 0
+        && last.slot == 0
+        && first.count >= 5
+        && last.count >= 5
+        && first.block != last.block
+        && rows[..rows.len() - 1]
+            .iter()
+            .all(|r| r.block == first.block);
+    if (rows.len() > 8 && !single_paragraph)
         || b.cy() - a.cy() > 20.0 * h
         || (a.x - b.x).abs() > 0.45 * h
         || !(0.7..=1.4).contains(&(a.h / b.h))
