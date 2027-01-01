@@ -7,7 +7,7 @@ use super::{
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy)]
-enum Axis {
+pub(super) enum Axis {
     Right,
     Up,
 }
@@ -45,7 +45,17 @@ pub(super) fn percent(w: &Word) -> Option<f32> {
 }
 
 // A printed linear scale starting at zero, independent of the bar labels.
-fn scale(page: &PageInput, ids: &mut [u32], axis: Axis, start: f32) -> Option<f32> {
+pub(super) fn scale(page: &PageInput, ids: &mut [u32], axis: Axis, start: f32) -> Option<f32> {
+    calibrate(page, ids, axis, start, percent)
+}
+
+pub(super) fn calibrate(
+    page: &PageInput,
+    ids: &mut [u32],
+    axis: Axis,
+    start: f32,
+    value: impl Fn(&Word) -> Option<f32>,
+) -> Option<f32> {
     if !(4..=32).contains(&ids.len()) {
         return None;
     }
@@ -53,14 +63,16 @@ fn scale(page: &PageInput, ids: &mut [u32], axis: Axis, start: f32) -> Option<f3
     let coord = |i| axis.tick(word(i).bbox);
     ids.sort_unstable_by(|a, b| coord(*a).total_cmp(&coord(*b)));
     let origin = coord(ids[0]);
-    let step = percent(word(ids[1]))?;
+    let step = value(word(ids[1]))?;
     let advance = (coord(*ids.last()?) - origin) / (ids.len() - 1) as f32;
     if step <= 0. || advance < 6. || (start - origin).abs() > word(ids[0]).size {
         return None;
     }
     for (index, id) in ids.iter().enumerate() {
         let n = index as f32;
-        if (percent(word(*id))? - n * step).abs() > 0.01
+        // A fixed numeric epsilon can exceed an entire tick on a fine
+        // scale. Bound error in tick units as well.
+        if (value(word(*id))? - n * step).abs() > (0.001 * step).min(0.01)
             || (coord(*id) - origin - n * advance).abs() > 2.
             || (axis.line(word(*id).bbox) - axis.line(word(ids[0]).bbox)).abs() > 2.
         {
@@ -305,6 +317,12 @@ fn labels(page: &PageInput, pic: &Element, axis: Axis) -> Option<(Element, Vec<u
 // remove it and shift values onto its neighbors. Keep unrelated pictures
 // independent, even when they share the same PDF page.
 pub(super) fn checked_paint(page: &PageInput, region: Rect) -> bool {
+    checked_series(page, region, None)
+}
+
+// Only a verified unlabelled backing rectangle can be left unclaimed.
+// Every mark used for a value still needs an observed colour and both edges.
+pub(super) fn checked_series(page: &PageInput, region: Rect, backing: Option<usize>) -> bool {
     use crate::layout::PaintOutcome;
     if page.paint_observations.is_empty() {
         return page.rendered_boxes.is_empty();
@@ -316,12 +334,15 @@ pub(super) fn checked_paint(page: &PageInput, region: Rect) -> bool {
         .rendered_boxes
         .iter()
         .filter(|m| region.contains_center(&m.bbox));
-    for check in &page.paint_observations {
+    for (i, check) in page.paint_observations.iter().enumerate() {
         let r = check.declared.bbox;
         if !r.finite() || r.w <= 0. || r.h <= 0. {
             return false;
         }
         if region.intersection_area(&r) <= 0. {
+            continue;
+        }
+        if Some(i) == backing && check.outcome == PaintOutcome::Mixed {
             continue;
         }
         if !region.contains_center(&r)
@@ -352,7 +373,7 @@ pub(super) fn checked_paint(page: &PageInput, region: Rect) -> bool {
 // Three stacked series can look like a regular group once the neutral
 // remainders disappear. A touching stack or a changed shade rules out
 // interpreting those same paths as independent raw-color bars.
-fn declared_group(page: &PageInput, region: Rect) -> bool {
+pub(super) fn declared_group(page: &PageInput, region: Rect) -> bool {
     let local = page
         .paint_observations
         .iter()
@@ -374,7 +395,12 @@ fn declared_group(page: &PageInput, region: Rect) -> bool {
     true
 }
 
-fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
+fn split(
+    page: &PageInput,
+    pic: &mut Element,
+    slots: Option<&mut super::columns::Remainder>,
+    fonts: &[super::Font],
+) -> Option<Element> {
     if (page.color_boxes.is_empty() && page.rendered_boxes.is_empty())
         || page.color_boxes.len() > 512
         || !(12..=512).contains(&pic.words.len())
@@ -393,7 +419,7 @@ fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
             || w.excluded.is_some()
             || w.hyphen
             || !w.marks.is_empty()
-            || !w.tabular_digits.is_empty()
+            || w.has_glyph_readings()
             || w.text.is_empty()
             || !w.bbox.finite()
         {
@@ -403,6 +429,11 @@ fn split(page: &PageInput, pic: &mut Element) -> Option<Element> {
     }
     if non_space_chars(&pic.text) != chars {
         return None;
+    }
+    if let Some(slots) = slots
+        && let Some(table) = super::columns::read(page, pic, slots, fonts)
+    {
+        return Some(table);
     }
     if let Some(table) = super::stacked::read(page, pic, &page.rendered_boxes) {
         pic.text.clear();
@@ -427,6 +458,7 @@ pub(super) fn expand(
     elements: &mut Vec<Element>,
     pages: &[PageInput],
     index: &HashMap<u32, usize>,
+    fonts: &[super::Font],
 ) {
     if pages
         .iter()
@@ -434,11 +466,31 @@ pub(super) fn expand(
     {
         return;
     }
+    let mut slots = super::columns::available(pages, index, elements, |p| {
+        (5..=512).contains(&p.rendered_boxes.len())
+    });
     let mut rows = Vec::new();
+    let mut previous_table_continues = false;
     for (i, pic) in elements.iter_mut().enumerate() {
-        if pic.role == Role::Picture
-            && let Some(&p) = index.get(&pic.page)
-            && let Some(table) = split(&pages[p], pic)
+        if pic.role.furniture() {
+            continue;
+        }
+        // Keep both ends of a cross-page grid. The final fragment has
+        // no outgoing marker of its own.
+        let incoming = previous_table_continues;
+        previous_table_continues = pic.role == Role::Table && pic.continues;
+        if incoming || !matches!(pic.role, Role::Table | Role::Picture) {
+            continue;
+        }
+        let Some(&p) = index.get(&pic.page) else {
+            continue;
+        };
+        if let Some((table, ticks)) = super::survey::split(&pages[p], pic, fonts) {
+            // A survey prints its legend and data before the scale below it.
+            *pic = table;
+            rows.push((i, ticks));
+        } else if pic.role == Role::Picture
+            && let Some(table) = split(&pages[p], pic, slots.get_mut(&pic.page), fonts)
         {
             rows.push((i, table));
         }
@@ -447,11 +499,14 @@ pub(super) fn expand(
         return;
     }
     let mut output = Vec::with_capacity(elements.len() + rows.len());
-    let mut tables = rows.into_iter().peekable();
+    let mut following = rows.into_iter().peekable();
     for (i, e) in elements.drain(..).enumerate() {
+        if slots.get(&e.page).is_some_and(|r| r.consumed(i)) {
+            continue;
+        }
         output.push(e);
-        if let Some((_, t)) = tables.next_if(|(n, _)| *n == i) {
-            output.push(t);
+        if let Some((_, next)) = following.next_if(|(n, _)| *n == i) {
+            output.push(next);
         }
     }
     *elements = output;

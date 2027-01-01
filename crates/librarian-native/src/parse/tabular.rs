@@ -1,39 +1,60 @@
 //! Tie an ambiguous text-layer character to a glyph in its actual font.
-use super::figures::Tabular;
+use super::{currency::Euro, figures::Tabular};
 use librarian_core::layout::{GlyphReading, Origin, Rect, Word};
 use pdfium_render::prelude::*;
 use std::collections::{HashMap, HashSet};
 
+pub(super) type Programs<T> = HashMap<blake3::Hash, Option<T>>;
+pub(super) type Handles = HashMap<PdfFontToken, Option<blake3::Hash>>;
+
 /// Cache PDFium handles strictly within a loaded page. Reuse a catalog
 /// across pages only by the exact bytes, never the name of the font.
+/// The exceptional currency check cannot displace a digit lookup.
 #[derive(Default)]
-pub(super) struct Catalogs(HashMap<blake3::Hash, Option<Tabular>>);
+pub(super) struct Catalogs {
+    digits: Programs<Tabular>,
+    symbols: Programs<Euro>,
+}
 
 #[derive(Default)]
-pub(super) struct Digits(HashMap<PdfFontToken, Option<blake3::Hash>>);
+pub(super) struct Glyphs {
+    digits: Handles,
+    symbols: Handles,
+}
 
-impl Catalogs {
-    fn identify(&mut self, font: &PdfFont<'_>) -> Option<blake3::Hash> {
+pub(super) fn lookup<'a, T>(
+    font: &PdfFont<'_>,
+    handles: &mut Handles,
+    programs: &'a mut Programs<T>,
+    signatures: &[&[u8]],
+    parse: impl FnOnce(&[u8]) -> Option<T>,
+) -> Option<(blake3::Hash, &'a T)> {
+    let key = font.token();
+    if handles.len() >= 64 && !handles.contains_key(&key) {
+        return None;
+    }
+    let hash = (*handles.entry(key).or_insert_with(|| {
         if !font.is_embedded().ok()? {
             return None;
         }
         let data = font.data().ok()?;
-        if data.len() > 512 * 1024 || data.first() != Some(&1) {
+        if data.len() > 512 * 1024 || !signatures.iter().any(|prefix| data.starts_with(prefix)) {
             return None;
         }
         let hash = blake3::hash(&data);
-        if self.0.len() >= 32 && !self.0.contains_key(&hash) {
+        if programs.len() >= 32 && !programs.contains_key(&hash) {
             return None;
         }
-        self.0
+        programs
             .entry(hash)
-            .or_insert_with(|| Tabular::read(&data))
+            .or_insert_with(|| parse(&data))
             .as_ref()?;
         Some(hash)
-    }
+    }))?;
+    Some((hash, programs.get(&hash)?.as_ref()?))
 }
 
-impl Digits {
+impl Glyphs {
     pub(super) fn read(
         &mut self,
         catalogs: &mut Catalogs,
@@ -43,7 +64,9 @@ impl Digits {
         bounds: PdfRect,
         bbox: Rect,
     ) -> Option<GlyphReading> {
-        if !(original == char::REPLACEMENT_CHARACTER || original.is_ascii_punctuation()) {
+        let currency = original == '¤';
+        if !(currency || original == char::REPLACEMENT_CHARACTER || original.is_ascii_punctuation())
+        {
             return None;
         }
         if ch.is_generated().ok()?
@@ -68,22 +91,37 @@ impl Digits {
         }
         let object = ch.text_object().ok()?;
         let font = object.font();
-        let key = font.token();
-        if self.0.len() >= 64 && !self.0.contains_key(&key) {
-            return None;
-        }
-        let hash = (*self
-            .0
-            .entry(key)
-            .or_insert_with(|| catalogs.identify(&font)))?;
-        let face = catalogs.0.get(&hash)?.as_ref()?;
         let (x, y) = ch.origin().ok()?;
-        let value = face.digit([
+        let measured = [
             (bounds.left().value - x.value) * 1000. / dx,
             (bounds.bottom().value - y.value) * 1000. / dy,
             (bounds.right().value - x.value) * 1000. / dx,
             (bounds.top().value - y.value) * 1000. / dy,
-        ])?;
+        ];
+        let (hash, value) = if currency {
+            let (hash, face) = lookup(
+                &font,
+                &mut self.symbols,
+                &mut catalogs.symbols,
+                // Both use the same TrueType outline checks, including the
+                // exact measured position and conflicts with other glyphs.
+                &[&[0, 1, 0, 0], b"true"],
+                Euro::read,
+            )?;
+            if !face.matches(measured) {
+                return None;
+            }
+            (hash, '€')
+        } else {
+            let (hash, face) = lookup(
+                &font,
+                &mut self.digits,
+                &mut catalogs.digits,
+                &[&[1]],
+                Tabular::read,
+            )?;
+            (hash, face.digit(measured)?)
+        };
         // The caller accepts only visible glyphs and passes both views
         // of the very same successful tight-bounds read.
         if !(bbox.finite() && bbox.w > 0. && bbox.h > 0.) {
@@ -186,5 +224,12 @@ pub(super) fn apply(words: &mut [Word], bad: &mut u32) {
         }
         after.push_str(&w.text[from..]);
         w.text = after;
+        // Carry one ordered list through spacing and operator adjustments.
+        // Split the public evidence only once the final byte offsets are known.
+        if w.tabular_digits.iter().any(|d| d.value == '€') {
+            (w.currency_signs, w.tabular_digits) = std::mem::take(&mut w.tabular_digits)
+                .into_iter()
+                .partition(|d| d.value == '€');
+        }
     }
 }

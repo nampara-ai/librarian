@@ -1,9 +1,7 @@
 //! Read small groups of horizontal bar panels with a shared year key.
 //! The unit belongs to the heading. Each value still needs its own printed
 //! word. A missing mark can confirm a printed zero but never supply one.
-use super::{
-    ColorBox, Element, Font, Origin, PageInput, Rect, Role, Span, bars, element, union_all,
-};
+use super::{ColorBox, Element, Font, Origin, PageInput, Rect, Role, bars, element, union_all};
 use std::collections::{HashMap, HashSet};
 
 struct Plot {
@@ -390,29 +388,7 @@ impl Labels {
                 );
             }
         }
-        for cell in &mut table.cells {
-            let mut at = 0;
-            for &id in &cell.words {
-                let w = &page.words[id as usize];
-                let end = at + w.text.len();
-                if fonts.get(w.font as usize)?.bold {
-                    if let Some(s) = cell.spans.last_mut()
-                        && s.end as usize + 1 == at
-                    {
-                        s.end = end as u32;
-                        at = end + 1;
-                        continue;
-                    }
-                    cell.spans.push(Span {
-                        start: at as u32,
-                        end: end as u32,
-                        bold: true,
-                        ..Span::default()
-                    });
-                }
-                at = end + 1;
-            }
-        }
+        super::stacked::style_values(&mut table, page, fonts)?;
         Some(table)
     }
 }
@@ -502,7 +478,7 @@ fn read(elements: &[Element], page: &PageInput, fonts: &[Font]) -> Option<Elemen
                 || w.excluded.is_some()
                 || w.hyphen
                 || !w.marks.is_empty()
-                || !w.tabular_digits.is_empty()
+                || w.has_glyph_readings()
                 || !w.scripts.is_empty()
                 || w.superscript_start.is_some()
                 || w.ink_font.is_some()

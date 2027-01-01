@@ -3,8 +3,8 @@ use crate::{theme, ui};
 use anyhow::{Context, Result, ensure};
 use crossterm::event::{KeyCode, KeyModifiers};
 use librarian_core::{
-    layout::{Rect, Role},
-    studio::{Block, Change, Layer, MAX_CHANGES},
+    layout::{Rect, Role, Span as SourceSpan},
+    studio::{Block, Change, Layer, MAX_CHANGES, ReferenceCheck, TextEdit},
 };
 use librarian_native::studio::{PageView, Project, ProjectError};
 use ratatui::{
@@ -22,6 +22,7 @@ struct Cursor {
     query: String,
     reason: Option<&'static str>,
     arrival: Option<String>,
+    linked_word: Option<u32>,
 }
 
 pub(super) fn run(
@@ -37,6 +38,7 @@ pub(super) fn run(
         query: String::new(),
         reason: None,
         arrival: None,
+        linked_word: None,
     };
     // Bind the first editable view to the directory and map the user
     // selected. A replacement at the same path is a different project.
@@ -112,18 +114,72 @@ struct Hit {
 struct Search {
     hits: Vec<Hit>,
     current: Option<usize>,
+    checked: Option<Hit>,
     ready: bool,
 }
 
 impl Search {
+    fn clear_position(&mut self) {
+        self.current = None;
+        self.checked = None;
+    }
+
+    // A checked amount is a source slot, not a search string. Repeated
+    // amounts in the same row can belong to entirely different columns.
+    fn select_cell(&mut self, b: &Block, slot: u32) {
+        let e = &b.element;
+        if e.role != Role::Table {
+            return;
+        }
+        let mut owners = e
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.words.contains(&slot));
+        if let Some((i, c)) = owners.next()
+            && owners.next().is_none()
+            && !c.text.is_empty()
+        {
+            // This proves the cell, not a byte offset in a projected field.
+            self.checked = Some(Hit {
+                block: e.order as usize,
+                field: Field::Cell(i),
+                offset: 0,
+            });
+        }
+    }
+
     fn active(&self) -> Option<Hit> {
-        self.current.map(|i| self.hits[i])
+        self.checked
+            .or_else(|| self.hits.get(self.current?).copied())
+    }
+
+    // Search uses global reading order. A page cursor indexes only the
+    // visible projection and may have moved since the last match.
+    fn active_for(&self, b: &Block) -> Option<Hit> {
+        let hit = self.active()?;
+        let e = &b.element;
+        if hit.block != e.order as usize {
+            return None;
+        }
+        let field = match hit.field {
+            Field::Id => &e.id,
+            Field::Text => &e.text,
+            Field::Cell(i) => &e.cells.get(i)?.text,
+        };
+        // A manual deletion can erase the entire value but keep its address.
+        let empty_cell = self.checked.is_some()
+            && matches!(hit.field, Field::Cell(_))
+            && hit.offset == 0
+            && field.is_empty();
+        (empty_cell || (hit.offset < field.len() && field.is_char_boundary(hit.offset)))
+            .then_some(hit)
     }
 
     fn collect(&mut self, blocks: &[Block], query: &str) -> Result<(), &'static str> {
         let mut matcher = librarian_core::studio::search::Matcher::new(query)?;
         self.hits.clear();
-        self.current = None;
+        self.clear_position();
         self.ready = true;
         for (block, b) in blocks.iter().enumerate().filter(|(_, b)| b.visible()) {
             let mut scan = |field, text: &str| {
@@ -161,6 +217,7 @@ impl Search {
                 .unwrap_or(n - 1),
             None => self.hits.partition_point(|h| h.block < start) % n,
         };
+        self.checked = None;
         self.current = Some(i);
         self.active()
     }
@@ -187,12 +244,112 @@ fn finding_name(reason: librarian_core::studio::Reason) -> &'static str {
         Reason::CoveredText => "Covered text",
         Reason::NoTextRecognized => "OCR found no text",
         Reason::UnmappedGlyphs => "Unmapped characters",
+        Reason::SuspectEncoding => "Check font mapping against the page",
+        Reason::RecoveryMissing => "Check source positions with missing OCR coverage",
+        Reason::RecoveryWeak => "Check source positions with weak OCR coverage",
+        Reason::RecoveryUnmeasured => "Inspect unmeasured OCR coverage on the page",
         Reason::TabularDigits => "Tabular digits",
+        Reason::CurrencySigns => "Currency signs",
+        Reason::MathSigns => "Measured math signs",
         Reason::ConflictingReadings => "Conflicting readings",
         Reason::LowConfidence => "Low OCR confidence",
+        Reason::NumericLookalike => "Check a possible digit misread against the original",
+        Reason::AdjacentSchedules => "Check whether the two schedules should read separately",
         Reason::AmbiguousTable => "Ambiguous table",
         Reason::RaisedMark => "Raised mark",
+        Reason::ContrastingInk => "Contrasting ink near print",
     }
+}
+
+// Select a physical cell in this page snapshot. There is no inferred word
+// or edit position in the current text and there may be no text left at all.
+fn jump_to_reference(
+    t: &mut DefaultTerminal,
+    page: &PageView<'_>,
+    cursor: &mut Cursor,
+    search: &mut Search,
+) -> Result<()> {
+    let mut labels = Vec::new();
+    let mut targets = Vec::new();
+    let mut focus = None;
+    for (b, block) in page.blocks.iter().enumerate() {
+        let e = &block.element;
+        let Some(check) = page.table_reference_checks.get(e.id.as_str()) else {
+            continue;
+        };
+        let id = snippet(&e.id, 60);
+        if cursor.index == Some(b) {
+            focus = Some(labels.len());
+        }
+        match check {
+            ReferenceCheck::Table => {
+                labels.push(format!("Whole table · {id} · cell history uncertain"));
+                targets.push((b, None));
+            }
+            ReferenceCheck::Cells { cells } => {
+                let mut rows: Vec<_> = e
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, c)| {
+                        cells
+                            .binary_search(&[c.row, c.col])
+                            .ok()
+                            .map(|order| (order, index, c))
+                    })
+                    .collect();
+                rows.sort_unstable_by_key(|(order, _, _)| *order);
+                if rows.len() != cells.len() {
+                    labels.push(format!("Whole table · {id} · check cell addresses"));
+                    targets.push((b, None));
+                    continue;
+                }
+                for (_, index, c) in rows {
+                    if let Some(Hit {
+                        field: Field::Cell(i),
+                        ..
+                    }) = search.active_for(block)
+                        && index == i
+                    {
+                        focus = Some(labels.len());
+                    }
+                    labels.push(format!("Row {} col {} · {}", c.row + 1, c.col + 1, id));
+                    targets.push((
+                        b,
+                        Some(Hit {
+                            block: e.order as usize,
+                            field: Field::Cell(index),
+                            offset: 0,
+                        }),
+                    ));
+                }
+            }
+        }
+    }
+    if labels.is_empty() {
+        ui::notice(
+            t,
+            "Edited references",
+            "No edited reference notices in visible tables on this page. Inspect running material separately.",
+        )?;
+        return Ok(());
+    }
+    let Some(i) = ui::choose(
+        t,
+        "Studio · Edited references",
+        "On this page · rows and columns start at 1. Check the saved text and Markdown against the PDF. Selecting a cell leaves the warning in place.",
+        &labels,
+        focus.unwrap_or(0),
+    )?
+    else {
+        return Ok(());
+    };
+    let (b, hit) = targets[i];
+    search.clear_position();
+    search.checked = hit;
+    cursor.index = Some(b);
+    cursor.arrival = Some(format!("Check reference · {}", labels[i]));
+    Ok(())
 }
 
 fn jump_to_finding(
@@ -234,9 +391,9 @@ fn jump_to_finding(
         let mut exact = None;
         let mut nearest = u32::MAX;
         let mut first = 0;
-        let locations = p.map.finding_targets(entries);
+        let locations = p.map.finding_locations(entries);
         let mut labels = Vec::with_capacity(locations.len());
-        for (j, location) in locations.iter().enumerate() {
+        for (j, (location, slot)) in locations.iter().enumerate() {
             let (page, target, count) = (location.page, location.block, location.count);
             let delta = page.abs_diff(cursor.page);
             if delta < nearest {
@@ -252,19 +409,21 @@ fn jump_to_finding(
                 }
                 None => "Page only".to_owned(),
             };
-            labels.push(format!("Page {page} · count {count} · {at}"));
+            let word = slot.map_or_else(String::new, |s| format!(" · word {s}"));
+            labels.push(format!("Page {page} · count {count}{word} · {at}"));
         }
         let Some(j) = ui::choose(
             t,
             &format!("Studio · {name}"),
-            "One finding can span several blocks. Page only leaves text unselected. Press p in Blocks to save a page PNG.",
+            "Word numbers are zero-based on the source page. Page only leaves text unselected. In Blocks use w for linked readings or p to save a page PNG.",
             &labels,
             exact.unwrap_or(first),
         )?
         else {
             continue;
         };
-        let location = locations[j];
+        let (location, slot) = locations[j];
+        cursor.linked_word = slot;
         let (page, target, count) = (location.page, location.block, location.count);
         cursor.page = page;
         cursor.index = None;
@@ -275,10 +434,77 @@ fn jump_to_finding(
         } else {
             "Page only"
         };
-        cursor.arrival = Some(format!("{scope} · {name} · count {count}"));
+        cursor.arrival = Some(match slot {
+            Some(n) => format!("Word {n} · {name} · count {count}"),
+            None => format!("{scope} · {name} · count {count}"),
+        });
         return Ok(true);
     }
     Ok(false)
+}
+
+// Keep capture text out of summary counts and routine movement. Open
+// the detailed evidence only for a selected block, on explicit request.
+fn inspect_words(
+    t: &mut DefaultTerminal,
+    p: &Project,
+    b: &Block,
+    cursor: &mut Cursor,
+    search: &mut Search,
+) -> Result<()> {
+    let links = p.map.block_finding_words(b);
+    if links.is_empty() {
+        return ui::notice(
+            t,
+            "Finding words",
+            "No individual findings link uniquely to this block. Inspect page findings with f.",
+        );
+    }
+    let page = cursor
+        .page
+        .checked_sub(1)
+        .and_then(|i| p.map.input.pages.get(i as usize))
+        .filter(|page| page.number == cursor.page && page.number == b.element.page)
+        .context("Cannot resolve the selected page")?;
+    let words = &page.words;
+    let mut labels = Vec::with_capacity(links.len());
+    for &(reason, original, host) in &links {
+        // Resolution has checked both page indexes, even for an alternate.
+        let word = &words[original as usize];
+        let r = word.bbox;
+        let origin = match word.origin {
+            librarian_core::layout::Origin::Native => "Native",
+            librarian_core::layout::Origin::OcrLayer => "Embedded OCR",
+            librarian_core::layout::Origin::Ocr => "OCR",
+            librarian_core::layout::Origin::Model => "Model",
+        };
+        let other = if original == host {
+            String::new()
+        } else {
+            format!(
+                " · linked word {host} “{}”",
+                snippet(&words[host as usize].text, 28)
+            )
+        };
+        labels.push(format!(
+            "Word {original} · {origin} “{}”{other} · ({:.1}, {:.1}) pt · {}",
+            snippet(&word.text, 32),
+            r.x,
+            r.y,
+            finding_name(reason)
+        ));
+    }
+    let prompt = format!(
+        "Page {} · {} linked readings. Capture before edits. Coordinates from the top left. Enter locates the linked word. Esc returns without changes.",
+        cursor.page,
+        links.len()
+    );
+    if let Some(i) = ui::choose(t, "Studio · Finding words", &prompt, &labels, 0)? {
+        search.clear_position();
+        search.select_cell(b, links[i].2);
+        cursor.arrival = Some(labels.swap_remove(i));
+    }
+    Ok(())
 }
 
 fn jump_to_section(
@@ -469,16 +695,25 @@ fn view(
         let mut page = p.page(cursor.page, false)?;
         page.blocks.retain(|b| b.visible());
         let blocks = &page.blocks;
+        // Consume the address once in the revision that resolved it.
+        // Current cell text can differ from the source word.
+        let linked_word = cursor.linked_word.take();
         if let Some(id) = cursor.anchor.take() {
             cursor.index = blocks.iter().position(|b| b.element.id == id);
-            if cursor.index.is_none() {
+            if let Some(i) = cursor.index {
+                if let Some(slot) = linked_word {
+                    search.select_cell(blocks[i], slot);
+                }
+            } else {
                 cursor.arrival = Some("Previous block unavailable · choose a block".to_owned());
             }
         }
         cursor.index = cursor.index.filter(|&i| i < blocks.len());
         loop {
-            let stride = draw(t, &page, count, cursor, &search, &marks)?;
-            let Some(k) = ui::key()? else { continue };
+            let (stride, drawn) = draw(t, &page, count, cursor, &search, &marks)?;
+            let Some(k) = ui::stable_key(t, drawn)? else {
+                continue;
+            };
             if !KeyModifiers::SHIFT.contains(k.modifiers) {
                 continue;
             }
@@ -486,14 +721,6 @@ fn view(
                 cursor.arrival = None;
             }
             let selected = cursor.index.and_then(|i| blocks.get(i)).copied();
-            if ui::movement(k.code).is_some()
-                || matches!(
-                    k.code,
-                    KeyCode::Home | KeyCode::End | KeyCode::PageUp | KeyCode::PageDown
-                )
-            {
-                search.current = None;
-            }
             let result = match k.code {
                 KeyCode::Esc if !marks.is_empty() => {
                     marks.clear();
@@ -545,6 +772,7 @@ fn view(
                         cursor.page.saturating_add(1).min(count)
                     };
                     if next != cursor.page {
+                        search.clear_position();
                         cursor.page = next;
                         cursor.index = Some(0);
                         cursor.arrival = None;
@@ -552,16 +780,28 @@ fn view(
                     }
                     continue;
                 }
+                KeyCode::Char('t') => {
+                    if marks.is_empty() {
+                        jump_to_reference(t, &page, cursor, &mut search)?;
+                    } else {
+                        ui::notice(
+                            t,
+                            "Selection active",
+                            "Press Esc to clear marks before selecting a table reference.",
+                        )?;
+                    }
+                    continue;
+                }
                 KeyCode::Char('f') => {
                     if jump_to_finding(t, p, cursor, selected)? {
-                        search.current = None;
+                        search.clear_position();
                         continue 'page;
                     }
                     continue;
                 }
                 KeyCode::Char('s') => {
                     if jump_to_section(t, p, cursor, selected)? {
-                        search.current = None;
+                        search.clear_position();
                         continue 'page;
                     }
                     continue;
@@ -569,7 +809,7 @@ fn view(
                 KeyCode::Char('g') => {
                     match number(t, "Go to page", count as usize, cursor.page as usize) {
                         Ok(Some(n)) => {
-                            search.current = None;
+                            search.clear_position();
                             cursor.page = n as u32;
                             cursor.index = Some(0);
                             cursor.arrival = None;
@@ -644,6 +884,63 @@ fn view(
                     cursor.arrival = None;
                     continue 'page;
                 }
+                KeyCode::Char('w') => {
+                    if let Some(b) = selected {
+                        inspect_words(t, p, b, cursor, &mut search)?;
+                    } else {
+                        ui::notice(
+                            t,
+                            "Finding words",
+                            "Choose a block first. Page-only findings do not identify a word.",
+                        )?;
+                    }
+                    continue;
+                }
+                KeyCode::Char('d') => {
+                    match super::numbers::check(t, library, p, cursor.page) {
+                        Ok(Some(slot)) => {
+                            search.clear_position();
+                            let mut owners = blocks.iter().enumerate().filter(|(_, b)| {
+                                b.visible() && b.unedited_source_slots().any(|i| i == slot)
+                            });
+                            cursor.index = owners
+                                .next()
+                                .map(|(i, _)| i)
+                                .filter(|_| owners.next().is_none());
+                            let Some(i) = cursor.index else {
+                                ui::notice(
+                                    t,
+                                    "Check numbers",
+                                    "No unique source block for this word. Inspect the original page.",
+                                )?;
+                                continue;
+                            };
+                            search.select_cell(blocks[i], slot);
+                            let word =
+                                &p.map.input.pages[cursor.page as usize - 1].words[slot as usize];
+                            let origin = match word.origin {
+                                librarian_core::layout::Origin::Native => "Native",
+                                _ => "OCR",
+                            };
+                            cursor.arrival = Some(format!(
+                                "{origin} word {slot} · check the printed sign and value"
+                            ));
+                        }
+                        Ok(None) => (),
+                        Err(e) => {
+                            let stale = matches!(
+                                e.downcast_ref::<ProjectError>(),
+                                Some(ProjectError::Stale | ProjectError::Moved)
+                            );
+                            report(t, "Check numbers", e)?;
+                            if stale {
+                                cursor.anchor = selected.map(|b| b.element.id.clone());
+                                return Ok(EditorStep::Reopen);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 KeyCode::Char('p') => {
                     if let Err(e) = preview(t, library, p, cursor.page, None) {
                         report(t, "Page preview", e)?;
@@ -656,7 +953,7 @@ fn view(
                     let (Some(index), Some(b)) = (cursor.index, selected) else {
                         continue;
                     };
-                    match action(t, library, p, &page, index, b, search.active()) {
+                    match action(t, library, p, &page, index, b, search.active_for(b)) {
                         Ok(Some(change)) => {
                             // apply consumes the patch and may fail even after publication.
                             let draft = match &change {
@@ -729,6 +1026,11 @@ fn view(
                             })
                         }
                     };
+                    // A clamped navigation key must not detach an active
+                    // occurrence from the edit cursor when the block did not change.
+                    if cursor.index != Some(index) {
+                        search.clear_position();
+                    }
                     cursor.index = Some(index);
                     cursor.arrival = None;
                     continue;
@@ -754,7 +1056,7 @@ fn draw(
     cursor: &Cursor,
     search: &Search,
     marks: &BTreeSet<String>,
-) -> Result<usize> {
+) -> Result<(usize, ratatui::layout::Rect)> {
     let mut stride = 1;
     let blocks = &page.blocks;
     let mut keys = vec![
@@ -762,9 +1064,11 @@ fn draw(
         ("g", "go"),
         ("s", "sections"),
         ("f", "findings"),
+        ("w", "finding words"),
         ("/ ?", "find fwd/back"),
         ("n/N", "next/prev"),
         ("p", "page PNG"),
+        ("d", "check numbers"),
         ("m", "mark"),
         ("b", "text role"),
         (
@@ -777,8 +1081,11 @@ fn draw(
         ),
         ("Ctrl+S", "save & exit"),
     ];
+    if !page.table_reference_checks.is_empty() {
+        keys.insert(0, ("t", "check references"));
+    }
     if marks.is_empty() {
-        keys.insert(7, ("u/r", "undo/redo"));
+        keys.insert(8, ("u/r", "undo/redo"));
     }
     if !blocks.is_empty() {
         keys.splice(
@@ -804,7 +1111,7 @@ fn draw(
             ],
         );
     }
-    t.draw(|f| {
+    let frame = t.draw(|f| {
         let body = theme::frame(f, "Studio · Blocks", &keys);
         let parts = Layout::vertical([
             Constraint::Length(1),
@@ -821,6 +1128,18 @@ fn draw(
             blocks.len(),
             snippet(&page.version.revision, 10)
         );
+        let header = if let Some(summary) = &page.optical_recovery {
+            let support = summary.coverage.as_ref().map_or_else(
+                || "coverage unknown".to_owned(),
+                |g| format!("{} missing · {} weak", g.missing.len(), g.weak.len()),
+            );
+            format!(
+                "Page {}/{} · OCR replaced {} · {support} · check print",
+                cursor.page, count, summary.displaced
+            )
+        } else {
+            header
+        };
         let header = cursor.arrival.as_ref().map_or(header, |arrival| {
             format!("Page {}/{} · {arrival}", cursor.page, count)
         });
@@ -852,9 +1171,10 @@ fn draw(
                 let mark = if active { '›' } else { ' ' };
                 let checked = if marks.contains(&e.id) { '*' } else { ' ' };
                 let line = Line::from(format!(
-                    "{mark}{checked}{:>4} {:<12} {}",
+                    "{mark}{checked}{:>4} {:<12} {}{}",
                     i + 1,
                     e.role.name(),
+                    printed(block),
                     snippet(&e.text, 120)
                 ));
                 if active {
@@ -886,7 +1206,7 @@ fn draw(
             Role::Heading => format!("Heading {}", e.level.unwrap_or_default()),
             _ => e.role.name().to_owned(),
         };
-        let (title, context) = if let Some(hit) = search.active() {
+        let (title, context) = if let Some(hit) = search.active_for(b) {
             let (label, value) = match hit.field {
                 Field::Id => ("ID".to_owned(), &e.id),
                 Field::Text => ("Text".to_owned(), &e.text),
@@ -898,12 +1218,16 @@ fn draw(
             let left = &value[..hit.offset];
             let start = left.char_indices().rev().nth(13).map_or(0, |(i, _)| i);
             (
-                format!(
-                    "Hit {}/{} · {label} · {}",
-                    search.current.unwrap_or(0) + 1,
-                    search.hits.len(),
-                    snippet(&cursor.query, 20)
-                ),
+                if let Some(pos) = search.current {
+                    format!(
+                        "Hit {}/{} · {label} · {}",
+                        pos + 1,
+                        search.hits.len(),
+                        snippet(&cursor.query, 20)
+                    )
+                } else {
+                    format!("Selection · {label}")
+                },
                 format!(
                     "{}›{}",
                     snippet(&left[start..], 14),
@@ -930,7 +1254,7 @@ fn draw(
             parts[2],
         );
     })?;
-    Ok(stride)
+    Ok((stride, frame.area))
 }
 
 fn number(
@@ -954,9 +1278,266 @@ fn number(
     Ok(Some(n))
 }
 
+fn printed(b: &Block) -> &'static str {
+    let e = &b.element;
+    mark_label(
+        e.spans
+            .iter()
+            .chain(e.cells.iter().flat_map(|cell| &cell.spans)),
+    )
+}
+
+fn mark_label<'a>(spans: impl Iterator<Item = &'a SourceSpan>) -> &'static str {
+    let (mut highlight, mut underline, mut script) = (false, false, false);
+    for s in spans {
+        if s.strikeout {
+            return "Struck text · ";
+        }
+        highlight |= s.highlight;
+        underline |= s.underline;
+        script |= s.superscript || s.subscript;
+    }
+    if highlight {
+        "Highlight · "
+    } else if underline {
+        "Underline · "
+    } else if script {
+        "Raised or lowered text · "
+    } else {
+        ""
+    }
+}
+
+// Keep printed decoration separate from cursor stops. An annotation must
+// never shift an edit, a search hit or the saved UTF-8 text.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Ink {
+    flags: ratatui::style::Modifier,
+    raised: bool,
+    lowered: bool,
+}
+type Decoration = (usize, Ink);
+
+fn decorations(text: &str, spans: &[SourceSpan], base: usize) -> Vec<Decoration> {
+    use ratatui::style::Modifier;
+    let mut events = Vec::new();
+    for s in spans {
+        let (start, end) = (s.start as usize, s.end as usize);
+        if end <= start || text.get(start..end).is_none() {
+            continue;
+        }
+        for (slot, set) in [
+            s.strikeout,
+            s.underline,
+            s.highlight,
+            s.bold,
+            s.italic,
+            s.superscript,
+            s.subscript,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if set {
+                events.push((base + start, slot, true));
+                events.push((base + end, slot, false));
+            }
+        }
+    }
+    events.sort_unstable();
+    let mut count = [0usize; 7];
+    let mut out = Vec::new();
+    for (at, slot, begin) in events {
+        if begin {
+            count[slot] += 1;
+        } else {
+            count[slot] -= 1;
+        }
+        let mut flags = Modifier::empty();
+        for (n, flag) in count.iter().zip([
+            Modifier::CROSSED_OUT,
+            Modifier::UNDERLINED,
+            Modifier::REVERSED,
+            Modifier::BOLD,
+            Modifier::ITALIC,
+        ]) {
+            flags.set(flag, *n != 0);
+        }
+        out.push((
+            at,
+            Ink {
+                flags,
+                raised: count[5] != 0,
+                lowered: count[6] != 0,
+            },
+        ));
+    }
+    out
+}
+
+fn marked_line(
+    value: &str,
+    start: usize,
+    stops: &[(usize, usize)],
+    changes: &[Decoration],
+    owners: Option<&Owners>,
+) -> Line<'static> {
+    use ratatui::{style::Style, text::Span};
+    // Read mode can show measured decimal digits at the printed height.
+    // The editor always shows the stored characters, even in marked text.
+    const HIGH: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    const LOW: [char; 10] = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
+    let safe = |part: &str, ink: Ink| {
+        part.chars()
+            .map(|c| match c {
+                '\t' => '→',
+                c if c.is_control() => '�',
+                c if owners.is_none() && ink.raised != ink.lowered && c.is_ascii_digit() => {
+                    let digits = if ink.raised { &HIGH } else { &LOW };
+                    digits[(c as u8 - b'0') as usize]
+                }
+                _ => c,
+            })
+            .collect::<String>()
+    };
+    if changes.is_empty() {
+        return Line::from(safe(value, Ink::default()));
+    }
+    let mut pieces = Vec::new();
+    let mut ink = Ink::default();
+    let mut from = 0;
+    for &(at, _) in stops.iter().take_while(|(p, _)| *p < start + value.len()) {
+        // Use the original offset of each visible cursor stop. A paste
+        // between two struck letters has no source ink of its own.
+        let idx = match owners {
+            None => changes.partition_point(|&(offset, _)| offset <= at),
+            Some(owners) => match owners.0.get(at) {
+                Some(&src) if src != u32::MAX => {
+                    changes.partition_point(|&(offset, _)| offset <= src as usize)
+                }
+                _ => 0,
+            },
+        };
+        let active = if idx == 0 {
+            Ink::default()
+        } else {
+            changes[idx - 1].1
+        };
+        if active == ink {
+            continue;
+        }
+        let pos = at - start;
+        if pos > from {
+            pieces.push(Span::styled(
+                safe(&value[from..pos], ink),
+                Style::default().add_modifier(ink.flags),
+            ));
+        }
+        from = pos;
+        ink = active;
+    }
+    pieces.push(Span::styled(
+        safe(&value[from..], ink),
+        Style::default().add_modifier(ink.flags),
+    ));
+    Line::from(pieces)
+}
+
+struct Draft {
+    text: String,
+    edits: Option<Vec<TextEdit>>,
+}
+
+// The two occurrences of the same words can have opposite printed marks.
+// Keep byte ownership only while editing marked text. A newly typed or
+// pasted byte has no source owner, even when it repeats a deleted word.
+struct Owners(Vec<u32>);
+
+impl Owners {
+    fn replace(&mut self, from: usize, to: usize, inserted: usize) {
+        self.0
+            .splice(from..to, std::iter::repeat_n(u32::MAX, inserted));
+    }
+
+    fn edits(&self, before: &str, after: &str) -> Vec<TextEdit> {
+        let mut ranges = Vec::new();
+        let (mut start, mut dst) = (0usize, 0usize);
+        for (new_end, end) in self
+            .0
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|&(_, at)| at != u32::MAX)
+            .map(|(at, owner)| (at, owner as usize))
+            .chain(std::iter::once((after.len(), before.len())))
+        {
+            // Cuts and insertions always begin and end on character boundaries.
+            if end != start || new_end != dst {
+                ranges.push(TextEdit {
+                    start,
+                    end,
+                    new_end,
+                });
+            }
+            start = end + 1;
+            dst = new_end + 1;
+        }
+        ranges
+    }
+}
+
+// A plain cursor must still address the stored UTF-8. Keep one saved
+// reading separate from that value, including for identical retyping.
+// Choose the printed decimal mark nearest the original search hit.
+fn saved_digits(
+    before: &str,
+    spans: &[SourceSpan],
+    marks: &[Decoration],
+    at: usize,
+) -> Option<Line<'static>> {
+    use ratatui::text::Span;
+    let span = spans
+        .iter()
+        .filter(|s| {
+            s.superscript != s.subscript
+                && s.start < s.end
+                && s.end - s.start <= 16
+                && before
+                    .get(s.start as usize..s.end as usize)
+                    .is_some_and(|v| v.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .min_by_key(|s| (s.start as usize).abs_diff(at))?;
+    let (a, b) = (span.start as usize, span.end as usize);
+    let left = before[..a].rsplit(['\r', '\n']).next()?;
+    let right = before[b..].split(['\r', '\n']).next()?;
+    let cut = left.char_indices().rev().nth(23).map_or(0, |(i, _)| i);
+    let take = right.char_indices().nth(16).map_or(right.len(), |(i, _)| i);
+    let start = a - (left.len() - cut);
+    let part = &before[start..b + take];
+    // This projection has no cursor stops. The renderer needs only
+    // the absolute start of each character to look up its source ink.
+    let places: Vec<_> = part.char_indices().map(|(i, _)| (start + i, 0)).collect();
+    let mut saved = Line::from(Span::styled("Saved reading · ", theme::accent()));
+    if cut > 0 {
+        saved.push_span("…");
+    }
+    saved
+        .spans
+        .extend(marked_line(part, start, &places, marks, None).spans);
+    if take < right.len() {
+        saved.push_span("…");
+    }
+    Some(saved)
+}
+
 enum Mode<'a> {
-    Read,
-    Edit { root: &'a Path, before: &'a str },
+    Read(&'a [Decoration]),
+    Edit {
+        root: &'a Path,
+        before: &'a str,
+        marks: &'a [Decoration],
+        saved: Option<&'a Line<'static>>,
+    },
     Recover(&'a Path),
 }
 
@@ -966,13 +1547,22 @@ fn edit(
     title: &str,
     before: &str,
     at: usize,
-) -> Result<Option<String>> {
+    spans: &[SourceSpan],
+) -> Result<Option<Draft>> {
     let root = p.path().canonicalize()?;
+    let marks = decorations(before, spans, 0);
+    let saved = saved_digits(before, spans, &marks, at);
     let mode = Mode::Edit {
         root: &root,
         before,
+        marks: &marks,
+        saved: saved.as_ref(),
     };
-    Ok(document(t, title, before.to_owned(), at, mode)?.filter(|s| s != before))
+    Ok(
+        document(t, title, before.to_owned(), at, mode)?.filter(|draft| {
+            draft.text != before || draft.edits.as_ref().is_some_and(|edits| !edits.is_empty())
+        }),
+    )
 }
 
 // Nested UI shortcuts must not unwind past the only copy of an unsaved draft.
@@ -1117,9 +1707,15 @@ fn document(
     mut text: String,
     mut at: usize,
     mode: Mode<'_>,
-) -> Result<Option<String>> {
+) -> Result<Option<Draft>> {
     use crossterm::event::{self, Event, KeyEventKind};
     let editing = matches!(mode, Mode::Edit { .. });
+    let mut owners = match mode {
+        Mode::Edit { marks, .. } if !marks.is_empty() && text.len() <= 1_048_576 => {
+            Some(Owners((0..text.len() as u32).collect()))
+        }
+        _ => None,
+    };
     let mut keys = vec![
         ("Arrows", "move"),
         ("PgUp/Dn", "scroll"),
@@ -1136,7 +1732,7 @@ fn document(
         keys.push(("Tab/⇧Tab", "row"));
     }
     let root = match mode {
-        Mode::Read => {
+        Mode::Read(_) => {
             keys.extend([("Esc", "back"), ("Ctrl+S", "save & exit")]);
             None
         }
@@ -1159,7 +1755,32 @@ fn document(
     loop {
         let (mut pos, mut row, mut height) = (0, 0, 1);
         t.draw(|f| {
-            let area = theme::frame(f, title, &keys);
+            let mut area = theme::frame(f, title, &keys);
+            if let Mode::Edit {
+                saved: Some(saved), ..
+            } = mode
+                && area.height >= 5
+                && saved.width() <= usize::from(area.width)
+            {
+                let [row, draft] =
+                    Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).areas(area);
+                let remaining = usize::from(row.width).saturating_sub(saved.width());
+                let reminder = [
+                    "   Check references against PDF and export",
+                    "   Check references",
+                    "   Check PDF",
+                ]
+                .into_iter()
+                .find(|hint| hint.len() <= remaining);
+                if let Some(hint) = reminder {
+                    let mut line = saved.clone();
+                    line.push_span(ratatui::text::Span::styled(hint, theme::muted()));
+                    f.render_widget(line, row);
+                } else {
+                    f.render_widget(saved, row);
+                }
+                area = draft;
+            }
             let width = usize::from(area.width.saturating_sub(3).max(1));
             if flow.width != width {
                 flow.wrap(&text, width);
@@ -1185,15 +1806,18 @@ fn document(
                         .strip_suffix("\r\n")
                         .or_else(|| raw.strip_suffix('\n'))
                         .unwrap_or(raw);
-                    let safe: String = value
-                        .chars()
-                        .map(|c| match c {
-                            '\t' => '→',
-                            c if c.is_control() => '�',
-                            _ => c,
-                        })
-                        .collect();
-                    let mut line = Line::from(safe);
+                    let changes = match mode {
+                        Mode::Read(runs) => runs,
+                        Mode::Edit { marks, .. } if owners.is_some() => marks,
+                        _ => &[],
+                    };
+                    let mut line = marked_line(
+                        value,
+                        start,
+                        &flow.stops[flow.rows[i]..],
+                        changes,
+                        owners.as_ref(),
+                    );
                     if editing && raw.ends_with('\n') {
                         line.spans
                             .push(ratatui::text::Span::styled("↵", theme::muted()));
@@ -1235,6 +1859,9 @@ fn document(
                     )?;
                     continue;
                 }
+                if let Some(o) = &mut owners {
+                    o.replace(at, at, paste.len());
+                }
                 text.insert_str(at, &paste);
                 at += paste.len();
                 flow.width = 0;
@@ -1245,8 +1872,10 @@ fn document(
             _ => continue,
         };
         let needs_copy = || match mode {
-            Mode::Read => false,
-            Mode::Edit { before, .. } => before != text.as_str(),
+            Mode::Read(_) => false,
+            Mode::Edit { before, .. } => {
+                before != text.as_str() || owners.as_ref().is_some_and(|o| o.0.contains(&u32::MAX))
+            }
             Mode::Recover(_) => true,
         };
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
@@ -1276,7 +1905,22 @@ fn document(
                 draft_notice(t, "Cannot apply draft", &problem)?;
                 continue;
             }
-            return Ok(Some(text));
+            let edits = match (&owners, &mode) {
+                (Some(o), Mode::Edit { before, .. }) => Some(o.edits(before, &text)),
+                _ => None,
+            };
+            if edits
+                .as_ref()
+                .is_some_and(|items| items.len() > MAX_CHANGES)
+            {
+                draft_notice(
+                    t,
+                    "A smaller edit is needed",
+                    "Save a draft copy or make fewer separate changes in one revision.",
+                )?;
+                continue;
+            }
+            return Ok(Some(Draft { text, edits }));
         }
         let preferred = goal.take().unwrap_or(flow.stops[pos].1);
         if key.modifiers == KeyModifiers::CONTROL {
@@ -1329,15 +1973,29 @@ fn document(
             code if editing => {
                 match code {
                     KeyCode::Backspace => {
+                        if let Some(o) = &mut owners {
+                            o.replace(prev, at, 0);
+                        }
                         text.replace_range(prev..at, "");
                         at = prev;
                     }
-                    KeyCode::Delete => text.replace_range(at..next, ""),
+                    KeyCode::Delete => {
+                        if let Some(o) = &mut owners {
+                            o.replace(at, next, 0);
+                        }
+                        text.replace_range(at..next, "");
+                    }
                     KeyCode::Enter => {
+                        if let Some(o) = &mut owners {
+                            o.replace(at, at, 1);
+                        }
                         text.insert(at, '\n');
                         at += 1;
                     }
                     KeyCode::Char(c) if !c.is_control() => {
+                        if let Some(o) = &mut owners {
+                            o.replace(at, at, c.len_utf8());
+                        }
                         text.insert(at, c);
                         at += c.len_utf8();
                     }
@@ -1416,7 +2074,8 @@ fn action(
     labels.extend(["Save block preview PNG", "Remove from reading order"]);
     let choices: Vec<_> = labels.iter().map(|s| s.to_string()).collect();
     let description = format!(
-        "Page {} · {} · {}\n{}",
+        "{}Page {} · {} · {}\n{}",
+        printed(b),
         e.page,
         e.role.name(),
         snippet(&id, 64),
@@ -1430,13 +2089,25 @@ fn action(
             read(t, b, hit)?;
             None
         }
-        "Edit text" => edit(t, p, "Edit text", &e.text, text_at)?.map(|after| Change::Text {
+        "Edit text" => edit(
+            t,
+            p,
+            &format!("{}Edit text", printed(b)),
+            &e.text,
+            text_at,
+            &e.spans,
+        )?
+        .map(|draft| Change::Text {
             id,
             before: e.text.clone(),
-            after,
+            after: draft.text,
+            edits: draft.edits,
         }),
-        "Edit alternative text" => edit(t, p, "Picture · alternative text", &e.text, text_at)?
-            .map(|text| Change::Alt { id, text }),
+        "Edit alternative text" => edit(t, p, "Picture · alternative text", &e.text, text_at, &[])?
+            .map(|draft| Change::Alt {
+                id,
+                text: draft.text,
+            }),
         "Correct cell" => {
             let initial = match hit {
                 Some(Hit {
@@ -1490,13 +2161,19 @@ fn action(
                 }) if i == j => offset,
                 _ => 0,
             };
-            let title = format!("Row {} · column {}", row + 1, col + 1);
-            edit(t, p, &title, &cell.text, at)?.map(|after| Change::Cell {
+            let title = format!(
+                "{}Row {} · column {}",
+                mark_label(cell.spans.iter()),
+                row + 1,
+                col + 1
+            );
+            edit(t, p, &title, &cell.text, at, &cell.spans)?.map(|draft| Change::Cell {
                 id,
                 row,
                 col,
                 before: cell.text.clone(),
-                after,
+                after: draft.text,
+                edits: draft.edits,
             })
         }
         "Heading or paragraph" => {
@@ -1575,6 +2252,17 @@ fn read(t: &mut DefaultTerminal, b: &Block, hit: Option<Hit>) -> Result<()> {
     {
         at = body.len() + offset;
     }
+    let mut decoration = decorations(&e.text, &e.spans, body.len());
+    // The compact grid and the addressed cells below show the same ink.
+    // Preserve the stored overview without guessing at a mismatched grid.
+    if e.spans.is_empty()
+        && e.cells.iter().any(|c| !c.spans.is_empty())
+        && let Some(offsets) = b.cell_text_offsets()
+    {
+        for (cell, start) in e.cells.iter().zip(offsets) {
+            decoration.extend(decorations(&cell.text, &cell.spans, body.len() + start));
+        }
+    }
     body.push_str(&e.text);
     let labels = e.legend_owners();
     if labels.is_err() {
@@ -1602,10 +2290,12 @@ fn read(t: &mut DefaultTerminal, b: &Block, hit: Option<Hit>) -> Result<()> {
         {
             body.push_str(&format!("Shared key from column {}", key.saturating_add(1)));
         } else {
+            decoration.extend(decorations(&c.text, &c.spans, body.len()));
             body.push_str(&c.text);
         }
     }
-    document(t, "Read block", body, at, Mode::Read)?;
+    let title = format!("{}Read block", printed(b));
+    document(t, &title, body, at, Mode::Read(&decoration))?;
     Ok(())
 }
 

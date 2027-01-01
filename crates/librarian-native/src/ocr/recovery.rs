@@ -186,7 +186,11 @@ pub(crate) fn language(sample: &DynamicImage) -> Option<&'static str> {
     sample
         .save_with_format(file.path(), image::ImageFormat::Png)
         .ok()?;
-    let osd = invoke(file.path(), &["stdout", "-l", "osd", "--psm", "0"], 15).ok()?;
+    confident_packs(file.path())?.first().copied()
+}
+
+fn confident_packs(path: &std::path::Path) -> Option<&'static [&'static str]> {
+    let osd = invoke(path, &["stdout", "-l", "osd", "--psm", "0"], 15).ok()?;
     let score = osd
         .lines()
         .find_map(|line| line.strip_prefix("Script confidence:"))?
@@ -196,7 +200,56 @@ pub(crate) fn language(sample: &DynamicImage) -> Option<&'static str> {
     if !score.is_finite() || score < 2.0 {
         return None;
     }
-    candidates(&osd)?.first().copied()
+    candidates(&osd)
+}
+
+// A PDF face with a failed mapping supplies independent word locations.
+// A script vote can nominate several packs. Require one clear reader, then
+// check its words against the original locations in parse::mixed.
+pub(crate) fn typeface(image: &DynamicImage) -> Option<(&'static str, String, Vec<OcrWord>)> {
+    let file = tempfile::Builder::new().suffix(".png").tempfile().ok()?;
+    image
+        .save_with_format(file.path(), image::ImageFormat::Png)
+        .ok()?;
+    let packs = confident_packs(file.path())?;
+    let (installed, _) = inventory().ok()?;
+    let has = |name: &str| installed.iter().any(|p| p == name);
+    let mut choice = None;
+    for &pack in packs {
+        // The native boxes here carry left-to-right ordering.
+        if matches!(pack, "ara" | "heb") || !has(pack) {
+            continue;
+        }
+        let language = if has("eng") {
+            format!("{pack}+eng")
+        } else {
+            pack.to_owned()
+        };
+        let words = parse_tsv(&invoke(file.path(), &super::tsv_args(&language), 45).ok()?).ok()?;
+        let score = mean(&words);
+        if !(0.80..=1.0).contains(&score)
+            || letters(&words).filter(|&c| supports(pack, c)).count() * 2 < letters(&words).count()
+        {
+            continue;
+        }
+        if choice.is_some() {
+            return None;
+        }
+        choice = Some((pack, language, words));
+    }
+    choice
+}
+
+// Some nominations are different languages in one script, others are
+// neighboring scripts. Require the caller to verify support for the actual
+// letters before consulting the alternate.
+pub(crate) fn alternative(pack: &str) -> Option<&'static str> {
+    PACKS
+        .iter()
+        .find(|(_, names)| names.first() == Some(&pack))?
+        .1
+        .get(1)
+        .copied()
 }
 
 pub(crate) fn joint(image: &DynamicImage, packs: [&str; 2]) -> Result<Option<Vec<OcrWord>>> {

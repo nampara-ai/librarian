@@ -50,8 +50,8 @@ final class StudioJob {
     }
 
     /// Let the CLI unwind through the same host pipe as an operator stop.
-    /// Keep this source scoped to one local model job and its main-queue reply.
-    func watchModelMemory() {
+    /// Scope the memory watch to the running model or parallel publication.
+    func watchPublicationMemory() {
         guard started, completion != nil, pressure == nil else { return }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
         source.setEventHandler { [weak self] in

@@ -84,16 +84,33 @@ pub(super) fn obscured(
         .collect();
     starts.sort_by(|a, b| a.page.cmp(&b.page).then_with(|| a.y.total_cmp(&b.y)));
     let mut held = HashSet::new();
-    for run in starts.windows(3) {
-        let h = run.iter().map(|s| s.h).fold(f32::INFINITY, f32::min);
-        let min = run.iter().map(|s| s.left).fold(f32::INFINITY, f32::min);
-        let max = run.iter().map(|s| s.left).fold(f32::NEG_INFINITY, f32::max);
-        if run[0].page == run[2].page
-            && run[2].y - run[0].y <= 6. * h
-            && run.windows(2).all(|s| s[1].y - s[0].y >= 0.5 * h)
-            && max - min <= 0.35 * h
-        {
-            held.extend(run.iter().map(|s| (s.page, s.slot)));
+    // A start in the other column can be interleaved between two good
+    // witnesses. Check nearby triples, including consecutive ones. Cap the
+    // lookahead even for a page with thousands of coincident glyphs.
+    const LOOKAHEAD: usize = 32;
+    for (i, first) in starts.iter().enumerate() {
+        let rest = &starts[i + 1..];
+        for (j, last) in rest.iter().take(LOOKAHEAD).enumerate().skip(1) {
+            let span = last.y - first.y;
+            if first.page != last.page || span > 6. * first.h {
+                break;
+            }
+            let outer = first.h.min(last.h);
+            if span > 6. * outer || (last.left - first.left).abs() > 0.35 * outer {
+                continue;
+            }
+            for middle in &rest[..j] {
+                let h = outer.min(middle.h);
+                let min = first.left.min(middle.left).min(last.left);
+                let max = first.left.max(middle.left).max(last.left);
+                if span <= 6. * h
+                    && middle.y - first.y >= 0.5 * h
+                    && last.y - middle.y >= 0.5 * h
+                    && max - min <= 0.35 * h
+                {
+                    held.extend([first, middle, last].map(|s| (s.page, s.slot)));
+                }
+            }
         }
     }
     held

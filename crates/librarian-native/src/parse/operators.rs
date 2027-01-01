@@ -84,7 +84,14 @@ pub fn restore(input: &mut DocumentInput) {
         return;
     }
     for word in input.pages.iter_mut().flat_map(|p| &mut p.words) {
-        if native(word) && word.text.contains(|c| operator(c).is_some()) {
+        // Evidence from a math font elsewhere on the page does not
+        // override a measured currency word or a printed revision. Both
+        // carry byte offsets into this exact reading.
+        if native(word)
+            && word.currency_signs.is_empty()
+            && word.marks.strike_shape.is_none()
+            && word.text.contains(|c| operator(c).is_some())
+        {
             rewrite(word);
         }
     }

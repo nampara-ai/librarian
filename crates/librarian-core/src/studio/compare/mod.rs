@@ -3,6 +3,7 @@
 //! for comparing its words, crops, annotations and rendered appearance.
 mod align;
 mod cells;
+mod marks;
 mod order;
 mod passages;
 mod sequence;
@@ -48,6 +49,8 @@ pub enum Kind {
     Rewrite,
     Spacing,
     CellValue,
+    /// Equal projected text with a changed strikeout, underline or highlight.
+    TextMarks,
     TableReview,
     OcrReading,
     OcrEvidence,
@@ -64,7 +67,28 @@ pub struct WordRef {
     pub origin: Origin,
     pub hidden: bool,
     pub corroborated: bool,
-    pub confidence: f32,
+    /// Older OCR evidence can lack a recorded score. A measured zero is retained.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
+}
+
+/// Active marks over one exact interval of the current reading.
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub struct TextMarks {
+    pub strikeout: bool,
+    pub underline: bool,
+    pub highlight: bool,
+}
+
+impl TextMarks {
+    fn from_style(style: u8) -> Self {
+        use crate::layout::render::marks::{HIGHLIGHT, STRUCK, UNDERLINE};
+        Self {
+            strikeout: style & STRUCK != 0,
+            underline: style & UNDERLINE != 0,
+            highlight: style & HIGHLIGHT != 0,
+        }
+    }
 }
 
 /// Nonprinting PDF words are separate evidence. A box intersection cannot
@@ -89,6 +113,9 @@ pub struct Passage {
     /// Half-open UTF-8 byte range in the projected block or cell text.
     /// For an insertion one side has an empty range at the insertion point.
     pub bytes: [usize; 2],
+    /// The exact projected mark state on each side of a text_marks change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<TextMarks>,
     pub excerpt: String,
     pub clipped: bool,
     /// Projected block position, independent of where it was originally printed.
@@ -316,6 +343,9 @@ pub fn compare_with_crops<'a>(
                 let (ha, hb) = hidden
                     .get_or_init(|| (passages::Hidden::new(left), passages::Hidden::new(right)));
                 for (u, v) in pairs {
+                    if u.text == v.text {
+                        passages::marks(&mut out, left, x, right, y, Some((u, v)));
+                    }
                     let hu = ha.inside(e.page, u.bbox);
                     let hv = hb.inside(f.page, v.bbox);
                     let (edited_left, edited_right) =
@@ -366,6 +396,10 @@ pub fn compare_with_crops<'a>(
                 || e.cells.iter().zip(&f.cells).any(|(a, b)| {
                     (a.row, a.col, a.rowspan, a.colspan, a.header, &a.text)
                         != (b.row, b.col, b.rowspan, b.colspan, b.header, &b.text)
+                        || (a.spans != b.spans
+                            && marks::differences(&a.text, &a.spans, &b.spans)
+                                .next()
+                                .is_some())
                 })
             {
                 out.record(Kind::TableReview, true, block);

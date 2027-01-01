@@ -837,6 +837,30 @@ fn lock_snapshot<'a>(
 }
 
 impl CleanParent {
+    /// Verification has already authenticated the source and map. Check
+    /// the two mutable records together after the edition assets are read.
+    /// This short read lock must not replace snapshot_lock for publication.
+    pub(super) fn verification_status(
+        &self,
+        expected_marks: Option<super::review::PublishedMarks>,
+    ) -> Result<Option<bool>> {
+        let locked = lock_project(&self.dir, false)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(place) = &self.location {
+            place.require(&locked.root, &locked.anchor)?;
+        }
+        ensure!(
+            locked.stamp(LOG, HISTORY_LIMIT as u64)?.as_deref()
+                == Some(self.version.revision.as_str()),
+            super::ProjectError::Stale
+        );
+        let current = expected_marks
+            .map(|expected| expected.current(&self.dir, &self.version.source_blake3))
+            .transpose()?;
+        locked.check()?;
+        Ok(current)
+    }
+
     pub(super) fn lock(&self, marks: &str) -> Result<File> {
         let locked = lock_snapshot(&self.dir, &self.version, &self.base_blake3, false)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -957,6 +981,44 @@ pub(super) fn visit_readings(
         layout::{Exclusion, Origin},
         studio::Layer,
     };
+    // Active text and displaced OCR can both own a measurement. A finding
+    // must refer to the actual positive slots, even after a block was edited.
+    // Older captures can have no findings or no measurements at all.
+    let mut ink_pages = std::collections::HashSet::new();
+    for finding in &map.findings {
+        if finding.reason != librarian_core::studio::Reason::ContrastingInk {
+            continue;
+        }
+        let page = finding
+            .page
+            .checked_sub(1)
+            .and_then(|i| map.input.pages.get(i as usize))
+            .filter(|p| p.number == finding.page)
+            .context("Missing page for a contrasting ink finding")?;
+        // The producer emits at most one page-wide inventory. Check its
+        // completeness even if a truncated list has a matching count.
+        let mut ink = std::collections::HashSet::new();
+        ensure!(
+            ink_pages.insert(page.number)
+                && finding.block.is_none()
+                && finding.count > 0
+                && finding.count == finding.words.len()
+                && finding.count
+                    == page
+                        .words
+                        .iter()
+                        .filter(|w| w.contrasting_ink == Some(true))
+                        .count()
+                && finding.words.iter().all(|&slot| {
+                    page.words
+                        .get(slot as usize)
+                        .is_some_and(|w| w.contrasting_ink == Some(true))
+                        && ink.insert(slot)
+                }),
+            "Contrasting ink finding disagrees with measured words on page {}",
+            page.number
+        );
+    }
     // Validate the link even when the duplicate is private or the user
     // removed the visible block. Both original slots must still exist.
     for page in &map.input.pages {
@@ -1090,6 +1152,18 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
             && map.input.pages.len() == map.coverage.len(),
         "Invalid source or page map"
     );
+    ensure!(
+        map.page_readers
+            .iter()
+            .all(|p| (1..=map.input.pages.len()).contains(&(p.page as usize))
+                && (p.languages.is_none()
+                    || p.reader == librarian_core::studio::OpticalReader::Tesseract))
+            && map
+                .page_readers
+                .windows(2)
+                .all(|pair| pair[0].page < pair[1].page),
+        "Invalid optical reader page list"
+    );
     let pixels = map.input.format == "pdf-pixels";
     if pixels {
         let fonts = &map.input.fonts;
@@ -1113,6 +1187,13 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
                 && p.width.is_finite()
                 && p.height.is_finite(),
             "Invalid page geometry"
+        );
+        ensure!(
+            p.words
+                .iter()
+                .all(|w| w.valid_native_measurements(p.width, p.height)
+                    && w.valid_digit_source(&p.words)),
+            "Invalid native word measurements"
         );
         ensure!(
             p.raster_regions
@@ -1209,7 +1290,7 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
                             .is_some_and(|c| c.eq_ignore_ascii_case(&a.optical))
                         && match a.reader.as_str() {
                             "tesseract" => a.reader_id.is_none(),
-                            "vision" | "vision_fast" | "paddle" => {
+                            "vision" | "vision_fast" | "vision_detect" | "paddle" => {
                                 a.reader_id.as_deref().is_some_and(digest)
                             }
                             _ => false,
@@ -1383,8 +1464,15 @@ impl Project {
         Ok(None)
     }
 
+    fn load_snapshot(dir: &Path) -> Result<(Self, History)> {
+        check_dir(dir)?;
+        Self::load(dir, regular(&dir.join(MAP))?)
+    }
+
     pub fn open(dir: &Path) -> Result<Self> {
-        let mut project = Self::open_archive(dir)?;
+        let (mut project, history) = Self::load_snapshot(dir)?;
+        project.map.supplement_numeric_findings();
+        project.replay(&history)?;
         project.screen_readings();
         Ok(project)
     }
@@ -1392,8 +1480,7 @@ impl Project {
     /// Integrity checks on a historic edition replay its original inputs. This
     /// view is never used for a new reading, a model request or publication.
     pub(super) fn open_archive(dir: &Path) -> Result<Self> {
-        check_dir(dir)?;
-        let (mut project, history) = Self::load(dir, regular(&dir.join(MAP))?)?;
+        let (mut project, history) = Self::load_snapshot(dir)?;
         project.replay(&history)?;
         Ok(project)
     }
@@ -1545,6 +1632,7 @@ impl Project {
         }
         let (mut project, mut history) =
             Self::load_files(dir, locked.anchor.try_clone()?, locked.history.try_clone()?)?;
+        project.map.supplement_numeric_findings();
         ensure!(
             source.is_none_or(|s| s == project.map.source.blake3),
             "This patch belongs to another source PDF"
@@ -1562,6 +1650,36 @@ impl Project {
                 super::ProjectError::MarksChanged
             );
         }
+        // A bookmark can be added after Undo without changing the edit
+        // revision. Check the projection before Redo, and pin even an
+        // empty bookmark file through publication of the journal.
+        let mut redo_marks = None;
+        if matches!(&event, Event::Redo) {
+            let (active, redo) = history.active()?;
+            let target = *redo.last().context("Nothing to redo")?;
+            if let Event::Apply { changes } = &history.events[target]
+                && changes
+                    .iter()
+                    .any(|c| matches!(c, Change::Text { edits: Some(_), .. }))
+            {
+                let (saved, stamp) =
+                    super::review::saved_marks(dir, &project.version.source_blake3)?;
+                if !saved.is_empty() {
+                    let base = if active.is_empty() {
+                        None
+                    } else {
+                        let current = project.replayed_blocks(&history, active)?;
+                        Some(std::mem::replace(&mut project.map.blocks, current))
+                    };
+                    super::review::check_redo(&project.map, &saved, changes)?;
+                    if let Some(blocks) = base {
+                        project.map.blocks = blocks;
+                    }
+                }
+                redo_marks = Some(stamp);
+            }
+        }
+        let marks = marks.or(redo_marks.as_deref());
         // Check the exact numbers that a subsequent replay will decode.
         let event: Event = serde_json::from_slice(&serde_json::to_vec(&event)?)
             .context("This edit could not be encoded for the journal")?;

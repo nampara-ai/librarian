@@ -68,6 +68,7 @@ impl Rich {
             subscript: style.subscript,
             underline: style.underline,
             strikeout: style.strikeout,
+            overprint: false,
             highlight: style.highlight,
             link: style.link.clone(),
         };

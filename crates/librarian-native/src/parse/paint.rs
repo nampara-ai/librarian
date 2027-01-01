@@ -58,7 +58,7 @@ pub(super) fn without_text<T>(
     trial
 }
 
-fn without<T>(
+pub(super) fn without<T>(
     page: &PdfPage<'_>,
     indices: &[usize],
     read: impl FnOnce() -> Result<T>,
@@ -716,15 +716,23 @@ fn check_form_ink(
         ensure!(ink.finite() && ink.w > 0. && ink.h > 0., Inconclusive);
         if child.is_none() {
             let later = &forms[forms.partition_point(|(n, _)| *n <= g.owner.root)..];
-            pairs = pairs.checked_sub(later.len()).ok_or_else(limit)?;
-            if later.iter().all(|(_, r)| {
-                r.is_some_and(|r| {
+            let mut clear = true;
+            for (_, r) in later {
+                pairs = pairs.checked_sub(1).ok_or_else(limit)?;
+                if pairs.is_multiple_of(16_384) {
+                    check()?;
+                }
+                if !r.is_some_and(|r| {
                     r.right() < ink.x
                         || r.x > ink.right()
                         || r.bottom() < ink.y
                         || r.y > ink.bottom()
-                })
-            }) {
+                }) {
+                    clear = false;
+                    break;
+                }
+            }
+            if clear {
                 continue;
             }
         }

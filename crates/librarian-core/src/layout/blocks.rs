@@ -820,15 +820,92 @@ fn parallel_labels(ctx: &Ctx, block: &Block) -> Option<[Block; 2]> {
     }))
 }
 
+// On a framed slide a short emphasized ending may be centred under
+// the rest of a sentence. Join before composition so each printed
+// word retains its style and source range.
+fn centered_ending(ctx: &Ctx, a: &Line, b: &Line) -> bool {
+    let em = a.size.max(1.0);
+    if a.bold
+        || !b.bold
+        || a.mono
+        || b.mono
+        || a.drop_cap
+        || a.words.len() < 3
+        || b.bbox.w >= 0.85 * a.bbox.w
+        || (a.bbox.cx() - b.bbox.cx()).abs() > 0.3 * em
+        || (a.size - b.size).abs() > 0.06 * em
+        || !(0.85..=1.4).contains(&((b.baseline - a.baseline) / em))
+    {
+        return false;
+    }
+    let before = a.text(ctx);
+    let tail = b.text(ctx);
+    tail.starts_with(char::is_lowercase)
+        && sentence_end(&tail)
+        && before.ends_with(char::is_alphabetic)
+        && list_marker(&before).is_none()
+        && list_marker(&tail).is_none()
+        && !section_number(&before)
+        && !caption_like(&before)
+}
+
+// A short, aligned address followed by a complete phone number. Preserve
+// these rows as prose, without inferring a contact from a postal code alone.
+fn contact_rows(ctx: &Ctx, lines: &[&Line]) -> bool {
+    let [prefix @ .., street, place, phone] = lines else {
+        return false;
+    };
+    if prefix.len() > 2
+        || phone.words.len() > 3
+        || lines.iter().any(|l| {
+            l.words.is_empty()
+                || l.words.len() > 12
+                || l.mono
+                || (l.bbox.x - street.bbox.x).abs() > 0.75 * street.size
+                || l.words.iter().any(|&id| ctx.word(id).text.len() > 96)
+        })
+    {
+        return false;
+    }
+    let pitch = phone.baseline - place.baseline;
+    if !lines.windows(2).all(|pair| {
+        let size = pair[0].size.max(pair[1].size);
+        let gap = pair[1].baseline - pair[0].baseline;
+        size > 0. && gap >= 0.65 * size && gap <= 2.1 * size && (gap - pitch).abs() <= 0.45 * size
+    }) {
+        return false;
+    }
+    use std::sync::LazyLock;
+    static TEL: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^\([0-9]{3}\) ?[0-9]{3}-[0-9]{4}$").expect("phone row")
+    });
+    if !TEL.is_match(&phone.text(ctx)) {
+        return false;
+    }
+    let street = street.text(ctx);
+    let place = place.text(ctx);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    street.split_whitespace().next().is_some_and(digits)
+        && street.chars().any(char::is_alphabetic)
+        && place.chars().any(char::is_alphabetic)
+        && place.split_whitespace().next_back().is_some_and(|postal| {
+            let (zip, extra) = postal
+                .split_once('-')
+                .map_or((postal, None), |(z, e)| (z, Some(e)));
+            zip.len() == 5 && digits(zip) && extra.is_none_or(|e| e.len() == 4 && digits(e))
+        })
+}
+
 /// Split a column of words into paragraphs and classify each.
 pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
-    flow_with_bookmarks(ctx, words, None)
+    flow_with_bookmarks(ctx, words, None, false)
 }
 
 pub(super) fn flow_with_bookmarks(
     ctx: &Ctx,
     words: &[u32],
     bookmarks: Option<&super::bookmarks::Bookmarks<'_>>,
+    framed: bool,
 ) -> Vec<Draft> {
     let mut lines = lines_from(ctx, words);
     if lines.is_empty() {
@@ -949,6 +1026,15 @@ pub(super) fn flow_with_bookmarks(
             Some(block) if hard || line.drop_cap || !block.indents.is_empty() => true,
             Some(_) if guided.is_some() => guided == Some(true),
             Some(block) if block.mono_prose != mono_prose => true,
+            Some(block)
+                if framed
+                    && !index
+                    && !mono_prose
+                    && block.lines.len() == 1
+                    && centered_ending(ctx, block.last(), &line) =>
+            {
+                false
+            }
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
                 let previous = block.last();
@@ -1105,6 +1191,7 @@ pub(super) fn flow_with_bookmarks(
             &refs,
             if mono { Join::Lines } else { Join::Flow },
             &block.indents,
+            !mono && !references && !block.stacked && contact_rows(ctx, &refs),
         );
         let mut sizes: Vec<f32> = refs.iter().map(|l| l.size).collect();
         let size = quantile(&mut sizes, 0.5);
@@ -1144,7 +1231,12 @@ pub(super) fn flow_with_bookmarks(
                 .next()
                 .is_some_and(|word| word.eq_ignore_ascii_case("exhibit"));
         let caption = !filing_label && caption_like(&text);
-        let compact = refs.len() <= 3 && chars <= 200 && !leader(&text) && !caption && !entry;
+        // Retain the opening title. A later sentence with a centred
+        // ending uses the slide's type scale, not the page body size.
+        let frame_prose =
+            framed && block_index > 0 && refs.len() == 2 && centered_ending(ctx, refs[0], refs[1]);
+        let compact =
+            !frame_prose && refs.len() <= 3 && chars <= 200 && !leader(&text) && !caption && !entry;
         let larger = ratio >= 1.15 && !(marker && !numbered && ratio < 1.3);
         let bold_title = bold
             && ratio >= 0.95

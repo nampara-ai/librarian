@@ -92,7 +92,7 @@ fn usable(page: &PageInput, w: &Word) -> bool {
         && !w.rotated
         && !w.hyphen
         && w.marks.is_empty()
-        && w.tabular_digits.is_empty()
+        && !w.has_glyph_readings()
         && w.scripts.is_empty()
         && w.superscript_start.is_none()
         && w.size.is_finite()
@@ -352,7 +352,7 @@ impl Pair {
 // adversarial series of repeated rows duplicate an entire document.
 const MAX_PAIRS: usize = 4096;
 pub(super) struct Proof {
-    number: u32,
+    pub(super) number: u32,
     transform: Option<[f32; 6]>,
     size: (f32, f32),
     pair: Pair,

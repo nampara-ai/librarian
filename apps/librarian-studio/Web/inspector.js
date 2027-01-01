@@ -13,6 +13,7 @@
     ['native', 'Native text'], ['ocr_layer', 'Embedded OCR'], ['ocr', 'Local OCR'], ['model', 'Model reading']
   ]);
   const tableCautions = new Map([
+    ['check_parallel_schedules', 'Check each schedule separately. Amounts across the divider may be unrelated.'],
     ['unknown_headers', 'Column headings are unclear.'],
     ['inferred_headers', 'Some headings were inferred.'],
     ['inferred_group', 'Some column groups were inferred.'],
@@ -48,6 +49,169 @@
     try {
       return [start, end].map(n => decoder.decode(bytes.subarray(0, n)).replaceAll('\r\n', '\n').length);
     } catch { return null; }
+  }
+
+  // A paragraph can print the same words twice, once added and once
+  // struck. A diff of two strings cannot identify which copy was cut.
+  // Keep surviving [source start, source end, destination start] runs in
+  // textarea units. Translate to UTF-8 once, when saving the journal.
+  function printedEdits(editor, before, signal) {
+    const whole = [[0, before.length, 0]];
+    let kept = whole, previous = before, pending;
+    const boundary = (s, i) => Number.isInteger(i) && i >= 0 && i <= s.length &&
+      !(i && i < s.length && /[\uDC00-\uDFFF]/.test(s[i]));
+    const bytes = text => encoder.encode(text).length;
+    function valid(runs, value) {
+      if (!Array.isArray(runs) || runs.length > 16385) return false;
+      let source = 0, dest = 0;
+      for (const run of runs) {
+        if (!Array.isArray(run) || run.length !== 3) return false;
+        const [a, b, at] = run;
+        if (!boundary(before, a) || !boundary(before, b) || !boundary(value, at) ||
+            a < source || b <= a || at < dest || !value.startsWith(before.slice(a, b), at)) return false;
+        source = b;
+        dest = at + b - a;
+      }
+      return true;
+    }
+
+    function replace(value, event) {
+      if (!kept || !event || value.length > 1048576) return null;
+      let {from, to, type} = event;
+      const delta = value.length - previous.length;
+      if (from === to && delta < 0 && type.startsWith('delete')) {
+        if (type.endsWith('Backward')) from += delta;
+        else if (type.endsWith('Forward')) to -= delta;
+      }
+      // IME, spelling and history edits may change a different range.
+      // Never infer a selection from a repeated prefix or suffix.
+      const end = to + delta;
+      if (end < from || !boundary(previous, from) || !boundary(previous, to) ||
+          !boundary(value, from) || !boundary(value, end) ||
+          !value.startsWith(previous.slice(0, from)) || value.slice(end) !== previous.slice(to)) return null;
+      const runs = [];
+      for (const [a, b, at] of kept) {
+        const left = Math.min(b, a + from - at), right = Math.max(a, a + to - at);
+        if (left > a) runs.push([a, left, at]);
+        if (right < b) runs.push([right, b, at + right - a + delta]);
+      }
+      return runs.length <= 16385 ? runs : null;
+    }
+
+    // Native Undo can merge several keystrokes. Reuse a snapshot only for
+    // a unique value in the requested direction and on this edit branch.
+    const history = [];
+    let cursor = -1;
+    function remember() {
+      history.splice(cursor + 1);
+      history.push({value: previous, runs: kept});
+      let units = 0;
+      for (let i = history.length - 1; i >= 0; i--) {
+        const {value, runs} = history[i];
+        units += value.length + (runs?.length || 0) * 64;
+        if (units > 1048576 || history.length - i > 32) {
+          history.splice(0, i + 1);
+          break;
+        }
+      }
+      cursor = history.length - 1;
+    }
+    remember();
+    editor.addEventListener('beforeinput', event => {
+      pending = previous === editor.value
+        ? {from: editor.selectionStart, to: editor.selectionEnd, type: event.inputType || ''} : null;
+    }, {signal});
+    editor.addEventListener('input', event => {
+      const value = editor.value, type = event.inputType || pending?.type;
+      if (value !== previous || (pending && pending.to > pending.from && type?.startsWith('insert')) ||
+          type === 'historyUndo' || type === 'historyRedo') {
+        if (type === 'historyUndo' || type === 'historyRedo') {
+          const matches = history.filter((item, i) =>
+            (type === 'historyUndo' ? i < cursor : i > cursor) && item.value === value);
+          cursor = matches.length === 1 ? history.indexOf(matches[0]) : -1;
+          kept = history[cursor]?.runs ?? null;
+          previous = value;
+          if (cursor < 0) remember();
+        } else {
+          kept = replace(value, pending);
+          previous = value;
+          remember();
+        }
+      }
+      pending = null;
+    }, {signal});
+
+    return {
+      // A pasted copy can have the original spelling but different ink.
+      // Inserting and removing an extra letter leaves adjacent surviving runs.
+      retyped() {
+        if (editor.value !== before || previous !== before) return false;
+        if (!kept) return true;
+        let end = 0;
+        for (const [a, b, at] of kept) {
+          if (a !== end || at !== end) return true;
+          end = b;
+        }
+        return end !== before.length;
+      },
+      capture: () => previous === editor.value ? kept : null,
+      restore(runs) {
+        previous = editor.value;
+        pending = null;
+        kept = valid(runs, previous) ? runs : previous === before && runs === undefined ? whole : null;
+        cursor = -1;
+        remember();
+      },
+      ranges() {
+        if (previous !== editor.value || !valid(kept, previous)) return null;
+        const edits = [];
+        let source = 0, dest = 0, start = 0, next = 0;
+        for (const [a, b, at] of [...kept, [before.length, before.length, previous.length]]) {
+          const old = before.slice(source, a), inserted = previous.slice(dest, at);
+          const end = start + bytes(old), new_end = next + bytes(inserted);
+          if (old || inserted) edits.push({start, end, new_end});
+          const size = bytes(before.slice(a, b));
+          start = end + size;
+          next = new_end + size;
+          source = b;
+          dest = at + b - a;
+        }
+        return edits;
+      }
+    };
+  }
+
+  // The stored marker can survive even if its base was replaced.
+  // Font evidence alone can no longer establish the joined word in
+  // Markdown. The reader verifies this from PDF slots during export.
+  function referenceWarning(before, runs, value, kept) {
+    if (!kept) return 'Uncertain selection. Copy your draft, discard it, then select the original letters again.';
+    // Removing inserted text can reconnect a run. Require both axes
+    // to be contiguous. A typed copy of the same digits is still new.
+    const groups = [];
+    for (const [a, b, at] of kept) {
+      const last = groups[groups.length - 1];
+      if (last && last[1] === a && last[2] + a - last[0] === at) last[1] = b;
+      else groups.push([a, b, at]);
+    }
+    const gap = (s, i) => i < 0 || i >= s.length || /\p{White_Space}/u.test(s[i]);
+    let end = 0, i = 0, changed = false;
+    for (const r of runs) {
+      const start = end;
+      end += r.text.length;
+      if (!r.tag) continue;
+      while (i < groups.length && groups[i][1] <= start) i++;
+      if (i === groups.length || groups[i][0] > start || groups[i][1] < end)
+        return 'This edit touches raised or lowered text. Retyped characters lose their printed position.';
+      if (changed) continue;
+      let a = start, b = end;
+      while (!gap(before, a - 1)) a--;
+      while (!gap(before, b)) b++;
+      const [x, y, at] = groups[i], offset = at - x;
+      changed = a < x || b > y || !gap(value, a + offset - 1) || !gap(value, b + offset);
+    }
+    if (changed) return 'This edit changes the word beside a reference. In Markdown its digits may run together. Check the export against the PDF.';
+    return before !== value ? 'Check that each reference still applies to the edited text.' : '';
   }
 
   window.studioInspector = function studioInspector(root, api) {
@@ -92,10 +256,10 @@
       if (current && !root.inert) show(current.state);
     }
 
-    async function save() {
+    async function save(confirmedChecks = 0) {
       if (!modified) return;
       if (root.inert) throw new Error('The inspector is busy.');
-      await current.save();
+      await current.save(confirmedChecks);
     }
 
     function show(state) {
@@ -117,6 +281,8 @@
         const live = page.blocks.filter(item => !item.removed);
         note(body, `${live.length} live blocks · ${live.filter(item => visible.includes(item.layer) && item.role !== 'hidden').length} in reading view`);
         note(body, `${page.width} × ${page.height} pt`);
+        const checks = Object.keys(page.table_reference_checks || {});
+        if (checks.length) note(body, 'Check edited references in ' + checks.length + (checks.length === 1 ? ' table.' : ' tables.') + ' Open the table and compare with the PDF.', true);
         if (summary?.sensitive_pages?.includes(page.page.page)) note(body, 'Sensitive page. Source previews may reveal covered text.', true);
         note(body, 'Select a block on the page or in the list to inspect it.');
         return;
@@ -167,12 +333,53 @@
       const editor = add(label, 'textarea', 'ins-editor');
       let updateNavigation;
       if (table && cells.length) updateNavigation = cellNavigation();
-      editor.value = before;
+      // The editor is intentionally plain. The adjacent reading is fixed
+      // to this saved revision, including while a draft is being edited.
+      const runs = window.studioScripts.runs(cell || b);
+      if (runs && !picture) {
+        const copy = document.createElement('span');
+        copy.className = 'ins-print';
+        add(copy, 'span', 'ins-print-label', b.edited
+          ? 'Saved reading · plain editor · check reference positions in the export'
+          : 'Saved reading · editor uses plain text');
+        const line = add(copy, 'bdi', 'ins-print-line');
+        line.dir = 'auto';
+        for (const r of runs) {
+          if (r.tag) add(line, r.tag, '', r.text);
+          else line.append(document.createTextNode(r.text));
+        }
+        copy.id = 'ins-saved-reading';
+        editor.setAttribute('aria-describedby', copy.id);
+        label.before(copy);
+      } else if (!picture && (cell || b).spans?.some(s => s.superscript || s.subscript)) {
+        add(caption, 'span', 'ins-warning', ' · Check raised and lowered characters on the PDF.');
+      } else if (table && !cell && cells.some(c => c.spans?.some(s => s.superscript || s.subscript))) {
+        add(caption, 'span', 'ins-warning', ' · Select a cell to compare its plain text with the saved position of references.');
+      }
+      editor.value = table && !cell ? window.studioScripts.overview(b) : before;
       editor.readOnly = !editable;
       editor.spellcheck = false;
       editor.autocomplete = 'off';
       editor.dir = 'auto';
       const initial = editor.value;
+      const printed = editable && !picture && before === initial &&
+        (cell || b).spans?.some(s => s.underline || s.strikeout || s.highlight || s.bold || s.italic || s.superscript || s.subscript)
+        ? printedEdits(editor, before, signal) : null;
+      // These runs are from the saved text, in the editor's UTF-16
+      // units. An identical digit typed over a reference is still new.
+      const reference = runs && printed ? add(body, 'div', 'ins-warning') : null;
+      if (reference) {
+        reference.hidden = true;
+        reference.setAttribute('role', 'status');
+        editor.setAttribute('aria-describedby', 'ins-saved-reading ins-reference-warning');
+        reference.id = 'ins-reference-warning';
+      }
+      function referenceStatus() {
+        if (!reference) return;
+        const text = referenceWarning(before, runs, editor.value, printed.capture());
+        if (text !== reference.textContent) reference.textContent = text;
+        reference.hidden = !text;
+      }
       view.focus = focusEditor;
       if (table && !cells.length) note(body, 'No cell selected. This table has no cells.');
       else if (writable && !editable && (!table || cell)) note(body, 'Text on this layer is read only.');
@@ -210,7 +417,8 @@
       }
       const original = fields();
       view.capture = () => ({kind: 'block', page: pageNumber, id,
-        cell: cell ? {row: cell.row, col: cell.col} : null, fields: fields()});
+        cell: cell ? {row: cell.row, col: cell.col} : null, fields: fields(),
+        ...(printed ? {survivors: printed.capture()} : {})});
       view.restore = fill;
       view.save = commit;
       body.addEventListener('input', update, {signal});
@@ -257,6 +465,7 @@
             if (panel) panel.open = true;
           }
         }
+        printed?.restore(saved.survivors);
         asset = digest;
         if (asset) assetNote.closest('details').open = true;
         update();
@@ -353,6 +562,29 @@
         } else {
           hint.textContent = (missingTarget ? 'Cell unavailable. ' : '') + 'No cell selected. Enter a row and column and press Enter or choose Go.';
         }
+        let jump;
+        const check = Object.prototype.hasOwnProperty.call(page.table_reference_checks || {}, id)
+          ? page.table_reference_checks[id] : null;
+        if (check) {
+          const locations = check.scope === 'cells' && Array.isArray(check.cells) ? check.cells : [];
+          const currentIndex = cell ? locations.findIndex(pair => Array.isArray(pair) &&
+            pair[0] === cell.row && pair[1] === cell.col) : -1;
+          const here = currentIndex >= 0;
+          if (here || !locations.length) {
+            note(nav, (here ? 'Check this cell.' : 'Check the whole table.') +
+              ' A raised or lowered digit may now read as part of a date or amount. Compare the Markdown with the PDF.', true);
+          }
+          if (locations.length > (here ? 1 : 0)) {
+            const pair = locations[(currentIndex + 1) % locations.length];
+            const target = Array.isArray(pair) && pair.length === 2 ? anchor(pair[0], pair[1]) : null;
+            if (target && !missingTarget) {
+              jump = button(nav, (here ? 'Next reference' : 'Check reference') +
+                ' · Row ' + (target.row + 1) + ', column ' + (target.col + 1), () => choose(target));
+            } else {
+              note(nav, 'Check edited references against the PDF. No unique cell selected.', true);
+            }
+          }
+        }
         updateSteps(false);
         return updateSteps;
 
@@ -372,6 +604,7 @@
 
         function updateSteps(dirty) {
           go.disabled = dirty;
+          if (jump) jump.disabled = dirty;
           previous.disabled = dirty || index <= 0;
           next.disabled = dirty || index + 1 >= cells.length;
           if (cell && dirty !== modified) {
@@ -630,7 +863,7 @@
         const push = (op, data) => result.push({op, id, ...data});
         if (asset) push('replace_image', {asset});
         const after = editor.value;
-        if (editable && after !== initial) {
+        if (editable && (after !== initial || printed?.retyped())) {
           if (picture) push('alt', {text: after});
           else if (cell) push('cell', {row: cell.row, col: cell.col, before, after});
           else push('text', {before, after});
@@ -654,8 +887,10 @@
       }
 
       function update() {
+        referenceStatus();
         const dirty = changes().length > 0;
-        status.textContent = dirty ? 'Unsaved' : 'No changes';
+        status.textContent = printed?.retyped() ? 'Retyped text · check printed marks' :
+          dirty ? 'Unsaved' : 'No changes';
         status.classList.toggle('ins-warning', dirty);
         revert.disabled = saveButton.disabled = !dirty;
         updateNavigation?.(dirty);
@@ -675,7 +910,7 @@
         throw new Error(message);
       }
 
-      async function commit() {
+      async function commit(confirmedChecks) {
         if (!targetCurrent()) invalid(editor, 'The selected block or cell has changed.');
         const batch = changes();
         for (const change of batch) {
@@ -693,9 +928,16 @@
             invalid(editor, 'Crop or replace this hidden image before adding a description.');
           } else if (['text', 'alt', 'cell'].includes(change.op) && (editor.value.includes('\0') || encoder.encode(editor.value).length > 1048576)) {
             invalid(editor, 'Text must fit 1 MiB and contain no null characters.');
+          } else if (printed && (change.op === 'text' || change.op === 'cell')) {
+            const edits = printed.ranges();
+            if (!edits?.length) {
+              invalid(editor, 'The original letters could not be identified. Copy your edit, discard it, then select the exact text to replace.');
+            }
+            if (edits.length > 16384) invalid(editor, 'Save fewer separate edits at a time.');
+            change.edits = edits;
           }
         }
-        await pending(() => api.edit(batch, id));
+        await pending(() => api.edit(batch, id, confirmedChecks));
       }
 
       async function pending(work) {

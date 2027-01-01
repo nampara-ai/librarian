@@ -147,6 +147,7 @@ pub(super) fn align(map: &SourceMap, b: &Block, runs: &[Run<'_>]) -> Option<Trac
     let mut pending = runs.iter().peekable();
     let mut at = 0;
     let mut copied = 0;
+    let mut unchanged = Vec::new();
     for &node in path.iter().rev() {
         let node = &nodes[node];
         let first = trace.spans.len();
@@ -157,6 +158,10 @@ pub(super) fn align(map: &SourceMap, b: &Block, runs: &[Run<'_>]) -> Option<Trac
             trace.spans.push(at..end);
             trace.spans.resize(first + count, end..end);
             trace.applied.push(Some(at));
+            if copied < at {
+                let start = trace.original.len();
+                unchanged.push((start, start + (at - copied), copied));
+            }
             trace.original.push_str(&e.text[copied..at]);
             trace.original.push_str(run.current);
             trace.shifts.push((end, trace.original.len()));
@@ -173,6 +178,10 @@ pub(super) fn align(map: &SourceMap, b: &Block, runs: &[Run<'_>]) -> Option<Trac
         }
         at = node.at;
     }
+    if copied < e.text.len() {
+        let start = trace.original.len();
+        unchanged.push((start, start + (e.text.len() - copied), copied));
+    }
     trace.original.push_str(&e.text[copied..]);
-    (!trace.shifts.is_empty()).then_some(trace)
+    (!trace.shifts.is_empty() && b.origins.confirms(&trace.original, &unchanged)).then_some(trace)
 }

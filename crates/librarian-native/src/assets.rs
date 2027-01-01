@@ -636,19 +636,37 @@ fn verify_payload(base: &Path, manifest: &serde_json::Value, spec: &AssetSpec) -
     Ok(inventory.len())
 }
 
+// Use the digest accepted for this entry. Reading the same large model
+// a second time just to identify a cached observation is unnecessary.
+pub(crate) fn verified_sha256(root: &Path, folder: &str, filename: &str) -> Result<String> {
+    let (base, manifest) = engine_manifest(root, folder)?;
+    let entry = file_entry(&manifest, filename)?;
+    checked_entry(&base, entry)?;
+    Ok(entry["sha256"]
+        .as_str()
+        .context("Missing engine file checksum")?
+        .to_owned())
+}
+
 fn checked_file(base: &Path, manifest: &serde_json::Value, filename: &str) -> Result<PathBuf> {
+    checked_entry(base, file_entry(manifest, filename)?)
+}
+
+fn file_entry<'a>(
+    manifest: &'a serde_json::Value,
+    filename: &str,
+) -> Result<&'a serde_json::Value> {
     let files = manifest["files"]
         .as_array()
         .context("Invalid engine manifest")?;
-    let entry = files
+    files
         .iter()
         .find(|entry| {
             Path::new(entry["path"].as_str().unwrap_or(""))
                 .file_name()
                 .is_some_and(|s| s == filename)
         })
-        .with_context(|| format!("Engine file {filename} missing from manifest"))?;
-    checked_entry(base, entry)
+        .with_context(|| format!("Engine file {filename} missing from manifest"))
 }
 
 fn checked_entry(base: &Path, entry: &serde_json::Value) -> Result<PathBuf> {

@@ -1023,6 +1023,24 @@ fn build_inner(
             question.review = true;
             question.reason = "Several lines disagree at this margin. Check the first letters.";
         }
+        if question
+            .words
+            .iter()
+            .chain(&question.other_words)
+            .any(|&id| {
+                map.input.pages[question.page as usize - 1]
+                    .words
+                    .get(id as usize)
+                    .is_some_and(|w| w.contrasting_ink == Some(true))
+            })
+        {
+            // The ink is a reason to stop, never a vote for either reading.
+            if question.base.is_none() {
+                question.base = Some(Box::new(question.clone()));
+            }
+            question.review = true;
+            question.reason = "Contrasting ink in this area. Inspect the original.";
+        }
         result.questions.push(question);
     }
     result.questions.sort_by_key(|q| (q.page, q.words[0]));
@@ -1133,6 +1151,9 @@ fn materialize<'a>(
         edits.sort_by_key(|q| q.offset);
         let mut after = String::new();
         let mut at = 0;
+        // The review knows each selected occurrence. Keep that evidence
+        // across saves, including after the last printed mark is gone.
+        let mut ranges = Vec::with_capacity(edits.len());
         for q in edits {
             let end = q.offset.checked_add(q.current.len()).ok_or_else(fail)?;
             let position = index.owner(q.page, &q.words).ok_or_else(fail)?;
@@ -1145,6 +1166,11 @@ fn materialize<'a>(
             }
             after.push_str(e.text.get(at..q.offset).ok_or_else(fail)?);
             after.push_str(&q.alternative);
+            ranges.push(super::TextEdit {
+                start: q.offset,
+                end,
+                new_end: after.len(),
+            });
             at = end;
         }
         after.push_str(&e.text[at..]);
@@ -1152,6 +1178,7 @@ fn materialize<'a>(
             id: e.id.clone(),
             before: e.text.clone(),
             after,
+            edits: Some(ranges),
         });
     }
     if !groups.is_empty() {

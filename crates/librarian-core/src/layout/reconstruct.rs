@@ -1,15 +1,24 @@
 //! Orchestration: per-page segmentation, document-level passes (page furniture,
 //! declared headings, heading levels, continuation) and exact accounting.
+mod bands;
 mod bars;
+mod columns;
 mod compare;
+mod detail;
 mod facets;
 mod fields;
 mod listings;
 mod optical;
 mod panels;
+mod pleading;
 mod recovery;
 mod scales;
+mod spacing;
 mod stacked;
+mod survey;
+mod testimony;
+mod titles;
+mod totals;
 use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
@@ -76,6 +85,62 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e.stacked = draft.stacked;
     e.words = draft.words;
     e
+}
+
+// A ruled caption can sit above a series of years, each spanning the
+// same printed measure headings. Check the spans and the labels together
+// before treating a row of four-digit numbers as part of the header.
+fn repeated_year_groups(table: &Element, row: u32) -> bool {
+    if !matches!(table.evidence, Evidence::Ruling) || table.cols < 5 || table.rows < row + 4 {
+        return false;
+    }
+    let mut stub = false;
+    let mut parents = Vec::new();
+    let mut labels = Vec::new();
+    for c in &table.cells {
+        if c.row == row {
+            if c.rowspan == 2 && c.colspan == 1 && c.text.contains(char::is_alphabetic) {
+                stub |= c.col == 0;
+                continue;
+            }
+            let s = c.text.trim();
+            if c.rowspan != 1 || c.colspan < 2 || s.len() != 4 {
+                return false;
+            }
+            let Ok(year @ 1800..=2199) = s.parse::<u16>() else {
+                return false;
+            };
+            parents.push((c.col, c.colspan, year));
+        } else if c.row == row + 1 {
+            if c.rowspan != 1 || c.colspan != 1 || !c.text.contains(char::is_alphabetic) {
+                return false;
+            }
+            labels.push((c.col, c.text.trim()));
+        }
+    }
+    if !stub || parents.len() < 2 {
+        return false;
+    }
+    parents.sort_unstable();
+    labels.sort_unstable();
+    let (first, width, y) = parents[0];
+    let direction = y.cmp(&parents[1].2);
+    if first == 0
+        || direction.is_eq()
+        || labels.len() != parents.len().saturating_mul(width as usize)
+    {
+        return false;
+    }
+    let fields = &labels[..width as usize];
+    fields.iter().any(|v| v.1 != fields[0].1)
+        && parents.windows(2).all(|pair| {
+            let (x, w, a) = pair[0];
+            let (z, u, b) = pair[1];
+            w == u && x.checked_add(w) == Some(z) && a.cmp(&b) == direction
+        })
+        && labels.iter().enumerate().all(|(i, &(x, label))| {
+            first.checked_add(i as u32) == Some(x) && label == fields[i % fields.len()].1
+        })
 }
 
 /// Keep currency rows in the body. Column names may extend onto one or
@@ -162,17 +227,23 @@ fn settle_body_boundary(table: &mut Element, formula_header: bool) {
         {
             return;
         }
-        while end < head + 2 {
-            let b = bands[end];
-            if b.filled == 0 || b.unsuitable || 4 * b.words < 3 * b.filled {
-                break;
+        let periods = bands[head].numbers >= 2 && repeated_year_groups(table, head as u32);
+        if periods {
+            end += 2;
+        } else {
+            while end < head + 2 {
+                let b = bands[end];
+                if b.filled == 0 || b.unsuitable || 4 * b.words < 3 * b.filled {
+                    break;
+                }
+                end += 1;
             }
-            end += 1;
         }
         if bands[end - 1].filled < 2
-            || !bands[end..end + 2]
-                .iter()
-                .all(|b| b.numbers >= 2 && 2 * b.numbers >= b.values)
+            || !bands[end..end + 2].iter().all(|b| {
+                b.numbers >= 2
+                    && (2 * b.numbers >= b.values || (periods && b.dashes + b.numbers == b.values))
+            })
         {
             return;
         }
@@ -187,6 +258,63 @@ fn settle_body_boundary(table: &mut Element, formula_header: bool) {
     }
     for c in &mut table.cells {
         c.header = c.row < end as u32;
+    }
+}
+
+// In a vertical form every line has its own label. Promoting the first
+// line to a column heading turns a real value into the title of the rest.
+// Only handle a complete native label/value pair at the end of each row.
+// The optional sparse leading column can carry an independent caption.
+fn form_labels(ctx: &Ctx, table: &mut Element) {
+    if table.evidence != Evidence::Layout
+        || !(2..=3).contains(&table.cols)
+        || table.rows < 3
+        || u64::from(table.rows) * u64::from(table.cols) != table.cells.len() as u64
+    {
+        return;
+    }
+    let width = table.cols as usize;
+    let field = width - 2;
+    let mut labels = HashSet::new();
+    let mut sparse = width == 2;
+    for (i, row) in table.cells.chunks_exact(width).enumerate() {
+        if row.iter().enumerate().any(|(j, c)| {
+            c.row as usize != i
+                || c.col as usize != j
+                || c.rowspan != 1
+                || c.colspan != 1
+                || c.header != row[0].header
+                || c.legend_col.is_some()
+                || c.words.iter().any(|&id| {
+                    let w = ctx.word(id);
+                    w.origin != Origin::Native || w.hidden || w.rotated || w.reread
+                })
+        }) {
+            return;
+        }
+        let label = row[field].text.trim();
+        let value = row[field + 1].text.trim();
+        if !label.ends_with([':', '：'])
+            || !label.contains(char::is_alphabetic)
+            || value.is_empty()
+            || row[field].words.is_empty()
+            || row[field + 1].words.is_empty()
+            || !labels.insert(label)
+        {
+            return;
+        }
+        if field > 0 {
+            let caption = row[0].text.trim();
+            if caption.contains(char::is_numeric) || caption.ends_with([':', '：']) {
+                return;
+            }
+            sparse |= caption.is_empty();
+        }
+    }
+    if sparse {
+        for c in &mut table.cells {
+            c.header = c.col as usize == field;
+        }
     }
 }
 
@@ -240,7 +368,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     for cell in table.cells {
         // Rotated header text reads in the order it was written.
         let rotated = !cell.words.is_empty() && cell.words.iter().all(|id| ctx.word(*id).rotated);
-        let composed = if rotated {
+        let mut composed = if rotated {
             let mut ids = cell.words.clone();
             ids.sort_unstable();
             super::text::Composed {
@@ -254,6 +382,22 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         } else {
             cell_text(ctx, &cell.words)
         };
+        // Only a plain, single amount cell can lose its inserted space.
+        // Keep the exact word list and decline any span or ordering ambiguity.
+        if !cell.header
+            && cell.col > 0
+            && cell.rowspan == 1
+            && cell.colspan == 1
+            && composed.spans.is_empty()
+            && let [a, b] = cell.words.as_slice()
+            && super::text::split_group(ctx.page, *a, *b)
+        {
+            let left = &ctx.word(*a).text;
+            let right = &ctx.word(*b).text;
+            if composed.text == format!("{left} {right}") {
+                composed.text.remove(left.len());
+            }
+        }
         tally.hyphens_removed += composed.hyphens_removed;
         tally.hyphens_kept += composed.hyphens_kept;
         e.cells.push(Cell {
@@ -280,22 +424,71 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     }
     if !table.modelled {
         super::tables::paired_rows::separate(ctx, &mut e);
+        form_labels(ctx, &mut e);
+        super::tables::notes::restore(ctx, &mut e);
     }
-    let mut rows: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
     for cell in &e.cells {
-        rows.entry(cell.row).or_default().push(&cell.text);
         e.words.extend(cell.words.iter().copied());
     }
-    e.text = rows
-        .values()
-        .map(|cells| cells.join(" | "))
-        .collect::<Vec<_>>()
-        .join("\n");
+    e.text = super::overprint::table_text(&e.cells);
     e
 }
 
 /// Merge rectangles that overlap or touch into regions.
 fn merge_rects(rects: &[Rect], slack: f32) -> Vec<Rect> {
+    merge_around(rects, slack, &[])
+}
+
+/// Keep a banner and a side panel separate when their enclosing box
+/// would take several lines in the unpainted corner. The eligibility
+/// mask has already removed covered text and words owned by other blocks.
+fn prose_bands(ctx: &Ctx, available: &[bool], shapes: &[Rect]) -> Vec<Rect> {
+    let page = ctx.page;
+    let em = ctx.stats.body;
+    if !(2..=64).contains(&shapes.len())
+        || !(18..=4096).contains(&page.words.len())
+        || em <= 0.0
+        || !shapes.iter().any(|r| r.w > 0.5 * page.width)
+        || !shapes.iter().any(|r| r.h > 0.25 * page.height)
+    {
+        return Vec::new();
+    }
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for line in page.words.chunk_by(|a, b| a.line == b.line) {
+        let base = start;
+        start += line.len();
+        let mut count = 0;
+        let span = union_all(line.iter().enumerate().filter_map(|(i, word)| {
+            if !available[base + i]
+                || word.hidden
+                || word.rotated
+                || word.excluded.is_some()
+                || word.size < 0.75 * em
+                || word.size > 1.35 * em
+                || !word.text.chars().any(char::is_alphabetic)
+            {
+                return None;
+            }
+            count += 1;
+            Some(word.bbox)
+        }));
+        if count >= 6 && span.w >= 14. * em && span.h < 1.8 * em {
+            rows.push(span);
+        }
+    }
+    rows.windows(3)
+        .filter(|lines| {
+            lines.windows(2).all(|p| {
+                (p[0].x - p[1].x).abs() <= 2. * em
+                    && (0.65 * em..=2.2 * em).contains(&(p[1].cy() - p[0].cy()))
+            })
+        })
+        .map(|lines| union_all(lines.iter().copied()))
+        .collect()
+}
+
+fn merge_around(rects: &[Rect], slack: f32, protected: &[Rect]) -> Vec<Rect> {
     let mut regions: Vec<Rect> = Vec::new();
     for rect in rects
         .iter()
@@ -304,10 +497,20 @@ fn merge_rects(rects: &[Rect], slack: f32) -> Vec<Rect> {
         let mut merged = *rect;
         loop {
             let grown = merged.grow(slack);
-            match regions
-                .iter()
-                .position(|r| grown.overlap_x(r) > 0.0 && grown.overlap_y(r) > 0.0)
-            {
+            match regions.iter().position(|r| {
+                if grown.overlap_x(r) <= 0.0 || grown.overlap_y(r) <= 0.0 {
+                    return false;
+                }
+                if protected.is_empty() {
+                    return true;
+                }
+                let bounds = merged.union(r);
+                !protected.iter().any(|band| {
+                    bounds.intersection_area(band) >= 0.95 * band.area()
+                        && merged.intersection_area(band) == 0.0
+                        && r.intersection_area(band) == 0.0
+                })
+            }) {
                 Some(index) => merged = merged.union(&regions.swap_remove(index)),
                 None => break,
             }
@@ -321,6 +524,8 @@ struct PageResult {
     elements: Vec<Element>,
     /// Flow identity per element; elements of one column share a flow.
     flows: Vec<u32>,
+    /// Only a complete sheet of independently framed slides qualifies.
+    framed: bool,
     route: Route,
 }
 
@@ -506,11 +711,16 @@ pub fn survey(
         .map(|(p, &d)| turns::reading(p, d))
         .collect();
     let stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
-    for page in &reading {
+    let views: Vec<_> = reading.iter().map(|p| p.as_ref()).collect();
+    for (at, page) in reading.iter().enumerate() {
         let view = optical::Flow::from(page);
         let ctx = view.context(&input.fonts, &stats);
         let mut available: Vec<bool> = ctx.page.words.iter().map(in_flow(ctx.page)).collect();
-        for id in super::numbering::line_numbers(&ctx, &available) {
+        for id in super::numbering::line_numbers(
+            &ctx,
+            &available,
+            super::numbering::nearby(&views, at, 2),
+        ) {
             available[id as usize] = false;
         }
         let captions = captions(ctx.page, &available);
@@ -841,8 +1051,10 @@ fn detach_counter(ctx: &Ctx, draft: &mut Draft, slot: u32) -> Option<Element> {
 
 fn page_elements(
     ctx: &Ctx,
+    nearby: &[&PageInput],
     counter: Option<u32>,
     tally: &mut Tally,
+    suspect_encoding: bool,
     titles: Option<&super::bookmarks::Bookmarks<'_>>,
 ) -> PageResult {
     let page = ctx.page;
@@ -860,7 +1072,7 @@ fn page_elements(
     let in_flow = in_flow(page);
     let mut available: Vec<bool> = page.words.iter().map(&in_flow).collect();
     let mut taken = vec![false; total];
-    let numbering = super::numbering::line_numbers(ctx, &available);
+    let numbering = super::numbering::line_numbers(ctx, &available, nearby);
     for &id in &numbering {
         available[id as usize] = false;
         taken[id as usize] = true;
@@ -1148,6 +1360,23 @@ fn page_elements(
             }
         }
     }
+    // A ruled header can govern many records without a single vertical
+    // stroke below it. Claim the heading and records together, or neither.
+    if table_boxes.is_empty()
+        && let Some(table) = super::tables::strips::read(page, &grids, &available)
+        && !figures
+            .iter()
+            .any(|b| b.intersection_area(&table.bbox) > 0.)
+        && figure_caption(&table.bbox) != Some(true)
+        && complete_records(ctx, &table, &available)
+    {
+        for id in table.words() {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        table_boxes.push(table.bbox);
+        atoms.push(Node::Table(table));
+    }
     let mut panel_labels = Vec::new();
     let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
@@ -1412,6 +1641,29 @@ fn page_elements(
             }
         }
     }
+    // Only the native fast path has no supplied structure. Keep models,
+    // itemized cells, drawn grids and captions ahead of these observations.
+    let mut underlined_pair = Vec::new();
+    if learned
+        && let Some(pair) = super::tables::underlines::unclaimed(ctx, &available)
+        && pair.iter().all(|t| {
+            figure_caption(&t.bbox) != Some(true)
+                && !figures
+                    .iter()
+                    .chain(&table_boxes)
+                    .any(|b| b.intersection_area(&t.bbox) > 0.)
+        })
+    {
+        for t in pair {
+            for i in t.words() {
+                available[i as usize] = false;
+                taken[i as usize] = true;
+            }
+            underlined_pair.push(t.bbox);
+            table_boxes.push(t.bbox);
+            atoms.push(Node::Table(t));
+        }
+    }
     let schedules = super::tables::underlined::schedules(ctx, &available);
     if schedules.iter().all(|t| {
         figure_caption(&t.bbox) != Some(true)
@@ -1610,7 +1862,8 @@ fn page_elements(
         })
         .copied()
         .collect();
-    for region in merge_rects(&shapes, 4.0) {
+    let bands = prose_bands(ctx, &available, &shapes);
+    for region in merge_around(&shapes, 4.0, &bands) {
         let share = region.area() / page_area;
         if !(0.01..0.7).contains(&share) || region.w < 30.0 || region.h < 20.0 {
             continue;
@@ -1732,13 +1985,23 @@ fn page_elements(
         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
         .copied()
         .collect();
-    let mut nodes = segment(
-        ctx,
-        &free,
-        atoms,
-        &horizontal,
-        learned.then_some(expected.as_slice()),
-    );
+    // Only a complete, independently framed sheet can give emphasis
+    // this extra meaning. Never infer it in a probe of a sub-column.
+    let frames = if atoms.is_empty() && panel_labels.is_empty() {
+        super::regions::handout_flows(ctx, &free)
+    } else {
+        None
+    };
+    let framed = frames.is_some();
+    let mut nodes = frames.unwrap_or_else(|| {
+        segment(
+            ctx,
+            &free,
+            atoms,
+            &horizontal,
+            learned.then_some(expected.as_slice()),
+        )
+    });
 
     for (first, words) in panel_labels {
         let at = nodes
@@ -1768,7 +2031,7 @@ fn page_elements(
         }
         match node {
             Node::Flow(words) => {
-                for mut draft in flow_with_bookmarks(ctx, &words, titles) {
+                for mut draft in flow_with_bookmarks(ctx, &words, titles, framed) {
                     let folio = counter.and_then(|slot| detach_counter(ctx, &mut draft, slot));
                     // The following column may open with a lowercase name. A
                     // completed index entry cannot continue as prose there.
@@ -1785,6 +2048,18 @@ fn page_elements(
                 }
             }
             Node::Table(mut table) => {
+                if underlined_pair.contains(&table.bbox) {
+                    let mut e = from_table(ctx, number, table, tally);
+                    super::tables::hanging::restore(ctx, &mut e, true);
+                    elements.push(e);
+                    flows.push(flow as u32);
+                    continue;
+                }
+                if let Some(caption) = pleading::read(ctx, number, &table, tally) {
+                    elements.extend(caption);
+                    flows.extend([u32::MAX; 2]);
+                    continue;
+                }
                 if !table.modelled {
                     if let Some(label) = elements.last()
                         && super::tables::columns::attach(ctx, &mut table, label)
@@ -1809,8 +2084,16 @@ fn page_elements(
                     if part.confidence < 0.6 {
                         uncertain_tables.push(part.bbox);
                     }
-                    elements.push(from_table(ctx, number, part, tally));
+                    let mut table = from_table(ctx, number, part, tally);
+                    let next = super::tables::parallel::separate(ctx.page, &mut table);
+                    super::tables::hanging::restore(ctx, &mut table, false);
+                    elements.push(table);
                     flows.push(flow as u32);
+                    if let Some(mut right) = next {
+                        super::tables::hanging::restore(ctx, &mut right, false);
+                        elements.push(right);
+                        flows.push(flow as u32);
+                    }
                 };
                 if let Some(parts) = replacement {
                     for part in parts {
@@ -2012,6 +2295,13 @@ fn page_elements(
             });
         }
     }
+    if suspect_encoding {
+        raise(&mut tier, Tier::Ocr);
+        reasons.push(
+            "Native words suggest a damaged font mapping. Check the original page with local OCR."
+                .to_owned(),
+        );
+    }
     if replaced {
         raise(&mut tier, Tier::Review);
         reasons.push(recovery::report(page));
@@ -2089,6 +2379,7 @@ fn page_elements(
     PageResult {
         elements,
         flows,
+        framed,
         route: Route {
             page: number,
             tier,
@@ -2429,6 +2720,28 @@ impl MarginRow {
                     && n.label.split_whitespace().count() <= 14
                     && n.label.chars().filter(|c| c.is_alphabetic()).count() >= 4
             });
+        }
+        // A first folio may sit one line lower than the running header.
+        // Only accept a bare counter on the outside edge corroborated by
+        // three consecutive, independently printed and aligned neighbours.
+        if self.full == "1"
+            && self.left > 0.72
+            && self.y < 0.1
+            && self.height < 0.02
+            && at + 3 < count
+            && let Some(next) = neighbour(at + 1)
+            && (0.0..0.022).contains(&(self.y - next.y))
+            && (1..=3).all(|step| {
+                neighbour(at + step).is_some_and(|p| {
+                    p.full.parse::<usize>() == Ok(1 + step)
+                        && p.full.len() == 1
+                        && (p.right - self.right).abs() < 0.01
+                        && (p.height - self.height).abs() < 0.004
+                        && (p.y - next.y).abs() < 0.004
+                })
+            })
+        {
+            return true;
         }
         let mut aligned_folios = 0;
         let repeatable = !self.number.as_ref().is_some_and(|n| n.bare)
@@ -2948,18 +3261,40 @@ pub fn observe(
             ..font.clone()
         })
         .collect();
+    let suspect_fonts = decoding::suspect_fonts(input);
     let bookmarks = super::bookmarks::by_page(&input.outline);
     let counters = flanked_counters(&views);
-    for ((page, typed), counter) in reading.iter().zip(typed).zip(counters) {
+    let mut sections = HashSet::new();
+    for (at, ((page, typed), counter)) in reading.iter().zip(typed).zip(counters).enumerate() {
         let view = optical::Flow::from(page);
         let ctx = view.context(if typed { &proportional } else { &fonts }, &stats);
-        let mut result = page_elements(&ctx, counter, &mut tally, bookmarks.get(&page.number));
+        let mut result = page_elements(
+            &ctx,
+            super::numbering::nearby(&views, at, 2),
+            counter,
+            &mut tally,
+            !decoding::suspect_slots(page, &suspect_fonts).is_empty(),
+            bookmarks.get(&page.number),
+        );
+        let prose = view.context(&proportional, &stats);
+        if let Some(starts) = testimony::refine(
+            &prose,
+            &mut result,
+            &input.fonts,
+            super::numbering::nearby(&views, at, 6),
+        ) {
+            sections.extend(starts.into_iter().map(|word| (page.number, word)));
+        }
         super::examples::notebook(&mut result.elements, &mut result.flows);
+        bands::order(page, &mut result);
         let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
             elements.push(e);
-            flows.push((page.number, flow));
+            // Keep frame IDs distinct through cell grouping above. At
+            // paragraph continuation a slide ends the flow, even if
+            // the next panel or page begins with a lowercase letter.
+            flows.push((page.number, if result.framed { u32::MAX } else { flow }));
         }
         margins.push(margin_rows(page, &elements[start..], start));
         routing.push(result.route);
@@ -3043,6 +3378,11 @@ pub fn observe(
         let element = &mut elements[index];
         record(element, &traits);
         if guided.contains(&element.page)
+            || (element.role == Role::Heading
+                && element
+                    .words
+                    .first()
+                    .is_some_and(|&i| sections.contains(&(element.page, i))))
             || (element.origin == Origin::Ocr
                 && (supported.contains(&index) || retain_ocr_role(element, body)))
         {
@@ -3138,11 +3478,15 @@ pub fn observe(
     if let Some(index) = title_index {
         elements[index].role = Role::Title;
     }
+    // Establish repeated display styles before numbering or title grouping can
+    // turn one heading into two apparent witnesses.
+    super::outline::repeated_headings(&mut elements, &faces);
     super::outline::grade(&mut elements, page_count, title_index.is_some());
 
     super::typewriter::callouts(&mut elements);
 
     // A paragraph cut by a column or page break continues in the next one.
+    let mut break_words = HashSet::new();
     let body_indices: Vec<usize> = (0..elements.len())
         .filter(|&i| !elements[i].role.furniture())
         .collect();
@@ -3177,6 +3521,14 @@ pub fn observe(
                     tally.hyphens_removed += 1;
                 }
                 elements[a].tight = true;
+                // A fragment may itself spell a common short word. Keep the
+                // original slots even if a later expansion splits a block.
+                if let Some(&slot) = elements[a].words.last() {
+                    break_words.insert((elements[a].page, slot));
+                }
+                if let Some(&slot) = elements[b].words.first() {
+                    break_words.insert((elements[b].page, slot));
+                }
             }
             elements[a].continues = true;
         }
@@ -3246,8 +3598,19 @@ pub fn observe(
     // The bar outlines are in displayed coordinates. Keep ordinary table
     // reconstruction and cross-page continuation independent of them.
     panels::expand(&mut elements, &input.pages, &page_index, &input.fonts);
-    bars::expand(&mut elements, &input.pages, &page_index);
+    bars::expand(&mut elements, &input.pages, &page_index, &input.fonts);
+    detail::expand(&mut elements, &input.pages, &page_index);
     facets::expand(&mut elements, &input.pages, &page_index, &input.fonts);
+    totals::expand(&mut elements, &input.pages, &page_index, &input.fonts);
+    titles::expand(&mut elements, &input.pages, &page_index, &input.fonts);
+    // Only settled paragraph owners may supply or receive spacing evidence.
+    for group in elements.chunk_by_mut(|a, b| a.page == b.page) {
+        if let Some(&i) = page_index.get(&group[0].page)
+            && directions[i] == 0
+        {
+            spacing::restore(&input.pages[i], group, &input.fonts, &break_words);
+        }
+    }
     let mut chars_out = 0u64;
     for e in &elements {
         let Some(&page) = page_index.get(&e.page) else {

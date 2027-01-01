@@ -6,6 +6,100 @@ use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line}
 use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
 use super::{Rect, RegionKind};
 
+mod broadsheet;
+mod handouts;
+pub(super) use handouts::read as handout_flows;
+
+/// A short inset of figures beside a taller paragraph can have the
+/// same line pitch. A coincident baseline does not bind each printed
+/// number to the neighbouring line of prose.
+fn cuts_paragraph(ctx: &Ctx, table: &TableNode, regions: &[super::ModelRegion]) -> bool {
+    if table.cols != 2
+        || !(3..=16).contains(&table.rows)
+        || table.cells.len() != 2 * table.rows as usize
+        || table
+            .cells
+            .iter()
+            .any(|c| c.rowspan != 1 || c.colspan != 1 || c.words.is_empty())
+        || !table.words().all(|id| {
+            let w = ctx.word(id);
+            w.origin == super::Origin::Ocr && !w.hidden && !w.rotated && !w.leftward
+        })
+        || regions.iter().any(|r| {
+            matches!(r.kind, RegionKind::Table | RegionKind::KeyValueRegion)
+                && r.bbox.intersection_area(&table.bbox) > 0.3 * table.bbox.area()
+        })
+    {
+        return false;
+    }
+    for col in 0..2 {
+        let lane = |side| table.cells.iter().filter(move |c| c.col == side);
+        if !lane(col).all(|c| {
+            c.words
+                .iter()
+                .filter(|&&i| ctx.word(i).text.chars().any(char::is_alphabetic))
+                .count()
+                >= 3
+        }) || !lane(1 - col).all(|c| c.words.len() <= 3)
+        {
+            continue;
+        }
+        let area =
+            |side| union_all(lane(side).flat_map(|c| c.words.iter().map(|&i| ctx.word(i).bbox)));
+        let body = area(col);
+        let note = area(1 - col);
+        if note.w >= 0.8 * body.w || note.overlap_x(&body) > 0.0 {
+            continue;
+        }
+        let Some(block) = regions.iter().find(|r| {
+            r.kind == RegionKind::Text
+                && r.score >= 0.8
+                && r.bbox.h >= 1.8 * body.h
+                && r.bbox.intersection_area(&body) >= 0.9 * body.area()
+                && r.bbox.overlap_x(&note) == 0.0
+                && r.bbox.w <= 1.35 * body.w
+        }) else {
+            continue;
+        };
+        if !regions.iter().any(|r| {
+            r.kind == RegionKind::Text
+                && r.score >= 0.5
+                && r.bbox.intersection_area(&note) >= 0.85 * note.area()
+                && r.bbox.h <= 1.32 * note.h
+                && r.bbox.overlap_x(&body) == 0.0
+        }) {
+            continue;
+        }
+        // Require a printed continuation on both sides of the candidate
+        // within the same block. A label or a footnote alone cannot veto it.
+        let pitch = body.h / table.rows as f32;
+        let mut above = 0;
+        let mut below = 0;
+        for w in &ctx.page.words {
+            if w.origin != super::Origin::Ocr
+                || w.excluded.is_some()
+                || w.hidden
+                || w.rotated
+                || !block.bbox.contains_center(&w.bbox)
+                || !w.text.chars().any(char::is_alphabetic)
+            {
+                continue;
+            }
+            let y = w.bbox.cy();
+            if y < body.y && y >= body.y - 1.4 * pitch {
+                above += 1;
+            }
+            if y > body.bottom() && y <= body.bottom() + 1.4 * pitch {
+                below += 1;
+            }
+        }
+        if above >= 3 && below >= 3 {
+            return true;
+        }
+    }
+    false
+}
+
 /// A whitespace grid can bisect a paragraph when several ordinary spaces
 /// happen to align. Require independent optical lines and compare their
 /// proposed column breaks with word spacing in this same candidate.
@@ -365,6 +459,17 @@ pub(crate) fn segment(
         expected,
         out: Vec::new(),
     };
+    if let Some(strips) = broadsheet::strips(ctx, &entries) {
+        let mut ordered = Vec::new();
+        for strip in strips {
+            segmenter.split(strip, 0);
+            ordered.extend(super::arbiter::arrange(
+                ctx,
+                std::mem::take(&mut segmenter.out),
+            ));
+        }
+        return ordered;
+    }
     segmenter.split(entries, 0);
     super::arbiter::arrange(ctx, segmenter.out)
 }
@@ -1306,7 +1411,8 @@ impl Segmenter<'_, '_> {
                     if !ruled
                         && !tabular
                         && rule_ys.is_empty()
-                        && cuts_optical_prose(ctx, &table, runs_through_text)
+                        && (cuts_optical_prose(ctx, &table, runs_through_text)
+                            || cuts_paragraph(ctx, &table, regions))
                     {
                         return Kind::Reject;
                     }

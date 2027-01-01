@@ -237,6 +237,7 @@ pub struct CleanReport {
     pub cached: usize,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    pub amount_review: Vec<librarian_core::records::AmountReview>,
     pub images: usize,
     pub elapsed_ms: u128,
     pub stages_ms: CleanStages,
@@ -979,6 +980,7 @@ impl Project {
             abstentions: 0,
             input_tokens: Some(0),
             output_tokens: Some(0),
+            amount_review: Vec::new(),
             images: 0,
             elapsed_ms: 0,
             stages_ms: CleanStages::default(),
@@ -1254,6 +1256,8 @@ impl Project {
         let mut audit = serde_json::json!({
             "schema":"librarian.review.v1","mark_revision":mark_revision,"protocol":protocol,"backend":fingerprint,"identity":identity,
             "private_evidence":true,"publication_holds":self.publication_holds(),
+            "range_blocks":super::verify::range_blocks(&patch).collect::<Vec<_>>(),
+            "selection_scope":"all",
             "proposal_blocks":patch.changes.len(),"applied_to_project":false,"unresolved":super::review::notices(&plan.unresolved),"settled":plan.settled,
             "profile":options.profile,"cache":decision_cache,"source_blake3":self.version.source_blake3,"revision":self.version.revision,
             "page":options.page,"document_unaligned":plan.unaligned,"document_conflicts":plan.conflicts,
@@ -1278,6 +1282,7 @@ impl Project {
         if !patch.changes.is_empty() {
             self.map.blocks = self.map.changed(&patch.changes)?;
         }
+        report.amount_review = self.amount_review();
         let patch = serde_json::to_vec_pretty(&patch)?;
         ensure!(
             patch.len() as u64 <= super::PATCH_LIMIT,

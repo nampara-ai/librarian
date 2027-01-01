@@ -207,13 +207,108 @@ fn structure(inventory: &mut Inventory<'_>) -> Value {
     })
 }
 
-pub(super) fn paddle_files() -> [(&'static str, &'static str, &'static str); 4] {
+pub(super) fn paddle_files() -> [(&'static str, &'static str, &'static str); 5] {
     [
         ("runtime", "onnxruntime", assets::runtime_name()),
         ("detector", "det", "inference.onnx"),
+        ("detector_config", "det", "inference.yml"),
         ("recognizer", "rec", "inference.onnx"),
         ("config", "rec", "inference.yml"),
     ]
+}
+
+pub(super) const RECOGNIZER_FILES: [&str; 2] = ["inference.onnx", "inference.yml"];
+
+// A copy can lose a whole directory. Presence checks alone would turn
+// that into a different, seemingly valid reader. Consult the packaging
+// receipt without ever turning its keys into paths. An external inventory
+// check is still necessary before accepting a transferred kit.
+fn declared_readers(engines: &Path) -> Result<Option<Vec<&'static str>>> {
+    use std::io::Read;
+
+    let root = engines.parent().context("Missing Studio directory")?;
+    let path = root.join("build.json");
+    let absent = |p: &Path| {
+        p.symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    if absent(&path) && absent(&root.join("SHA256SUMS")) {
+        // doctor also runs on an unpackaged executable, including during
+        // preparation before the build receipt and inventory are sealed.
+        return Ok(None);
+    }
+
+    const LIMIT: u64 = 64 * 1024;
+    let mut bytes = Vec::new();
+    super::storage::regular(&path)?
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= LIMIT as usize,
+        "Studio build receipt is too large"
+    );
+    let build: Value = serde_json::from_slice(&bytes)?;
+    ensure!(build.is_object(), "Invalid Studio build receipt");
+    let mut expected = Vec::new();
+    if let Some(readers) = build.get("paddle") {
+        let readers = readers.as_object().context("Invalid Paddle OCR receipt")?;
+        for name in readers.keys().filter(|key| key.starts_with("rec-")) {
+            let &folder = assets::LANGUAGES
+                .iter()
+                .find(|&&id| id == name.as_str())
+                .context("Unknown staged Paddle OCR reader")?;
+            expected.push(folder);
+        }
+    }
+    Ok(Some(expected))
+}
+
+fn optional_paddle(engines: &Path) -> Result<assets::OptionalReaders> {
+    if !restricted() {
+        return Ok(assets::optional_readers(engines));
+    }
+    // Inspect only the staged installation. An incomplete staged pair is
+    // a fault even if this particular image would not trigger its use.
+    let declared = declared_readers(engines)
+        .context("Cannot check the staged Paddle OCR readers in build.json")?;
+    let mut result = assets::OptionalReaders::default();
+    for &folder in assets::LANGUAGES {
+        let present = !engines
+            .join(folder)
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        if declared
+            .as_ref()
+            .is_some_and(|set| set.contains(&folder) != present)
+        {
+            result.invalid.push(folder);
+            continue;
+        }
+        if !present {
+            continue;
+        }
+        match RECOGNIZER_FILES.map(|name| bundled_asset(engines, folder, name)) {
+            [Ok(weights), Ok(dictionary)] => {
+                result.ready.insert(folder, [weights, dictionary]);
+            }
+            _ => result.invalid.push(folder),
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn check_staged_paddle(engines: &Path) -> Result<()> {
+    for (_, folder, name) in paddle_files() {
+        bundled_asset(engines, folder, name)
+            .context("Studio requires staged Paddle OCR assets beside the executable. Restore the bundle or use --ocr off")?;
+    }
+    let invalid = optional_paddle(engines)?.invalid;
+    ensure!(
+        invalid.is_empty(),
+        "Incomplete staged Paddle OCR readers ({}). Restore the bundle or use --ocr off",
+        invalid.join(", ")
+    );
+    Ok(())
 }
 
 fn paddle(inventory: &mut Inventory<'_>) -> Value {
@@ -229,7 +324,23 @@ fn paddle(inventory: &mut Inventory<'_>) -> Value {
         };
         files.insert(key.into(), result);
     }
-    json!({"assets_present": complete, "files": files, "loadable": null})
+    let optional = match optional_paddle(inventory.engines) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({
+                "assets_present": false, "files": files, "loadable": null,
+                "optional_readers": {"ready": [], "invalid": [], "error": error.to_string()},
+            });
+        }
+    };
+    json!({
+        "assets_present": complete && (!restricted() || optional.invalid.is_empty()),
+        "files": files, "loadable": null,
+        "optional_readers": {
+            "ready": optional.ready.keys().collect::<Vec<_>>(),
+            "invalid": optional.invalid,
+        }
+    })
 }
 
 fn executable_bit(metadata: &std::fs::Metadata) -> Option<bool> {
@@ -301,8 +412,10 @@ fn apple(exe: Option<&Path>) -> Value {
     };
     json!({
         "status": status, "path": path.as_ref().map(|p| p.to_string_lossy()),
-        "choices": ["vision", "vision-fast"], "language": "en-US",
-        "language_correction": {"vision": true, "vision-fast": false},
+        "choices": ["vision", "vision-fast", "vision-detect"], "language": "en-US",
+        "languages": {"vision": "en-US", "vision-fast": "en-US", "vision-detect": null},
+        "language_detection": {"vision": false, "vision-fast": false, "vision-detect": true},
+        "language_correction": {"vision": true, "vision-fast": false, "vision-detect": true},
         "max_side": 16384, "max_pixels": 12_000_000,
     })
 }

@@ -3,8 +3,8 @@ use crate::studio::{LocalReader, progress_step, progress_writer, reread};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    Backend, CacheMode, ChatMode, CleanOptions, CleanReport, Engine, JobIssue, JobProgress,
-    Profile, Project, RereadOptions,
+    Backend, CacheMode, ChatMode, CleanOptions, CleanReport, JobIssue, JobProgress, Profile,
+    Project, RereadOptions,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -70,6 +70,9 @@ pub struct Clean {
     /// Offline OCR engine used only with --reread.
     #[arg(long, value_enum, requires = "reread")]
     reader: Option<LocalReader>,
+    /// Installed Tesseract packs in priority order, e.g. mar+eng. Requires --reader tesseract.
+    #[arg(long, requires="reader", value_name="PACKS", hide=librarian_native::studio::restricted())]
+    ocr_language: Option<librarian_core::studio::TesseractLanguages>,
     /// Absolute or relative path to a local GGUF model.
     #[arg(long)]
     #[cfg_attr(feature = "rank-only", arg(required = true))]
@@ -219,6 +222,42 @@ pub struct CleanOutput {
     detached_pages: Vec<u32>,
 }
 
+/// Comparisons before the first ranker exchange may all be cached.
+/// Once a live exchange has finished, give the worker a bounded chance
+/// to validate its results and exit. A failed worker cannot save scores.
+#[derive(Default)]
+pub(crate) struct ScoreCheckpoint {
+    connected: std::sync::atomic::AtomicBool,
+    completed: std::sync::atomic::AtomicBool,
+}
+
+impl ScoreCheckpoint {
+    pub(crate) fn observe(&self, event: &JobProgress) {
+        use std::sync::atomic::Ordering::Relaxed;
+        match event.choices.phase {
+            "connect" => self.connected.store(true, Relaxed),
+            "compare" if self.connected.load(Relaxed) => self.completed.store(true, Relaxed),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn pending(&self, profile: Profile, cache: CacheMode) -> bool {
+        profile == Profile::Likelihood
+            && cache != CacheMode::Off
+            && self.completed.load(std::sync::atomic::Ordering::Relaxed)
+            && !librarian_native::studio::host::disconnected()
+    }
+
+    pub(crate) async fn finish(
+        job: impl Future<Output = Result<CleanReport>>,
+        timeout_message: &'static str,
+    ) -> Result<CleanReport> {
+        tokio::time::timeout(std::time::Duration::from_secs(5), job)
+            .await
+            .map_err(|_| JobIssue::Cancelled(timeout_message))?
+    }
+}
+
 impl Clean {
     pub async fn run(self, root: &Path) -> Result<CleanOutput> {
         // The direct local path audits in Project::clean alongside hashing.
@@ -242,8 +281,7 @@ impl Clean {
         );
         let mut send = progress_writer(None);
         use std::sync::atomic::{AtomicBool, Ordering};
-        let mut connected = false;
-        let completed = AtomicBool::new(false);
+        let scores = ScoreCheckpoint::default();
         let stopping = AtomicBool::new(false);
         let mut report = |event: JobProgress| -> Result<()> {
             if stopping.load(Ordering::Relaxed) {
@@ -252,11 +290,7 @@ impl Clean {
                 )
                 .into());
             }
-            if event.choices.phase == "connect" {
-                connected = true;
-            } else if connected && event.choices.phase == "compare" {
-                completed.store(true, Ordering::Relaxed);
-            }
+            scores.observe(&event);
             if self.progress {
                 send(&event)?;
             } else if std::io::stderr().is_terminal() {
@@ -390,7 +424,10 @@ impl Clean {
             );
             let options = RereadOptions {
                 mode: mode.into(),
-                engine: self.reader.map_or(Engine::Auto, LocalReader::engine),
+                engine: self
+                    .reader
+                    .unwrap_or(LocalReader::Auto)
+                    .with_language(self.ocr_language)?,
                 pages: self.page.as_slice(),
                 cache,
             };
@@ -456,15 +493,13 @@ impl Clean {
                 signal?;
                 if decision_cache == CacheMode::Off {
                     Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into())
-                } else if profile == Profile::Likelihood && completed.load(Ordering::Relaxed)
-                    && !librarian_native::studio::host::disconnected() {
-                    // Only a local ranker with finished work gets a grace period.
+                } else if scores.pending(profile, decision_cache) {
                     // Propagate any validation failure instead of promising reuse.
                     stopping.store(true, Ordering::Relaxed);
-                    match tokio::time::timeout(std::time::Duration::from_secs(5), job.as_mut()).await {
-                        Ok(result) => result,
-                        Err(_) => Err(JobIssue::Cancelled("Stopped. Could not confirm the last checkpoint. Use --fresh to recompute decisions.").into()),
-                    }
+                    ScoreCheckpoint::finish(
+                        job.as_mut(),
+                        "Stopped. Could not confirm the last checkpoint. Use --fresh to recompute decisions.",
+                    ).await
                 } else {
                     Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse saved decisions.").into())
                 }

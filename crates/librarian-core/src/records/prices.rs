@@ -21,7 +21,7 @@ fn label_end(s: &str) -> bool {
         })
 }
 
-fn positioned<'a>(cell: &Cell, page: &'a Page, label: bool) -> Option<Vec<&'a Word>> {
+pub(super) fn positioned<'a>(cell: &Cell, page: &'a Page, label: bool) -> Option<Vec<&'a Word>> {
     if cell.words.is_empty() || cell.words.len() > 64 || cell.spans.iter().any(|s| s.subscript) {
         return None;
     }
@@ -37,7 +37,7 @@ fn positioned<'a>(cell: &Cell, page: &'a Page, label: bool) -> Option<Vec<&'a Wo
             || w.quarter_turns != 0
             || w.leftward
             || !w.scripts.is_empty()
-            || !w.tabular_digits.is_empty()
+            || w.has_glyph_readings()
             || w.superscript_start.is_some()
             || w.marks.strikeout
             || w.text.trim().is_empty()
@@ -107,20 +107,45 @@ fn agrees(label: &Cell, amount: &Cell, page: &Page) -> Option<()> {
     Some(())
 }
 
-pub(super) fn verify(tables: &mut [Table], bytes: &[u8]) {
-    if !tables.iter().any(|t| !t.printed_prices.is_empty()) {
+pub(super) fn verify(tables: &mut [Table], bytes: &[u8], evidence: Option<&Pages>) {
+    if !tables.iter().any(|t| {
+        !t.printed_prices.is_empty()
+            || t.printed_unit.is_some()
+            || super::amounts::references::needed(t)
+    }) {
         return;
     }
     // Only revisit positioned words for a candidate. The ordinary
     // projection does not retain a second transcript.
-    let pages = serde_json::from_slice::<Pages>(bytes).ok();
-    let by_id: BTreeMap<_, _> = pages
-        .iter()
+    let pages = if evidence.is_none() {
+        serde_json::from_slice::<Pages>(bytes).ok()
+    } else {
+        None
+    };
+    let by_id: BTreeMap<_, _> = evidence
+        .or(pages.as_ref())
+        .into_iter()
         .flat_map(|p| &p.pages)
         .map(|p| (p.number, p))
         .collect();
     let mut remaining = 8_000_000usize;
+    let mut reference_budget = 8_000_000usize;
     for t in tables {
+        if super::amounts::references::needed(t)
+            && let Some(page) = by_id.get(&t.page)
+        {
+            super::amounts::references::recover(t, page, &mut reference_budget);
+        }
+        if let Some(note) = t.printed_unit.take()
+            && t.unit_source.is_none()
+            && let Some(page) = by_id.get(&t.page)
+            && let Some(next) = remaining.checked_sub(page.words.len())
+        {
+            remaining = next;
+            if note.matches(page) {
+                t.printed_unit = Some(note);
+            }
+        }
         t.printed_prices.retain(|price| {
             let Some(page) = by_id.get(&t.page) else {
                 return false;

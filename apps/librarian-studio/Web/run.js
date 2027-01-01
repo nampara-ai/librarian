@@ -8,8 +8,8 @@
   const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
     connect:'Preparing model',compare:'Comparing readings',publish:'Preparing edition'};
   const rereadModes={
-    focused:{name:'Focused'}, all:{name:'All unread regions'},
-    missing:{name:'Missing regions',phase:'Reading missing text',unit:'region'},
+    focused:{name:'Focused'}, all:{name:'All unread regions and damaged PDF lettering'},
+    missing:{name:'Missing text and damaged PDF lettering',phase:'Reading missing text',unit:'region'},
     scan:{name:'Scan pages',phase:'Scanning pages',unit:'page'},
     selective:{name:'Selective OCR',phase:'Selective OCR',unit:'region'},
     structure:{name:'Structure',phase:'Inferring layout',unit:'page'}
@@ -202,6 +202,13 @@
         }
       }
       if (joinsOnly) return listed;
+      if (plan && r.mapping_pages?.length) {
+        group('Pages with damaged PDF lettering',r.mapping_pages,true);
+        info.append(tag('p','',quantity(r.mapping_words,'word')+' may be replaced with local OCR in the copy. The original words stay available for comparison.'));
+      } else if (!plan) {
+        group('OCR replaced damaged lettering',r.mapping_recovered,true);
+        group('Original lettering retained',r.mapping_retained,true);
+      }
       if (plan || !r.scan || r.scan_no_text?.length!==r.pages) {
         const label=layout ? (plan?'Pages for layout and tables':'Pages processed for layout') :
           blocked?'Eligible PDF pages':plan?'PDF pages in plan':r.scan?'Scanned PDF pages':'PDF pages processed';
@@ -221,7 +228,7 @@
       }
       return listed;
     }
-    async function reviewReread(params) {
+    async function reviewReread(params,forClean=false) {
       const result=await execute('reread',{...params,planOnly:true});
       if (!result || result.cancelled) return;
       if (!result.ok) { await display(result); return; }
@@ -245,7 +252,7 @@
       const scope=!selected ? 'All pages' : selected.length===1 ? 'Page '+selected[0] :
         selected.length<=10 ? ranges(selected) : quantity(selected.length,'selected page');
       info.append(pairs([['Mode',rereadModes[params.mode].name],['Requested',scope],
-        ['Apple Vision',layout || !r.regions ? null : params.reader==='vision-fast'?'Fast':'Accurate'],
+        ['Apple Vision',layout || !r.regions ? null : params.reader==='vision-fast'?'Fast English':params.reader==='vision-detect'?'Detect language':'English'],
         ['Results cache',{reuse:'Reuse',fresh:'Refresh',off:'Off'}[params.cache]],
         [r.scan?'Whole pages':'OCR regions',layout?null:r.regions],
         ['List markers to check',r.scan || layout || selective?null:r.marker_probes]]));
@@ -258,6 +265,11 @@
         if ([...pages].some(n=>!requested.has(n)) || (r.scan && pages.size!==requested.size)) {
           throw new Error('The plan does not match the selected PDF pages. Review the selection again.');
         }
+      }
+      if (forClean) {
+        const action=canRun?'Continue to Clean…':'Use existing readings…';
+        return setup.rereadDialog(title,canRun?body:'No additional readings are planned. Continue with existing text?',
+          [['Cancel','cancel'],[action,'run','primary']],info,pages,true);
       }
       const choices=[['Cancel','cancel'],['Change settings…','change']];
       if (canRun) choices.push([layout?'Save new project…':r.scan?'Save scanned copy…':'Create OCR copy…','run','primary']);
@@ -286,6 +298,7 @@
           return [['Eligible pages',r.pages],['Protected pages skipped',r.protected],
           ['Eligible OCR regions',r.regions],['List marker probes',r.marker_probes],
           ['Pages rendered',r.pages_rendered],['New OCR calls',r.recognized],['OCR cache hits',r.cached],
+          ['PDF words displaced',r.mapping_displaced ?? null],
           ['Marker pages from cache',r.marker_pages_cached],['List markers found',r.list_markers_found],
           ['Words added',r.words_added],['New conflicts',r.new_conflicts]];
         case 'clean':return [['Questions',r.questions],['Suggested changes',r.recommended],['Keep original',r.kept],
@@ -295,6 +308,12 @@
         case 'verify':return [['Edition type',r.proposal?'Proposal':'Export'],['Inventory files',r.files],
           ['Inventory bytes',r.bytes],['Expected receipt digest',r.pinned?'Matched':'Not supplied'],
           ['Project revision',r.project_checked?'Matched':'Not compared'],['Proposed changes',r.proposed_changes],
+          ['Source measurement report',!r.print_summary?'Unavailable':r.project_checked?'Counts match project':'Receipt only'],
+          ['Pages reporting checks',r.print_summary?.pages ?? null],
+          ['Readings with ink measurements',r.print_summary?.ink_measured ?? null],
+          ['Readings without ink measurements',r.print_summary?.ink_unmeasured ?? null],
+          ['Contrasting ink',r.print_summary?.contrasting_ink ?? null],
+          ['Recovered signs',r.print_summary?.math_signs ?? null],
           ['Review marks',!r.proposal?null:r.marks_current===true?'Current':r.marks_current===false?'Changed':'Not compared']];
         case 'export':return [['Images',r.images],['Pages needing OCR',r.pages_needing_ocr],...copy];
         default:return [];
@@ -312,7 +331,8 @@
         cancelled?'Operation stopped':titles[kind]+' failed';
       const detail=[];
       if (!ok) detail.push(item.message || 'Check the source and destination.');
-      if (ok && cancelled) detail.push('The operation finished before it could be stopped.');
+      if (ok && item.memory_stop) detail.push('Publication finished despite the request to stop for memory pressure. The next cleanup or export will use one renderer.');
+      else if (ok && cancelled) detail.push('The operation finished before it could be stopped.');
       if (kind==='doctor' && typeof report.rip_ready==='boolean') {
         detail.push('Only PDFium reports whether it loaded. The other entries show installation status. No OCR, model or service ran.');
       }
@@ -334,6 +354,23 @@
       }
       if (kind==='export' && ok) {
         if (report.pages_needing_ocr) detail.push('Some image regions still need OCR. The exported text may be incomplete.');
+        for (const [key,label] of [['missing','Missing OCR coverage'],['weak','Weak OCR coverage'],['unmeasured','OCR coverage could not be measured']]) {
+          const affected=report.recovery_pages?.[key];
+          if (affected?.length) {
+            const list=ranges(affected.slice(0,12))+(affected.length>12?'…':'');
+            detail.push(label+' after PDF lettering recovery on '+quantity(affected.length,'page')+' ('+list+'). Check the original print.');
+          }
+        }
+        const references=report.uncertain_reference_pages;
+        if (references?.length) {
+          const list=ranges(references.slice(0,12))+(references.length>12?'…':'');
+          detail.push('Check edited table references on PDF pages '+list+'. Raised or lowered digits can run into a date or amount. Compare the Markdown with the PDF.');
+        }
+        const replacements=report.replacement_character_pages;
+        if (replacements?.length) {
+          const list=replacements.slice(0,8).join(', ')+(replacements.length>8?'…':'');
+          detail.push('The export contains the replacement character (\uFFFD) on '+quantity(replacements.length,'page')+' ('+list+'). Check the text against the PDF.');
+        }
         detail.push('Keep the receipt with the project. Check the Markdown and each image before sharing.');
       }
       if (kind==='reread' && ok) {
@@ -346,10 +383,14 @@
           if (report.scan) detail.push('The scans replaced the text layer, links and bookmarks on the selected pages in the copy.');
           if (report.scan_no_text?.length) detail.push('Some scans returned no text. Check the original before using this copy.');
           if (report.recognized===0) detail.push(report.cached?'OCR readings came from cache.':'No new OCR readings were requested.');
+          if (report.mapping_recovered?.length) detail.push('Check the replacement readings against the printed page. The copy retains the original PDF words for comparison.');
+          if (report.mapping_retained?.length) detail.push('Some damaged lettering could not be recovered. Inspect the original pages before relying on them.');
           if (report.new_conflicts) detail.push('Compare conflicting readings with the source PDF.');
         }
       }
       if (kind==='verify' && ok) {
+        if (!report.print_summary) detail.push('Source measurement coverage is unknown. This edition did not report it.');
+        else if (report.print_summary.ink_unmeasured) detail.push('Some source readings have no ink measurement. Inspect the PDF before relying on them.');
         if (report.marks_current===false) detail.push('The project revision matches, but review marks have changed since publication. Review the current marks and regenerate the proposal before applying changes.');
         if (report.proposal && !report.project_checked) detail.push('To check the proposal and review marks, verify again against the project used for publication.');
         if (report.proposal && report.proposed_changes===0) detail.push('This proposal has no changes to apply.');
@@ -495,6 +536,20 @@
           params.ticket=folder.ticket;
         }
         if (kind==='clean') {
+          // Focused estimates cannot predict mapping recoveries in broader modes.
+          if (params.mode==='all' || params.mode==='missing') {
+            const decision=await reviewReread({project:params.project,revision:params.revision,
+              mode:params.mode,reader:params.reader,cache:params.cache || 'reuse'},true);
+            if (decision?.page) {
+              await api.openPage(decision.page,{source:true});
+              return;
+            }
+            if (decision!=='run') return;
+            const pin=api.pins();
+            if (pin.project!==params.project || pin.revision!==params.revision) {
+              throw new Error('The project changed. Refresh and check the plan again.');
+            }
+          }
           const plan=await api.plan();
           if (plan.revision!==params.revision) throw new Error('Review changed. Refresh before cleaning.');
           params.marks=plan.mark_revision;

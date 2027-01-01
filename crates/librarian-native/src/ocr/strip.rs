@@ -157,6 +157,16 @@ impl Strip {
         Self { image, quad, turn }
     }
 
+    /// A cropped prefix and an exact-width line may both be GLIMPSE
+    /// pixels wide. Only the latter can stand in for a complete reading.
+    pub(super) fn orientation_probe(self) -> (Self, bool) {
+        if self.image.width() <= GLIMPSE.min(LONGEST) {
+            (self, true)
+        } else {
+            (self.glimpse(), false)
+        }
+    }
+
     pub fn glimpse(&self) -> Self {
         let width = self.image.width().min(GLIMPSE);
         Self {

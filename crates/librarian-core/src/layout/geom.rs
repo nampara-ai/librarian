@@ -9,6 +9,17 @@ pub struct Rect {
     pub h: f32,
 }
 
+/// An isolated run beside a larger token, with a measured baseline rise.
+/// This checks position only. It does not interpret a reference or an amount.
+pub(crate) fn raised_digits(text: &str, em: f32, main: f32, gap: f32, shift: f32) -> bool {
+    em <= 0.70 * main
+        && em >= 0.4 * main
+        && (1..=2).contains(&text.len())
+        && text.bytes().all(|v| v.is_ascii_digit())
+        && (0.0..=0.5 * main).contains(&gap)
+        && (0.25 * main..=0.65 * main).contains(&shift)
+}
+
 impl Rect {
     pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }

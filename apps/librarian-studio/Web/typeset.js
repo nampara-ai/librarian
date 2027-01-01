@@ -8,6 +8,61 @@
   const median = a => a.sort((x,y) => x-y)[Math.floor(a.length/2)];
   const advance = s => pen.measureText(s).width / EM;
 
+  // Stored offsets are UTF-8 bytes. Never insert display notation into
+  // the editable value, its draft or a saved patch.
+  const utf8 = new TextEncoder();
+  const decode = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+  function scriptRuns(field) {
+    const text = field?.text, spans = field?.spans;
+    if (typeof text !== 'string' || text.length > MAX_TEXT || !Array.isArray(spans) ||
+        spans.length > 2048 || !spans.some(s => s?.superscript || s?.subscript)) return null;
+    const bytes = utf8.encode(text);
+    const runs = [];
+    let cursor = 0;
+    try {
+      for (const s of spans) {
+        if (!s?.superscript && !s?.subscript) continue;
+        const {start,end} = s;
+        if ((s.superscript && s.subscript) || !Number.isSafeInteger(start) ||
+            !Number.isSafeInteger(end) || start < cursor || end <= start ||
+            end > bytes.length || runs.length >= 256) return null;
+        if (start > cursor) runs.push({text:decode.decode(bytes.subarray(cursor,start))});
+        runs.push({text:decode.decode(bytes.subarray(start,end)), tag:s.superscript?'sup':'sub'});
+        cursor = end;
+      }
+      if (cursor < bytes.length) runs.push({text:decode.decode(bytes.subarray(cursor))});
+    } catch { return null; }
+    return runs.map(r => r.text).join('') === text ? runs : null;
+  }
+
+  function displayText(field) {
+    const runs = scriptRuns(field);
+    if (!runs) return field?.text;
+    return runs.map(({text,tag}) => {
+      if (!tag) return text;
+      const digits = tag === 'sup' ? '⁰¹²³⁴⁵⁶⁷⁸⁹' : '₀₁₂₃₄₅₆₇₈₉';
+      return text.replace(/[0-9]/g, d => digits[Number(d)]);
+    }).join('');
+  }
+  // Only decorate the read-only overview if its exact sequence of cells
+  // and separators is known. Each replacement is still one UTF-16 unit.
+  function tableOverview({text, cells}) {
+    if (typeof text !== 'string' || !Array.isArray(cells) || cells.length > 65536 ||
+        !cells.some(c => c.spans?.some(s => s.superscript || s.subscript))) return text;
+    let offset = 0;
+    const pieces = [];
+    for (let i = 0; i < cells.length; ++i) {
+      const cell = cells[i];
+      const sep = i === 0 ? '' : cells[i-1].row === cell.row ? ' | ' : '\n';
+      if (typeof cell.text !== 'string' || !text.startsWith(sep, offset) ||
+          !text.startsWith(cell.text, offset + sep.length)) return text;
+      pieces.push(sep, displayText(cell));
+      offset += sep.length + cell.text.length;
+    }
+    return offset === text.length ? pieces.join('') : text;
+  }
+  window.studioScripts = Object.freeze({runs:scriptRuns, display:displayText, overview:tableOverview});
+
   function preferredSize(b, page, words) {
     const local = median(words.map(w => w?.size).filter(positive));
     if (local || positive(b.font_size)) return local || b.font_size;
@@ -134,7 +189,7 @@
     dest.style.background = 'transparent';
     const r = b.bbox;
     if (!pen || !valid(r) || !positive(page.width) || typeof b.text !== 'string' || b.text.length > MAX_TEXT) return false;
-    const paragraphs = b.text.replace(/\t/g,'    ').split(/\r\n|[\r\n\u2028\u2029]/u);
+    const paragraphs = displayText(b).replace(/\t/g,'    ').split(/\r\n|[\r\n\u2028\u2029]/u);
     if (paragraphs.length > MAX_LINES) return false;
     const family = b.role === 'code' ? 'ui-monospace,monospace' : 'Georgia,serif';
     const weight = b.bold || ['heading','title'].includes(b.role) ? 700 : 400;

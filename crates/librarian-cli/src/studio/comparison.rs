@@ -107,6 +107,7 @@ fn groups(r: &Report) -> Vec<Group<'_>> {
     };
     for kind in [
         Kind::CellValue,
+        Kind::TextMarks,
         Kind::Rewrite,
         Kind::OcrReading,
         Kind::LeftOnly,

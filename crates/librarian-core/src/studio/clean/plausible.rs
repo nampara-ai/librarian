@@ -25,6 +25,9 @@ pub struct Usage {
     counts: HashMap<String, Count>,
     /// Distinct positions with eligible, directly anchored OCR disagreements.
     merges: HashMap<String, Merge>,
+    /// Include rejected alignments. Losing a comparison must not free its source
+    /// word for a weaker dictionary or frequency-based correction.
+    conflicts: Vec<(u32, u32)>,
     english: bool,
     limited: bool,
 }
@@ -159,16 +162,26 @@ impl Usage {
     pub fn with_questions(map: &SourceMap, questions: &[Question]) -> Self {
         let mut merges = HashMap::new();
         let mut counts = HashMap::<String, Count>::new();
-        for (i, w) in map.input.pages.iter().flat_map(|p| &p.words).enumerate() {
+        let mut conflicts = Vec::new();
+        let words = map
+            .input
+            .pages
+            .iter()
+            .flat_map(|p| p.words.iter().map(move |w| (p.number, w)));
+        for (i, (page, w)) in words.enumerate() {
             // Stop here on an exceptionally large source. Partial counts could favor
             // either reading, so let the reviewer decide all close cases.
             if i == 500_000 {
                 return Self {
                     counts: HashMap::new(),
                     merges,
+                    conflicts: Vec::new(),
                     english: false,
                     limited: true,
                 };
+            }
+            if let Some(Exclusion::OcrConflict(slot)) = &w.excluded {
+                conflicts.push((page, *slot));
             }
             if w.excluded.is_some()
                 || w.rotated
@@ -202,9 +215,12 @@ impl Usage {
                 evidence.slots.insert((q.page, slot));
             }
         }
+        conflicts.sort_unstable();
+        conflicts.dedup();
         Self {
             counts,
             merges,
+            conflicts,
             english,
             limited: false,
         }
@@ -251,7 +267,16 @@ impl Usage {
     /// A model preference can stand only if it selects the sole plausible word
     /// in English prose. Preserve every score for the reviewer.
     pub fn contested(&self, q: &Question, prefers_alternative: bool) -> bool {
-        if self.limited || near_identifier(q) {
+        // A familiar spelling without a confident witness is a useful question,
+        // never independent evidence for either model choice.
+        if self.limited
+            || (q.source == SourceKind::English && q.support == 0)
+            || (q.source != SourceKind::AlternativeOcr
+                && q.words
+                    .iter()
+                    .any(|&slot| self.conflicts.binary_search(&(q.page, slot)).is_ok()))
+            || near_identifier(q)
+        {
             return true;
         }
         let (Some((l, a, r)), Some((ll, b, rr))) = (token(&q.current), token(&q.alternative))

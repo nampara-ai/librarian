@@ -140,8 +140,8 @@
     const structureInstalled = window.studioSetup.structureInstalled === true;
     const modes = [
       ['focused', 'Focused — gaps and suspect text'],
-      ['missing', 'Missing — gaps only'],
-      ['all', 'All unread image regions — slower']
+      ['missing', 'Missing text and damaged PDF lettering'],
+      ['all', 'All unread regions and damaged PDF lettering']
     ];
     if (clean) modes.push(['off', 'Off — use existing readings']);
     else {
@@ -275,7 +275,7 @@
     const more = node('details', 'more');
     more.append(node('summary', '', 'Advanced options'));
     const reader = field(more, 'Apple Vision', [
-      ['vision', 'Accurate'], ['vision-fast', 'Fast — may miss detail']
+      ['vision', 'English'], ['vision-detect', 'Detect language'], ['vision-fast', 'Fast English — may miss detail']
     ]);
     const ocrCacheOnly = () => clean && model()?.kind === 'service' && model().cacheDecisions !== true;
     const usesCache = () => mode.value !== 'structure' && mode.value !== 'selective' &&
@@ -313,6 +313,8 @@
     if (previous?.reader) {
       reader.value = previous.reader;
       cache.value = previous.cache;
+    } else if (info.summary?.page_readers?.some(p => p.reader === 'vision_detect')) {
+      reader.value = 'vision-detect';
     }
     body.append(more);
     updateReader();

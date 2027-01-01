@@ -93,7 +93,7 @@ fn recognize(
 ) -> Result<u32> {
     // Use the original sheet even below the raster placement size cutoff.
     for sheet in page.images.clone() {
-        raster::read_for_studio(page, sheet, Some(&pixels), Some(reader), font, |_| Ok(None))
+        raster::read_sheet(page, sheet, &pixels, reader, font)
             .with_context(|| format!("Cannot scan page {}", page.number))?;
     }
     ensure!(
@@ -104,5 +104,6 @@ fn recognize(
         "Scan did not read page {}",
         page.number
     );
+    super::contrast::observe(page, &pixels);
     Ok(page.number)
 }

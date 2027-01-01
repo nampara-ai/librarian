@@ -10,7 +10,11 @@ enum Counter {
     Digits,
 }
 
-type Rank = (usize, usize, usize, usize, bool, bool, bool, bool);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Opening,
+    Section(usize, usize, usize, usize, bool, bool, bool, bool),
+}
 
 struct Label {
     word: Option<String>,
@@ -24,6 +28,33 @@ fn roman(text: &str) -> bool {
 
 fn short_number(text: &str) -> bool {
     (1..=3).contains(&text.len()) && text.chars().all(|c| c.is_ascii_digit())
+}
+
+// A calendar heading may look like a named section. Different weekdays
+// with the same type must not acquire different ranks on first sight.
+fn calendar_heading(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let (Some(first), Some(day), Some(third)) = (words.next(), words.next(), words.next()) else {
+        return false;
+    };
+    match words.next() {
+        None => super::text::month_day_year(first, day, third),
+        Some(year) => {
+            words.next().is_none()
+                && super::text::month_day_year(third, day, year)
+                && [
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                    "Sunday",
+                ]
+                .iter()
+                .any(|day| first.eq_ignore_ascii_case(day))
+        }
+    }
 }
 
 fn label(text: &str, romans: bool) -> Label {
@@ -58,7 +89,8 @@ fn label(text: &str, romans: bool) -> Label {
         && first.chars().count() >= 4
         && first.chars().all(char::is_alphabetic)
         && first.chars().next().is_some_and(char::is_uppercase)
-        && number.is_some_and(|n| short_number(n) || roman(n));
+        && number.is_some_and(|n| short_number(n) || roman(n))
+        && !calendar_heading(text);
     Label {
         word: named.then(|| first.to_lowercase()),
         counter,
@@ -867,6 +899,214 @@ fn numbered_top_margin_requires_a_matching_subsection() {
     assert_eq!(repeated[0].role, Role::Header);
 }
 
+// A centered title can outrank section labels of the same size. Require
+// underlined peers or a single date in the title above bold left-aligned peers.
+fn opening_group(elements: &[Element], headings: &[usize], labels: &[Label]) -> usize {
+    let Some(&start) = headings.first() else {
+        return 0;
+    };
+    let first = &elements[start];
+    let size = first.font_size;
+    if headings.len() < 4 || size <= 0.0 || elements[..start].iter().any(|e| !e.role.furniture()) {
+        return 0;
+    }
+    let same_size = |e: &Element| {
+        e.page == first.page
+            && e.evidence == Evidence::Layout
+            && e.origin == Origin::Native
+            && (e.font_size - size).abs() <= size * 0.05
+            && e.bbox.h <= 1.3 * size
+    };
+    let mut run = 0;
+    for (&i, label) in headings.iter().zip(labels) {
+        let e = &elements[i];
+        if i != start + run
+            || !same_size(e)
+            || e.bold != first.bold
+            || label.word.is_some()
+            || label.counter.is_some()
+            || (e.bbox.cx() - first.bbox.cx()).abs() > 0.5 * size
+            || covered(e, |span| span.underline)
+            || (run > 0 && !(0.6..=1.9).contains(&((e.bbox.y - elements[i - 1].bbox.y) / size)))
+        {
+            break;
+        }
+        run += 1;
+    }
+    if run < 2
+        || !elements[start..start + run]
+            .iter()
+            .any(|e| (e.bbox.w - first.bbox.w).abs() > 2.0 * size)
+    {
+        return 0;
+    }
+    let [a, b, ..] = &headings[run..] else {
+        return 0;
+    };
+    let (one, two) = (&elements[*a], &elements[*b]);
+    let opening = &elements[start..start + run];
+    let dated = (2..=6).contains(&run)
+        && opening.iter().filter(|e| calendar_heading(&e.text)).count() == 1
+        && elements[start + run].bbox.y - opening[run - 1].bbox.bottom() > 0.6 * size;
+    let underlined =
+        first.bold && run >= 3 && [one, two].iter().all(|e| covered(e, |span| span.underline));
+    if (dated || underlined)
+        && [one, two].iter().all(|e| same_size(e) && e.bold)
+        && (one.bbox.x - two.bbox.x).abs() < size
+        && one.bbox.x < first.bbox.x - 2.0 * size
+        && one.bbox.y - elements[start + run - 1].bbox.bottom() > 0.6 * size
+        && two.bbox.y > one.bbox.bottom()
+    {
+        run
+    } else {
+        0
+    }
+}
+
+// Recognize short display groups from the page itself. Two independently
+// recognized examples must agree on the type sizes of the lead-in, the
+// heading and the following prose. Newly recovered headings never vote.
+pub(super) fn repeated_headings(elements: &mut [Element], faces: &[u32]) {
+    let mut offset = 0;
+    for page in elements.chunk_by_mut(|a, b| a.page == b.page) {
+        let fonts = &faces[offset..offset + page.len()];
+        offset += page.len();
+        let mut seen = BTreeMap::<_, usize>::new();
+        let mut pending = Vec::new();
+        for i in 1..page.len().saturating_sub(1) {
+            let first = &page[i];
+            let size = first.font_size;
+            if !first.bold || size <= 0.0 {
+                continue;
+            }
+            let lead = &page[i - 1];
+            // A short label over a numbered title, or a large display
+            // heading introducing paired titles such as two translations.
+            let paired = lead.role == Role::Heading && lead.bold && lead.font_size >= 1.5 * size;
+            let next = i + 1 + usize::from(paired);
+            let Some(body) = page.get(next) else {
+                continue;
+            };
+            let group = &page[i..next];
+            if body.role != Role::Paragraph
+                || body.bold
+                || body.font_size <= 0.0
+                || body.font_size > 1.05 * size
+                || page[i - 1..=next].iter().any(|e| {
+                    e.evidence != Evidence::Layout
+                        || e.origin != Origin::Native
+                        || (e.bbox.x - first.bbox.x).abs() > 0.65 * size
+                })
+                || group.iter().any(|e| {
+                    !e.bold
+                        || e.text.trim_start().starts_with("________")
+                        || (e.font_size - size).abs() > 0.05 * size
+                        || e.bbox.h > 2.5 * size
+                        || e.text.chars().take(121).count() > 120
+                })
+            {
+                continue;
+            }
+            let above = (first.bbox.y - lead.bbox.bottom()) / size;
+            let below = (body.bbox.y - page[next - 1].bbox.bottom()) / size;
+            if paired {
+                if group
+                    .iter()
+                    .any(|e| !matches!(e.role, Role::Heading | Role::Paragraph))
+                    || body.font_size > 0.95 * size
+                    || !(0.5..=2.5).contains(&above)
+                    || !(-0.25..=0.8).contains(&((group[1].bbox.y - first.bbox.bottom()) / size))
+                    || !(0.5..=2.5).contains(&below)
+                {
+                    continue;
+                }
+            } else if !matches!(first.role, Role::Heading | Role::ListItem)
+                || lead.role != Role::Paragraph
+                || lead.bold
+                // Only reinterpret a list marker when a separate label already
+                // identifies the record. Ordinary numbered steps stay a list.
+                || !lead.text.contains(char::is_alphabetic)
+                || !lead.text.trim_end_matches(|c:char| c.is_whitespace() || c.is_ascii_punctuation())
+                    .ends_with(|c:char| c.is_ascii_digit())
+                || lead.bbox.h > 2.25 * size
+                || first.bbox.h > 1.25 * size
+                || first.bbox.w > 11.0 * size
+                || lead.bbox.w > 14.0 * size
+                || body.bbox.h < 1.75 * size
+                || !(0.0..=1.0).contains(&above)
+                || !(0.0..=1.0).contains(&below)
+            {
+                continue;
+            }
+            let sizes = [lead, first, body].map(|e| (e.font_size * 4.0).round() as u32);
+            if fonts[i] == u32::MAX || fonts[next - 1] == u32::MAX {
+                continue;
+            }
+            let style = (paired, sizes, fonts[i], fonts[next - 1]);
+            if group.iter().all(|e| e.role == Role::Heading) {
+                *seen.entry(style).or_insert(0) += 1;
+            } else {
+                pending.push((i..next, style));
+            }
+        }
+        for (range, style) in pending {
+            if seen.get(&style).is_some_and(|&count| count >= 2) {
+                for e in &mut page[range] {
+                    e.role = Role::Heading;
+                }
+            }
+        }
+    }
+}
+
+// A value after a capitalized field label, or a connective within a
+// lettered item, should not demote it below its printed peers.
+fn peer_capitals(elements: &[Element], headings: &[usize], labels: &[Label]) -> Vec<bool> {
+    let letter = |e: &Element| match e.text.as_bytes() {
+        [initial @ b'A'..=b'Z', b'.', b' ', ..] => Some(*initial),
+        _ => None,
+    };
+    let mut upper: Vec<_> = headings
+        .iter()
+        .map(|&i| capitals(&elements[i].text))
+        .collect();
+    for (slot, pair) in headings.windows(2).enumerate() {
+        let (a, b) = (&elements[pair[0]], &elements[pair[1]]);
+        let size = a.font_size;
+        if a.page != b.page
+            || size <= 0.0
+            || ![a, b].iter().all(|e| {
+                e.bold
+                    && e.origin == Origin::Native
+                    && e.evidence == Evidence::Layout
+                    && e.bbox.h <= 1.25 * size
+            })
+            || (b.font_size - size).abs() > 0.05 * size
+            || (b.bbox.x - a.bbox.x).abs() > 0.5 * size
+            || b.bbox.y <= a.bbox.bottom()
+        {
+            continue;
+        }
+        if let (Some((left, _)), Some((right, _))) =
+            (a.text.split_once(':'), b.text.split_once(':'))
+            && [left, right]
+                .iter()
+                .all(|s| capitals(s) && s.split_whitespace().count() >= 2)
+        {
+            upper[slot..slot + 2].fill(true);
+        }
+        if labels[slot].counter == Some(Counter::Letter)
+            && labels[slot + 1].counter == Some(Counter::Letter)
+            && let (Some(x), Some(y)) = (letter(a), letter(b))
+            && y == x + 1
+            && (capitals(&a.text) || capitals(&b.text))
+        {
+            upper[slot..slot + 2].fill(true);
+        }
+    }
+    upper
+}
+
 pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     if pages == 1 {
         section_at_margin(elements);
@@ -875,6 +1115,18 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     index_letters(elements);
     display_lines(elements);
     numbered_series(elements);
+    // A signature or fill-in line can be bold like the nearby headings.
+    // Keep both the field and its printed caption in the reading.
+    for e in elements.iter_mut() {
+        if e.role == Role::Heading
+            && e.evidence == Evidence::Layout
+            && e.origin == Origin::Native
+            && e.text.trim_start().starts_with("________")
+        {
+            e.role = Role::Paragraph;
+            e.level = None;
+        }
+    }
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();
@@ -902,11 +1154,20 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
             counters.push(counter);
         }
     }
+    let opening = if titled {
+        0
+    } else {
+        opening_group(elements, &headings, &labels)
+    };
+    let upper = peer_capitals(elements, &headings, &labels);
     let ranks: Vec<Rank> = headings
         .iter()
         .zip(&labels)
         .enumerate()
         .map(|(slot, (&i, label))| {
+            if slot < opening {
+                return Rank::Opening;
+            }
             let element = &elements[i];
             let size = tops
                 .iter()
@@ -933,12 +1194,12 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
                             && elements[headings[slot + 2]].page == element.page
                     });
             let acronym = letters <= 6 && label.word.is_none() && !introduces;
-            (
+            Rank::Section(
                 size,
                 name.unwrap_or(names.len()),
                 counter.unwrap_or(0),
                 label.depth,
-                acronym || !capitals(&element.text),
+                acronym || !upper[slot],
                 !(element.bold || styled_title(element, |s| s.bold)),
                 covered(element, |s| s.italic) || styled_title(element, |s| s.italic),
                 !(covered(element, |s| s.underline) || styled_title(element, |s| s.underline)),

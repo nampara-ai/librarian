@@ -16,7 +16,7 @@ fn boundary(w: &Word, rules: &[&Rect]) -> Option<(f32, bool)> {
         || w.hyphen
         || w.superscript_start.is_some()
         || !w.scripts.is_empty()
-        || !w.tabular_digits.is_empty()
+        || w.has_glyph_readings()
         || !w.bbox.finite()
         || w.size < 1.0
         || w.baseline <= 0.0
@@ -50,7 +50,7 @@ fn boundary(w: &Word, rules: &[&Rect]) -> Option<(f32, bool)> {
     (a != b && (end - start).abs() <= (0.06 * w.size).min(0.6)).then_some(((end + start) * 0.5, a))
 }
 
-fn measured(
+pub(super) fn measured(
     w: &Word,
     cut: f32,
     indices: Range<usize>,
@@ -80,6 +80,9 @@ fn measured(
             left = Some(left.map_or(b, |l| l.union(&b)));
         } else {
             if b.x < cut - slack {
+                return None;
+            }
+            if split.is_none() && unicode_normalization::char::is_combining_mark(c) {
                 return None;
             }
             split.get_or_insert(i);

@@ -18,45 +18,12 @@ fn clean(ctx: &Ctx, c: &Cell) -> bool {
 // token is its sole year. Never coalesce two annual columns.
 fn calendar(title: &str) -> bool {
     let mut words = title.split_whitespace();
-    let Some(month) = words.next() else {
+    let (Some(month), Some(day), Some(year), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
         return false;
     };
-    let month = month.trim_end_matches('.');
-    if !(3..=9).contains(&month.len()) || !month.is_ascii() {
-        return false;
-    }
-    let Some(index) = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ]
-    .iter()
-    .position(|m| m.eq_ignore_ascii_case(month) || m[..3].eq_ignore_ascii_case(month)) else {
-        return false;
-    };
-    let Some(year) = words.next_back() else {
-        return false;
-    };
-    if year.len() != 4 || !matches!(year.parse::<u16>(), Ok(1800..=2199)) {
-        return false;
-    }
-    let Some(d) = words.next() else { return false };
-    let bound = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][index];
-    let d = d.strip_suffix(',').unwrap_or(d);
-    !d.is_empty()
-        && d.len() <= 2
-        && d.bytes().all(|c| c.is_ascii_digit())
-        && d.parse::<u8>().is_ok_and(|v| (1..=bound).contains(&v))
-        && words.next().is_none()
+    crate::layout::text::month_day_year(month, day, year)
 }
 
 fn centered(ctx: &Ctx, cells: &[Cell], width: u32, under: Rect) -> Option<Cell> {

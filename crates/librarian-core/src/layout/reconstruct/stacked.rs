@@ -2,7 +2,8 @@
 //! a printed label and its own key in the matching panel. A neutral
 //! remainder with no label contributes an empty cell, never a number.
 use super::{
-    Cell, ColorBox, Element, Origin, PageInput, Rect, Role, Word, bars::percent, element, union_all,
+    Cell, ColorBox, Element, Font, Origin, PageInput, Rect, Role, Span, Word, bars::percent,
+    element, union_all,
 };
 use std::collections::HashSet;
 
@@ -31,7 +32,7 @@ fn strip(a: &ColorBox) -> bool {
     a.bbox.h >= 2. && a.bbox.w >= 1. && a.bbox.w <= a.bbox.h * 1.45
 }
 
-fn bands(ink: &[ColorBox], region: Rect) -> Option<Vec<Vec<ColorBox>>> {
+pub(super) fn bands(ink: &[ColorBox], region: Rect) -> Option<Vec<Vec<ColorBox>>> {
     let mut marks: Vec<_> = ink
         .iter()
         .copied()
@@ -147,7 +148,7 @@ fn groups(row: &[ColorBox]) -> Vec<&[ColorBox]> {
         .collect()
 }
 
-fn neutral(c: &ColorBox) -> bool {
+pub(super) fn neutral(c: &ColorBox) -> bool {
     c.rgb.iter().max().unwrap() - c.rgb.iter().min().unwrap() < 12
 }
 
@@ -324,6 +325,51 @@ fn row(page: &PageInput, tracks: &[Track], band: &[ColorBox], ids: &[u32]) -> Op
     remaining.is_empty().then_some(Row { label, values })
 }
 
+pub(super) fn style_values(table: &mut Element, page: &PageInput, fonts: &[Font]) -> Option<()> {
+    style_slots(table, page, |id| {
+        Some(fonts.get(page.words[id as usize].font as usize)?.bold)
+    })
+}
+
+pub(super) fn style_headers(
+    table: &mut Element,
+    page: &PageInput,
+    bold: &HashSet<u32>,
+) -> Option<()> {
+    style_slots(table, page, |id| Some(bold.contains(&id)))
+}
+
+fn style_slots(
+    table: &mut Element,
+    page: &PageInput,
+    bold: impl Fn(u32) -> Option<bool>,
+) -> Option<()> {
+    for cell in &mut table.cells {
+        let mut at = 0;
+        for &id in &cell.words {
+            let w = &page.words[id as usize];
+            let end = at + w.text.len();
+            if bold(id)? {
+                if let Some(s) = cell.spans.last_mut()
+                    && s.end as usize + 1 == at
+                {
+                    s.end = end as u32;
+                    at = end + 1;
+                    continue;
+                }
+                cell.spans.push(Span {
+                    start: at as u32,
+                    end: end as u32,
+                    bold: true,
+                    ..Span::default()
+                });
+            }
+            at = end + 1;
+        }
+    }
+    Some(())
+}
+
 pub(super) fn put(
     table: &mut Element,
     page: &PageInput,
@@ -361,33 +407,54 @@ pub(super) fn put(
     });
 }
 
-// Header emphasis becomes a semantic header. Reject richer styling and
-// unaccounted title text rather than relocating it into a data cell.
-fn headers(pic: &Element, page: &PageInput, ids: &[u32]) -> bool {
+// Project bold ranges onto entire printed words before changing separators.
+// A split word, rich span or stray body style keeps the source picture intact.
+pub(super) fn headers(pic: &Element, page: &PageInput, ids: &[u32]) -> Option<HashSet<u32>> {
+    let mut bold = HashSet::new();
     let mut rest = pic.text.as_str();
+    let mut spans = pic.spans.iter().peekable();
+    let mut active = false;
     for &id in ids {
-        let Some(after) = rest
-            .trim_start()
-            .strip_prefix(&page.words[id as usize].text)
-        else {
-            return false;
-        };
+        rest = rest.trim_start();
+        let start = pic.text.len() - rest.len();
+        let after = rest.strip_prefix(&page.words.get(id as usize)?.text)?;
         if after.starts_with(|c: char| !c.is_whitespace()) {
-            return false;
+            return None;
+        }
+        let end = pic.text.len() - after.len();
+        if let Some(s) = spans.peek().copied()
+            && (s.start as usize) < end
+        {
+            if (!active && s.start as usize != start)
+                || (s.end as usize) < end
+                || *s
+                    != (Span {
+                        start: s.start,
+                        end: s.end,
+                        bold: true,
+                        ..Span::default()
+                    })
+            {
+                return None;
+            }
+            bold.insert(id);
+            active = s.end as usize != end;
+            if !active {
+                spans.next();
+            }
         }
         rest = after;
     }
-    let end = pic.text.len() - rest.len();
-    pic.spans.iter().all(|s| {
-        s.end as usize <= end
-            && *s
-                == crate::layout::Span {
-                    start: s.start,
-                    end: s.end,
-                    bold: true,
-                    ..Default::default()
-                }
-    })
+    if spans.next().is_some() {
+        return None;
+    }
+    if pic.bold {
+        if !rest.trim().is_empty() {
+            return None;
+        }
+        bold.extend(ids);
+    }
+    Some(bold)
 }
 
 pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<Element> {
@@ -401,7 +468,15 @@ pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<
     }
     let word = |i: u32| &page.words[i as usize];
     let ids = &pic.words;
-    if ids.iter().any(|&i| word(i).origin != Origin::Native) {
+    if page.words.len() > 8192
+        || ids.iter().any(|&i| {
+            let w = word(i);
+            w.origin != Origin::Native
+                || !w.scripts.is_empty()
+                || w.superscript_start.is_some()
+                || w.ink_font.is_some()
+        })
+    {
         return None;
     }
     let (mut tracks, legend) = legend(keys, &word, ids)?;
@@ -428,9 +503,7 @@ pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<
     let mut top = caption.to_vec();
     top.extend_from_slice(titles);
     top.extend(tracks.iter().flat_map(|g| g.names.iter().copied()));
-    if !headers(pic, page, &top) {
-        return None;
-    }
+    let bold = headers(pic, page, &top)?;
     let rows: Vec<Row> = body
         .iter()
         .map(|band| row(page, &tracks, band, ids))
@@ -509,8 +582,29 @@ pub(super) fn read(page: &PageInput, pic: &Element, ink: &[ColorBox]) -> Option<
     if assigned.len() != ids.len()
         || assigned.len() != table.words.len()
         || !ids.iter().all(|i| assigned.contains(i))
+        || page.words.iter().enumerate().any(|(i, w)| {
+            !w.hidden
+                && w.excluded.is_none()
+                && pic.bbox.contains_center(&w.bbox)
+                && !assigned.contains(&(i as u32))
+        })
     {
         return None;
     }
+    let mut printed = pic
+        .text
+        .split_whitespace()
+        .take(ids.len() + 1)
+        .collect::<Vec<_>>();
+    let mut words = ids
+        .iter()
+        .map(|&i| word(i).text.as_str())
+        .collect::<Vec<_>>();
+    printed.sort_unstable();
+    words.sort_unstable();
+    if printed != words {
+        return None;
+    }
+    style_headers(&mut table, page, &bold)?;
     Some(table)
 }

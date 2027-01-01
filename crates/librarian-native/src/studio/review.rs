@@ -4,7 +4,7 @@ use super::{Project, ScanEvidence, storage};
 use anyhow::{Context, Result, ensure};
 use librarian_core::studio::digest;
 use librarian_core::studio::{
-    Patch,
+    Change, Patch, SourceMap,
     clean::{self, Question, Unresolved},
 };
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,55 @@ fn question_key(question: &Question) -> Result<String> {
     let mut hash = blake3::Hasher::new();
     serde_json::to_writer(&mut hash, question.identity())?;
     Ok(hash.finalize().to_hex().to_string())
+}
+
+/// Recheck only the replacements that match a current review question.
+/// Earlier replacements in the same block can change every output offset.
+pub(super) fn check_redo(
+    map: &SourceMap,
+    saved: &BTreeMap<String, Mark>,
+    changes: &[Change],
+) -> Result<()> {
+    let mut ranges = BTreeMap::new();
+    for change in changes {
+        let Change::Text {
+            id,
+            before,
+            after,
+            edits: Some(edits),
+        } = change
+        else {
+            continue;
+        };
+        let (mut old_at, mut new_at) = (0usize, 0usize);
+        for edit in edits {
+            let out = edit
+                .start
+                .checked_sub(old_at)
+                .and_then(|gap| new_at.checked_add(gap))
+                .context("Invalid redo offsets")?;
+            let from = before
+                .get(edit.start..edit.end)
+                .context("Invalid redo input")?;
+            let to = after
+                .get(out..edit.new_end)
+                .context("Invalid redo output")?;
+            ranges.insert((id.as_str(), edit.start), (from, to));
+            (old_at, new_at) = (edit.end, edit.new_end);
+        }
+    }
+    for (i, q) in clean::plan(map).questions.iter().enumerate() {
+        if ranges.get(&(q.block.as_str(), q.offset))
+            == Some(&(q.current.as_str(), q.alternative.as_str()))
+        {
+            ensure!(
+                !saved.contains_key(&question_key(q)?),
+                "Clear the Keep or Later bookmark on question {} before redoing this correction.",
+                i + 1
+            );
+        }
+    }
+    Ok(())
 }
 
 fn mark_bytes(dir: &Path) -> Result<Option<Vec<u8>>> {
@@ -125,6 +174,18 @@ pub enum Disposition {
     Review,
 }
 
+impl Disposition {
+    // Both an exported pair and a live replay must honor the controls
+    // actually recorded at decision time, independent of current marks.
+    fn agrees(self, manual: bool, mark: Option<Mark>, held: bool) -> bool {
+        if manual || mark == Some(Mark::Later) {
+            return self == Self::Review;
+        }
+        let allowed = mark.is_none() || self == Self::Keep;
+        allowed && (!held || self == Self::Review)
+    }
+}
+
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GuidanceKind {
@@ -201,6 +262,9 @@ pub struct ReviewSheet {
     pub optical_evidence: Option<ScanEvidence>,
     /// Indexed by question. Missing when no assessment is attached.
     pub origins: Vec<Option<Guidance>>,
+    /// Per question, independent of bookmarks. Includes current two-way
+    /// conflicts outside the scope of any attached historical review.
+    pub source_checks: Vec<bool>,
     pub plan_id: String,
     pub revision: String,
     pub source_blake3: String,
@@ -313,20 +377,55 @@ struct Audit {
     coverage: Option<Value>,
 }
 
+// Review needs the recorded comparisons. Standalone verification keeps
+// only their presence and the exact input spans required by the patch.
 #[derive(Deserialize)]
-struct Assessment {
-    question: Value,
+pub(super) struct Assessment<Q = Value, E = Value> {
+    pub(super) question: Q,
     unscored: Option<Value>,
-    readings: Option<Value>,
-    alternative_mean_log_odds: Option<Value>,
-    cached: Option<Value>,
+    readings: Option<E>,
+    alternative_mean_log_odds: Option<E>,
+    cached: Option<E>,
     disposition: Option<super::proof::Abstention>,
-    decision: Disposition,
-    human_mark: Option<Mark>,
-    votes: Option<Value>,
-    likelihood: Option<Value>,
-    first_only: Option<Value>,
-    held: Option<Value>,
+    pub(super) decision: Disposition,
+    pub(super) human_mark: Option<Mark>,
+    votes: Option<E>,
+    likelihood: Option<E>,
+    first_only: Option<E>,
+    held: Option<E>,
+}
+
+impl<Q, E> Assessment<Q, E> {
+    fn skipped_source_check(&self) -> bool {
+        self.unscored.as_ref().and_then(Value::as_str) == Some("both_require_review")
+    }
+
+    pub(super) fn check_controls(&self, manual: bool) -> Result<()> {
+        ensure!(
+            self.decision.agrees(
+                manual,
+                self.human_mark,
+                self.disposition.is_some() || self.unscored.is_some() || self.held.is_some()
+            ),
+            "Recorded decision contradicts a manual check, bookmark or withheld comparison"
+        );
+        if self.skipped_source_check() {
+            ensure!(
+                !manual
+                    && self.human_mark.is_none()
+                    && self.cached.is_none()
+                    && self.disposition.is_none()
+                    && self.votes.is_none()
+                    && self.likelihood.is_none()
+                    && self.held.is_none()
+                    && self.readings.is_none()
+                    && self.alternative_mean_log_odds.is_none()
+                    && self.first_only.is_none(),
+                "Conflicting evidence in a skipped source check. Run cleanup again."
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Assessment {
@@ -355,18 +454,8 @@ impl Assessment {
         if self.human_mark.is_some() {
             return GuidanceKind::HumanMark;
         }
-        if let Some(reason) = &self.unscored {
-            return if reason.as_str() == Some("both_require_review")
-                && self.decision == Disposition::Review
-                && self.cached.is_none()
-                && self.disposition.is_none()
-                && self.votes.is_none()
-                && self.likelihood.is_none()
-                && self.held.is_none()
-                && self.readings.is_none()
-                && self.alternative_mean_log_odds.is_none()
-                && self.first_only.is_none()
-            {
+        if self.unscored.is_some() {
+            return if self.skipped_source_check() {
                 GuidanceKind::InspectSource
             } else {
                 GuidanceKind::Unknown
@@ -472,37 +561,70 @@ fn plan_id(revision: &str, questions: &[Question]) -> Result<String> {
     Ok(hash.finalize().to_hex().to_string())
 }
 
-impl Project {
-    /// Keep the entire source's history: undo can restore an absent question.
-    fn saved_marks(&self) -> Result<(BTreeMap<String, Mark>, String)> {
-        let bytes = mark_bytes(&self.dir)?;
-        let revision = mark_revision(bytes.as_deref());
-        let mut saved = BTreeMap::new();
-        let Some(bytes) = bytes else {
-            return Ok((saved, revision));
-        };
-        let file: MarkFile = serde_json::from_slice(&bytes).context("Invalid marks.json")?;
-        ensure!(
-            digest(&file.source_blake3)
-                && digest(&file.previous_blake3)
-                && file.marks.len() <= MARK_COUNT,
-            "Invalid bookmark header or count"
-        );
-        for (key, mark) in file.marks {
-            ensure!(
-                digest(&key) && saved.insert(key, mark).is_none(),
-                "Invalid or duplicate bookmark"
-            );
-        }
-        if file.source_blake3 != self.version.source_blake3 {
-            saved.clear();
-        }
-        Ok((saved, revision))
-    }
+/// The covered questions at publication. A scoped edition can omit
+/// questions on other pages, and an absent mark is itself meaningful.
+pub(super) struct PublishedMarks {
+    revision: String,
+    covered: Vec<(String, Option<Mark>)>,
+}
 
+impl PublishedMarks {
+    /// Called inside the final project lock, using the same read for the
+    /// revision check and the individual choices.
+    pub(super) fn current(&self, dir: &Path, source: &str) -> Result<bool> {
+        let (saved, revision) = saved_marks(dir, source)?;
+        if self.revision != revision {
+            return Ok(false);
+        }
+        ensure!(
+            self.covered
+                .iter()
+                .all(|(key, mark)| saved.get(key).copied() == *mark),
+            "The saved review disagrees with the matching project bookmarks"
+        );
+        Ok(true)
+    }
+}
+
+struct RecordedReview {
+    publication: Option<String>,
+    decisions: Vec<Option<Disposition>>,
+    history: Vec<Option<Mark>>,
+    origins: Vec<Option<Guidance>>,
+    usage: Option<clean::Usage>,
+}
+
+/// Keep the entire source's history: undo can restore an absent question.
+pub(super) fn saved_marks(dir: &Path, source: &str) -> Result<(BTreeMap<String, Mark>, String)> {
+    let bytes = mark_bytes(dir)?;
+    let revision = mark_revision(bytes.as_deref());
+    let mut saved = BTreeMap::new();
+    let Some(bytes) = bytes else {
+        return Ok((saved, revision));
+    };
+    let file: MarkFile = serde_json::from_slice(&bytes).context("Invalid marks.json")?;
+    ensure!(
+        digest(&file.source_blake3)
+            && digest(&file.previous_blake3)
+            && file.marks.len() <= MARK_COUNT,
+        "Invalid bookmark header or count"
+    );
+    for (key, mark) in file.marks {
+        ensure!(
+            digest(&key) && saved.insert(key, mark).is_none(),
+            "Invalid or duplicate bookmark"
+        );
+    }
+    if file.source_blake3 != source {
+        saved.clear();
+    }
+    Ok((saved, revision))
+}
+
+impl Project {
     /// Attach bookmarks to a plan from this source, independently of edition decisions.
     pub fn marks_for(&self, questions: &[Question]) -> Result<(Vec<Option<Mark>>, String)> {
-        let (saved, revision) = self.saved_marks()?;
+        let (saved, revision) = saved_marks(&self.dir, &self.version.source_blake3)?;
         let mut marks = vec![None; questions.len()];
         if !saved.is_empty() {
             for (question, slot) in questions.iter().zip(&mut marks) {
@@ -587,7 +709,7 @@ impl Project {
             super::ProjectError::Stale
         );
         let stamp = self.with_writer(|locked| {
-            let (mut saved, revision) = self.saved_marks()?;
+            let (mut saved, revision) = saved_marks(&self.dir, &self.version.source_blake3)?;
             ensure!(revision == plan.stamp, super::ProjectError::MarksChanged);
             for number in question_numbers(indices, plan.keys.len())? {
                 let key = &plan.keys[number - 1];
@@ -643,19 +765,109 @@ impl Project {
         &self,
         edition: Option<&Path>,
     ) -> Result<(ReviewSheet, Vec<Option<Mark>>)> {
-        self.review_pinned(edition, None)
+        self.check_readings()?;
+        let (plan, alignment) = clean::plan_with_diagnostics(&self.map);
+        let RecordedReview {
+            decisions,
+            history,
+            origins,
+            mut usage,
+            publication,
+        } = self.recorded_review(edition, None, &plan)?;
+        // An edition may cover only one page. Keep its recorded votes
+        // separate from the checks that still apply on every other page.
+        let source_checks = plan
+            .questions
+            .iter()
+            .zip(&origins)
+            .map(|(q, origin)| match origin {
+                Some(g) => g.needs_source_check(),
+                None => {
+                    !q.review
+                        && usage
+                            .get_or_insert_with(|| {
+                                clean::Usage::with_questions(&self.map, &plan.questions)
+                            })
+                            .both_require_review(q)
+                }
+            })
+            .collect();
+        let (marks, mark_revision) = self.marks_for(&plan.questions)?;
+        if publication.as_ref() == Some(&mark_revision) {
+            ensure!(
+                decisions
+                    .iter()
+                    .zip(&history)
+                    .zip(&marks)
+                    .all(|((d, old), now)| d.is_none() || old == now),
+                "The saved review disagrees with the matching project bookmarks"
+            );
+        }
+        let sheet = ReviewSheet {
+            optical_evidence: None,
+            origins,
+            source_checks,
+            marks,
+            mark_revision,
+            plan_id: plan_id(&self.version.revision, &plan.questions)?,
+            revision: self.version.revision.clone(),
+            source_blake3: self.version.source_blake3.clone(),
+            questions: plan.questions,
+            settled: plan.settled,
+            unresolved: plan.unresolved,
+            conflicts: plan.conflicts,
+            protected_blocks: plan.protected_blocks,
+            unaligned: plan.unaligned,
+            alignment,
+            decisions,
+        };
+        Ok((sheet, history))
     }
 
-    pub(super) fn review_pinned(
+    /// Verify the recorded choices against a single immutable source plan.
+    /// Live bookmarks affect the status, never the historical selection.
+    pub(super) fn replay_proposal(
+        &self,
+        edition: &Path,
+        pin: &str,
+        mark_revision: &str,
+        patch: &mut Patch,
+    ) -> Result<PublishedMarks> {
+        self.check_readings()?;
+        let prepared = clean::prepare(&self.map);
+        let plan = prepared.plan();
+        let RecordedReview {
+            decisions, history, ..
+        } = self.recorded_review(Some(edition), Some(pin), plan)?;
+        let mut covered = Vec::new();
+        for ((q, decision), mark) in plan.questions.iter().zip(&decisions).zip(history) {
+            if decision.is_some() {
+                covered.push((question_key(q)?, mark));
+            }
+        }
+        let selected = plan
+            .questions
+            .iter()
+            .zip(decisions)
+            .filter_map(|(q, d)| (d == Some(Disposition::Recommend)).then_some(q));
+        patch.changes = prepared.changes(selected)?;
+        Ok(PublishedMarks {
+            revision: mark_revision.to_owned(),
+            covered,
+        })
+    }
+
+    fn recorded_review(
         &self,
         edition: Option<&Path>,
         pin: Option<&str>,
-    ) -> Result<(ReviewSheet, Vec<Option<Mark>>)> {
-        self.check_readings()?;
-        let (plan, alignment) = clean::plan_with_diagnostics(&self.map);
+        plan: &clean::Plan,
+    ) -> Result<RecordedReview> {
         let mut decisions = vec![None; plan.questions.len()];
         let mut history = vec![None; plan.questions.len()];
         let mut origins = vec![None; plan.questions.len()];
+        let mut usage = None;
+        let mut publication = None;
         if let Some(folder) = edition {
             storage::check_dir(folder)?;
             let bytes = read(&folder.join("receipt.json"), RECEIPT_LIMIT)?;
@@ -665,7 +877,7 @@ impl Project {
             );
             let receipt: Receipt = serde_json::from_slice(&bytes)
                 .context("Select the folder created by Clean with AI")?;
-            drop(bytes);
+            let receipt_bytes = bytes;
             ensure!(
                 receipt.source_blake3 == self.version.source_blake3
                     && receipt.revision == self.version.revision,
@@ -675,13 +887,26 @@ impl Project {
                 check_member(folder, "edition.md", expected)?;
             }
             check_member(folder, "text.md", &receipt.text_blake3)?;
-            check_member(folder, "changes.patch.json", &receipt.patch_blake3)?;
+            // Pinned replay checks the pair in the full inventory scan.
+            if pin.is_some() {
+                check_member(folder, "changes.patch.json", &receipt.patch_blake3)?;
+            }
             // Hash the exact bounded bytes we parse, not a separate read of the audit.
             let bytes = read(&folder.join("review.json"), REVIEW_LIMIT)?;
             ensure!(
                 blake3::hash(&bytes).to_hex().as_str() == receipt.review_blake3,
                 "The saved review has changed"
             );
+            super::verify::check_review_structure(&bytes)?;
+            if pin.is_none() {
+                publication = Some(super::verify::check_for_review(
+                    self,
+                    folder,
+                    &receipt_bytes,
+                    &bytes,
+                )?);
+            }
+            drop(receipt_bytes);
             let audit: Audit =
                 serde_json::from_slice(&bytes).context("Cannot read this edition's decisions")?;
             ensure!(
@@ -707,7 +932,6 @@ impl Project {
                 audit.vote_order.as_ref(),
                 audit.delta_direction.as_ref().and_then(Value::as_str),
             );
-            let mut usage = None;
             let mut recorded = audit.decisions.into_iter();
             for (i, q) in plan.questions.iter().enumerate() {
                 if audit.page.is_some_and(|p| p != q.page) {
@@ -716,27 +940,12 @@ impl Project {
                 let entry = recorded
                     .next()
                     .context("Incomplete review. Run cleanup again.")?;
-                let required = match entry.human_mark {
-                    _ if q.review => Some(Disposition::Review),
-                    Some(Mark::Later) => Some(Disposition::Review),
-                    Some(Mark::Keep) => Some(Disposition::Keep),
-                    None => None,
-                };
                 ensure!(
-                    entry.question == serde_json::to_value(q)?
-                        && required.is_none_or(|d| d == entry.decision)
-                        && (entry.disposition.is_none() || entry.decision == Disposition::Review),
+                    entry.question == serde_json::to_value(q)?,
                     "The saved review differs from this version of the plan. Run cleanup again."
                 );
+                entry.check_controls(q.review)?;
                 let kind = entry.origin(q.review, comparisons_possible);
-                // A receipt checks the saved bytes. It cannot make a
-                // skipped comparison and a model decision consistent.
-                if entry.unscored.as_ref().and_then(Value::as_str) == Some("both_require_review") {
-                    ensure!(
-                        matches!(kind, GuidanceKind::InspectSource),
-                        "Conflicting evidence in a skipped source check. Run cleanup again."
-                    );
-                }
                 decisions[i] = Some(entry.decision);
                 history[i] = entry.human_mark;
                 let both_require_review = !q.review
@@ -784,25 +993,13 @@ impl Project {
                 audit.reused_pairs.as_ref().and_then(Value::as_u64),
             );
         }
-        let (marks, mark_revision) = self.marks_for(&plan.questions)?;
-        let sheet = ReviewSheet {
-            optical_evidence: None,
-            origins,
-            marks,
-            mark_revision,
-            plan_id: plan_id(&self.version.revision, &plan.questions)?,
-            revision: self.version.revision.clone(),
-            source_blake3: self.version.source_blake3.clone(),
-            questions: plan.questions,
-            settled: plan.settled,
-            unresolved: plan.unresolved,
-            conflicts: plan.conflicts,
-            protected_blocks: plan.protected_blocks,
-            unaligned: plan.unaligned,
-            alignment,
+        Ok(RecordedReview {
+            publication,
             decisions,
-        };
-        Ok((sheet, history))
+            history,
+            origins,
+            usage,
+        })
     }
 
     /// Use only positions the operator saw on the matching revision. Re-plan

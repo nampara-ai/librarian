@@ -4,16 +4,20 @@ use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use image::{DynamicImage, metadata::Cicp};
 use serde::Deserialize;
 
+use super::Engine;
 use crate::ocr::OcrWord;
 
 const MAX_REPLY: usize = 8 * 1024 * 1024;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(120);
 
-pub(crate) struct Vision(Option<Session>);
+pub(crate) struct Vision {
+    engine: Engine,
+    session: Option<Session>,
+}
 
 struct Session {
     child: Child,
@@ -33,7 +37,23 @@ impl Drop for Session {
 }
 
 impl Vision {
-    pub(crate) fn start(fast: bool) -> Result<Self> {
+    pub(crate) fn engine(&self) -> Engine {
+        self.engine
+    }
+
+    pub(crate) fn accurate(&self) -> bool {
+        self.session.is_some() && self.engine != Engine::VisionFast
+    }
+
+    pub(crate) fn start(choice: Engine) -> Result<Self> {
+        let (engine, mode) = match choice {
+            Engine::Auto | Engine::Vision => (Engine::Vision, "accurate"),
+            Engine::VisionFast => (Engine::VisionFast, "fast"),
+            Engine::VisionDetect => (Engine::VisionDetect, "detect"),
+            Engine::Paddle | Engine::Tesseract | Engine::TesseractWith(_) => {
+                bail!("Expected an Apple Vision reader")
+            }
+        };
         let path = std::env::current_exe()?.with_file_name("librarian-vision");
         ensure!(
             path.is_absolute() && path.symlink_metadata()?.is_file(),
@@ -49,16 +69,19 @@ impl Vision {
             .env("HOME", home)
             .env("TMPDIR", home)
             .current_dir(home)
-            .arg(if fast { "fast" } else { "accurate" })
+            .arg(mode)
             .stdin(Stdio::from(OwnedFd::from(peer.try_clone()?)))
             .stdout(Stdio::from(OwnedFd::from(peer)))
             .stderr(Stdio::null())
             .spawn()?;
-        Ok(Self(Some(Session {
-            child,
-            stream,
-            directory,
-        })))
+        Ok(Self {
+            engine,
+            session: Some(Session {
+                child,
+                stream,
+                directory,
+            }),
+        })
     }
 
     pub(crate) fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
@@ -70,11 +93,27 @@ impl Vision {
             "Invalid Vision frame dimensions"
         );
         // Only put a synchronized session back. Early returns and unwinding reap it.
-        let mut session = self.0.take().ok_or_else(|| anyhow!("Vision stopped"))?;
+        let mut session = self
+            .session
+            .take()
+            .ok_or_else(|| anyhow!("Vision stopped"))?;
         let pixels = opaque_srgb(image)?;
-        let reply = session.exchange(width, height, &pixels)?;
+        let detect = self.engine == Engine::VisionDetect;
+        let reply = session.exchange(width, height, &pixels).with_context(|| {
+            if detect {
+                "Language detection requires the matching librarian-vision helper and macOS 13 or later"
+            } else {
+                "Reading a Vision frame"
+            }
+        })?;
+        // A legacy worker can produce valid English words for an unknown mode.
+        // Require the detector to identify its mode before accepting even an empty page.
+        ensure!(
+            matches!(reply, Reply::Error(_)) || matches!(reply, Reply::Detected(_)) == detect,
+            "Unexpected Vision reader mode. Restore the matching librarian-vision helper"
+        );
         let result = match reply {
-            Reply::Words(words) => Ok(words
+            Reply::Words(words) | Reply::Detected(words) => Ok(words
                 .into_iter()
                 .map(|word| word.validate(width, height))
                 .collect::<Result<Vec<_>>>()?),
@@ -84,7 +123,7 @@ impl Vision {
                 Err(anyhow!("Vision could not recognize the frame"))
             }
         };
-        self.0 = Some(session);
+        self.session = Some(session);
         result
     }
 }
@@ -163,6 +202,8 @@ fn remaining(deadline: Instant) -> Result<Duration> {
 #[serde(rename_all = "lowercase")]
 enum Reply {
     Words(Vec<Word>),
+    #[serde(rename = "detected_v1")]
+    Detected(Vec<Word>),
     Error(String),
 }
 

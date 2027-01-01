@@ -28,9 +28,16 @@ pub(super) fn is_title(text: &str) -> bool {
     !text.contains(char::is_numeric) && title(text).is_some()
 }
 
+pub(super) struct Leader {
+    pub(super) row: String,
+    /// Bytes copied unchanged from the beginning and end of the original.
+    pub(super) prefix: usize,
+    pub(super) suffix: usize,
+}
+
 /// In reading Markdown only, shorten a long trail of dots ending at
 /// a printed locator or the end of the row. Never infer a missing value.
-pub(super) fn compact_leader(text: &str) -> Option<String> {
+pub(super) fn compact_leader(text: &str) -> Option<Leader> {
     let separator = |c: char| c.is_whitespace() || ".·…‥".contains(c);
     let count = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
     let text = text.trim_end();
@@ -75,7 +82,11 @@ pub(super) fn compact_leader(text: &str) -> Option<String> {
         ""
     };
     let space = if tail.is_empty() { "" } else { " " };
-    Some(format!("{title}{period} …{space}{tail}"))
+    Some(Leader {
+        row: format!("{title}{period} …{space}{tail}"),
+        prefix: title.len() + period.len(),
+        suffix: tail.len(),
+    })
 }
 
 fn title(text: &str) -> Option<Kind> {

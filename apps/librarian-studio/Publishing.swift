@@ -95,7 +95,7 @@ extension Workspace {
             let mode = data["mode"] as? String ?? "focused"
             let modes = ["focused","missing","all"]
             let reader = data["reader"] as? String ?? "vision"
-            guard ["vision", "vision-fast"].contains(reader) else { return reply(nil,"Choose a bundled reader.") }
+            guard ["vision", "vision-fast", "vision-detect"].contains(reader) else { return reply(nil,"Choose a bundled reader.") }
             if modes.contains(mode) {
                 args += ["--reread",mode,"--reader",reader]
                 child = true
@@ -178,6 +178,14 @@ extension Workspace {
         case "export":
             args += ["--progress"]
             title = "Export Markdown"
+            if let refs = uncertainReferences, !refs.isEmpty {
+                let pages = refs.prefix(12).map(String.init).joined(separator: ", ") + (refs.count > 12 ? "…" : "")
+                confirm.append("Check edited table references on PDF pages \(pages). Raised or lowered digits can run into a date or amount. Compare the Markdown with the printed cell.")
+            } else {
+                // Insist on a check at publication even when the current
+                // revision has no warning in the inspector.
+                args.append("--fail-on-uncertain-reference")
+            }
             suffix = " — Markdown"
             if data["transcript"] as? Bool == true { args.append("--transcript") }
             if data["textOnly"] as? Bool == true { args.append("--text-only") }
@@ -254,7 +262,26 @@ extension Workspace {
             result["sensitive_copy"] = sensitiveCopy
             if kind == "export" {
                 guard let pending = raw["pages_needing_ocr"] as? [Any],
-                      let affected = raw["sensitive_pages"] as? [Any] else { return nil }
+                      let affected = raw["sensitive_pages"] as? [Any],
+                      let replacements = raw["replacement_character_pages"] as? [Any],
+                      let pages = OCRRequest.indices(replacements, through: pageCount) else { return nil }
+                result["replacement_character_pages"] = pages
+                guard let refs = raw["uncertain_reference_pages"] as? [Any],
+                      let numbers = OCRRequest.indices(refs, through: pageCount) else { return nil }
+                result["uncertain_reference_pages"] = numbers
+                if let value = raw["recovery_pages"] {
+                    guard let review = value as? Object else { return nil }
+                    var groups = [String: [Int]]()
+                    for key in ["missing", "weak", "unmeasured"] {
+                        guard let values = review[key] as? [Any],
+                              let numbers = OCRRequest.indices(values, through: pageCount) else { return nil }
+                        groups[key] = numbers
+                    }
+                    let unknown = Set(groups["unmeasured"] ?? [])
+                    guard unknown.isDisjoint(with: groups["missing"] ?? []),
+                          unknown.isDisjoint(with: groups["weak"] ?? []) else { return nil }
+                    result["recovery_pages"] = groups
+                }
                 result["pages_needing_ocr"] = pending.count
                 result["sensitive_page_count"] = affected.count
             } else {
@@ -267,7 +294,7 @@ extension Workspace {
                 guard counts(raw, ["sensitive_page_count","recommended","kept","review","unresolved",
                                    "questions","requests","cached","invalid_answers","abstentions"]) else { return nil }
                 if let coverage = raw["coverage"] as? Object {
-                    guard counts(coverage, ["manual_only","human_kept","human_deferred","eligible",
+                    guard counts(coverage, ["manual_only","human_kept","human_deferred","inspect_source","eligible",
                                             "fresh_comparisons","cached_comparisons","model_kept",
                                             "withheld_recommendations","withheld_keeps","inconclusive",
                                             "document_protected_blocks"]),
@@ -283,6 +310,20 @@ extension Workspace {
             result["pinned"] = pinned
             result["project_checked"] = checked
             result["proposal"] = proposal
+            if let value = raw["print_summary"], !(value is NSNull) {
+                guard let summary = value as? Object else { return nil }
+                // Expose only numeric totals. Keep source and page data in the host.
+                var totals: [String: Int] = [:]
+                for key in ["pages", "ink_measured", "ink_unmeasured", "contrasting_ink", "math_signs"] {
+                    guard let n = summary[key] as? NSNumber,
+                          CFGetTypeID(n) != CFBooleanGetTypeID(),
+                          let count = n as? Int, count >= 0 else { return nil }
+                    totals[key] = count
+                }
+                guard let contrasting = totals["contrasting_ink"],
+                      let measured = totals["ink_measured"], contrasting <= measured else { return nil }
+                result["print_summary"] = totals
+            }
             if proposal {
                 guard counts(raw, ["proposed_changes"]) else { return nil }
                 if checked {
@@ -319,8 +360,12 @@ extension Workspace {
         if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
         // Decide at launch, after confirmation. The CLI checks the actual page
         // count and limits the size of the snapshot shared with the renderer.
-        if (kind == "clean" || kind == "export") && canSplitAudit {
-            arguments += ["--audit-workers", "2"]
+        let publishing = kind == "clean" || kind == "export"
+        let split = publishing && !recoverWithOneRenderer && canSplitRendering
+        if split {
+            // Auditing precedes illustration export. Each phase can use
+            // one helper and keeps its own source and workload limits.
+            arguments += ["--audit-workers", "2", "--image-workers", "2"]
         }
         let job = StudioJob(executable: cli, arguments: arguments, environment: env,
                             watchHost: ["import", "reread", "check-held", "clean", "export"].contains(kind))
@@ -370,9 +415,17 @@ extension Workspace {
                 paddleAssetsPresent = completed && !cancelled && report?["paddle_assets_present"] as? Bool == true
             }
             let success = completed && report != nil
+            let critical = outcome["memory_stop"] as? Bool == true
+            if publishing && success && !critical {
+                recoverWithOneRenderer = false
+            } else if publishing && (critical || (split && !cancelled && !success)) {
+                // Do not retry a write or an inference request automatically.
+                recoverWithOneRenderer = true
+            }
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
                                   "elapsed": Int((ProcessInfo.processInfo.systemUptime - start)*1000),
                                   "cancelled":cancelled]
+            if publishing && critical { response["memory_stop"] = true }
             if !success {
                 // Neither stderr nor arbitrary command output is a public diagnostic.
                 // A failed OCR preview may still allow a separate, revision-checked
@@ -382,8 +435,8 @@ extension Workspace {
                                   raw?["error_code"] as? String == "failed")) {
                     response["existing_only"] = true
                 }
-                if outcome["memory_stop"] as? Bool == true {
-                    response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination, then close other apps or choose a smaller GGUF before retrying."
+                if critical {
+                    response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination and close other apps before retrying."
                 } else if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
                 else if inventory && report != nil { response["message"] = "PDFium could not load. Check the Studio installation before importing PDFs." }
                 else if let advice = JobReports.recovery(raw, kind: kind) { response["message"] = advice }
@@ -391,6 +444,10 @@ extension Workspace {
                 else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }
                 else if outcome["ok"] as? Bool == true { response["message"] = "The command finished but its report was incomplete or unexpected." }
                 else { response["message"] = "Check the source, current project revision, settings and destination before retrying." }
+                if publishing && recoverWithOneRenderer && (critical || split),
+                   let message = response["message"] as? String {
+                    response["message"] = message + " The next cleanup or export will use one renderer."
+                }
             }
             // A stop or a late publication failure can still leave a durable OCR child.
             // Never infer successful publication only from the presence of that directory.
@@ -419,6 +476,6 @@ extension Workspace {
             }
             reply(response,nil)
         }
-        if kind == "clean", model != nil { job.watchModelMemory() }
+        if split || (kind == "clean" && model != nil) { job.watchPublicationMemory() }
     }
 }

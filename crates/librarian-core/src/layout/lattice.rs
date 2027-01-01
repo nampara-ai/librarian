@@ -238,6 +238,26 @@ fn find(parent: &mut [usize], mut node: usize) -> usize {
     node
 }
 
+/// Check the actual PDF strokes. The reconstructed lattice can also
+/// contain implied edges which cannot safely delimit an OCR window.
+pub(super) fn drawn_frame(rules: &[Rect]) -> impl Fn(Rect) -> bool {
+    let horizontal = strokes(rules, true).0;
+    let vertical = strokes(rules, false).0;
+    let spans = |lines: &[Stroke], at: f32, start: f32, end: f32| {
+        lines.iter().any(|s| {
+            s.drawn && (s.at - at).abs() <= SNAP && s.from <= start + SNAP && s.to >= end - SNAP
+        })
+    };
+    move |r| {
+        [r.y, r.bottom()]
+            .iter()
+            .all(|&y| spans(&horizontal, y, r.x, r.right()))
+            && [r.x, r.right()]
+                .iter()
+                .all(|&x| spans(&vertical, x, r.y, r.bottom()))
+    }
+}
+
 fn covered(strokes: &[Stroke], at: f32, from: f32, to: f32) -> bool {
     let need = (to - from) * 0.6;
     let mut have = 0.0;

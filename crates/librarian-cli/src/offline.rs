@@ -97,11 +97,12 @@ impl Cli {
                         | Command::Studio {
                             action: Action::Reread(_)
                                 | Action::CheckHeld(_)
+                                | Action::CheckNumbers(_)
                                 | Action::Clean(_)
                                 | Action::Export { .. }
                         }
                 ),
-                "--watch-host supports rip, studio reread, studio check-held, studio clean and studio export only"
+                "--watch-host supports rip, studio reread, studio check-held, studio check-numbers, studio clean and studio export only"
             );
             let input = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
             ensure!(

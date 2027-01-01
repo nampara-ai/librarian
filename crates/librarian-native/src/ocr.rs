@@ -51,13 +51,8 @@ pub fn tesseract_languages() -> Result<Vec<String>> {
 }
 
 fn inventory() -> Result<(Vec<String>, bool)> {
-    let output = tesseract_command()
-        .arg("--list-langs")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .context(
-            "Tesseract could not be started. Install it, or choose the bundled Paddle engine.",
-        )?;
+    let output=process(tesseract_command().arg("--list-langs"),10,1024*1024)
+        .context("Cannot list local Tesseract packs. Check the installation or choose the bundled Paddle engine.")?;
     if !output.status.success() {
         bail!("Tesseract did not list its languages; repair the installation or choose Paddle");
     }
@@ -172,53 +167,207 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     parse_tsv(&text)
 }
 
-pub(crate) fn tesseract_letter(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
-    let language = resolved_tesseract_language(language)?;
-    let mut args = tsv_args(&language).to_vec();
-    args.extend(["--psm", "10", "--dpi", "300"]);
-    parse_tsv(&invoke(image, &args, 30)?)
+pub(crate) enum TextRegion {
+    Page,
+    Divider,
+    Line,
+}
+
+/// The Studio session already validated these exact names. Do not send
+/// them through the older alias and process-wide inventory resolver.
+pub(crate) fn studio_tesseract(
+    image: &image::DynamicImage,
+    language: &str,
+    region: TextRegion,
+) -> Result<Vec<OcrWord>> {
+    let file = tempfile::Builder::new().suffix(".png").tempfile()?;
+    image.save_with_format(file.path(), image::ImageFormat::Png)?;
+    let mut args = tsv_args(language).to_vec();
+    let seconds = match region {
+        TextRegion::Page => 180,
+        TextRegion::Divider => {
+            args.extend(["--psm", "10", "--dpi", "300"]);
+            30
+        }
+        TextRegion::Line => {
+            args.extend(["--psm", "7"]);
+            30
+        }
+    };
+    parse_tsv(&studio_tsv(file.path(), &args, seconds)?)
+}
+
+fn studio_tsv(path: &Path, args: &[&str], seconds: u64) -> Result<String> {
+    let output = recognize(path, args, seconds)?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    if diagnostic.contains("Failed loading language")
+        || diagnostic.contains("Error opening data file")
+        || diagnostic.contains("Could not initialize tesseract")
+    {
+        bail!("Tesseract could not load all requested language data. Check the selected packs.");
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+// Keep one DPI per invocation. Each frame is one line from this page,
+// and the second scale always starts a fresh process. The private file
+// lives only for this call, just like an individual PNG crop.
+pub(crate) const LINE_BATCH: usize = 4;
+
+pub(crate) fn studio_lines(
+    images: &[image::DynamicImage],
+    language: &str,
+) -> Result<Vec<Vec<OcrWord>>> {
+    anyhow::ensure!(
+        (2..=LINE_BATCH).contains(&images.len()),
+        "Unexpected crop count"
+    );
+    let mut file = tempfile::Builder::new().suffix(".tif").tempfile()?;
+    {
+        let mut encoder = tiff::encoder::TiffEncoder::new(file.as_file_mut())?;
+        for image in images {
+            let data = image.as_rgb8().context("Expected an RGB number crop")?;
+            encoder.write_image::<tiff::encoder::colortype::RGB8>(
+                data.width(),
+                data.height(),
+                data.as_raw(),
+            )?;
+        }
+    }
+    let mut args = tsv_args(language).to_vec();
+    args.extend(["--psm", "7", "-c", "classify_enable_learning=0"]);
+    let tsv = studio_tsv(file.path(), &args, 30)
+        .context("Could not read grouped crops. Check TIFF support or select one number.")?;
+    line_pages(&tsv, images)
+}
+
+// Split by validated page headers, never by a count of recognized words.
+// An empty page must still consume its position in the request.
+fn line_pages(text: &str, images: &[image::DynamicImage]) -> Result<Vec<Vec<OcrWord>>> {
+    let mut pages = Vec::<Vec<&str>>::with_capacity(images.len());
+    for row in tsv_rows(text)? {
+        let mut fields = row.splitn(12, '\t');
+        let level = fields.next();
+        let number: usize = fields.next().context("Missing OCR page number")?.parse()?;
+        if level == Some("1") {
+            let image = images.get(pages.len()).context("Extra OCR page")?;
+            let width: u32 = fields.nth(6).context("Missing OCR page width")?.parse()?;
+            let height: u32 = fields.next().context("Missing OCR page height")?.parse()?;
+            anyhow::ensure!(
+                (width, height) == (image.width(), image.height()),
+                "OCR page size differs from the requested crop"
+            );
+            pages.push(Vec::new());
+        }
+        anyhow::ensure!(number == pages.len() && number > 0, "OCR page out of order");
+        if level == Some("5") {
+            anyhow::ensure!(fields.count() == 10, "Incomplete OCR word record");
+            pages[number - 1].push(row);
+        }
+    }
+    anyhow::ensure!(pages.len() == images.len(), "OCR omitted a requested crop");
+    pages.into_iter().map(parse_tsv_rows).collect()
+}
+
+fn recognize(image: &Path, args: &[&str], seconds: u64) -> Result<std::process::Output> {
+    let output = process(
+        tesseract_command().arg(image).args(args),
+        seconds,
+        128 * 1024 * 1024,
+    )?;
+    crate::parse::usage::record("tesseract");
+    anyhow::ensure!(
+        output.status.success(),
+        "Tesseract failed. Check installation and language data"
+    );
+    Ok(output)
 }
 
 fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
-    let mut child = tesseract_command()
-        .arg(image)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+    Ok(String::from_utf8(recognize(image, args, seconds)?.stdout)?)
+}
+
+// Read both streams concurrently. A partially loaded language list can
+// produce usable TSV and a successful exit status. Never print stderr,
+// which may contain document text, or treat that case as an exact read.
+fn process(
+    command: &mut std::process::Command,
+    seconds: u64,
+    limit: u64,
+) -> Result<std::process::Output> {
+    use std::{
+        io::Read,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    const MAX_DIAGNOSTIC: u64 = 1024 * 1024;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .context("Tesseract could not be started")?;
-    crate::parse::usage::record("tesseract");
-    // Read on another thread so that a full pipe cannot stall the program.
-    let mut pipe = child.stdout.take().context("Tesseract has no output")?;
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut pipe, &mut text).map(|_| text)
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("Tesseract timed out");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(40));
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    let drain = |pipe: Box<dyn Read + Send>, cap: u64| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            let read = pipe.take(cap + 1).read_to_end(&mut bytes).map(|_| bytes);
+            let _ = tx.send(read);
+        })?;
+        Ok::<_, std::io::Error>(rx)
     };
-    let text = reader
-        .join()
-        .map_err(|_| anyhow::anyhow!("Tesseract output could not be read"))??;
-    if !status.success() {
-        bail!("Tesseract failed; check installation and language data");
+    let output = (|| -> Result<_> {
+        let stdout = drain(
+            Box::new(child.stdout.take().context("Tesseract has no output")?),
+            limit,
+        )?;
+        let stderr = drain(
+            Box::new(
+                child
+                    .stderr
+                    .take()
+                    .context("Tesseract has no diagnostic stream")?,
+            ),
+            MAX_DIAGNOSTIC,
+        )?;
+        let status = loop {
+            if let Some(done) = child.try_wait()? {
+                break done;
+            }
+            anyhow::ensure!(Instant::now() < deadline, "Tesseract timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let stdout = stdout
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .context("Tesseract output did not close")??;
+        let stderr = stderr
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .context("Tesseract diagnostics did not close")??;
+        anyhow::ensure!(
+            stdout.len() as u64 <= limit && stderr.len() as u64 <= MAX_DIAGNOSTIC,
+            "Tesseract output exceeds its size limit"
+        );
+        Ok(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
+    })();
+    if output.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    Ok(text)
+    output
 }
 
 fn parse_tsv(text: &str) -> Result<Vec<OcrWord>> {
+    parse_tsv_rows(tsv_rows(text)?)
+}
+
+fn parse_tsv_rows<'a>(rows: impl IntoIterator<Item = &'a str>) -> Result<Vec<OcrWord>> {
     let mut words: Vec<(OcrWord, [u32; 4])> = Vec::new();
-    for row in tsv_rows(text)? {
+    for row in rows {
         let c: Vec<_> = row.splitn(12, '\t').collect();
         if c.len() != 12 || c[0] != "5" || c[11].trim().is_empty() {
             continue;

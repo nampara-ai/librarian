@@ -13,6 +13,15 @@ use librarian_core::{
 use pdfium_render::prelude::*;
 use std::{collections::HashMap, fs, io::Seek, path::Path};
 
+/// Displaced native PDF positions to inspect, independently of unread images.
+/// A page can have both weak and missing support at different positions.
+#[derive(Default, serde::Serialize)]
+pub struct RecoveryPages {
+    pub missing: Vec<u32>,
+    pub weak: Vec<u32>,
+    pub unmeasured: Vec<u32>,
+}
+
 pub struct ExportOptions {
     pub edition: Edition,
     pub reuse_page: bool,
@@ -129,7 +138,7 @@ fn reasons(
     })
 }
 
-pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
+pub(crate) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
     reasons(page).next().is_some()
 }
 
@@ -422,6 +431,21 @@ impl Pages<'_> {
 // extraction findings. A corrected or removed block can clear a warning.
 // Count each page once, including when several words in a table are lost.
 pub(super) fn replacement_character_pages(map: &studio::SourceMap, edition: Edition) -> Vec<u32> {
+    affected_pages(map, edition, |b| {
+        let element = &b.element;
+        element.text.contains(char::REPLACEMENT_CHARACTER)
+            || element
+                .cells
+                .iter()
+                .any(|cell| cell.text.contains(char::REPLACEMENT_CHARACTER))
+    })
+}
+
+fn affected_pages(
+    map: &studio::SourceMap,
+    edition: Edition,
+    contains: impl Fn(&studio::Block) -> bool,
+) -> Vec<u32> {
     let mut pages = std::collections::BTreeSet::new();
     for block in &map.blocks {
         let element = &block.element;
@@ -433,12 +457,7 @@ pub(super) fn replacement_character_pages(map: &studio::SourceMap, edition: Edit
         {
             continue;
         }
-        if element.text.contains(char::REPLACEMENT_CHARACTER)
-            || element
-                .cells
-                .iter()
-                .any(|cell| cell.text.contains(char::REPLACEMENT_CHARACTER))
-        {
+        if contains(block) {
             pages.insert(element.page);
         }
     }
@@ -454,6 +473,29 @@ impl Project {
         sheet: &super::ReviewSheet,
         index: usize,
     ) -> Result<image::GrayImage> {
+        self.question_print(library, sheet, index, false)
+            .map(|v| v.0)
+    }
+
+    /// Return nearby ink and the half-open horizontal pixel range of the
+    /// selected original words. This is the position the operator is
+    /// checking, even when a proposed addition lies outside it.
+    pub fn question_context(
+        &self,
+        library: &Path,
+        sheet: &super::ReviewSheet,
+        index: usize,
+    ) -> Result<(image::GrayImage, std::ops::Range<u32>)> {
+        self.question_print(library, sheet, index, true)
+    }
+
+    fn question_print(
+        &self,
+        library: &Path,
+        sheet: &super::ReviewSheet,
+        index: usize,
+        context: bool,
+    ) -> Result<(image::GrayImage, std::ops::Range<u32>)> {
         self.check_sheet(sheet)?;
         let q = sheet
             .questions
@@ -508,24 +550,54 @@ impl Project {
         let rect = region.context("Missing source location")?;
         // Include punctuation and a little paper around a line. Do not use
         // edited bounds or fall back silently to a whole page.
-        let area = rect.grow((rect.h * 0.2).clamp(1., 6.));
+        let area = if context {
+            // Enough room to see a detached locator and its neighbors.
+            // Never take a proposed string or its boxes as the source.
+            let x = (8. * rect.h).clamp(36., 120.);
+            let y = (0.6 * rect.h).clamp(4., 12.);
+            librarian_core::layout::Rect::new(
+                rect.x - x,
+                rect.y - y,
+                rect.w + 2. * x,
+                rect.h + 2. * y,
+            )
+        } else {
+            rect.grow((rect.h * 0.2).clamp(1., 6.))
+        };
         self.with_current(false, || {
             let engine = parse::pdfium(library, None)?;
             let source_path = self.dir.join("source.pdf");
             let pdf = self.open_render(&engine, &source_path, None)?;
-            let crop = {
+            let (crop, frame) = {
                 let source = pdf.document.pages().get(i32::try_from(number)?)?;
-                if let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area) {
-                    crop
+                if let Some(window) =
+                    parse::PageWindows::new(&source).source_crop(page.width, page.height, area)
+                {
+                    window
                 } else {
                     let image = parse::render_page(&source, page.width)?;
-                    parse::crop_region_with_origin(&image, page.width, page.height, area)
-                        .context("Question lies outside the original page.")?
-                        .0
+                    let (crop, x, y) =
+                        parse::crop_region_with_origin(&image, page.width, page.height, area)
+                            .context("Question lies outside the original page.")?;
+                    let sx = page.width / image.width() as f32;
+                    let sy = page.height / image.height() as f32;
+                    let frame = librarian_core::layout::Rect::new(
+                        x as f32 * sx,
+                        y as f32 * sy,
+                        crop.width() as f32 * sx,
+                        crop.height() as f32 * sy,
+                    );
+                    (crop, frame)
                 }
             };
             pdf.finish()?;
-            Ok(crop.into_luma8())
+            let pixel = |x: f32| ((x - frame.x) / frame.w).clamp(0., 1.) * crop.width() as f32;
+            let focus = pixel(rect.x).floor() as u32..pixel(rect.right()).ceil() as u32;
+            ensure!(
+                !context || !focus.is_empty(),
+                "Question lies outside the original page."
+            );
+            Ok((crop.into_luma8(), focus))
         })
     }
 
@@ -799,9 +871,50 @@ impl Project {
         })
     }
 
+    /// Visible edited tables where source reference positions remain uncertain.
+    pub fn uncertain_reference_pages(&self, edition: Edition) -> Vec<u32> {
+        affected_pages(&self.map, edition, |b| {
+            self.map.needs_table_reference_check(b)
+        })
+    }
+
+    /// Source pages whose visible blocks descend from range-free ink edits.
+    pub fn legacy_mark_pages(&self, edition: Edition) -> Vec<u32> {
+        affected_pages(&self.map, edition, studio::Block::has_legacy_ink)
+    }
+
     /// PDF page numbers with U+FFFD in active text or table cells.
     pub fn replacement_character_pages(&self, edition: Edition) -> Vec<u32> {
         replacement_character_pages(&self.map, edition)
+    }
+
+    /// Recompute from the active cells, never from a previous revision's findings.
+    pub fn amount_review(&self) -> Vec<librarian_core::records::AmountReview> {
+        librarian_core::records::amount_review(&self.map, None)
+    }
+
+    /// Recompute even for older projects without per-page recovery findings.
+    pub fn recovery_pages(&self) -> RecoveryPages {
+        let mut report = RecoveryPages::default();
+        let input = &self.map.input;
+        for (p, r) in input
+            .pages
+            .iter()
+            .zip(librarian_core::layout::decoding::recovery_review(input))
+        {
+            let Some(r) = r else { continue };
+            if let Some(gaps) = r.coverage {
+                if !gaps.missing.is_empty() {
+                    report.missing.push(p.number);
+                }
+                if !gaps.weak.is_empty() {
+                    report.weak.push(p.number);
+                }
+            } else {
+                report.unmeasured.push(p.number);
+            }
+        }
+        report
     }
 
     /// Pages with at least one unread placement that still needs local OCR.
@@ -887,7 +1000,11 @@ impl Project {
             "pages_without_text": self.map.coverage.iter().map(|c|c.page).filter(|n|!present.contains(n)).collect::<Vec<_>>(),
             "unexamined_raster_pages": self.map.coverage.iter().filter(|c|c.unexamined_regions>0).map(|c|c.page).collect::<Vec<_>>(),
             "pages_needing_ocr": self.pending_ocr_pages(),
+            "recovery_pages": self.recovery_pages(),
+            "amount_review": self.amount_review(),
             "replacement_character_pages": self.replacement_character_pages(edition),
+            "legacy_mark_pages": self.legacy_mark_pages(edition),
+            "uncertain_reference_pages": self.uncertain_reference_pages(edition),
             "form_widget_pages": widgets,
             "annotation_pages": annotations,
             "signature_field_pages": signatures,
@@ -895,6 +1012,7 @@ impl Project {
             "redaction_word_overlap_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionOverlap).map(|f|f.page).collect::<Vec<_>>(),
             "incomplete_redaction_check_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionCheckIncomplete).map(|f|f.page).collect::<Vec<_>>(),
             "blank_text_previews": self.map.input.pages.iter().filter(|p| p.blank_text_preview).map(|p|p.number).collect::<Vec<_>>(),
+            "print_checks": self.map.input.print_checks(),
             "incomplete_overlay_pages": incomplete,
             "unexamined_overlay_pages": unexamined
         })
@@ -1321,6 +1439,8 @@ impl Project {
             receipt["mark_revision"] = mark_revision.into();
             receipt["base_revision"] = self.version.revision.clone().into();
             receipt["proposed_changes"] = recommended.into();
+            receipt["review_ranges"] = true.into();
+            receipt["selection_scope"] = "all".into();
             receipt["applied_to_project"] = false.into();
             receipt["model_page"] = serde_json::json!(page);
             ensure!(

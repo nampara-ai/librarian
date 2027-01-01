@@ -1,5 +1,6 @@
 //! Optional cross-footing diagnostics over printed decimal strings. Nothing
 //! here changes a source token, imputes a zero, or chooses a correction.
+pub(super) mod references;
 use super::{Cell, Column, Kind, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -76,6 +77,10 @@ pub(super) fn printed_prices(rows: &[Row]) -> Vec<PrintedPrice> {
 
 #[derive(Serialize, JsonSchema)]
 pub struct Figure {
+    /// Page-local observations used to corroborate a displayed OCR amount.
+    /// These figures never participate in a table check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub optical_check: Option<Box<super::OpticalCheck>>,
     /// Signed displayed decimal, with two places. No unit scaling.
     #[serde(rename = "decimal", serialize_with = "decimal")]
     #[schemars(with = "String")]
@@ -86,6 +91,10 @@ pub struct Figure {
     pub col: u32,
     /// Every contributing source cell in this row, including sign fragments.
     pub parts: Vec<u32>,
+    /// [raised reference word, main amount word], in page word coordinates.
+    /// The original cell in parts retains both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_words: Option<[u32; 2]>,
     /// The physical heading that identifies this field. A units row may
     /// be shared by several fields below their individual headings.
     /// See columns[col] for the complete path, including units.
@@ -327,6 +336,10 @@ fn leaf_owners(columns: &[Column], allow_mixed: bool) -> Vec<Option<[u32; 2]>> {
     result
 }
 
+pub(super) fn parenthesized_marker(text: &str) -> bool {
+    matches!(text, "(*)" | "(**)" | "(***)")
+}
+
 fn plain(c: &Cell) -> bool {
     c.rowspan == 1 && !c.spans.iter().any(|s| s.superscript || s.strikeout)
 }
@@ -380,16 +393,20 @@ fn values(
         let mut parts = Vec::new();
         let mut number = None;
         let owned = header.is_some() && header != stub;
-        // An accounting dash in a separately headed currency cell is
-        // incomplete. It cannot supply a sign to another column. Retain
-        // the warning and never use this row for an arithmetic check.
+        // A currency dash or a complete parenthesized footnote mark
+        // under its own heading cannot lend a sign to its neighbors.
+        // Keep the warning and never cross-foot an incomplete row.
         if owned
             && let [cell] = group
             && cell.colspan == 1
             && plain(cell)
             && !cell.header
-            && let Some(mark) = cell.text.trim().strip_prefix(['$', '£', '€', '¥'])
-            && mark.trim_start() == "—"
+            && (parenthesized_marker(cell.text.trim())
+                || cell
+                    .text
+                    .trim()
+                    .strip_prefix(['$', '£', '€', '¥'])
+                    .is_some_and(|mark| mark.trim_start() == "—"))
         {
             if !single_label {
                 *ambiguous = true;
@@ -414,6 +431,8 @@ fn values(
         {
             complete = false;
             out.push(Figure {
+                optical_check: None,
+                reference_words: None,
                 cents,
                 symbol: Some('%'),
                 col: cell.col,
@@ -472,6 +491,8 @@ fn values(
                 (number, header, amount(&buffer))
         {
             out.push(Figure {
+                optical_check: None,
+                reference_words: None,
                 cents,
                 symbol,
                 col,
@@ -843,6 +864,7 @@ pub(super) fn check(
     rows: &mut [Row],
     columns: &[Column],
     review: &mut BTreeSet<String>,
+    holds: &[super::AmountHold],
 ) -> Vec<Check> {
     let mut out = Vec::new();
     let owners = leaf_owners(columns, false);
@@ -895,6 +917,7 @@ pub(super) fn check(
             }
         }
     }
+    super::optical::withhold(rows, holds);
     let mut first = 0;
     for (i, row) in rows.iter().enumerate() {
         match row.role {

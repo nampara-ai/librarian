@@ -70,6 +70,26 @@
   overflow: auto;
   background: var(--bg);
 }
+.ins-print {
+  display: grid;
+  gap: 3px;
+  border-inline-start: 2px solid var(--blue);
+  background: var(--bg);
+  padding: 7px 9px;
+  user-select: text;
+}
+.ins-print-label { font-size: 11px; color: var(--muted); }
+.ins-print-line {
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow-y: auto;
+}
+.ins-print-line :is(sup,sub) { color: var(--blue); font-size: .8em; line-height: 0; }
 .ins-editor:read-only { color: var(--muted); }
 .ins-editor::selection { background: var(--active); color: white; }
 .ins-field .ins-mirror {

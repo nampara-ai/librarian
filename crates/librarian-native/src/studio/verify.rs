@@ -2,7 +2,7 @@
 use super::{Project, review, storage};
 use crate::export::stream_digest;
 use anyhow::{Context, Result, bail, ensure};
-use librarian_core::studio::{Change, Patch, digest};
+use librarian_core::studio::{Change, Patch, TextEdit, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -18,6 +18,17 @@ const MAX_TOTAL: u64 = 32 << 30;
 const MAX_MEMBER: u64 = 512 << 20;
 pub const PATCH_LIMIT: u64 = 16 << 20;
 
+/// Counts of source observations. A matched inventory can include
+/// readings that have never had a pixel check.
+#[derive(Debug, Serialize)]
+pub struct PrintSummary {
+    pub pages: usize,
+    pub math_signs: u64,
+    pub ink_measured: u64,
+    pub ink_unmeasured: u64,
+    pub contrasting_ink: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Verification {
     pub receipt_blake3: String,
@@ -26,6 +37,10 @@ pub struct Verification {
     pub bytes: u64,
     pub pinned: bool,
     pub project_checked: bool,
+    /// None means that the edition did not report the measurements.
+    pub print_summary: Option<PrintSummary>,
+    /// None on a receipt from before table amount checks were recorded.
+    pub amount_review: Option<Vec<librarian_core::records::AmountReview>>,
     /// Derived from the matched project only. Receipt integrity is not release approval.
     pub project_publication_holds: Option<Vec<super::PublicationHold>>,
     pub proposal: bool,
@@ -61,14 +76,17 @@ fn bounded(file: File, limit: u64) -> Result<Vec<u8>> {
 // Value normally silently keeps the last duplicate key. Check the decoded
 // keys before materializing the tree, and bound expansion of compact JSON.
 const MAX_NODES: usize = 2_000_000;
-struct Budget(usize);
+struct Budget(usize, &'static str);
 
 impl<'de> serde::de::DeserializeSeed<'de> for &mut Budget {
     type Value = ();
 
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
         self.0 = self.0.checked_sub(1).ok_or_else(|| {
-            <D::Error as serde::de::Error>::custom("Edition receipt has too many values")
+            <D::Error as serde::de::Error>::custom(format_args!(
+                "Edition {} has too many values",
+                self.1
+            ))
         })?;
         d.deserialize_any(self)
     }
@@ -78,14 +96,17 @@ impl<'de> serde::de::Visitor<'de> for &mut Budget {
     type Value = ();
 
     fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a receipt with unique object keys")
+        write!(f, "a {} with unique object keys", self.1)
     }
 
     fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
         let mut keys = BTreeSet::new();
         while let Some(key) = map.next_key::<String>()? {
             if !keys.insert(key) {
-                return Err(serde::de::Error::custom("Duplicate receipt key"));
+                return Err(serde::de::Error::custom(format_args!(
+                    "Duplicate {} key",
+                    self.1
+                )));
             }
             map.next_value_seed(&mut *self)?;
         }
@@ -118,7 +139,19 @@ impl<'de> serde::de::Visitor<'de> for &mut Budget {
 }
 
 fn check_structure<'de>(d: impl serde::Deserializer<'de, Error = serde_json::Error>) -> Result<()> {
-    serde::de::DeserializeSeed::deserialize(&mut Budget(MAX_NODES), d)?;
+    serde::de::DeserializeSeed::deserialize(&mut Budget(MAX_NODES, "receipt"), d)?;
+    Ok(())
+}
+
+// Reviews allow twice the bytes of a receipt. Keep the same limit on
+// nodes per MiB. Check the exact bytes whose digest was verified, before
+// Value can discard a conflicting score or IgnoredAny skips its contents.
+pub(super) fn check_review_structure(bytes: &[u8]) -> Result<()> {
+    let mut budget = Budget(2 * MAX_NODES, "review");
+    serde::de::DeserializeSeed::deserialize(
+        &mut budget,
+        &mut serde_json::Deserializer::from_slice(bytes),
+    )?;
     Ok(())
 }
 
@@ -147,6 +180,8 @@ fn images(r: &Value) -> Result<BTreeMap<String, Option<&str>>> {
     // Older receipts lack these advisories. Check only the page-number shape.
     for key in [
         "replacement_character_pages",
+        "legacy_mark_pages",
+        "uncertain_reference_pages",
         "form_widget_pages",
         "annotation_pages",
         "signature_field_pages",
@@ -164,6 +199,24 @@ fn images(r: &Value) -> Result<BTreeMap<String, Option<&str>>> {
                     "Invalid page number in coverage: {key}"
                 );
             }
+        }
+    }
+    if let Some(review) = r["coverage"].get("recovery_pages") {
+        let pages = |key: &str| -> Result<Vec<u32>> {
+            let list: Vec<u32> = serde_json::from_value(review[key].clone())
+                .with_context(|| format!("Invalid optical coverage list {key}"))?;
+            ensure!(
+                list.first() != Some(&0) && list.windows(2).all(|pair| pair[0] < pair[1]),
+                "Optical coverage requires ordered unique PDF pages"
+            );
+            Ok(list)
+        };
+        let unmeasured = pages("unmeasured")?;
+        for group in [pages("missing")?, pages("weak")?] {
+            ensure!(
+                group.iter().all(|p| unmeasured.binary_search(p).is_err()),
+                "Unmeasured optical coverage cannot also be measured"
+            );
         }
     }
     let pictures = r["coverage"]["pictures_omitted_from_text"]
@@ -240,19 +293,37 @@ struct Audit {
     mark_revision: String,
     applied_to_project: bool,
     proposal_blocks: usize,
+    #[serde(default, deserialize_with = "present_selection")]
+    range_blocks: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "present_selection")]
+    selection_scope: Option<String>,
     page: Option<u32>,
     decisions: Vec<Assessment>,
 }
 
-#[derive(Deserialize)]
-struct Assessment {
-    decision: String,
-    question: Span,
+// Missing indicates a historical review. A present null is invalid.
+fn present_selection<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
+
+/// Preserve patch order. No block text or proposed replacements enter the receipt.
+pub(super) fn range_blocks(patch: &Patch) -> impl Iterator<Item = &str> {
+    patch.changes.iter().filter_map(|c| match c {
+        Change::Text {
+            id, edits: Some(_), ..
+        } => Some(id.as_str()),
+        _ => None,
+    })
+}
+
+type Assessment = review::Assessment<Span, serde::de::IgnoredAny>;
 
 #[derive(Deserialize)]
 struct Span {
     page: u32,
+    review: bool,
     block: String,
     offset: usize,
     current: String,
@@ -261,6 +332,53 @@ struct Span {
 
 // Match the recorded recommendations to the grouped text changes, without
 // claiming that their input spans came from the current planner or model.
+/// Validate the exact proposal being presented, without reopening the
+/// project or hashing unrelated assets on each interactive refresh.
+/// Only verify() checks the entire inventory and an external receipt pin.
+pub(super) fn check_for_review(
+    project: &Project,
+    folder: &Path,
+    receipt: &[u8],
+    decisions: &[u8],
+) -> Result<String> {
+    check_structure(&mut serde_json::Deserializer::from_slice(receipt))?;
+    let r: Value = serde_json::from_slice(receipt)?;
+    ensure!(
+        r.get("base_blake3")
+            .is_none_or(|b| b.as_str() == Some(project.base_digest()))
+            && r.get("sequence")
+                .is_none_or(|s| *s == project.version.sequence)
+            && r["base_revision"] == r["revision"]
+            && r["applied_to_project"].as_bool() == Some(false),
+        "Proposal does not match this project revision"
+    );
+    let bytes = bounded(
+        storage::regular(&folder.join("changes.patch.json"))?,
+        PATCH_LIMIT,
+    )?;
+    ensure!(
+        blake3::hash(&bytes).to_hex().as_str() == checksum(&r["patch_blake3"])?,
+        "changes.patch.json does not match the edition receipt"
+    );
+    let patch: Patch = serde_json::from_slice(&bytes)?;
+    drop(bytes);
+    // A fresh selection is emitted in project order. Compare the entire
+    // input, including text outside the spans approved for replacement.
+    let mut source = project.map.blocks.iter();
+    for change in &patch.changes {
+        if let Change::Text { id, before, .. } = change {
+            ensure!(
+                source
+                    .find(|b| b.element.id == *id)
+                    .is_some_and(|b| b.element.text == *before),
+                "Proposed block differs from the project"
+            );
+        }
+    }
+    check_pair(&r, serde_json::from_slice(decisions)?, patch)?;
+    Ok(checksum(&r["mark_revision"])?.to_owned())
+}
+
 fn check_pair(r: &Value, audit: Audit, patch: Patch) -> Result<()> {
     ensure!(
         audit.schema == "librarian.review.v1"
@@ -276,21 +394,45 @@ fn check_pair(r: &Value, audit: Audit, patch: Patch) -> Result<()> {
             && r.get("model_page") == Some(&json!(audit.page)),
         "Review or patch identity differs from the edition"
     );
+    match (r.get("selection_scope"), audit.selection_scope.as_deref()) {
+        (None, None) => {}
+        (Some(Value::String(scope)), Some("all")) if scope == "all" => ensure!(
+            audit
+                .range_blocks
+                .as_ref()
+                .is_some_and(|ids| ids.len() == patch.changes.len()),
+            "Every proposed correction must include its selected ranges"
+        ),
+        _ => bail!("Review selection scope is invalid or inconsistent"),
+    }
+    match (r.get("review_ranges"), audit.range_blocks) {
+        (None, None) => {}
+        (Some(Value::Bool(true)), Some(expected)) => ensure!(
+            expected.iter().map(String::as_str).eq(range_blocks(&patch)),
+            "Patch selection list differs from the review"
+        ),
+        _ => bail!("Missing or invalid review selection list"),
+    }
     let mut groups = BTreeMap::<String, Vec<Span>>::new();
     let mut count = 0usize;
+    let empty = audit.mark_revision == blake3::hash(&[]).to_hex().as_str();
     for entry in audit.decisions {
-        let q = entry.question;
+        let q = &entry.question;
+        ensure!(
+            !empty || entry.human_mark.is_none(),
+            "A saved bookmark requires a bookmark file at publication"
+        );
         ensure!(
             q.page > 0 && audit.page.is_none_or(|p| p == q.page),
             "Review scope mismatch"
         );
-        match entry.decision.as_str() {
-            "keep" | "review" => continue,
-            "recommend" => {
-                count += 1;
-                groups.entry(q.block.clone()).or_default().push(q);
-            }
-            _ => bail!("Unknown review decision"),
+        entry.check_controls(q.review)?;
+        if entry.decision == review::Disposition::Recommend {
+            count += 1;
+            groups
+                .entry(q.block.clone())
+                .or_default()
+                .push(entry.question);
         }
     }
     ensure!(
@@ -298,13 +440,20 @@ fn check_pair(r: &Value, audit: Audit, patch: Patch) -> Result<()> {
         "Proposal count mismatch"
     );
     for change in patch.changes {
-        let Change::Text { id, before, after } = change else {
+        let Change::Text {
+            id,
+            before,
+            after,
+            edits,
+        } = change
+        else {
             bail!("Unexpected proposal operation")
         };
         let mut spans = groups.remove(&id).context("Unexpected proposal block")?;
         spans.sort_unstable_by_key(|q| q.offset);
         let mut expected = String::new();
         let mut at = 0;
+        let mut ranges = Vec::new();
         for q in spans {
             expected.push_str(
                 before
@@ -312,12 +461,24 @@ fn check_pair(r: &Value, audit: Audit, patch: Patch) -> Result<()> {
                     .context("Invalid proposal offset")?,
             );
             ensure!(
-                !q.current.is_empty() && before[q.offset..].starts_with(&q.current),
+                !q.current.trim().is_empty()
+                    && !q.alternative.trim().is_empty()
+                    && q.current != q.alternative
+                    && before[q.offset..].starts_with(&q.current),
                 "Proposal span mismatch"
             );
             expected.push_str(&q.alternative);
             at = q.offset + q.current.len();
+            ranges.push(TextEdit {
+                start: q.offset,
+                end: at,
+                new_end: expected.len(),
+            });
         }
+        ensure!(
+            edits.is_none_or(|v| v == ranges),
+            "Patch edits differ from the reviewed ranges"
+        );
         expected.push_str(&before[at..]);
         ensure!(
             expected == after,
@@ -334,6 +495,10 @@ fn scan(dir: &Path, r: &Value, sealed: bool) -> Result<Vec<Member>> {
     let reading = r["edition"] == "reading";
     let illustrated = r.get("markdown_blake3").is_some();
     let proposal = r.get("review_blake3").is_some();
+    ensure!(
+        proposal || (r.get("review_ranges").is_none() && r.get("selection_scope").is_none()),
+        "Unexpected review selection list"
+    );
     let joins = r.get("line_end_hyphens_removed");
     ensure!(
         (reading || r["edition"] == "transcript")
@@ -402,6 +567,7 @@ fn scan(dir: &Path, r: &Value, sealed: bool) -> Result<Vec<Member>> {
                 let hash = blake3::hash(&data).to_hex().to_string();
                 ensure!(expected == Some(hash.as_str()), "Proposal digest mismatch");
                 if review {
+                    check_review_structure(&data)?;
                     audit = Some(serde_json::from_slice::<Audit>(&data)?);
                 } else {
                     patch = Some(serde_json::from_slice::<Patch>(&data)?);
@@ -553,10 +719,58 @@ pub fn verify(
         "Duplicate or invalid inventory member"
     );
     let base = checksum(&r["base_blake3"])?;
-    let mut marks_current = None;
+    // Earlier receipts have no ink measurements. When present, check the
+    // counts here and match them against the source map below if available.
+    let checks = r["coverage"]
+        .get("print_checks")
+        .map(Vec::<librarian_core::layout::PrintCheck>::deserialize)
+        .transpose()
+        .context("Invalid source print checks")?;
+    if let Some(rows) = &checks {
+        let mut previous = 0;
+        for row in rows {
+            ensure!(
+                row.page > previous
+                    && row.contrasting_ink <= row.ink_measured
+                    && (row.math_signs > 0 || row.ink_measured > 0 || row.ink_unmeasured > 0)
+                    && [row.math_signs, row.ink_measured, row.ink_unmeasured]
+                        .iter()
+                        .all(|&n| u32::try_from(n).is_ok()),
+                "Inconsistent source print checks"
+            );
+            previous = row.page;
+        }
+    }
+    // Validated u32 counts on bounded receipt rows fit in u64.
+    let print_summary = checks.as_ref().map(|rows| PrintSummary {
+        pages: rows.len(),
+        math_signs: rows.iter().map(|r| r.math_signs as u64).sum(),
+        ink_measured: rows.iter().map(|r| r.ink_measured as u64).sum(),
+        ink_unmeasured: rows.iter().map(|r| r.ink_unmeasured as u64).sum(),
+        contrasting_ink: rows.iter().map(|r| r.contrasting_ink as u64).sum(),
+    });
+    let amount_review = r["coverage"]
+        .get("amount_review")
+        .map(Vec::<librarian_core::records::AmountReview>::deserialize)
+        .transpose()
+        .context("Invalid table amount review")?;
+    if let Some(rows) = &amount_review {
+        let mut previous = 0;
+        for row in rows {
+            ensure!(
+                row.page > previous
+                    && row.incomplete == row.words.is_empty()
+                    && row.words.windows(2).all(|pair| pair[0] < pair[1]),
+                "Inconsistent table amount review"
+            );
+            previous = row.page;
+        }
+    }
+    let mut checkpoint = None;
+    let mut expected_marks = None;
     let mut project_publication_holds = None;
     if let Some(path) = project {
-        let p = Project::open_archive(path)?;
+        let mut p = Project::open_archive(path)?;
         ensure!(
             p.base_digest() == base
                 && r["source_blake3"] == p.version.source_blake3
@@ -564,27 +778,82 @@ pub fn verify(
                 && r["sequence"] == p.version.sequence,
             "Edition does not match this project revision"
         );
+        if let Some(rows) = checks {
+            ensure!(
+                rows == p.map.input.print_checks(),
+                "Source print checks do not match this project revision"
+            );
+        }
         project_publication_holds = Some(p.publication_holds());
         if r.get("review_blake3").is_some() {
             // Replay the exact questions and the marks as they stood at publication.
             // A later bookmark can prevent acceptance without invalidating the evidence.
-            let (sheet, _) = p.review_pinned(Some(dir), Some(&receipt_blake3))?;
             let mut patch = p.template();
             let marks = checksum(&r["mark_revision"])?;
-            marks_current = Some(sheet.mark_revision == marks);
+            expected_marks = Some(p.replay_proposal(dir, &receipt_blake3, marks, &mut patch)?);
             patch.mark_revision = Some(marks.to_string());
-            let selected = sheet
-                .questions
-                .iter()
-                .zip(sheet.decisions)
-                .filter_map(|(q, d)| (d == Some(super::Disposition::Recommend)).then_some(q));
-            patch.changes = librarian_core::studio::clean::changes(&p.map, selected)?;
-            let expected = serde_json::to_vec_pretty(&patch)?;
+            if r.get("selection_scope").is_none() {
+                // Before all corrections carried ranges, only these three
+                // marks required them. Reconstruct that historical policy
+                // from the project, never from IDs supplied by the review.
+                let marked: BTreeSet<_> = p
+                    .map
+                    .blocks
+                    .iter()
+                    .filter(|b| {
+                        b.element
+                            .spans
+                            .iter()
+                            .any(|s| s.underline || s.strikeout || s.highlight)
+                    })
+                    .map(|b| b.element.id.as_str())
+                    .collect();
+                for change in &mut patch.changes {
+                    if let Change::Text { id, edits, .. } = change
+                        && !marked.contains(id.as_str())
+                    {
+                        *edits = None;
+                    }
+                }
+            }
+            let pinned = checksum(&r["patch_blake3"])?;
+            let matches = |p: &Patch| -> Result<bool> {
+                Ok(blake3::hash(&serde_json::to_vec_pretty(p)?)
+                    .to_hex()
+                    .as_str()
+                    == pinned)
+            };
+            if !matches(&patch)? {
+                ensure!(
+                    r.get("review_ranges").is_none(),
+                    "Project selections do not reproduce this patch"
+                );
+                // Older receipts cover the identical proposal without any
+                // byte ranges. Accept only the exact legacy serialization.
+                let mut legacy = false;
+                for c in &mut patch.changes {
+                    if let Change::Text { edits, .. } = c {
+                        legacy |= edits.take().is_some();
+                    }
+                }
+                ensure!(
+                    legacy && matches(&patch)?,
+                    "Project readings do not reproduce this patch"
+                );
+            }
+            // A proposal covers the projected cells. The matching on-disk
+            // revision is its parent and remains unchanged.
+            if amount_review.is_some() && !patch.changes.is_empty() {
+                p.map.blocks = p.map.changed(&patch.changes)?;
+            }
+        }
+        if let Some(rows) = &amount_review {
             ensure!(
-                blake3::hash(&expected).to_hex().as_str() == checksum(&r["patch_blake3"])?,
-                "Project readings do not reproduce this patch"
+                *rows == p.amount_review(),
+                "Table amount review differs from the project reading"
             );
         }
+        checkpoint = Some(p.into_clean_parent());
     }
     // Replay reads only bounded, pinned proposal files. Walk the whole
     // inventory afterwards so replacing an image or adding a member while
@@ -613,12 +882,18 @@ pub fn verify(
             && stream_digest(&mut receipt)? == receipt_blake3,
         "Edition receipt changed during verification"
     );
+    let marks_current = match checkpoint {
+        Some(current) => current.verification_status(expected_marks)?,
+        None => None,
+    };
     Ok(Verification {
         receipt_blake3,
         files: files.len(),
         bytes: files.iter().map(|m| m.bytes).sum(),
         pinned: expected_receipt.is_some(),
         project_checked: project.is_some(),
+        print_summary,
+        amount_review,
         project_publication_holds,
         marks_current,
         proposed_changes: r["proposed_changes"].as_u64().unwrap_or(0),

@@ -16,7 +16,7 @@ use tiff::{
     tags::Tag,
 };
 
-pub const FORMATS: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "gif"];
+pub use librarian_core::locations::FRAME_FORMATS as FORMATS;
 const SIDE: u32 = 16_000;
 const PIXELS: u64 = 100_000_000;
 const FRAMES: usize = 100_000;
@@ -73,7 +73,21 @@ fn turned<R: Read + Seek>(decoder: &mut Decoder<R>) -> Orientation {
 }
 
 fn stretch<R: Read + Seek>(decoder: &mut Decoder<R>) -> f32 {
-    let mut density = |tag| decoder.get_tag_f64(tag).unwrap_or(0.0);
+    use tiff::decoder::ifd::Value;
+    // TIFF XResolution and YResolution are normally RATIONAL.
+    // The decoder's f64 getter only accepts a DOUBLE tag.
+    let mut density = |tag| {
+        let value = match decoder.get_tag(tag) {
+            Ok(Value::Rational(n, d)) if d != 0 => f64::from(n) / f64::from(d),
+            Ok(Value::Double(v)) => v,
+            _ => return 0.,
+        };
+        if value.is_finite() && value > 0. {
+            value
+        } else {
+            0.
+        }
+    };
     let ratio = density(Tag::XResolution) / density(Tag::YResolution);
     if (0.3..3.5).contains(&ratio) {
         ratio as f32
@@ -341,6 +355,167 @@ fn developed(path: &Path, decoder: &mut Decoder<Source>, frame: usize) -> Result
 
 type Open<'a> = &'a mut dyn FnMut() -> Result<DynamicImage>;
 
+// A logical page can skip a stored thumbnail. Use this same selection
+// rule for input rendering and for the independent location command.
+fn sheet_ratio(decoder: &mut Decoder<Source>, page: usize, more: bool) -> Option<f32> {
+    let preview = tag(decoder, 254).unwrap_or(0) & 1 == 1;
+    if preview && (page != 0 || more) {
+        return None;
+    }
+    let ratio = stretch(decoder);
+    Some(if matches!(tag(decoder, 274), Some(5..=8)) {
+        1.0 / ratio
+    } else {
+        ratio
+    })
+}
+
+/// A logical image page and the original source frame it refers to.
+/// A reader must apply the orientation once before normalizing to the
+/// page rectangle. Never count reduced TIFF images as logical pages.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct FrameGeometry {
+    /// One-based logical page number in the accompanying layout.
+    pub page: u32,
+    /// Zero-based file directory for TIFF, zero for a still image.
+    pub frame_index: u32,
+    /// The EXIF transform used by the decoder. One means upright.
+    pub orientation: u8,
+    /// Dimensions after orientation and before any density correction.
+    pub oriented_width: u32,
+    pub oriented_height: u32,
+    /// Multiplier applied to the oriented height for pixel aspect.
+    pub height_scale: f32,
+}
+
+/// Coordinates and frame identity checked against the same input file.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct ImageLocations {
+    #[serde(flatten)]
+    pub locations: librarian_core::locations::ImageReport,
+    pub frames: Vec<FrameGeometry>,
+}
+
+impl FrameGeometry {
+    fn from_header(
+        page: usize,
+        index: usize,
+        dimensions: (u32, u32),
+        orientation: Orientation,
+        height_scale: f32,
+    ) -> Self {
+        let orientation = orientation.to_exif();
+        let (oriented_width, oriented_height) = if (5..=8).contains(&orientation) {
+            (dimensions.1, dimensions.0)
+        } else {
+            dimensions
+        };
+        Self {
+            page: page as u32 + 1,
+            frame_index: index as u32,
+            orientation,
+            oriented_width,
+            oriented_height,
+            height_scale,
+        }
+    }
+
+    fn validate(&self, page: &librarian_core::locations::Page) -> Result<()> {
+        ensure!(
+            self.page == page.number && self.oriented_width > 0 && self.oriented_height > 0,
+            "Image and layout pages differ"
+        );
+        // An unread frame can have a placeholder sheet instead of the
+        // original aspect. Its stop and empty block list still apply.
+        if page
+            .stops
+            .contains(&librarian_core::locations::Stop::UnreadPage)
+        {
+            ensure!(page.blocks.is_empty(), "Unread frame has assigned words");
+            return Ok(());
+        }
+        let width = self.oriented_width as f64;
+        let height = self.oriented_height as f64 * self.height_scale as f64;
+        let a = page.width as f64 * height;
+        let b = page.height as f64 * width;
+        ensure!(
+            (a - b).abs() <= 0.00002 * a.max(b),
+            "Image proportions differ from the positioned page"
+        );
+        Ok(())
+    }
+}
+
+fn read_frame_headers(file: &mut File) -> Result<Vec<FrameGeometry>> {
+    let mut head = [0; 4];
+    file.read_exact(&mut head)?;
+    file.rewind()?;
+    if !head.starts_with(b"II") && !head.starts_with(b"MM") {
+        let reader =
+            image::ImageReader::new(BufReader::new(file.try_clone()?)).with_guessed_format()?;
+        let mut decoder = reader.into_decoder()?;
+        return Ok(vec![FrameGeometry::from_header(
+            0,
+            0,
+            decoder.dimensions(),
+            decoder.orientation()?,
+            1.,
+        )]);
+    }
+    let mut frames = Vec::new();
+    let mut decoder = Decoder::new(BufReader::new(file.try_clone()?))?;
+    for index in 0..FRAMES {
+        let more = decoder.more_images();
+        if let Some(ratio) = sheet_ratio(&mut decoder, frames.len(), more) {
+            frames.push(FrameGeometry::from_header(
+                frames.len(),
+                index,
+                decoder.dimensions()?,
+                turned(&mut decoder),
+                ratio,
+            ));
+        }
+        if !more {
+            return Ok(frames);
+        }
+        decoder
+            .next_image()
+            .context("Cannot register TIFF page sequence")?;
+    }
+    bail!("TIFF exceeds page limit")
+}
+
+/// Keep one open descriptor across verification and frame registration.
+/// Only image headers are needed. Never construct another PDF or run OCR.
+pub fn image_locations(
+    bytes: &[u8],
+    receipt: &str,
+    mut file: File,
+    len: u64,
+    index: Option<&mut Vec<librarian_core::locations::TargetPage>>,
+) -> Result<ImageLocations> {
+    let locations = librarian_core::locations::locate_image(bytes, receipt, &mut file, len, index)
+        .map_err(anyhow::Error::msg)?;
+    file.rewind()?;
+    let frames = read_frame_headers(&mut file)?;
+    file.rewind()?;
+    locations
+        .recheck_source(file, len)
+        .map_err(anyhow::Error::msg)?;
+    ensure!(
+        frames.len() == locations.pages.len(),
+        "Image frame count differs from the positioned layout"
+    );
+    for page in &locations.pages {
+        let n = page.number.checked_sub(1).context("Invalid image page")?;
+        frames
+            .get(n as usize)
+            .context("No matching frame for image page")?
+            .validate(page)?;
+    }
+    Ok(ImageLocations { locations, frames })
+}
+
 pub(crate) fn tiff_frames(
     path: &Path,
     mut each: impl FnMut(usize, f32, Open<'_>) -> Result<()>,
@@ -349,12 +524,7 @@ pub(crate) fn tiff_frames(
     let (mut frame, mut page) = (0, 0);
     loop {
         let more = decoder.more_images();
-        let preview = tag(&mut decoder, 254).unwrap_or(0) & 1 == 1;
-        if !preview || (page == 0 && !more) {
-            let mut ratio = stretch(&mut decoder);
-            if matches!(tag(&mut decoder, 274), Some(5..=8)) {
-                ratio = 1.0 / ratio;
-            }
+        if let Some(ratio) = sheet_ratio(&mut decoder, page, more) {
             each(page, ratio, &mut || developed(path, &mut decoder, frame))?;
             page += 1;
         }

@@ -49,7 +49,7 @@ pub(super) fn nominate(page: &PageInput, broken: &[bool]) -> Option<usize> {
         || word.hyphen
         || word.superscript_start.is_some()
         || !word.scripts.is_empty()
-        || !word.tabular_digits.is_empty()
+        || word.has_glyph_readings()
         || !word.marks.is_empty()
         || word.ink_font.is_some()
         || !(4..=48).contains(&(left.len() + right.len()))
@@ -105,7 +105,9 @@ pub(super) fn check(
     let r = w.bbox;
     let (dx, dy) = (0.24 * r.h, 0.19 * r.h);
     let frame = Rect::new(r.x - dx, r.y - dy, r.w + 2. * dx, r.h + 2. * dy);
-    let Some((pixels, window)) = pictures::mark_crop(source, page.width, page.height, frame) else {
+    let Some((pixels, window)) =
+        pictures::PageWindows::new(source).mark_crop(page.width, page.height, frame)
+    else {
         return Ok(Outcome::NoPixels);
     };
     let (lines, observation) = reader.observe(&pixels, || Ok(()))?;

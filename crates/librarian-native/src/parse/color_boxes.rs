@@ -6,6 +6,58 @@ use std::collections::BTreeMap;
 
 const LIMIT: usize = 512;
 
+// Office exporters sometimes repaint each line with the exact same opaque
+// color already covering the whole cell. A text-sized rectangle there
+// supplies no separate highlight evidence. Keep the original fills, paths
+// and observations for layout, and leave explicit annotations untouched.
+pub(super) fn text_tints(
+    candidates: Vec<(Rect, Option<u32>)>,
+    samples: &[PaintObservation],
+) -> Vec<Rect> {
+    if samples.is_empty() || candidates.len() < 2 {
+        return candidates.into_iter().map(|(rect, _)| rect).collect();
+    }
+    let single: std::collections::BTreeSet<_> =
+        candidates.iter().filter_map(|&(_, slot)| slot).collect();
+    let mut confirmed = BTreeMap::new();
+    for s in samples {
+        if let [id] = s.object_path.as_slice()
+            && single.contains(id)
+            && s.subpath == 0
+            && s.outcome == PaintOutcome::Observed
+            && s.measured == Some(s.declared.rgb)
+        {
+            confirmed.insert(*id, s.declared);
+        }
+    }
+    candidates
+        .into_iter()
+        .filter_map(|(rect, slot)| {
+            let Some((id, ink)) = slot.and_then(|id| confirmed.get_key_value(&id)) else {
+                return Some(rect);
+            };
+            // A different color underneath the text can indicate a real
+            // highlight. Check the closest overlapping paint, in source order.
+            let repaint = confirmed
+                .range(..*id)
+                .rev()
+                .find(|(_, box_)| box_.bbox.intersection_area(&ink.bbox) > 0.0)
+                .is_some_and(|(_, parent)| {
+                    let b = parent.bbox;
+                    let r = ink.bbox;
+                    parent.rgb == ink.rgb
+                        && b.h > 2.0 * r.h
+                        && b.x <= r.x
+                        && b.right() >= r.right()
+                        && b.y <= r.y
+                        && b.bottom() >= r.bottom()
+                        && r.w >= 0.8 * b.w
+                });
+            (!repaint).then_some(rect)
+        })
+        .collect()
+}
+
 struct Mark {
     paint: ColorBox,
     address: [u32; 9],

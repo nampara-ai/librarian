@@ -6,7 +6,8 @@ use crate::layout::PageInput;
 fn marker(text: &str) -> bool {
     matches!(text, "…" | "N/A" | "n/a" | "n.a." | "-" | "−" | "–" | "—")
         || (2..=12).contains(&text.len()) && text.bytes().all(|c| c == b'.')
-        || matches!(text, "*" | "**" | "***" | "(*)" | "(**)" | "(***)")
+        || matches!(text, "*" | "**" | "***")
+        || amounts::parenthesized_marker(text)
 }
 fn year(text: &str) -> bool {
     text.len() == 4
@@ -33,12 +34,7 @@ fn median(mut xs: Vec<f32>) -> f32 {
 fn raised(a: Mark<'_>, b: Mark<'_>) -> bool {
     let gap = b.left - a.right;
     let shift = b.baseline - a.baseline;
-    a.em <= 0.70 * b.em
-        && a.em >= 0.4 * b.em
-        && (1..=2).contains(&a.text.len())
-        && a.text.bytes().all(|v| v.is_ascii_digit())
-        && (0.0..=0.5 * b.em).contains(&gap)
-        && (0.25 * b.em..=0.65 * b.em).contains(&shift)
+    crate::layout::raised_digits(a.text, a.em, b.em, gap, shift)
         && (amounts::amount(b.text).is_some() || marker(b.text))
 }
 
@@ -47,21 +43,16 @@ pub(super) fn row(line: &[Mark<'_>], index: usize) -> Option<Row> {
         return None;
     }
     let mut start = line.len();
-    let mut amount = false;
     for w in line.iter().rev() {
-        if !marker(w.text) {
-            if amounts::amount(w.text).is_none() {
-                break;
-            }
-            amount |= !year(w.text);
+        if !marker(w.text) && amounts::amount(w.text).is_none() {
+            break;
         }
         start -= 1;
         if line.len() - start > MAX_COLS * 2 {
             return None;
         }
     }
-    if !amount
-        || start == 0
+    if start == 0
         || !line[..start]
             .iter()
             .any(|w| w.text.chars().any(char::is_alphabetic))
@@ -77,7 +68,12 @@ pub(super) fn row(line: &[Mark<'_>], index: usize) -> Option<Row> {
     let starts: Vec<_> = (start..line.len())
         .filter(|&i| line.get(i + 1).is_none_or(|&next| !raised(line[i], next)))
         .collect();
-    if starts.len() > MAX_COLS || starts.is_empty() {
+    // A reference above a placeholder cannot establish a row of amounts.
+    if starts.len() > MAX_COLS
+        || !starts
+            .iter()
+            .any(|&i| !marker(line[i].text) && !year(line[i].text))
+    {
         return None;
     }
     let em = median(starts.iter().map(|&i| line[i].em).collect());
@@ -214,6 +210,10 @@ pub(super) fn project(
                 && line[next].left >= edges[j]
                 && line[next].right <= edges[j + 1] =>
             {
+                let prefix = &page.words[line[next].id as usize];
+                if prefix.superscript_start.is_some() || !prefix.scripts.is_empty() {
+                    return None;
+                }
                 Some(quote(page, vec![line[next].id]))
             }
             _ => return None,
@@ -241,11 +241,12 @@ pub(super) fn project(
 // each label line. Never join across a rule or a second set of numbers.
 pub(super) fn wrapped<'a>(
     lines: &mut [Vec<Mark<'a>>],
-    rules: &[super::Rect],
+    page: &PageInput,
     edges: &[f32],
     em: f32,
 ) -> bool {
-    let mut bars: Vec<_> = rules
+    let mut bars: Vec<_> = page
+        .rules
         .iter()
         .filter(|r| {
             r.h < 0.35 * em && r.x < edges[0] && r.right() >= edges[edges.len() - 1] - 0.15 * em
@@ -268,7 +269,7 @@ pub(super) fn wrapped<'a>(
         let next = i + 3;
         let prev = i.checked_sub(1);
         i += 1;
-        if amounts.len() + 1 != edges.len()
+        if amounts.is_empty()
             || !amounts.iter().all(|w| w.left >= edges[0])
             || ![upper, lower].iter().all(|l| {
                 !l.is_empty()
@@ -278,7 +279,14 @@ pub(super) fn wrapped<'a>(
         {
             continue;
         }
-        let y = amounts[0].y;
+        let combined: Vec<_> = upper.iter().chain(lower).chain(amounts).copied().collect();
+        let Some(shape) = row(&combined, i) else {
+            continue;
+        };
+        if shape.start != upper.len() + lower.len() || shape.width + 1 != edges.len() {
+            continue;
+        }
+        let y = median(shape.starts.iter().map(|&k| combined[k].y).collect());
         let cut = bars.partition_point(|r| r.y < y);
         if cut == 0 || cut == bars.len() {
             continue;
@@ -295,7 +303,13 @@ pub(super) fn wrapped<'a>(
             || lines
                 .get(next)
                 .is_some_and(|l| l.iter().any(|w| w.y < bottom.y))
-            || !amounts.iter().all(|w| (w.y - y).abs() < em * 0.25)
+            || !amounts
+                .iter()
+                .all(|w| w.y > top.y + margin && w.y < bottom.y - margin)
+            || !shape
+                .starts
+                .iter()
+                .all(|&k| (combined[k].y - y).abs() < em * 0.25)
             || !upper.iter().all(|w| {
                 w.y > top.y + margin && w.y < mid - margin && w.left >= top.x.max(bottom.x) - margin
             })
@@ -307,9 +321,8 @@ pub(super) fn wrapped<'a>(
         {
             continue;
         }
-        let combined: Vec<_> = upper.iter().chain(lower).chain(amounts).copied().collect();
-        if !row(&combined, i)
-            .is_some_and(|r| r.width == amounts.len() && r.start == upper.len() + lower.len())
+        if !project(&shape, page, &combined, edges, em)
+            .is_some_and(|r| r.slots.iter().all(Option::is_some))
         {
             continue;
         }

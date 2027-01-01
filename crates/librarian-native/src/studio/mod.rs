@@ -16,11 +16,12 @@ mod inventory;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use inventory::verify_kit;
 mod verify;
-pub use verify::{PATCH_LIMIT, Verification, verify};
+pub use verify::{PATCH_LIMIT, PrintSummary, Verification, verify};
 mod render;
+pub(crate) use render::sensitive;
 pub use render::{
     ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationHold, PublicationReason,
-    PublicationStep,
+    PublicationStep, RecoveryPages,
 };
 
 /// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,
@@ -101,7 +102,9 @@ pub enum ProjectError {
 mod vision;
 pub use engine::{Engine, ImportBatch};
 mod corroboration;
+mod numbers;
 pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
+pub use numbers::{Agreement as NumberAgreement, NumberCheck, NumberReport};
 mod forms;
 pub use forms::FormReport;
 mod inspections;
@@ -240,6 +243,9 @@ pub struct Report {
     pub replacement_character_pages: Vec<u32>,
     pub publication_holds: Vec<PublicationHold>,
     pub local_ocr_pages: Vec<u32>,
+    /// Mapping attempts declined by the local coverage check.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mapping_retained: Vec<u32>,
     pub pixels_only: bool,
     /// Actual optical page workers. Zero when no page was read optically.
     pub optical_workers: u8,
@@ -283,6 +289,7 @@ struct PreparedImport {
     dir: tempfile::TempDir,
     map: studio::SourceMap,
     local_ocr_pages: Vec<u32>,
+    mapping_retained: Vec<u32>,
     reader: Option<Engine>,
     optical_workers: u8,
     parser: parse::Timing,
@@ -422,7 +429,7 @@ impl Import<'_> {
             .to_string_lossy()
             .into_owned();
         let parse_ms = clock.lap();
-        let map = studio::project(
+        let mut map = studio::project(
             Source {
                 name,
                 bytes,
@@ -431,6 +438,20 @@ impl Import<'_> {
             parsed.input,
             parsed.document,
         );
+        if let Some(engine) = used {
+            let reader = engine.recorded()?;
+            map.page_readers = parsed
+                .ocr_pages
+                .iter()
+                .map(|&page| studio::PageReader {
+                    page,
+                    reader,
+                    languages: engine.languages(),
+                })
+                .collect();
+            map.page_readers.sort_unstable_by_key(|p| p.page);
+            map.page_readers.dedup_by_key(|p| p.page);
+        }
         check()?;
         let project = clock.lap();
         storage::validate(&map)?;
@@ -447,6 +468,7 @@ impl Import<'_> {
             dir,
             map,
             local_ocr_pages: parsed.ocr_pages,
+            mapping_retained: parsed.mapping_retained,
             reader: used,
             optical_workers,
             parser: parsed.timing,
@@ -467,6 +489,7 @@ impl Import<'_> {
             dir,
             map,
             local_ocr_pages,
+            mapping_retained,
             reader,
             optical_workers,
             parser,
@@ -501,6 +524,7 @@ impl Import<'_> {
             ),
             publication_holds: render::publication_holds(&map.input.pages),
             local_ocr_pages,
+            mapping_retained,
             reader,
             optical_workers,
             pixels_only: self.ocr == Recognize::Scan,
@@ -520,6 +544,7 @@ impl Import<'_> {
             dir,
             map,
             local_ocr_pages,
+            mapping_retained,
             reader,
             ..
         } = self.prepare(&mut ImportBatch::new(engine), stop, 2, |_, _| Ok(()))?;
@@ -540,6 +565,7 @@ impl Import<'_> {
             "pages_needing_ocr": project.pending_ocr_pages(),
             "replacement_character_pages": &replacement_character_pages,
             "local_ocr_pages": local_ocr_pages,
+            "mapping_retained": mapping_retained,
             "reader": reader,
         });
         drop(project);
@@ -569,15 +595,39 @@ impl Project {
     ) -> Result<CellTraceView<'_>> {
         let trace = librarian_core::records::trace_cell(&self.map, page, block, row, col)
             .map_err(anyhow::Error::msg)?;
-        Ok(CellTraceView {
-            version: &self.version,
-            trace,
+        self.with_current(false, || {
+            Ok(CellTraceView {
+                version: &self.version,
+                trace,
+            })
+        })
+    }
+
+    pub fn span_trace(
+        &self,
+        page: u32,
+        block: &str,
+        cell: Option<[u32; 2]>,
+        bytes: [usize; 2],
+        against: Option<&Self>,
+    ) -> Result<studio::trace::SpanTrace> {
+        let trace =
+            studio::trace::trace_span(&self.map, page, block, cell, bytes, against.map(|p| &p.map))
+                .map_err(anyhow::Error::msg)?;
+        // Calculate outside the lock. Validate both saved snapshots together
+        // before returning a result, even for a long-lived reader session.
+        self.with_current(false, || match against {
+            Some(other) => other.with_current(false, || Ok(trace)),
+            None => Ok(trace),
         })
     }
 }
 
 #[derive(Serialize)]
 pub struct PageView<'a> {
+    /// Computed from the read layer, independent of editable block order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub optical_recovery: Option<librarian_core::layout::decoding::OpticalRecovery>,
     pub publication_hold: Option<PublicationHold>,
     pub overlays: Option<&'a librarian_core::layout::Overlays>,
     pub version: &'a Revision,
@@ -586,9 +636,21 @@ pub struct PageView<'a> {
     pub width: f32,
     pub height: f32,
     pub pdf_to_view: Option<[f32; 6]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan_frame: Option<librarian_core::layout::ScanFrame>,
     pub blocks: Vec<&'a studio::Block>,
     /// Original block bounds on this page, independent of journal edits.
     pub source_boxes: std::collections::BTreeMap<&'a str, &'a librarian_core::layout::Rect>,
+    /// Optional structured view. Carries the same revision as the blocks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tables: Option<Vec<librarian_core::records::Table>>,
+    /// Visible or running tables requiring review at this revision. No text or values.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub table_reference_checks: std::collections::BTreeMap<&'a str, studio::ReferenceCheck>,
+    /// Edited tables whose text and placement still match the printed grid.
+    /// A display hint only. Reference warnings and exports remain independent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub printed_grids: Vec<&'a str>,
     /// Source artwork used by illustrated reading copies, keyed by table ID.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub table_symbols: std::collections::BTreeMap<&'a str, Vec<studio::table_art::Symbol>>,
@@ -613,6 +675,7 @@ impl Project {
             .take_while(|b| b.element.page == n)
             .collect();
         Ok(PageView {
+            optical_recovery: librarian_core::layout::decoding::recovery(pg),
             publication_hold: render::publication_hold(pg),
             overlays: pg.overlays.as_ref(),
             version: &self.version,
@@ -621,7 +684,25 @@ impl Project {
             width: pg.width,
             height: pg.height,
             pdf_to_view: pg.pdf_to_view,
+            scan_frame: pg.scan_frame,
             source_boxes: self.page_source_boxes(n, &blocks),
+            tables: None,
+            printed_grids: blocks
+                .iter()
+                .filter(|b| {
+                    b.keeps_printed_grid() && (b.visible() || b.layer == studio::Layer::Running)
+                })
+                .map(|b| b.element.id.as_str())
+                .collect(),
+            table_reference_checks: blocks
+                .iter()
+                .filter(|b| !b.removed && (b.visible() || b.layer == studio::Layer::Running))
+                .filter_map(|b| {
+                    self.map
+                        .table_reference_check(b)
+                        .map(|v| (b.element.id.as_str(), v))
+                })
+                .collect(),
             table_symbols: blocks
                 .iter()
                 .filter_map(|b| {
@@ -633,6 +714,13 @@ impl Project {
             words: words.then_some(&pg.words[..]),
         })
     }
+    pub fn page_with_tables(&self, n: u32, words: bool) -> Result<PageView<'_>> {
+        let mut page = self.page(n, words)?;
+        page.tables =
+            Some(librarian_core::records::page_tables(&self.map, n).map_err(anyhow::Error::msg)?);
+        Ok(page)
+    }
+
     /// True for a project whose original text came from rendered pages alone.
     pub fn pixels_only(&self) -> bool {
         self.map.input.format == "pdf-pixels"

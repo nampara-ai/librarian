@@ -410,6 +410,7 @@ fn split_number(
 fn follow_line(original: &mut Word, seen: &Word) {
     original.origin = Origin::OcrLayer;
     original.bbox = seen.bbox;
+    original.scan_top = seen.scan_top;
     original.font = seen.font;
     original.size = seen.size;
     original.line = seen.line;
@@ -690,9 +691,15 @@ pub(super) fn retry<R: ReadRaster + ?Sized>(
         return Ok(Decision::Original);
     }
     ink::settle(&mut candidate.words, line);
-    ink::style(&mut candidate, viewed, font);
+    ink::style(
+        &mut candidate,
+        viewed,
+        font,
+        straight.as_ref().map(|(_, angle)| *angle),
+    );
     rows::level(&mut candidate, line, drawn);
     shared_marks(&mut candidate, viewed);
+    super::contrast::observe(&mut candidate, viewed);
     *page = candidate;
     Ok(Decision::Read {
         tilt: straight.map(|(_, angle)| angle),

@@ -18,6 +18,8 @@ struct Draft {
     ocr: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     ocr_effort: Option<OcrEffort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    packs: Option<librarian_core::studio::TesseractLanguages>,
     structure: bool,
     field: usize,
 }
@@ -50,12 +52,14 @@ impl Draft {
     }
 }
 
-const READERS: [(Option<OcrEffort>, &str); 5] = [
+const READERS: [(Option<OcrEffort>, &str); 7] = [
     (None, "Off"),
     (Some(OcrEffort::Standard), "Standard"),
     (Some(OcrEffort::Selective), "Selective"),
     (Some(OcrEffort::Multilingual), "Multilingual"),
     (Some(OcrEffort::Careful), "Careful"),
+    (Some(OcrEffort::Tesseract), "Tesseract"),
+    (Some(OcrEffort::ScanLayers), "Scan layers"),
 ];
 
 fn reader_index(draft: &Draft) -> usize {
@@ -72,6 +76,8 @@ fn choose_reader(terminal: &mut ratatui::DefaultTerminal, draft: &mut Draft) -> 
         "Check noisy text layers and large unread areas",
         "Selective plus installed script readers",
         "Check difficult lines with a local vision model",
+        "Choose installed language packs in reading order",
+        "Reread visible scans with invisible text layers",
     ];
     let labels = READERS
         .iter()
@@ -86,6 +92,12 @@ fn choose_reader(terminal: &mut ratatui::DefaultTerminal, draft: &mut Draft) -> 
         reader_index(draft),
     )? {
         let effort = READERS[i].0;
+        if effort == Some(OcrEffort::Tesseract) {
+            let Some(packs) = ui::choose_packs(terminal, draft.packs)? else {
+                return Ok(());
+            };
+            draft.packs = Some(packs);
+        }
         draft.ocr = effort.is_some();
         draft.ocr_effort = effort;
     }
@@ -124,11 +136,13 @@ fn needed(draft: &Draft, language: Option<&str>) -> Vec<&'static str> {
     if matches!(
         draft.effort(),
         Some(OcrEffort::Multilingual | OcrEffort::Careful)
-    ) || language.is_some_and(|configured| {
-        ocr::tesseract_languages()
-            .and_then(|installed| ocr::tesseract_language(configured, &installed))
-            .is_err()
-    }) {
+    ) || (draft.effort() != Some(OcrEffort::Tesseract)
+        && language.is_some_and(|configured| {
+            ocr::tesseract_languages()
+                .and_then(|installed| ocr::tesseract_language(configured, &installed))
+                .is_err()
+        }))
+    {
         folders = assets::ALL.to_vec();
     }
     if draft.structure {
@@ -253,14 +267,26 @@ fn results(
     title: &str,
     outcome: &parse_cmd::Outcome,
 ) -> Result<Next> {
+    // Keep review cues outside the verified Markdown. A long batch gets
+    // one marker per affected file and the actual reasons in its preview.
+    let checks: Vec<_> = outcome.files.iter().map(|f| f.appearance_note()).collect();
+    let mut description = describe(outcome);
+    let count = checks.iter().flatten().count();
+    if count > 0 {
+        description.push_str(&format!(
+            "\nCheck the original for {count} marked file(s). Open a preview for details."
+        ));
+    }
     let mut selected = 0;
     loop {
         let mut labels: Vec<String> = outcome
             .files
             .iter()
-            .map(|file| {
+            .zip(&checks)
+            .map(|(file, check)| {
                 format!(
-                    "{}  ·  {} page{}  ·  {}{:.0} ms",
+                    "{}{}  ·  {} page{}  ·  {}{:.0} ms",
+                    if check.is_some() { "[Check] " } else { "" },
                     file.markdown
                         .as_ref()
                         .unwrap_or(&file.source)
@@ -281,8 +307,7 @@ fn results(
         let files = labels.len();
         labels.push("Parse something else".into());
         labels.push("Back to Home".into());
-        let Some(choice) = ui::choose(terminal, title, &describe(outcome), &labels, selected)?
-        else {
+        let Some(choice) = ui::choose(terminal, title, &description, &labels, selected)? else {
             return Ok(Next::Back);
         };
         selected = choice;
@@ -302,7 +327,11 @@ fn results(
                 continue;
             }
         };
-        ui::notice(terminal, &path.display().to_string(), &body)?;
+        let preview = match &checks[choice] {
+            Some(check) => format!("Check the original\n{check}\n\nMarkdown preview\n\n{body}"),
+            None => body,
+        };
+        ui::notice(terminal, &path.display().to_string(), &preview)?;
     }
 }
 
@@ -354,7 +383,11 @@ pub fn run(
             ),
             format!(
                 "   Local OCR     {}    ·  Choose reader",
-                READERS[reader_index(&draft)].1
+                match (draft.effort(), draft.packs) {
+                    (Some(OcrEffort::Tesseract), Some(packs)) =>
+                        format!("Tesseract · {}", packs.as_str()),
+                    _ => READERS[reader_index(&draft)].1.to_owned(),
+                }
             ),
             format!(
                 "   {} Find tables and headings with local models (slower)",
@@ -474,14 +507,22 @@ pub fn run(
                 // Use the same configuration as Setup, including --config. Missing
                 // config files have defaults. Invalid ones must not switch languages.
                 let language = if effort.is_some() {
-                    match parse_cmd::configured_language(config_path) {
+                    let setting = if effort == Some(OcrEffort::Tesseract) {
+                        draft
+                            .packs
+                            .context("Select the installed languages under Local OCR")
+                            .and_then(|names| parse_cmd::installed_packs(names.as_str()))
+                    } else {
+                        parse_cmd::configured_language(config_path)
+                    };
+                    match setting {
                         Ok(language) => Some(language),
                         Err(error) => {
                             ui::notice(
                                 terminal,
                                 "Check the OCR settings",
                                 &format!(
-                                    "{error:#}\nFix the configuration or choose Off under Local OCR."
+                                    "{error:#}\nCheck the configuration, select installed packs or choose Off under Local OCR."
                                 ),
                             )?;
                             continue;
@@ -522,11 +563,13 @@ pub fn run(
                             options,
                             words,
                             ocr: language.as_deref(),
+                            tesseract: effort == Some(OcrEffort::Tesseract),
                             selective: matches!(
                                 effort,
                                 Some(OcrEffort::Selective | OcrEffort::Multilingual)
                             ),
                             multilingual: effort == Some(OcrEffort::Multilingual),
+                            scan_layers: effort == Some(OcrEffort::ScanLayers),
                             server: None,
                             careful: parse_cmd::Careful {
                                 lines: effort == Some(OcrEffort::Careful),

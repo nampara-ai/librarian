@@ -19,6 +19,7 @@ pub(super) struct Sheet<'p> {
 pub(super) struct Reading {
     pub index: usize,
     pub read: Option<u32>,
+    pub mapping_retained: Option<u32>,
     pub tilt: Option<f32>,
 }
 
@@ -53,12 +54,27 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         && !mixed
         && !unreadable.is_empty()
     {
-        done.read = Some(page.number);
-        if whole(page, image, &unreadable, reader, font)? {
+        if (legacy
+            && reader.multilingual()
+            && super::mixed::dominant(page, image, &unreadable, font))
+            || whole(page, image, &unreadable, reader, font, pass)?.is_some()
+        {
+            done.read = Some(page.number);
+            super::contrast::observe(page, image);
             return Ok(done);
         }
+        if matches!(pass, RasterPass::Studio { .. }) {
+            // Studio only nominates a full mapping read in the absence of
+            // placements. A rejected trial must leave the original untouched.
+            done.mapping_retained = Some(page.number);
+            return Ok(done);
+        }
+        done.read = Some(page.number);
     }
     if regions.is_empty() {
+        if let Some(image) = &image {
+            super::contrast::observe(page, image);
+        }
         return Ok(done);
     }
     let first_region = page.raster_regions.len();
@@ -103,15 +119,19 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
             raster::read_for_studio(page, rect, image.as_ref(), active, font, |_| Ok(None))?;
         }
     }
-    let Some(image) = viewed.filter(|_| needs_ocr) else {
+    let Some(image) = viewed else {
         return Ok(done);
     };
+    if !needs_ocr {
+        super::contrast::observe(page, image);
+        return Ok(done);
+    }
     if legacy {
         if let Some(degrees) = done.tilt {
             level::anchor_strips(page, first_region, image, degrees);
         }
         ink::settle(&mut page.words, first);
-        ink::style(page, image, font);
+        ink::style(page, image, font, done.tilt);
         rows::level(page, first, drawn);
         super::transcript::shared_marks(page, image);
         let left = page.residue.iter().flatten();
@@ -123,34 +143,33 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
                     .any(|r| r.intersection_area(&region.bbox) > 0.0)
         });
     }
+    super::contrast::observe(page, image);
     done.read = Some(page.number);
     Ok(done)
 }
 
-fn whole<R: ReadRaster + ?Sized>(
+pub(crate) fn whole<R: ReadRaster + ?Sized>(
     page: &mut PageInput,
     image: &DynamicImage,
     unreadable: &[usize],
     reader: &mut R,
     font: u32,
-) -> Result<bool> {
+    pass: RasterPass,
+) -> Result<Option<usize>> {
     // The reader can update existing invisible text, suppress conflicts and
     // add rules before we know whether it recovered enough new words.
     // Publish those changes together with the replacement, or none of them.
     let mut trial = page.clone();
-    let sheet = Rect::new(0., 0., page.width, page.height);
+    let studio = matches!(pass, RasterPass::Studio { .. });
     let (before, rules) = (page.words.len(), page.rules.len());
     let first = page.next_line();
     decoding::exclude(&mut trial, unreadable);
-    raster::read_region(
-        &mut trial,
-        sheet,
-        Some(image),
-        Some(reader),
-        font,
-        false,
-        |_| Ok(None),
-    )?;
+    raster::read_mapping(&mut trial, image, reader, font, studio)?;
+    let replacements = trial.words[before..]
+        .iter()
+        .filter(|w| w.digit_source.is_some())
+        .count();
+    let displaced = unreadable.len() + replacements;
     trial.recovery_rejected_strips = trial
         .raster_regions
         .get_mut(page.raster_regions.len())
@@ -159,13 +178,25 @@ fn whole<R: ReadRaster + ?Sized>(
     if rules > 0 {
         trial.rules.truncate(rules);
     }
-    if (trial.words.len() - before) * 3 >= unreadable.len() {
+    if (trial.words.len() - before) * 3 >= displaced {
+        if rules > 0 {
+            super::headings::recover(&mut trial, image, reader, font)?;
+        }
         ink::settle(&mut trial.words, first);
-        ink::style(&mut trial, image, font);
+        ink::style(&mut trial, image, font, None);
         rows::level(&mut trial, first, rules);
         super::transcript::shared_marks(&mut trial, image);
+        if studio
+            && (layout::decoding::unsupported_boxes(&trial)
+                .is_none_or(|(missing, weak)| (missing + weak) * 5 > displaced)
+                || trial.words[before..]
+                    .iter()
+                    .any(|w| !w.valid_digit_source(&trial.words)))
+        {
+            return Ok(None);
+        }
         *page = trial;
-        return Ok(true);
+        return Ok(Some(displaced));
     }
-    Ok(false)
+    Ok(None)
 }

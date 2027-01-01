@@ -4,6 +4,7 @@
   const batch = 50;
   const reading = new Set(['content', 'index', 'contents', 'divider']);
   const reasons = new Map([
+    ['adjacent_schedules', 'Check the boundary between two schedules'],
     ['redaction_overlap', 'Words touching redaction marks'],
     ['covered_text', 'Words under solid fills'],
     ['overlay_survey_incomplete', 'Incomplete annotation survey'],
@@ -498,7 +499,7 @@
         if (!reading.has(b.layer)) notes.push(human(b.layer));
         if (b.role === 'table') notes.push(`${b.rows} × ${b.cols}`);
         if (b.role === 'picture' && !b.text) notes.push(b.image_asset ? 'Attached image' : 'PDF crop');
-        const sample = b.role === 'table' ? b.cells?.slice(0, 4).map(c => compact(c.text)).join(' · ') : compact(b.text);
+        const sample = b.role === 'table' ? b.cells?.slice(0, 4).map(c => compact(window.studioScripts.display(c))).join(' · ') : compact(window.studioScripts.display(b));
         if (sample) notes.push(sample);
         const number = ordered.indexOf(b) + 1;
         const row = item(human(b.role), notes.join(' · '), { page: info.page.page.page, id: b.id },
