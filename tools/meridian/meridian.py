@@ -67,6 +67,21 @@ def read_page(source, n, options, reader, out):
     status, words, route = acquire(image, words, reason, options.lang)
     if spotted:
         route["spotter"] = spotted
+    if not words and status != "blank" and getattr(options, "rescue_detector", None):
+        if __package__:
+            from .rescue import rescue
+        else:
+            from rescue import rescue
+        try:
+            recovered, extra = rescue(image, options.rescue_detector)
+            route["recovery"] = extra
+            if recovered:
+                route["initial_status"] = status
+                route["needs_coverage_review"] = True
+                words = recovered
+                status = "uncertain"
+        except Exception as e:  # noqa: BLE001
+            route["recovery"] = dict(error=type(e).__name__)
     if reason == "detected_ctc":
         coverage, pixels = edge_coverage(image, words)
         route["edge_coverage"] = coverage
@@ -237,6 +252,9 @@ def run(opt):
     if opt.layout and not opt.trusted_native:
         raise ValueError("stock layout import requires explicitly trusted input")
     opt.stock = load_layout(opt.layout, opt.input) if opt.layout else {}
+    opt.rescue_detector = None
+    if getattr(opt, "rescue_empty", False) and not getattr(opt, "spot", None):
+        raise ValueError("Supply --spot ENGINES with --rescue-empty")
     opt.spotter = None
     spot = getattr(opt, "spot", None)
     spot_pins = {}
@@ -247,6 +265,11 @@ def run(opt):
             from spot import Spotter
         spot_pins = {key: digest(spot / key / "inference.onnx") for key in ("det", "rec")}
         opt.spotter = Spotter(spot / "det", spot / "rec")
+        if getattr(opt, "rescue_empty", False):
+            import copy
+
+            opt.rescue_detector = copy.copy(opt.spotter)
+            opt.rescue_detector.edge = 1344
     opt.committee = None
     verifier = None
     engines = getattr(opt, "verify_words", None)
@@ -302,6 +325,7 @@ def run(opt):
         model=model,
         verification=verifier,
         spotter_sha256=spot_pins,
+        rescue_empty=opt.rescue_detector is not None,
         dpi=opt.dpi,
         trusted_native=opt.trusted_native,
         language=opt.lang,
@@ -372,6 +396,11 @@ def main():
     )
     method.add_argument(
         "--refinement", type=Path, help="decision weights for adaptive visual rereads"
+    )
+    r.add_argument(
+        "--rescue-empty",
+        action="store_true",
+        help="retry visible empty pages at a higher detector resolution for review",
     )
     r.add_argument("--pages", help="one-based physical page list such as 1,3-7")
     r.add_argument("--dpi", type=int, default=216)

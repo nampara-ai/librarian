@@ -102,3 +102,17 @@ python "$lab/frozen_metrics.py" --dataset "$DATASET" --full "$STOCK_RUN/evaluati
 ```
 
 The example uses nine stock lanes. Adjust the loop if you prepared a different count. For concurrent page reads pass --shards and --shard to spot_run.py and combine each output once. The evidence run used six page shards with a single CPU thread each, joined in stock inventory order. The scorer checks sample IDs, and the audit digest is sensitive to output ordering. An empty, missing or unscorable record remains in the denominator. NSES is a separate substring similarity measure. Report literal word equality alongside the official crop task score.
+
+### Optional second pass for unresolved pages
+
+When a page has no words after initial spotting and page OCR, use --rescue-empty with --spot in meridian.py. The second pass applies local contrast equalization, runs the detector with a 1,344-pixel long edge budget and retries after a counterclockwise quarter turn if needed. It projects all coordinates to the original image, filters weak words and checks dark paint on the original composite. An accepted candidate keeps the page uncertain and requires review. The page reader continues to treat pure white pages as blank. A uniform nonwhite page supplies no recognition evidence. The extra pass is capped at 16 million source pixels.
+
+For the benchmark replay, use the original stock image inventory and the mixed JSONL file. The unsharded command emits every original line, changing rows only when both the visible transcript and the word list are empty. Each changed line carries a rescue record. The scorer can check both complete runs.
+
+```sh
+python "$lab/rescue.py" "$STOCK_RUN" "$ENGINES" "$work/mixed.jsonl" "$work/recovered.jsonl"
+python "$lab/openocr_score.py" --dataset "$DATASET" --raw "$work/recovered.jsonl" --output-dir "$work/recovered"
+python "$lab/frozen_metrics.py" --dataset "$DATASET" --full "$STOCK_RUN/evaluation" "$work/mixed" "$work/recovered"
+```
+
+For parallel work use --shards and --shard. Shard zero also retains the unaffected rows. Concatenate every shard once. Use a fresh directory for each configuration. The research run joined affected rows back in the original inventory order. Always report the remaining empty count and task scores. A nonempty guess can be wrong.
