@@ -1,0 +1,909 @@
+{
+  "date": "2027-01-01",
+  "purpose": "Independent development checks for visible PDF print and page recovery",
+  "counts": {
+    "documents": 12,
+    "publishers": 12,
+    "annotated_pages": 20,
+    "visible_phrases": 77,
+    "exclusions": 29,
+    "mask_interiors": 13,
+    "blank_pages": 1
+  },
+  "coordinates": {
+    "physical_page": "One-based PDF sequence, including blank sheets",
+    "display_size_pt": "Width, height in points after page rotation and cropping",
+    "box": "Approximate left, top, right, bottom. Both axes run from 0 to 1000 independently. Origin at the upper left of the displayed page. Right and bottom edges are exclusive."
+  },
+  "selection": "Only listed pages have annotations. Visible phrases are samples. Exclusion boxes mark regions where no words should originate. All unmarked areas are unscored.",
+  "documents": [
+    {
+      "id": "ftc-staples-9367",
+      "publisher": "Federal Trade Commission",
+      "title": "Staples and Office Depot, public complaint, Docket 9367",
+      "url": "https://www.ftc.gov/system/files/documents/cases/151207staplesoffdepot_pt3cmpt.pdf",
+      "sha256": "bdac52cf888f00df6077000f109defb9504a0f5c0c27b534de8ed45eed63cb49",
+      "page_count": 16,
+      "bytes": 443445,
+      "pages": [
+        {
+          "physical_page": 13,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "opaque-masks",
+          "observations": "A stepped black block starts mid-line in paragraph 61, fills the next line and stops near the left margin on the line below. Keep the visible end of the sentence immediately beside it and preserve paragraph 62. The three exclusions sample the black interior at each height.",
+          "phrases": [
+            {
+              "id": "p13-1",
+              "text": "61.",
+              "box": [114, 178, 147, 195]
+            },
+            {
+              "id": "p13-2",
+              "text": "Mason, operates only in 13 states, primarily in the Northeast.",
+              "box": [172, 195, 657, 212]
+            },
+            {
+              "id": "p13-3",
+              "text": "Other vendors of consumable office supplies",
+              "box": [173, 265, 533, 283]
+            },
+            {
+              "id": "p13-4",
+              "text": "Efficiencies",
+              "box": [447, 701, 552, 719]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p13-x1",
+              "box": [666, 197, 852, 212],
+              "reason": "Upper right of the stepped mask",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p13-x2",
+              "box": [178, 214, 877, 231],
+              "reason": "Wide middle band of the mask",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p13-x3",
+              "box": [178, 233, 262, 248],
+              "reason": "Lower left of the mask",
+              "type": "mask-interior"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usps-oig-transport",
+      "publisher": "USPS Office of Inspector General",
+      "title": "Transportation Strategic Planning (NL-AR-16-001)",
+      "url": "https://www.uspsoig.gov/sites/default/files/reports/2023-01/NL-AR-16-001.pdf",
+      "sha256": "a936c20cf40468986c4100534c9b3a963f8968283df166495ddad30cf52d8517",
+      "page_count": 18,
+      "bytes": 5455599,
+      "pages": [
+        {
+          "physical_page": 8,
+          "display_size_pt": [1024.0, 768.0],
+          "kind": "opaque-masks",
+          "observations": "Landscape physical page 8 carries printed page number 7. Eight black bars occupy the project column of a blue financial table. Preserve the neighboring quarterly values, the visible total row and the white lettering above the columns. Each exclusion samples the solid interior of one bar.",
+          "phrases": [
+            {
+              "id": "p8-1",
+              "text": "Figure 1. DRIVE 1.13 FY 2014 Roadmaps",
+              "box": [286, 43, 552, 67]
+            },
+            {
+              "id": "p8-2",
+              "text": "$1 Billion FY14 Quarterly Metrics Snapshot",
+              "box": [587, 101, 954, 135]
+            },
+            {
+              "id": "p8-3",
+              "text": "PROJECTS",
+              "box": [308, 181, 395, 204]
+            },
+            {
+              "id": "p8-4",
+              "text": "$6,000,000",
+              "box": [443, 281, 500, 301]
+            },
+            {
+              "id": "p8-5",
+              "text": "Actual: $69,966,267",
+              "box": [861, 731, 965, 753]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p8-x1",
+              "box": [302, 227, 406, 263],
+              "reason": "Black bar in project row 1",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x2",
+              "box": [305, 295, 403, 309],
+              "reason": "Black bar in project row 2",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x3",
+              "box": [307, 363, 400, 376],
+              "reason": "Black bar in project row 3",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x4",
+              "box": [311, 423, 397, 436],
+              "reason": "Black bar in project row 4",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x5",
+              "box": [312, 473, 396, 503],
+              "reason": "Black bar in project row 5",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x6",
+              "box": [304, 544, 404, 567],
+              "reason": "Black bar in project row 6",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x7",
+              "box": [306, 608, 402, 621],
+              "reason": "Black bar in project row 7",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p8-x8",
+              "box": [308, 663, 401, 693],
+              "reason": "Black bar in project row 8",
+              "type": "mask-interior"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orr-freightliner",
+      "publisher": "Office of Rail and Road",
+      "title": "Network Rail representations on Freightliner’s 26th supplemental agreement, 11 April 2025",
+      "url": "https://www.orr.gov.uk/sites/default/files/2025-04/freightliner-s22a-26th-sa-nr-representations-2025-04-11.pdf",
+      "sha256": "b6bc52672ccb9df7ab67e82e7aa9ab37a818bfc57e9b0ce94c1c40a7d60044ae",
+      "page_count": 9,
+      "bytes": 609483,
+      "pages": [
+        {
+          "physical_page": 3,
+          "display_size_pt": [595.32, 842.04],
+          "kind": "opaque-masks",
+          "observations": "Two small black rectangles occupy separate lines under a red instruction. Preserve that red line, the bold heading and the body text below the gap. Both boxes are inset from all edges of the rectangles.",
+          "phrases": [
+            {
+              "id": "p3-1",
+              "text": "Network Capability",
+              "box": [116, 83, 279, 100]
+            },
+            {
+              "id": "p3-2",
+              "text": "Commercially Sensitive – to be redacted",
+              "box": [116, 112, 448, 129]
+            },
+            {
+              "id": "p3-3",
+              "text": "If Freightliner want to discuss potential future traffic",
+              "box": [117, 225, 537, 242]
+            },
+            {
+              "id": "p3-4",
+              "text": "Congested Infrastructure",
+              "box": [117, 445, 328, 460]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p3-x1",
+              "box": [119, 147, 151, 157],
+              "reason": "Upper black rectangle under the red label",
+              "type": "mask-interior"
+            },
+            {
+              "id": "p3-x2",
+              "box": [119, 187, 151, 196],
+              "reason": "Lower black rectangle under the red label",
+              "type": "mask-interior"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usda-wood-17",
+      "publisher": "USDA Forest Service, Forest Products Laboratory",
+      "title": "Wood Handbook, Chapter 17, Use of Wood in Buildings and Bridges",
+      "url": "https://research.fs.usda.gov/download/treesearch/62265.pdf",
+      "sha256": "8f1c7473ee71461fc07a0d82766da4117e903974aab578cee6c975f0451b22b3",
+      "page_count": 16,
+      "bytes": 4244141,
+      "pages": [
+        {
+          "physical_page": 13,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "partial-column",
+          "observations": "The references occupy the upper left. A narrow green rule separates the sparse lower area from the printed number.",
+          "phrases": [
+            {
+              "id": "p13-1",
+              "text": "CHAPTER 17",
+              "box": [86, 35, 197, 50]
+            },
+            {
+              "id": "p13-2",
+              "text": "ASTM International.",
+              "box": [86, 483, 229, 497]
+            },
+            {
+              "id": "p13-3",
+              "text": "17–13",
+              "box": [862, 956, 916, 973]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p13-x1",
+              "box": [530, 66, 925, 587],
+              "reason": "The right column beside the references is empty.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 14,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "blank",
+          "observations": "The full sheet is white. MuPDF rendered every RGB channel as 255 at 72, 200 and 300 dpi. The 300 dpi raster was 2550 by 3300 pixels. A separate pdftoppm render at 144 dpi was uniformly white.",
+          "phrases": [],
+          "exclude": [
+            {
+              "id": "p14-x1",
+              "box": [0, 0, 1000, 1000],
+              "reason": "No visible ink anywhere. Preserve this page position and continue to page 15.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 15,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "sparse-title",
+          "observations": "Two large green lines appear above a wide white field. A small institutional footer sits below a second green rule.",
+          "phrases": [
+            {
+              "id": "p15-1",
+              "text": "Wood Handbook",
+              "box": [85, 206, 740, 266]
+            },
+            {
+              "id": "p15-2",
+              "text": "Wood as an Engineering Material",
+              "box": [130, 299, 918, 345]
+            },
+            {
+              "id": "p15-3",
+              "text": "Madison, Wisconsin",
+              "box": [765, 952, 938, 970]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p15-x1",
+              "box": [32, 366, 966, 922],
+              "reason": "Empty field separating the title from the footer.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wright-flying-machine",
+      "publisher": "United States Patent Office",
+      "title": "Flying Machine, US 821393, May 22, 1906",
+      "url": "https://patentimages.storage.googleapis.com/pdfs/fe50a063c4757d5b9cac/US821393.pdf",
+      "sha256": "6ea90c12347b0ea54cc520b1ed59f454d1cef0ae5f426191f4f0f4ca97b02ba9",
+      "page_count": 10,
+      "bytes": 1232693,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [556.8, 817.92],
+          "kind": "technical-drawing",
+          "observations": "Upright patent heading over a sideways machine drawing with many small part numbers. Keep the printed heading separate from the drawing.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "No. 821,393.",
+              "box": [181, 111, 295, 132]
+            },
+            {
+              "id": "p1-2",
+              "text": "FLYING MACHINE.",
+              "box": [416, 149, 587, 170]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [730, 355, 890, 601],
+              "reason": "Open field between the wing and the right edge with occasional specks.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 8,
+          "display_size_pt": [556.8, 817.92],
+          "kind": "scan-only",
+          "observations": "Printed page 5. Two columns lean slightly and have small marginal line numbers. The printed page number sits at the top right. A thin vertical line separates the columns. The page lists one page-sized image and zero font resources.",
+          "phrases": [
+            {
+              "id": "p8-1",
+              "text": "5",
+              "box": [854, 80, 886, 98]
+            },
+            {
+              "id": "p8-2",
+              "text": "Having thus fully described our invention,",
+              "box": [534, 284, 880, 306]
+            },
+            {
+              "id": "p8-3",
+              "text": "Contrary to the usual custom,",
+              "box": [158, 423, 397, 444]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p8-x1",
+              "box": [198, 904, 843, 972],
+              "reason": "Unprinted bottom margin with occasional specks.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 9,
+          "display_size_pt": [556.8, 817.92],
+          "kind": "continuation",
+          "observations": "Printed page 6. The page number shifts to the upper left. The two columns and small line numbers continue. Repeated words in claims 4 and 8 need separate locations.",
+          "phrases": [
+            {
+              "id": "p9-1",
+              "text": "6",
+              "box": [134, 106, 168, 127]
+            },
+            {
+              "id": "p9-2",
+              "text": "4. In a flying-machine,",
+              "box": [155, 172, 345, 192]
+            },
+            {
+              "id": "p9-3",
+              "text": "8. In a flying-machine,",
+              "box": [510, 249, 705, 268]
+            }
+          ],
+          "exclude": []
+        }
+      ]
+    },
+    {
+      "id": "fed-minutes-1936",
+      "publisher": "Board of Governors of the Federal Reserve System",
+      "title": "Federal Open Market Committee meeting minutes, November 19, 1936",
+      "url": "https://www.federalreserve.gov/monetarypolicy/files/FOMChistmin19361119.pdf",
+      "sha256": "cd2869c99c52051f5d7287febe0d1d03c00d07145e5e12bd7a449f2dd1e4d061",
+      "page_count": 4,
+      "bytes": 180255,
+      "pages": [
+        {
+          "physical_page": 2,
+          "display_size_pt": [614.4, 798.72],
+          "kind": "archival-typewritten",
+          "observations": "The type varies in weight and the lines slope slightly. The date sits at the left edge of the text block and a short, indented motion sits near the bottom.",
+          "phrases": [
+            {
+              "id": "p2-1",
+              "text": "11/19/36",
+              "box": [176, 86, 254, 108]
+            },
+            {
+              "id": "p2-2",
+              "text": "reverse the easy money policy",
+              "box": [358, 380, 640, 403]
+            },
+            {
+              "id": "p2-3",
+              "text": "After discussion, upon motion duly made",
+              "box": [320, 703, 696, 723]
+            },
+            {
+              "id": "p2-4",
+              "text": "were approved.",
+              "box": [275, 735, 413, 754]
+            }
+          ],
+          "exclude": []
+        }
+      ]
+    },
+    {
+      "id": "nbs-catalog-1981",
+      "publisher": "National Bureau of Standards",
+      "title": "NBS Standard Reference Materials Catalog, 1981-83 Edition",
+      "url": "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nbsspecialpublication260e1981.pdf",
+      "sha256": "f1e8517afac0f8999e4d9d0878f3a610a8b53c31aca4fef706f0f0bd45955cf7",
+      "page_count": 132,
+      "bytes": 7104265,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [393.0, 520.0],
+          "kind": "archival-cover",
+          "observations": "A tilted barcode label interrupts print at the upper left. Keep visible labels distinct from the title. Stop partial lines where the sticker begins. The diagonal ribbon carries additional print.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "NBS Standard Reference",
+              "box": [371, 79, 890, 114]
+            },
+            {
+              "id": "p1-2",
+              "text": "Materials Catalog",
+              "box": [371, 116, 733, 152]
+            },
+            {
+              "id": "p1-3",
+              "text": "1981-83 Edition",
+              "box": [371, 153, 692, 183]
+            },
+            {
+              "id": "p1-4",
+              "text": "PUBLICATIONS",
+              "box": [138, 181, 277, 203]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [151, 86, 307, 104],
+              "reason": "Vertical barcode stripes inside the sticker. Omit inferred continuations of nearby clipped print. Keep visible lettering and digits outside this box.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 2,
+          "display_size_pt": [389.0, 501.0],
+          "kind": "archival-body",
+          "observations": "Faded serif text appears against warm paper. The first heading is centered. Two small staple marks sit in the upper margin.",
+          "phrases": [
+            {
+              "id": "p2-1",
+              "text": "NATIONAL BUREAU OF STANDARDS",
+              "box": [305, 79, 690, 102]
+            },
+            {
+              "id": "p2-2",
+              "text": "THE NATIONAL MEASUREMENT LABORATORY",
+              "box": [168, 263, 581, 281]
+            },
+            {
+              "id": "p2-3",
+              "text": "THE NATIONAL ENGINEERING LABORATORY",
+              "box": [168, 461, 552, 478]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p2-x1",
+              "box": [437, 24, 519, 43],
+              "reason": "Staple marks in the paper.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "king-metro-rapidride-g",
+      "publisher": "King County Metro",
+      "title": "RapidRide G Line, August 2026 to March 2027",
+      "url": "https://cdn.kingcounty.gov/en/-/media/king-county/depts/metro/schedules/pdf/08292026/rt-g-line.pdf",
+      "sha256": "88faf43ac28150f2d261b320c9098972df861100f1a49af446e533918dc87ae7",
+      "page_count": 4,
+      "bytes": 677746,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "route-map",
+          "observations": "The route legend sits over the diagram. Two adjacent headings in different languages appear beneath the eastern end of the route. The printed stops contain rotated labels.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "Downtown Seattle",
+              "box": [602, 123, 749, 141]
+            },
+            {
+              "id": "p1-2",
+              "text": "Eastbound Only Station",
+              "box": [112, 286, 248, 305]
+            },
+            {
+              "id": "p1-3",
+              "text": "Snow/Emergency Service",
+              "box": [646, 673, 853, 694]
+            },
+            {
+              "id": "p1-4",
+              "text": "Servicio en caso de nieve o emergencia",
+              "box": [646, 760, 954, 780]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [646, 896, 711, 949],
+              "reason": "The black owl to the left of the explanatory text is an icon.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 2,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "shaded-timetable",
+          "observations": "Three schedule blocks use alternating gray and white bands. The short block on the right ends early, above an open white area. A legend below it explains bold times.",
+          "phrases": [
+            {
+              "id": "p2-1",
+              "text": "Monday thru Friday",
+              "box": [102, 32, 276, 53]
+            },
+            {
+              "id": "p2-2",
+              "text": "Stop #120",
+              "box": [52, 148, 97, 161]
+            },
+            {
+              "id": "p2-3",
+              "text": "12:06",
+              "box": [358, 162, 401, 172]
+            },
+            {
+              "id": "p2-4",
+              "text": "Bold PM time",
+              "box": [664, 422, 742, 436]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p2-x1",
+              "box": [664, 449, 952, 792],
+              "reason": "No further times appear under the right-hand legend.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "oregon-dlcd-2024-25",
+      "publisher": "Oregon Department of Land Conservation and Development",
+      "title": "2024-2025 Farm and Forest Land Use Report",
+      "url": "https://www.oregon.gov/lcd/Publications/2024-2025_Farm_and_Forest_Report.pdf",
+      "sha256": "b529827c90fb60f28743d24e25d09a91593d635d1d1f7df815bcf272b75b28fd",
+      "page_count": 147,
+      "bytes": 8179103,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "photographic-cover",
+          "observations": "The large left-hand title breaks across five lines. A reporting range and a publication date sit below it. The wordmark in the lower left remains visible.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "Land Use",
+              "box": [118, 307, 444, 355]
+            },
+            {
+              "id": "p1-2",
+              "text": "2024-2025",
+              "box": [114, 453, 309, 483]
+            },
+            {
+              "id": "p1-3",
+              "text": "Published November 2026",
+              "box": [114, 522, 366, 540]
+            },
+            {
+              "id": "p1-4",
+              "text": "DLCD",
+              "box": [310, 887, 384, 908]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [544, 40, 949, 958],
+              "reason": "Three landscape photographs on the right have no visible lettering. Keep the pictures separate from text.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 10,
+          "display_size_pt": [612.0, 792.0],
+          "kind": "ordinary-page",
+          "observations": "The blue running header contains the printed report page count. The physical PDF contains 147 pages. The blue section title and smaller subheadings are distinct from the running header.",
+          "phrases": [
+            {
+              "id": "p10-1",
+              "text": "Page 10 of 86",
+              "box": [778, 77, 886, 95]
+            },
+            {
+              "id": "p10-2",
+              "text": "High-value forest land",
+              "box": [115, 480, 329, 500]
+            },
+            {
+              "id": "p10-3",
+              "text": "Mixed Farm-Forest Lands",
+              "box": [115, 595, 361, 614]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p10-x1",
+              "box": [71, 39, 166, 96],
+              "reason": "The small landscape symbol to the left of the running header has no letters.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "census-resident-growth",
+      "publisher": "U.S. Census Bureau",
+      "title": "Growth in the U.S. Resident Population, July 2020 to July 2025",
+      "url": "https://www.census.gov/content/dam/Census/library/visualizations/2026/demo/national-population-change-chart.pdf",
+      "sha256": "aaf4b0634055cd1b8b0dd87c2486ce5b6c3eeb5acefbf0b16343672d414ddb4a",
+      "page_count": 1,
+      "bytes": 83852,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [1080.0, 1080.0],
+          "kind": "chart-on-white",
+          "observations": "Trace the final blue square to the year at its base. The signed percentage describes the interval between the last two points. A white agency line sits on a dark blue footer.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "(In millions)",
+              "box": [430, 169, 569, 198]
+            },
+            {
+              "id": "p1-2",
+              "text": "340.0",
+              "box": [709, 368, 774, 394]
+            },
+            {
+              "id": "p1-3",
+              "text": "341.8",
+              "box": [869, 302, 940, 330]
+            },
+            {
+              "id": "p1-4",
+              "text": "+0.5%",
+              "box": [787, 389, 864, 419]
+            },
+            {
+              "id": "p1-5",
+              "text": "2025",
+              "box": [869, 774, 932, 802]
+            },
+            {
+              "id": "p1-6",
+              "text": "U.S. Department of Commerce",
+              "box": [257, 899, 508, 923]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [165, 315, 370, 417],
+              "reason": "Map outlines without state-name text.",
+              "type": "no-visible-text"
+            },
+            {
+              "id": "p1-x2",
+              "box": [922, 543, 960, 747],
+              "reason": "White space between the last vertical guide and the frame.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nasa-solar-system",
+      "publisher": "NASA",
+      "title": "Our Solar System",
+      "url": "https://www.nasa.gov/wp-content/uploads/2015/01/Our_Solar_System_Lithograph.pdf",
+      "sha256": "5625006143b12bc957f79b9f62150fe6ebe401cc0be1d9139eb185ad097a9d87",
+      "page_count": 2,
+      "bytes": 181933,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [792.0, 612.0],
+          "kind": "illustration-labels",
+          "observations": "Tiny light planet names sit over a dark star field. The caption and institutional line fall outside the image. Keep each label at its planet.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "Mercury",
+              "box": [103, 237, 140, 254]
+            },
+            {
+              "id": "p1-2",
+              "text": "Earth",
+              "box": [177, 238, 204, 255]
+            },
+            {
+              "id": "p1-3",
+              "text": "Jupiter",
+              "box": [478, 238, 511, 255]
+            },
+            {
+              "id": "p1-4",
+              "text": "Saturn",
+              "box": [570, 334, 602, 352]
+            },
+            {
+              "id": "p1-5",
+              "text": "Neptune",
+              "box": [828, 238, 866, 256]
+            },
+            {
+              "id": "p1-6",
+              "text": "Our Solar System",
+              "box": [53, 832, 163, 857]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [296, 361, 456, 505],
+              "reason": "The bright bands on the large planet contain no lettering.",
+              "type": "no-visible-text"
+            }
+          ]
+        },
+        {
+          "physical_page": 2,
+          "display_size_pt": [792.0, 612.0],
+          "kind": "table-and-columns",
+          "observations": "Three dense columns. The right column changes from prose into a table with units, footnotes and another heading. Keep the radius figures on the correct row.",
+          "phrases": [
+            {
+              "id": "p2-1",
+              "text": "FAST FACTS",
+              "box": [659, 222, 732, 244]
+            },
+            {
+              "id": "p2-2",
+              "text": "Mean Distance",
+              "box": [816, 247, 886, 267]
+            },
+            {
+              "id": "p2-3",
+              "text": "Jupiter",
+              "box": [659, 424, 697, 443]
+            },
+            {
+              "id": "p2-4",
+              "text": "71,492",
+              "box": [708, 424, 746, 443]
+            },
+            {
+              "id": "p2-5",
+              "text": "44,423",
+              "box": [755, 424, 793, 443]
+            },
+            {
+              "id": "p2-6",
+              "text": "ABOUT THE ILLUSTRATION",
+              "box": [659, 604, 811, 626]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p2-x1",
+              "box": [643, 210, 655, 595],
+              "reason": "White gutter between the prose and the table.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usgs-water-cycle",
+      "publisher": "U.S. Geological Survey",
+      "title": "The Water Cycle, General Information Product 221",
+      "url": "https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/media/files/gip221_english.pdf",
+      "sha256": "72175b737ea706540d88d51c4f94f4c707f4cc5890eba1c398bbef72da2b49f5",
+      "page_count": 1,
+      "bytes": 8805973,
+      "pages": [
+        {
+          "physical_page": 1,
+          "display_size_pt": [2736.0, 1872.0],
+          "kind": "diagram-and-background",
+          "observations": "Small italic flow labels, boxed storage labels, arrows and pale stippling share the page. The same words appear over two different backgrounds in opposite parts of the diagram.",
+          "phrases": [
+            {
+              "id": "p1-1",
+              "text": "Atmospheric moisture",
+              "box": [19, 62, 122, 86]
+            },
+            {
+              "id": "p1-2",
+              "text": "Atmospheric moisture",
+              "box": [414, 97, 519, 121]
+            },
+            {
+              "id": "p1-3",
+              "text": "Snowpack",
+              "box": [604, 210, 662, 235]
+            },
+            {
+              "id": "p1-4",
+              "text": "Ocean circulation",
+              "box": [106, 544, 158, 582]
+            },
+            {
+              "id": "p1-5",
+              "text": "Groundwater",
+              "box": [459, 624, 527, 649]
+            },
+            {
+              "id": "p1-6",
+              "text": "The Water Cycle",
+              "box": [5, 798, 160, 842]
+            }
+          ],
+          "exclude": [
+            {
+              "id": "p1-x1",
+              "box": [9, 545, 89, 605],
+              "reason": "Unlettered turquoise water to the left of the diagram.",
+              "type": "no-visible-text"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
