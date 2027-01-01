@@ -70,7 +70,7 @@ pub(super) fn replace(
 
 // Reject a reduced retry or a failed rendering instead of publishing
 // a seemingly successful parse with a stale transcript or an empty sheet.
-pub(super) fn confirm(pages: &[PageInput], fresh: &[u32], read: &[u32]) -> Result<()> {
+pub(crate) fn confirm(pages: &[PageInput], fresh: &[u32], read: &[u32]) -> Result<()> {
     use layout::RasterStatus;
     if fresh.is_empty() {
         return Ok(());

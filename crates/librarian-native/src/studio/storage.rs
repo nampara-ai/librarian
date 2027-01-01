@@ -266,6 +266,10 @@ pub fn check_output_folder(folder: &Path) -> Result<()> {
         ))
     );
     for at in existing.ancestors() {
+        ensure!(
+            !super::recover::is_private_folder(at)?,
+            super::JobIssue::Destination("Choose a folder outside the private recovery".into())
+        );
         let marker = |name: &str| -> io::Result<bool> {
             Ok(occupied(&at.join(name))?.is_some_and(|k| k.is_file() || k.is_symlink()))
         };

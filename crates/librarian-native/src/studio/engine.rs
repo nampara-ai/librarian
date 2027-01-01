@@ -122,6 +122,25 @@ impl<'a> Session<'a> {
         u8::from(self.active.is_some()) + u8::from(self.paired)
     }
 
+    /// Use the already selected local reader. Neither ordinary imports nor
+    /// the reading cache participate in this private, whole-page retry.
+    pub(super) fn observe_visible(
+        &mut self,
+        image: &DynamicImage,
+        retry: &mut Option<crate::ocr::EmptyRetry>,
+    ) -> Result<Observation> {
+        if let Some(Active::Standard(Reader::Paddle(engine))) = &mut self.active {
+            return engine
+                .observe_with(
+                    image,
+                    super::host::check,
+                    crate::ocr::DetectionMode::Recovery(retry),
+                )
+                .map(|(_, observation)| observation);
+        }
+        self.observe(image)
+    }
+
     pub fn used(&self) -> Option<Engine> {
         match self.active.as_ref()? {
             Active::Standard(Reader::Paddle(_)) => Some(Engine::Paddle),
@@ -136,9 +155,7 @@ impl<'a> Session<'a> {
 
     pub(super) fn read_lines(&mut self, images: &[DynamicImage]) -> Result<Vec<Vec<OcrWord>>> {
         if images.len() > 1 {
-            if self.active.is_none() {
-                self.active = Some(self.start()?);
-            }
+            self.ensure_started()?;
             if let Some(Active::Standard(Reader::Tesseract(language))) = self.active.as_ref() {
                 return crate::ocr::studio_lines(images, language);
             }
@@ -148,14 +165,19 @@ impl<'a> Session<'a> {
 
     /// Read a narrow strip without populating the full-page observation cache.
     pub(super) fn read_line(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
-        if self.active.is_none() {
-            self.active = Some(self.start()?);
-        }
+        self.ensure_started()?;
         if let Some(Active::Standard(Reader::Tesseract(language))) = self.active.as_ref() {
             crate::ocr::studio_tesseract(image, language, crate::ocr::TextRegion::Line)
         } else {
             Ok(self.observe(image)?.words)
         }
+    }
+
+    pub(super) fn ensure_started(&mut self) -> Result<()> {
+        if self.active.is_none() {
+            self.active = Some(self.start()?);
+        }
+        Ok(())
     }
 
     fn start(&mut self) -> Result<Active> {
@@ -253,9 +275,7 @@ impl ReadRaster for Session<'_> {
             Engine::Auto | Engine::Vision | Engine::VisionFast | Engine::VisionDetect
         ) {
             // Resolve Auto exactly once. Both helpers must use the same reader.
-            if self.active.is_none() {
-                self.active = Some(self.start()?);
-            }
+            self.ensure_started()?;
             if let Some(Active::Apple(_)) = &self.active {
                 let partner = super::vision::Vision::start(self.choice).context(
                     "Cannot start the second Vision reader. Retry with --scan-workers 1",
@@ -268,9 +288,7 @@ impl ReadRaster for Session<'_> {
     }
 
     fn observe(&mut self, image: &DynamicImage) -> Result<Observation> {
-        if self.active.is_none() {
-            self.active = Some(self.start()?);
-        }
+        self.ensure_started()?;
         match self.active.as_mut().context("OCR did not start")? {
             Active::Standard(Reader::Paddle(engine)) => Ok(engine.observe(image, || Ok(()))?.1),
             Active::Standard(Reader::Tesseract(language)) => {

@@ -142,6 +142,7 @@ pub use proof::{
     Backend, ChatMode, CleanCoverage, CleanOptions, CleanReport, CleanStages, ImageWork,
     JobProgress, PreparationWork, Profile, Progress,
 };
+pub mod recover;
 mod reread;
 mod squares;
 mod storage;
@@ -307,7 +308,7 @@ pub struct Transcript {
 
 fn check_stop(stop: &std::sync::atomic::AtomicBool) -> Result<()> {
     ensure!(
-        !stop.load(std::sync::atomic::Ordering::Acquire),
+        !stop.load(std::sync::atomic::Ordering::Acquire) && !host::disconnected(),
         ImportCancelled
     );
     Ok(())
@@ -354,6 +355,7 @@ impl Import<'_> {
         stop: &std::sync::atomic::AtomicBool,
         scan_workers: u8,
         mut progress: impl FnMut(usize, usize) -> Result<()>,
+        held: &mut Option<recover::Snapshot>,
     ) -> Result<PreparedImport> {
         let mut reader = batch.session(self.library, scan_workers);
         ensure!(
@@ -377,7 +379,7 @@ impl Import<'_> {
         check()?;
         let snapshot = dir.path().join("source.pdf");
         let pixels_only = self.ocr == Recognize::Scan;
-        let parsed = parse::parse_open(
+        let parsed = match parse::parse_open(
             &pdfium,
             &snapshot,
             storage::regular(&snapshot)?,
@@ -399,7 +401,15 @@ impl Import<'_> {
                     only_missing: self.ocr == Recognize::Missing,
                 }
             },
-        )?;
+        ) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                if parse::inconclusive_cover(&error) {
+                    *held = Some(recover::Snapshot::new(dir, bytes, blake3));
+                }
+                return Err(error);
+            }
+        };
         check()?;
         ensure!(
             pixels_only == (parsed.input.format == "pdf-pixels"),
@@ -485,6 +495,21 @@ impl Import<'_> {
         scan_workers: u8,
         progress: impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<Report> {
+        self.run_retaining(batch, stop, scan_workers, progress, &mut None)
+    }
+
+    /// Like run_in_batch. A typed visibility failure before publication
+    /// can return the staged source for an explicit private pixel reading.
+    /// Drop the snapshot to discard it. It is never a successful import.
+    pub fn run_retaining(
+        &self,
+        batch: &mut ImportBatch,
+        stop: &std::sync::atomic::AtomicBool,
+        scan_workers: u8,
+        progress: impl FnMut(usize, usize) -> Result<()>,
+        held: &mut Option<recover::Snapshot>,
+    ) -> Result<Report> {
+        *held = None;
         let PreparedImport {
             dir,
             map,
@@ -496,11 +521,23 @@ impl Import<'_> {
             mut clock,
             mut stages,
             next,
-        } = self.prepare(batch, stop, scan_workers, progress)?;
+        } = self.prepare(batch, stop, scan_workers, progress, held)?;
         let version = storage::initialize(&dir, &map)?;
         stages.initialize = clock.lap();
         check_stop(stop)?;
-        storage::check_readings(&map)?;
+        if let Err(error) = storage::check_readings(&map) {
+            if matches!(
+                error.downcast_ref::<ProjectError>(),
+                Some(ProjectError::UnsupportedReading(_))
+            ) {
+                *held = Some(recover::Snapshot::new(
+                    dir,
+                    map.source.bytes,
+                    map.source.blake3,
+                ));
+            }
+            return Err(error);
+        }
         let raw = studio::markdown(&map, Edition::Transcript, |_| None);
         stages.transcript = clock.lap();
         fs::create_dir(dir.path().join("assets"))?;
@@ -547,7 +584,13 @@ impl Import<'_> {
             mapping_retained,
             reader,
             ..
-        } = self.prepare(&mut ImportBatch::new(engine), stop, 2, |_, _| Ok(()))?;
+        } = self.prepare(
+            &mut ImportBatch::new(engine),
+            stop,
+            2,
+            |_, _| Ok(()),
+            &mut None,
+        )?;
         let project = Project::staged(&dir, map, || check_stop(stop))?;
         check_stop(stop)?;
         host::check()?;

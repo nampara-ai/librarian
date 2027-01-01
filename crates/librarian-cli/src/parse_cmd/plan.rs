@@ -126,6 +126,9 @@ pub fn collect(
         let real = folder
             .canonicalize()
             .with_context(|| format!("Cannot read {}", folder.display()))?;
+        if librarian_native::studio::recover::is_private_folder(&real)? {
+            continue;
+        }
         if !seen.insert(real.clone()) {
             continue;
         }
