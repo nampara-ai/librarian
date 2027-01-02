@@ -17,6 +17,7 @@ mod spacing;
 mod stacked;
 mod survey;
 mod testimony;
+mod timetable;
 mod titles;
 mod totals;
 use super::blocks::{Draft, cell_text, compose_cell, figure_text, flow_with_bookmarks};
@@ -457,6 +458,9 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         super::tables::paired_rows::separate(ctx, &mut e);
         form_labels(ctx, &mut e);
         super::tables::notes::restore(ctx, &mut e);
+        if !formula_header {
+            timetable::restore(&mut e);
+        }
     }
     for cell in &e.cells {
         e.words.extend(cell.words.iter().copied());
