@@ -1523,3 +1523,9 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 ## Chart inspection
 
 The optional [chart report](PDF_STUDIO.md#inspect-a-chart) separates printed words from hypotheses about what they label. Inspect the original before accepting a proposed association. Several lines can share one axis, a label can refer to a total, and a symbol in a key can resemble a plotted point. Chart inspection never adds a reconstructed value to the editable blocks or the Markdown.
+
+## Keep a receipt for later comparison
+
+A successful `studio export` or `studio clean` returns `receipt_blake3` in its JSON result. The writer calculates the digest of the exact bytes of `receipt.json` before publishing the folder. Save the 64 lowercase hexadecimal characters separately. Later, run `studio verify EDITION --project PROJECT --expected-receipt HEX` with that value. After a combined reread and clean, use the new project that produced the edition.
+
+On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.

@@ -21,7 +21,7 @@ mod render;
 pub(crate) use render::sensitive;
 pub use render::{
     ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationHold, PublicationReason,
-    PublicationStep, RecoveryPages,
+    PublicationStep, PublishedEdition, RecoveryPages,
 };
 
 /// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,

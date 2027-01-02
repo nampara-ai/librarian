@@ -38,6 +38,9 @@ extension Workspace {
             guard let item = target, item.kind == .edition else { return reply(nil, "Choose an edition to verify.") }
             var args = route + [item.url.path]
             if let issued = data["publicationSource"] as? String {
+                guard let digest = data["digest"] as? String, isDigest(digest) else {
+                    return reply(nil, "The original receipt digest is missing. Use Verify edition with a separately saved digest.")
+                }
                 guard let source = resolve(issued), source.kind == .project else {
                     return reply(nil,"Select the edition and its project again to compare them.")
                 }
@@ -264,7 +267,9 @@ extension Workspace {
                   pageCount == ocr.pageCount else { return nil }
             return ocr.summary(raw, planOnly: planOnly)
         case "clean", "export":
-            guard let sensitiveCopy = raw["sensitive_copy"] as? Bool, counts(raw, ["images"]) else { return nil }
+            guard let sensitiveCopy = raw["sensitive_copy"] as? Bool, counts(raw, ["images"]),
+                  let receipt = raw["receipt_blake3"] as? String, isDigest(receipt) else { return nil }
+            result["receipt_blake3"] = receipt
             result["sensitive_copy"] = sensitiveCopy
             if kind == "export" {
                 guard let pending = raw["pages_needing_ocr"] as? [Any],

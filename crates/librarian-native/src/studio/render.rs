@@ -22,6 +22,13 @@ pub struct RecoveryPages {
     pub unmeasured: Vec<u32>,
 }
 
+/// Information from the writer, returned only after the edition is committed.
+pub struct PublishedEdition {
+    pub images: usize,
+    /// BLAKE3 of the bytes submitted for receipt.json, before publication.
+    pub receipt_blake3: String,
+}
+
 pub struct ExportOptions {
     pub edition: Edition,
     pub reuse_page: bool,
@@ -1108,6 +1115,7 @@ impl Project {
             &mut super::proof::Meter::start(),
             |_| Ok(()),
         )
+        .map(|saved| saved.images)
     }
 
     /// Use the supplied PDF engine for source checks even for a text-only edition.
@@ -1118,6 +1126,18 @@ impl Project {
         options: ExportOptions,
         progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<usize> {
+        self.publish_edition(library, out, options, progress)
+            .map(|saved| saved.images)
+    }
+
+    /// Return the receipt digest without reopening a mutable output path.
+    pub fn publish_edition(
+        &self,
+        library: &Path,
+        out: &Path,
+        options: ExportOptions,
+        progress: impl FnMut(PublicationStep) -> Result<()>,
+    ) -> Result<PublishedEdition> {
         self.export_with(
             Some(library),
             out,
@@ -1156,7 +1176,7 @@ impl Project {
         proof: Option<ReviewFiles<'_>>,
         meter: &mut super::proof::Meter,
         mut progress: impl FnMut(PublicationStep) -> Result<()>,
-    ) -> Result<usize> {
+    ) -> Result<PublishedEdition> {
         let ExportOptions {
             edition,
             reuse_page,
@@ -1460,6 +1480,7 @@ impl Project {
             receipt.len() as u64 <= super::review::RECEIPT_LIMIT,
             "Edition receipt exceeds the supported size"
         );
+        let receipt_blake3 = blake3::hash(&receipt).to_hex().to_string();
         storage::seal(&stage, "receipt.json", &receipt, assets.is_dir())?;
         // Always lock the parent before the child. Release both after the
         // final directory rename. Neither lock spans OCR or inference.
@@ -1479,6 +1500,9 @@ impl Project {
             storage::finish(stage, out)
         })?;
         meter.stages.commit = meter.clock.lap();
-        Ok(image_count)
+        Ok(PublishedEdition {
+            images: image_count,
+            receipt_blake3,
+        })
     }
 }

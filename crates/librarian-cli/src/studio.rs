@@ -870,6 +870,7 @@ pub enum Action {
     /// A possible_missing_sign flag asks you to check the original even if the two readings match.
     CheckNumbers(reread::CheckNumbers),
     /// Compare alternate readings locally and publish a separate reading edition.
+    /// Keep receipt_blake3 separately for later verification.
     Clean(Box<crate::proof::Clean>),
     /// Show the current revision and page coverage, or one page with all its blocks.
     Inspect {
@@ -998,6 +999,7 @@ pub enum Action {
         expected_receipt: Option<String>,
     },
     /// Save a new Markdown edition, its local images and a revision receipt.
+    /// Keep receipt_blake3 separately for later verification.
     /// Reading preserves raised table references supported by source positions and spans.
     /// Use studio audit --against to compare original input words with an optical reading.
     Export {
@@ -1778,7 +1780,7 @@ impl Action {
                     output.to_str().is_some(),
                     "Choose a UTF-8 path for the export receipt"
                 );
-                let (output, pending, recovery, replacements, legacy_marks, references, amount_review, images, sensitive, version) = render_worker(move |stop| {
+                let (output, pending, recovery, replacements, legacy_marks, references, amount_review, saved, sensitive, version) = render_worker(move |stop| {
                 let p = open_bound(&project, project_binding.as_deref())?
                     .with_audit_workers(audit_workers)?
                     .with_image_workers(image_workers)?;
@@ -1817,7 +1819,7 @@ impl Action {
                     pending_ocr_notice(&pending)
                 );
                 let mut send = progress_writer(Some(stop));
-                let images = p.publish_with_progress(
+                let saved = p.publish_edition(
                     &root,
                     &output,
                     ExportOptions {
@@ -1835,11 +1837,11 @@ impl Action {
                     },
                 )?;
                     // The rename is authoritative even if a signal arrives during final sync.
-                    Ok((output, pending, recovery, replacements, legacy_marks, references, amount_review, images, p.sensitive_pages(), p.version))
+                    Ok((output, pending, recovery, replacements, legacy_marks, references, amount_review, saved, p.sensitive_pages(), p.version))
                 }).await?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(
-                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"recovery_pages":recovery,"amount_review":amount_review,"replacement_character_pages":replacements,"legacy_mark_pages":legacy_marks,"uncertain_reference_pages":references,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":saved.images,"receipt_blake3":saved.receipt_blake3,"pages_needing_ocr":pending,"recovery_pages":recovery,"amount_review":amount_review,"replacement_character_pages":replacements,"legacy_mark_pages":legacy_marks,"uncertain_reference_pages":references,"sensitive_pages":sensitive,"sensitive_copy":sensitive_copy,"version":version}),
                 )?;
                 return Ok(0);
             }
