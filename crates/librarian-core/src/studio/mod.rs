@@ -45,8 +45,8 @@ pub use edit::{
     Change, EditError, MAX_CHANGES, Patch, PatchFormat, TextEdit, digest, is_printed_mark,
 };
 pub use reading::{
-    Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, ReferenceCheck, hyphen_changes,
-    line_joins, markdown, markdown_filtered, markdown_with_cells, page_markdown,
+    Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, ReferenceCheck, editor_transcript,
+    hyphen_changes, line_joins, markdown, markdown_filtered, markdown_with_cells, page_markdown,
     page_markdown_ranges, text_markdown,
 };
 use schemars::JsonSchema;

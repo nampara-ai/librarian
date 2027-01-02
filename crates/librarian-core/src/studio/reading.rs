@@ -1073,6 +1073,34 @@ pub fn text_markdown(
     project(map, edition, None, include, None, None)
 }
 
+/// Single-use transcript for editors that treat page comments as delimiters.
+/// Discontinuous lists also need an empty HTML comment to restart numbering.
+/// Check the emitted block bodies before they are mixed with those separators.
+/// A literal comment opener in a code block must still prevent publication.
+pub fn editor_transcript(map: &SourceMap) -> Option<String> {
+    if map.input.pages.is_empty()
+        || !map
+            .input
+            .pages
+            .iter()
+            .enumerate()
+            .all(|(i, p)| p.number as usize == i + 1)
+    {
+        return None;
+    }
+    let mut ambiguous = false;
+    let markdown = project_linked(
+        map,
+        Edition::Transcript,
+        None,
+        |_| true,
+        None,
+        None,
+        |_, body, _| ambiguous |= body.contains("<!--"),
+    );
+    (!ambiguous).then_some(markdown)
+}
+
 /// Text-only projection of one original page. Keep a transcript marker even
 /// for a blank page. A page boundary always terminates the preview.
 pub fn page_markdown(map: &SourceMap, edition: Edition, page: u32) -> String {
