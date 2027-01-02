@@ -105,6 +105,10 @@ mod corroboration;
 mod numbers;
 pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
 pub use numbers::{Agreement as NumberAgreement, NumberCheck, NumberReport};
+#[cfg(feature = "chart-evidence")]
+mod charts;
+#[cfg(feature = "chart-evidence")]
+pub use charts::ChartReport;
 mod forms;
 pub use forms::{FormReport, FormReportV2};
 mod inspections;

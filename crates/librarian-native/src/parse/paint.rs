@@ -697,7 +697,6 @@ fn check_form_ink(
     if forms.is_empty() {
         return Ok(());
     }
-    let sheet = (page.width().value * 2., page.height().value * 2.);
     let mut pairs = MAX_PAIRS;
     let mut runs = BTreeMap::new();
     for (i, g) in glyphs.iter().enumerate() {
@@ -741,6 +740,19 @@ fn check_form_ink(
             .push(ink);
         ensure!(runs.len() <= MAX_WINDOWS, limit());
     }
+    check_ink_runs(page, number, runs, check)
+}
+
+type InkRuns = std::collections::BTreeMap<(usize, Option<usize>), Vec<Rect>>;
+
+fn check_ink_runs(
+    page: &PdfPage<'_>,
+    number: u32,
+    runs: InkRuns,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<()> {
+    let limit = || JobIssue::CoverBudget(number);
+    let sheet = (page.width().value * 2., page.height().value * 2.);
     let mut pixels = MAX_PIXELS;
     let mut probes = MAX_PIXELS;
     for ((root, child), cells) in runs {
@@ -849,6 +861,137 @@ fn check_form_ink(
         }
     }
     Ok(())
+}
+
+// Reconstruct the character addresses from the verified PDF and the
+// positioned word. A lexical match alone is insufficient: a different
+// axis can repeat exactly the same tick. Never use OCR or the proposed
+// scale to supply a digit. Keep the complete owner for overlap accounting.
+#[cfg(feature = "chart-evidence")]
+pub(super) fn check_tick_ink(
+    page: &PdfPage<'_>,
+    display: Display,
+    number: u32,
+    labels: &[&Word],
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let limit = || JobIssue::CoverBudget(number);
+    ensure!(
+        display.verified_bounds && display.upright && display.rotation == 0,
+        Inconclusive
+    );
+    ensure!(!labels.is_empty() && labels.len() <= MAX_WINDOWS, limit());
+    let text = page.text()?;
+    let mut owners = Owners {
+        removed: &[],
+        remaining: MAX_PAIRS,
+    };
+    let slots = owners.collect(page, &text, number, check)?;
+    ensure!(
+        slots.len().saturating_mul(labels.len()) <= owners.remaining,
+        limit()
+    );
+    let chars = text.chars();
+    let mut matches = vec![Vec::new(); labels.len()];
+    let mut runs = BTreeMap::new();
+    let mut claimed = BTreeSet::new();
+    for (id, owner) in slots.into_iter().enumerate() {
+        if id.is_multiple_of(512) {
+            check()?;
+        }
+        let ch = chars.get(id)?;
+        if ch.unicode_char().is_some_and(char::is_whitespace) {
+            continue;
+        }
+        let r = ch.tight_bounds()?;
+        let (l, b, r, t) = (
+            r.left().value,
+            r.bottom().value,
+            r.right().value,
+            r.top().value,
+        );
+        let ink = display.rect([(l, b), (l, t), (r, t), (r, b)]);
+        ensure!(ink.finite(), Inconclusive);
+        if let Some(owner) = owner {
+            runs.entry((owner.root, owner.child))
+                .or_insert_with(Vec::new)
+                .push(ink);
+        }
+        let mut touched = false;
+        for (word, positions) in labels.iter().zip(&mut matches) {
+            let q = word.bbox;
+            if ink.x >= q.right()
+                || ink.y >= q.bottom()
+                || ink.bottom() <= q.y
+                || ink.right() <= q.x
+            {
+                // The scene can omit an isolated punctuation glyph.
+                // Never infer a complete number with other glyph ink
+                // immediately beside it, even if each digit is visible.
+                ensure!(
+                    ink.x >= q.right() + 0.6 * word.size
+                        || ink.y >= q.bottom() + 0.2 * word.size
+                        || ink.bottom() <= q.y - 0.2 * word.size
+                        || ink.right() <= q.x - 0.6 * word.size,
+                    Inconclusive
+                );
+                continue;
+            }
+            let owner = owner.ok_or(Inconclusive)?;
+            ensure!(
+                !touched && owner.child.is_none() && ink.w > 0. && ink.h > 0.,
+                Inconclusive
+            );
+            touched = true;
+            let m = ch.matrix()?;
+            let size = ch.unscaled_font_size().value.abs() * m.c().hypot(m.d());
+            let (x, y) = ch.origin()?;
+            let (x, y) = display.point(x.value, y.value);
+            ensure!(
+                m.a() > 0.
+                    && m.d() > 0.
+                    && m.b().abs() <= 0.001 * m.a()
+                    && m.c().abs() <= 0.001 * m.d()
+                    && !ch.is_generated()?
+                    && x.is_finite()
+                    && (size - word.size).abs() <= 0.01
+                    && (y - word.baseline).abs() <= 0.02,
+                Inconclusive
+            );
+            let c = ch.unicode_char().ok_or(Inconclusive)?;
+            ensure!(
+                c.is_ascii_graphic()
+                    && word.text.as_bytes().get(positions.len()) == Some(&(c as u8)),
+                Inconclusive
+            );
+            positions.push((id, x, ink));
+            claimed.insert((owner.root, owner.child));
+            ensure!(claimed.len() <= MAX_WINDOWS, limit());
+        }
+    }
+    for (word, positions) in labels.iter().zip(matches) {
+        ensure!(
+            !positions.is_empty()
+                && positions.len() == word.text.len()
+                && positions
+                    .windows(2)
+                    .all(|s| s[0].0 + 1 == s[1].0 && s[0].1 < s[1].1)
+                && positions
+                    .into_iter()
+                    .map(|(_, _, r)| r)
+                    .reduce(|a, b| a.union(&b))
+                    == Some(word.bbox),
+            Inconclusive
+        );
+    }
+    drop(text);
+    runs.retain(|id, _| claimed.contains(id));
+    ensure!(
+        !runs.is_empty() && runs.len() == claimed.len(),
+        Inconclusive
+    );
+    check_ink_runs(page, number, runs, check)
 }
 
 fn read_glyphs(

@@ -1941,6 +1941,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "librarian-charts"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "librarian-cli"
 version = "0.1.0"
 dependencies = [
@@ -2005,6 +2013,7 @@ dependencies = [
  "keyring",
  "libc",
  "librarian-app",
+ "librarian-charts",
  "librarian-core",
  "ndarray",
  "ort",

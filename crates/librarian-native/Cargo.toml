@@ -7,9 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [features]
+chart-evidence = ["dep:librarian-charts"]
 rank-only = []
 
 [dependencies]
+librarian-charts = { workspace = true, optional = true }
 librarian-app.workspace = true
 librarian-core.workspace = true
 thiserror.workspace = true

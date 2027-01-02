@@ -2309,3 +2309,7 @@ dist/Librarian.app/Contents/MacOS/Librarian \
 ```
 
 The bundled CLI at `dist/Librarian.app/Contents/Resources/Runtime/librarian` also provides terminal Setup and `gui`. The older "Mac App" workflow builds the legacy Python and Swift application.
+
+## Chart inspection in a source build
+
+The `librarian-cli/chart-evidence` feature adds two Studio commands. The native reader extracts a bounded drawing from the original PDF. The `librarian-charts` crate operates on the drawing in memory. It can propose multiple competing interpretations. The native reader checks page identity, visibility restrictions and original word references before returning [a separate JSON report](PDF_STUDIO.md#inspect-a-chart). Keep this feature out of a build that only needs ordinary PDF extraction.

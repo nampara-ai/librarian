@@ -1519,3 +1519,7 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 2. Passing the editorial pipeline of `clean` through the parser, so that pages reconstructed deterministically are not sent to OCR or to a vision model. The fast pipeline already takes a PDF from the parser.
 3. Use of the readers of section 4.4 in `clean`.
 4. Editing of a document block by block on the layout model, in the terminal interface.
+
+## Chart inspection
+
+The optional [chart report](PDF_STUDIO.md#inspect-a-chart) separates printed words from hypotheses about what they label. Inspect the original before accepting a proposed association. Several lines can share one axis, a label can refer to a total, and a symbol in a key can resemble a plotted point. Chart inspection never adds a reconstructed value to the editable blocks or the Markdown.

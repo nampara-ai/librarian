@@ -944,3 +944,79 @@ librarian --json studio compare-print PROJECT --question N --plan-id ID --mark-r
 Substitute the one-based question number and both IDs from the same plan. Use the same optional `--edition` on each command. Check the document, revision, page and question on the snapshot. Marks in the margins show the approximate position of each word without covering the print. The two groups use the PDF's hidden text to locate other words of similar height on that page. These are search hints, including words outside the areas reread by OCR. The labels may be wrong and weights may differ. The disputed word and examples share a scale. A separate overview shows nearby print. Check the source PDF when the shapes are unclear.
 
 This command requires one original embedded word, its overlapping local OCR alternative, a single digit-one versus lowercase-L disagreement in a numeric token and examples for both shapes. It skips disputed bands and restricts examples to live unedited blocks. It declines uncertain page coverage, annotations, unsupported orientation, unpaired words and stale questions. It never starts a model, exports the OCR text, ranks answers, edits the project or marks a decision. The JSON receipt includes the source and revision, zero-based word slots and the boxes used to produce the crops.
+
+## Inspect a chart
+
+Use this experimental command for a figure drawn with PDF paths and printed labels. A scan may have no usable drawing. Use a fresh, unedited project with its original PDF. The command reads the selected physical page locally and writes JSON to standard output. The report includes source text. Store it with the same care as the PDF.
+
+Build from the workspace root with the normal native prerequisites available. Use the matching native runtime and PDFium configuration from your kit.
+
+```sh
+cargo build --locked --release -p librarian-cli --features chart-evidence --bin librarian
+reader=./target/release/librarian
+project=./report.librarian
+"$reader" studio charts-schema
+"$reader" studio inspect "$project"
+```
+
+Copy `version.revision` from the inspection into `revision`. Set `page` to the physical page number, starting at 1.
+
+```sh
+revision='replace-with-the-revision'
+page=1
+"$reader" studio charts "$project" --page "$page" --revision "$revision"
+```
+
+### Find the print
+
+In `librarian.chart_review.v1`, check `source_blake3`, `revision` and `page` against the capture first. Each entry in `observations` describes a proposed figure. Use `bbox` in page points from the upper left. For each printed word, `slot` indexes the original page's words from zero. Follow that slot and its bounds to compare the lettering. Some labels sit outside the plot.
+
+The command can refuse an edited project, mismatched source, stale revision or page with a publication hold. The reader also limits the amount of text and drawing work it will attempt. `rejected` counts rejected proposals. `vector_shapes` counts the supported drawing shapes collected from the page. `image_regions` counts the image regions in its original inventory. A page with no supported shapes returns no observations. A chart may still be visible in a scan or use drawing operations this reader does not support. Inspect the source before deciding there is no chart.
+
+| Count | What to check |
+| --- | --- |
+| `cited` | The displayed number matches the cited text after whitespace removal. A printed value needs its own word slots. A slot used by a tick, label, note or competing value cannot supply that citation. Check which mark the label belongs to. |
+| `measured` | A position on the drawing supplied the proposed value. Check the scale, unit and baseline. |
+| `unresolved` | A proposed entry lacks a usable number. Keep the gap. |
+| `marker_shapes` | Painted symbols can overlap or appear in a key. The number of observations is unknown. |
+
+### Inspect a proposed reading
+
+Request a second view to examine associations, estimates and supporting geometry.
+
+```sh
+"$reader" studio charts "$project" --page "$page" --revision "$revision" --experimental-series
+```
+
+For side-by-side review, add `--review-markdown` to the command above. The worksheet goes to standard output. Each table separates cited values from estimates and unresolved positions. Look up a slot in the JSON for the same source, revision and page. An inferred category or name has no source slots. A repeated bar key points back to its first citation in the same series when both ink and text match. The worksheet names logarithmic axes and any clockwise reading rotation. Locations remain on the original displayed page. Units mentioned in a title or tick stay with that evidence. An endpoint interval concerns a painted bar in axis units. The comparison uses the number in JSON before display rounding. A measured value does not inherit a footnote marker from a tick. It cannot establish a series name. The worksheet omits the full paint inventory. Keep it outside the original project and separate from a transcript. Output over 4 MiB is refused before printing. This option requires `--experimental-series` and cannot be combined with `--json`.
+
+When available, `experimental.unverified_series` holds the interpretation. Compare the category, legend, axis, unit and sign with the page. A missing proposal or a `null` entry leaves the value unknown. Neither view changes the project, the searchable text or the Markdown.
+
+Check `series_status` first. `proposed` means that the proposal contains at least one numeric value. `marks_only` identifies painted candidates with no readings. `no_values` leaves the numbers unresolved. Each available value has a `source` of `printed` or `measured`. Never substitute zero for a missing value.
+
+When `experimental.unit_evidence` is present, each `unit` is a literal substring of the print at its `words`. Look up each slot in the observation. The `at.source` tag distinguishes a `value` (zero-based series and category), a `tick` or `axis_title` (axis index), a `series_name` or `series_group` (series index) and the panel `title`. A title can mention more than one quantity. A tick describes its scale. Neither supplies a missing symbol on a printed value. For an axis with multiword ticks, `tick_lengths` gives the number of word slots per tick in order. The list covers common units and scale marks and can miss others. Never infer a unit from its absence or apply a multiplier automatically.
+
+- A printed value links to its original word slots. A printed total needs a continuous stack on one axis. A name with no word references is inferred. Adjacent panels may share a key. Close line endings can also share an apparent key. In a cluster of lines the reader compares the position and color of the printed names when possible and can leave a label unassigned.
+- In a paired bar chart, two headings can name the same measure in different years. The first bar may use one common color while the second uses a separate color for each category. Compare each `bar.ink` and its optional `bar.legend` against the key, even when a series has no common ink. The same color can mean something else in a neighboring figure.
+- Two axes may have the same zero and different scales. When both axes can supply a baseline, each bar needs a printed value that fits only the chosen scale, with labels at distinct heights in every series. Even then, the label may be a derived statistic. The worksheet leaves the axis unassigned for those bars. Conflicting printed notation on the same axis, or within a series without an axis, can leave a region with its original words and no proposed readings. A panel heading applies only to the series in that panel.
+- A stacked chart can use a different fill for each category and use outlines to identify the layers. Treat these assignments as proposals. The printed total does not verify an estimated component.
+- A chart can show dollars or counts even if a slice covers exactly that percentage of a circle. A partially labeled pie needs a printed percentage to estimate the other shares. A conflicting unit prevents this interpretation on pies and normalized stacks.
+- The optional `axis_index` indexes this chart's `axes` from zero. Multiple panels can use the same side. `reading_rotation` gives the clockwise degrees from the displayed page to the orientation used for axis names. All rectangles stay in display coordinates. A turned scale leaves the interval check unavailable. Series order alone cannot identify the axis. A fitted curve, proportion or pie may have none.
+- A displaced percentage may follow a narrow pointer to a vertex. Check the destination. Nearby lines can cross. A tick by itself supplies no evidence of a data point.
+- In `markers`, `outside_ticks` flags a mark beyond the labeled range and `possible_key` flags one that may illustrate a legend. The shape number is local to the captured drawing. A panel of markers can have no numeric series.
+- An optional `bar` records a proposed rectangle, RGB paint and whether it is hollow. Individual colors can have their own printed keys. Inspect the bar itself when the series has no common color.
+
+### Check a bar interval
+
+The optional `experimental.bar_check` asks whether a simple bar is consistent with one linear scale. It requires an explicit zero, at least three evenly spaced nonnegative ticks and visible guides at two render sizes. Plain decimals and percentages are eligible. Percentage scales use percentage points. Category and series positions start at zero.
+
+The reader checks the drawn edges, competing paint and clipping. For each numeric tick it also compares the page with a rendering that omits the matching text object. Each upright character needs its own visible contrast edge. A failed ink check withholds all candidate intervals for that page with `tick_ink`. This check cannot verify the character mapping or rule out a partial cover. Inspect the original scale. Apply any external multiplier only after checking the print. The interval calculation omits it.
+
+A short tick can meet the end of a grid line slightly off center. For matching strokes with overlapping ink the full grid line alone supplies the position. The interval allows each guide and bar edge to move by half a point. Positions round outward to 1/1024 point and results to a thousandth of a chart unit. The endpoint label plays no part in calibration. An elevated baseline can make an endpoint different from a segment size.
+
+- `endpoints_only` describes the rectangles. It leaves the legend, units and proposed numbers open.
+- `proposed_point_in_interval` compares an unrounded proposal with the interval. A rounded label can still be consistent when its central value is outside.
+- `no_cited_value` means the proposal cites no printed number. Look for a nearby label in the PDF.
+- A conflict means the interval misses the range for rounding once to the nearest displayed place. Overlap alone cannot confirm the value. Ambiguous notation, an incompatible unit, a second scale or unaccounted paint can leave a comparison unavailable.
+
+Even exact geometry can be paired with the wrong name. Keep these estimates separate from printed facts.
