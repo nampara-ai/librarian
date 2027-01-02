@@ -126,13 +126,6 @@ impl Transcript {
             markdown.len() <= LIMIT,
             "Transcript exceeds 4 MiB. Use rip to keep an editable project."
         );
-        // The renderer escapes prose and creates one marker for every page,
-        // including blank pages. Literal code can also contain comment openers.
-        // Never let an imported string impersonate a page in an editor.
-        ensure!(
-            report.pages > 0 && markdown.matches("<!--").count() == report.pages,
-            "Ambiguous page markers in transcript. Use rip to inspect the original blocks."
-        );
         let receipt = Receipt {
             transcript: report.receipt,
             #[cfg(feature = "chart-evidence")]

@@ -613,7 +613,9 @@ impl Import<'_> {
         host::check()?;
         project.check_publication_at(Some(self.library), false, |_| check_stop(stop))?;
         check_stop(stop)?;
-        let markdown = studio::text_markdown(&project.map, Edition::Transcript, |_| true);
+        let markdown = studio::editor_transcript(&project.map).context(
+            "Ambiguous page markers in transcript. Use rip to inspect the original blocks.",
+        )?;
         let pages = project.map.input.pages.len();
         let replacement_character_pages = project.replacement_character_pages(Edition::Transcript);
         let receipt = serde_json::json!({
