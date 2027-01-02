@@ -1009,7 +1009,7 @@ If a requested page fails, inspect the original figure before using any of its v
 
 In `librarian.chart_review.v1`, check `source_blake3`, `revision` and `page` against the capture first. Each entry in `observations` describes a proposed figure. Use `bbox` in page points from the upper left. For each printed word, `slot` indexes the original page's words from zero. Follow that slot and its bounds to compare the lettering. Some labels sit outside the plot.
 
-The command can refuse an edited project, mismatched source, stale revision or page with a publication hold. The reader also limits the amount of text and drawing work it will attempt. `rejected` counts rejected proposals. `vector_shapes` counts the supported drawing shapes collected from the page. `image_regions` counts the image regions in its original inventory. A page with no supported shapes returns no observations. A chart may still be visible in a scan or use drawing operations this reader does not support. Inspect the source before deciding there is no chart.
+The command can refuse an edited project, mismatched source, stale revision or page with a publication hold. The reader also limits the amount of text and drawing work it will attempt. `rejected` counts rejected proposals. `vector_shapes` counts the supported drawing shapes collected from the page. `image_regions` counts the image regions in its original inventory. A page with zero supported vector shapes can still have a picture with printed labels. A chart may still be visible in a scan or use drawing operations this reader does not support. Inspect the source before deciding there is no chart.
 
 | Count | What to check |
 | --- | --- |
@@ -1017,6 +1017,14 @@ The command can refuse an edited project, mismatched source, stale revision or p
 | `measured` | A position on the drawing supplied the proposed value. Check the scale, unit and baseline. |
 | `unresolved` | A proposed entry lacks a usable number. Keep the gap. |
 | `marker_shapes` | Painted symbols can overlap or appear in a key. The number of observations is unknown. |
+
+### Compare percentages beside pictured bars
+
+A slide can paint several bars in a single picture and keep the category names and percentages as PDF text. When `rendered_rows` appears, compare each horizontal bar with the category to its left and the percentage at its right. Follow the word slots to confirm the actual print. Pay particular attention to adjacent rows with the same percentage. A shared label, a stacked fill or a truncated scale can make an apparent match misleading.
+
+`render_pixels` records the two page sizes used for inspection. `frames` gives the registered bar bounds in page points, from top to bottom. These are locations on the visible page. The original image count stays in `image_regions`. The reader needs four or more evenly spaced colored rows with native category labels and positive whole percentages. It can complete a fragment only if the prior picture placements and printed associations agree. This check supplies no calibrated scale, missing values or OCR.
+
+A number can also be a category. For example, a compensation chart might list a dollar amount beside ranges denominated in dollars. If a row has a label and no readable amount, keep the label and leave the value unresolved.
 
 ### Inspect a proposed reading
 

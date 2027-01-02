@@ -874,7 +874,11 @@ pub(crate) fn eligible(page: &PageInput) -> bool {
             == 2
 }
 
-fn supported(chart: &Chart, page: &PageInput, tables: &[&librarian_core::layout::Element]) -> bool {
+pub(crate) fn supported(
+    chart: &Chart,
+    page: &PageInput,
+    tables: &[&librarian_core::layout::Element],
+) -> bool {
     let f = chart.frame;
     let panel = Rect::from_edges(f.x0, f.y0, f.x1, f.y1);
     if !f.finite()
