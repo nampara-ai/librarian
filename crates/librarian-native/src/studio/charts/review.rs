@@ -273,6 +273,9 @@ impl PageReading {
                 "{} cited · {} measured · {} unresolved\n",
                 r.cited, r.measured, r.unresolved
             )?;
+            if r.rendered_rows.is_some() {
+                out.write_str("Rows located in two page renders. Percentages come from the printed text. Check the label beside each bar. The bar lengths are uncalibrated.\n\n")?;
+            }
             if let Some(p) = &r.experimental {
                 out.proposal(p)?;
             } else {

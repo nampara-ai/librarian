@@ -1,6 +1,7 @@
 //! Source-only chart inspection. Keep inferred series out of editable
 //! blocks, printed-word inventories, publication and default Markdown.
 mod geometry;
+mod image_rows;
 mod layout;
 use layout::ChartPage;
 pub use layout::LayoutCharts;
@@ -51,6 +52,10 @@ struct ChartRegion {
     /// Count of painted candidates, not a count of data points.
     #[serde(skip_serializing_if = "Option::is_none")]
     marker_shapes: Option<usize>,
+    /// Optional visual evidence for a single series of printed amounts.
+    /// No vector geometry, inferred values or OCR are supplied by this pass.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rendered_rows: Option<image_rows::Evidence>,
     unresolved: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     experimental: Option<Proposal>,
@@ -378,6 +383,7 @@ fn region(page: &PageInput, mut chart: Chart, series: bool, uses: &[u8]) -> Opti
     Some(ChartRegion {
         bbox, words, cited, measured, unresolved,
         marker_shapes: (!chart.markers.is_empty()).then_some(chart.markers.len()),
+        rendered_rows: None,
         experimental: units.map(|unit_evidence| Proposal {
             series_status: if measured + cited > 0 {
                 SeriesStatus::Proposed
@@ -673,6 +679,12 @@ fn read_chart_page(
             .as_ref()
     };
     let mut observations = Vec::new();
+    let retry = if rejected == 0 {
+        check()?;
+        image_rows::candidate(&scene, p, tables, &charts, &render)
+    } else {
+        None
+    };
     let uses = citation_counts(p, &mut charts);
     for chart in charts {
         check()?;
@@ -707,6 +719,26 @@ fn read_chart_page(
                 });
             }
         }
+    }
+    // Reuse the original glyph-visibility check on the proposed percentage
+    // slots. It must be the last inspection on this disposable PDF.
+    if slots.is_empty()
+        && rejected == 0
+        && let Some(mut extra) = retry
+        && let Some(proposal) = extra.region.experimental.as_mut()
+        && bars.clear_overlays(&proposal.unverified_series).is_ok()
+        // No calibrated scale may be claimed for painted rows.
+        && let Some(unscaled @ geometry::Check::Unavailable { reason: geometry::Reason::Scale })
+            = bars.check(&proposal.unverified_series, &render)
+        && parse::chart_scene::inspect_ink(pdf, p, &extra.amounts, &mut check).is_ok()
+    {
+        if series {
+            proposal.bar_check = Some(unscaled);
+        } else {
+            extra.region.experimental = None;
+        }
+        observations.clear();
+        observations.push(extra.region);
     }
     check()?;
     Ok(PageReading {

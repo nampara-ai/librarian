@@ -656,10 +656,10 @@ pub fn beside(
         num::read(t).is_none() || crate::calendar::read(t).is_some()
     };
     let named: Vec<usize> = pool.iter().copied().filter(|i| plain(i)).collect();
-    let pool = if named.is_empty() { pool } else { named };
+    let labels = if named.is_empty() { &pool } else { &named };
     let mut best: Option<(f32, Vec<usize>)> = None;
     for edge in [|f: &Frame| f.y1, |f: &Frame| f.y0, |f: &Frame| f.cy()] {
-        let mut order = pool.clone();
+        let mut order = labels.clone();
         order.sort_by(|&a, &b| {
             edge(&view.phrases[a].frame).total_cmp(&edge(&view.phrases[b].frame))
         });
@@ -700,7 +700,7 @@ pub fn beside(
         .map(|&p| view.phrases[p].frame)
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
-    for &p in &pool {
+    for &p in labels {
         let f = &view.phrases[p].frame;
         let shared = f.y1.min(strip.y1) - f.y0.max(strip.y0);
         if !chosen.contains(&p) && shared > 0.5 * f.h() {
@@ -749,7 +749,91 @@ pub fn beside(
     } else if let Some(groups) = outer(view, &band, slots, pitch, taken) {
         band.groups = groups;
     }
+    if side == Side::Before
+        && !named.is_empty()
+        && pool.len() > named.len()
+        && let Some((slot, p)) = missing_range(view, &band, slots, pitch, limit, &pool, &chosen)
+    {
+        let phrase = &view.phrases[p];
+        band.names[slot] = Some(Name {
+            text: phrase.text.clone(),
+            words: phrase.words.clone(),
+        });
+        band.frame = Some(band.frame.map_or(phrase.frame, |f| f.union(&phrase.frame)));
+    }
     band
+}
+
+/// A column of ranges can include one standalone amount. Fit that label
+/// only after the names have fixed the column. Do not let numbers from a
+/// neighbouring panel compete for the column, or move any existing name.
+fn missing_range(
+    view: &View<'_>,
+    band: &Band,
+    slots: &[f32],
+    pitch: f32,
+    limit: f32,
+    pool: &[usize],
+    chosen: &[usize],
+) -> Option<(usize, usize)> {
+    if slots.len() < 4
+        || chosen.len() + 1 != slots.len()
+        || band.named() != chosen.len()
+        || band.groups.iter().any(Option::is_some)
+    {
+        return None;
+    }
+    let slot = band.names.iter().position(Option::is_none)?;
+    let edge = band.frame?.y1;
+    if edge >= limit {
+        return None;
+    }
+    let mut line = pool.iter().copied().filter(|&i| {
+        let p = &view.phrases[i];
+        (slots[slot] - p.mid).abs() < 0.35 * pitch && (p.frame.y1 - edge).abs() < p.size
+    });
+    let i = line.next()?;
+    let p = &view.phrases[i];
+    if line.next().is_some()
+        || !p.upright()
+        || p.frame.y1 >= limit
+        || limit - p.frame.y1 > 4.0 * p.size
+        || (slots[slot] - p.mid).abs() > 0.2 * pitch
+    {
+        return None;
+    }
+    let style = num::read(&p.text)?.style;
+    if style.prefix.is_empty() && style.suffix.is_empty() {
+        return None;
+    }
+    for &j in chosen {
+        let q = &view.phrases[j];
+        let row = nearest(slots, q.mid)?;
+        let name = band.names[row].as_ref()?;
+        if !q.upright()
+            || q.bold != p.bold
+            || q.ink != p.ink
+            || q.words != name.words
+            || (q.mid - slots[row]).abs() > 0.2 * pitch
+            || (q.size - p.size).abs() > 0.1 * p.size
+            || (q.frame.y1 - p.frame.y1).abs() > 0.5 * p.size
+        {
+            return None;
+        }
+        // A response scale can end in a single nonnumeric category.
+        // Keep that category, but never count it as matching a unit.
+        if let Some(start) = num::read(q.text.split_whitespace().next()?) {
+            if start.style.prefix != style.prefix || start.style.suffix != style.suffix {
+                return None;
+            }
+        } else if chosen.len() < 4
+            || slot.abs_diff(row) != slots.len() - 1
+            || q.text.chars().any(char::is_numeric)
+        {
+            return None;
+        }
+    }
+    Some((slot, i))
 }
 
 /// Names written above their bars, near where the bars begin. `half` is half the

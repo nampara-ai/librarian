@@ -1081,7 +1081,7 @@ pub(super) struct Survey<'a> {
     pub opaque_strokes: &'a [usize],
     pub budget: usize,
 }
-impl Survey<'_> {
+impl<'a> Survey<'a> {
     pub(super) fn check<'p>(
         &mut self,
         chart: &Chart,
@@ -1095,6 +1095,39 @@ impl Survey<'_> {
                 self.measure(chart, render)
                     .unwrap_or_else(|reason| Check::Unavailable { reason })
             })
+    }
+
+    pub(super) fn clear_overlays(
+        &mut self,
+        chart: &Chart,
+    ) -> Result<&'a librarian_core::layout::Overlays, Reason> {
+        // A complete overlay survey can still contain visible markup.
+        // It need not be a redaction to alter a scale or cover a label.
+        let overlays = self
+            .page
+            .overlays
+            .as_ref()
+            .filter(|s| s.complete)
+            .ok_or(Reason::IncompletePaint)?;
+        self.budget = self
+            .budget
+            .checked_sub(overlays.items.len())
+            .ok_or(Reason::Limit)?;
+        if overlays.items.iter().any(|item| {
+            !item.hidden
+                && item.bbox.is_none_or(|r| {
+                    !r.finite()
+                        || r.w <= 0.
+                        || r.h <= 0.
+                        || Frame::new(r.x, r.y, r.right(), r.bottom())
+                            .meet(&chart.frame)
+                            .area()
+                            > 0.
+                })
+        }) {
+            return Err(Reason::Occlusion);
+        }
+        Ok(overlays)
     }
 
     fn measure<'p>(
@@ -1132,32 +1165,7 @@ impl Survey<'_> {
             percent: scale.style.suffix == "%",
         };
         let scene = self.scene;
-        // A complete overlay survey can still contain visible markup.
-        // It need not be a redaction to alter a scale or cover a label.
-        let overlays = self
-            .page
-            .overlays
-            .as_ref()
-            .filter(|s| s.complete)
-            .ok_or(Reason::IncompletePaint)?;
-        self.budget = self
-            .budget
-            .checked_sub(overlays.items.len())
-            .ok_or(Reason::Limit)?;
-        if overlays.items.iter().any(|item| {
-            !item.hidden
-                && item.bbox.is_none_or(|r| {
-                    !r.finite()
-                        || r.w <= 0.
-                        || r.h <= 0.
-                        || Frame::new(r.x, r.y, r.right(), r.bottom())
-                            .meet(&chart.frame)
-                            .area()
-                            > 0.
-                })
-        }) {
-            return Err(Reason::Occlusion);
-        }
+        let overlays = self.clear_overlays(chart)?;
         let gaps = self.coverage.ok_or(Reason::IncompletePaint)?;
         self.budget = self.budget.checked_sub(gaps.len()).ok_or(Reason::Limit)?;
         if gaps
