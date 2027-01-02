@@ -351,8 +351,11 @@ pub(super) fn apply<'a>(map: &'a SourceMap, edition: Edition, plan: &mut Plan<'a
         // Find the actual successor before applying the export filter. Only
         // a bridge accepted by the renderer can skip a visible footnote.
         let link = plan.joins.get(&i).unwrap_or(e);
+        // A column break in a list can fall between whole words.
+        // Keep the two physical boxes in the transcript. In Reading,
+        // share one marker and one passage with both block IDs.
         if link.continues
-            && link.tight
+            && (link.tight || e.role == Role::ListItem)
             && let Some(j) = (i + 1..map.blocks.len())
                 .find(|j| map.blocks[*j].visible() && !plan.moved.contains(j))
         {
@@ -377,7 +380,9 @@ pub(super) fn apply<'a>(map: &'a SourceMap, edition: Edition, plan: &mut Plan<'a
                     separate = true;
                 }
             }
-            if let Some(change) = boundary(map, b, next, separate) {
+            if link.tight
+                && let Some(change) = boundary(map, b, next, separate)
+            {
                 plan.changes.push(change);
             }
         }
