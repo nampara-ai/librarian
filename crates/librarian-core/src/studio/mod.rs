@@ -616,7 +616,18 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     let mut coverage = Vec::new();
     for ((page, elements), hidden) in input.pages.iter().zip(pages).zip(&hidden) {
         let toc = contents.remove(&page.number);
-        let index = if toc.is_none() {
+        // An index projection takes ownership of the whole page. Numbers
+        // and cross-references in a ruled question/answer grid can look like
+        // locators. Keep the printed rows together instead of reading down
+        // the questions first, then down a separate column of answers.
+        let ruled = elements.iter().any(|e| {
+            e.role == Role::Table
+                && e.evidence == Evidence::Ruling
+                && e.rows >= 2
+                && e.cols >= 2
+                && reading::valid_grid(e)
+        });
+        let index = if toc.is_none() && !ruled {
             let n = page.number as usize - 1;
             let nearby =
                 index_titles[n.saturating_sub(1)..(n + 2).min(index_titles.len())].contains(&true);
