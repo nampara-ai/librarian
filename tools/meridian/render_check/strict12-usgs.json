@@ -1,0 +1,30 @@
+{
+  "method": "meridian",
+  "source_pt": [
+    2736.0,
+    1872.0
+  ],
+  "dpi": 110.19231,
+  "logical_size": [
+    4188,
+    2865
+  ],
+  "peak_render_pixels": 11998620,
+  "total_render_pixels": 11998620,
+  "parts": 1,
+  "status": "read",
+  "word_count": 1155,
+  "ocr_timeouts": 0,
+  "render_s": 9.211,
+  "elapsed_s": 42.68,
+  "worker_peak_kib": 257720,
+  "child_peak_kib": 257720,
+  "pypdfium2": "5.13.0",
+  "pdfium": "153.0.7999.0",
+  "id": "usgs-water-cycle",
+  "page": 1,
+  "phrases": 6,
+  "hits": 5,
+  "blank_verified": 0,
+  "background_word_centers": 0
+}

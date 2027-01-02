@@ -1,0 +1,266 @@
+{
+  "pilot": {
+    "cohort": {
+      "n": 220,
+      "photos": 55,
+      "hard": 34,
+      "eligible": 16,
+      "folded_characters": 879,
+      "literal_characters": 879
+    },
+    "sha256": {
+      "Meridian-122-Inputs.zip": "4fb92ef735aa8b70c5a22d2e0a81c6ea46aec6d18852d6d444a7460af193a5a4",
+      "beam.json": "f04aa259da1592bba78789d3df215ec6dcc911d07b801f79dbc82dc5a4df9a0f",
+      "frozenbeam.json": "0611bb297744da3edfc84526f5c1c7530736cf5a46de9781d760e6c4d275f638"
+    },
+    "sorted_ids_sha256": {
+      "pilot": "c8825f2ba1bdc7eb776567f273f5cd477db8c9cc4a1ffa817645ea7644c53a6a",
+      "hard": "1337690f26d9f6d16ce54aaba85fdc09c4e1e960c6ca431deb9169d18a63cae0",
+      "eligible": "43b9e34da517a9abc8c21f7552a77ee24dc4d41bd17fd67576a061f3035b52d3"
+    },
+    "hard_beam_hits_at_k": {
+      "trained": [
+        1,
+        8,
+        12,
+        14,
+        16
+      ],
+      "frozen": [
+        1,
+        6,
+        13,
+        15,
+        15
+      ]
+    },
+    "six_view": {
+      "folded": 184,
+      "literal": 182,
+      "folded_edits": 61,
+      "literal_edits": 68,
+      "blanks": 0,
+      "hard_hits": 0,
+      "eligible_hits": 0,
+      "eligible_hits_exact_beam_string": 0,
+      "eligible_hits_literal": 0,
+      "eligible_hits_by_original_rank": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "hard_hits_outside_beam": 0,
+      "changed_outside_base_and_beam": 0
+    },
+    "disagreement": {
+      "folded": 185,
+      "literal": 183,
+      "folded_edits": 59,
+      "literal_edits": 66,
+      "blanks": 0,
+      "hard_hits": 1,
+      "eligible_hits": 1,
+      "eligible_hits_exact_beam_string": 1,
+      "eligible_hits_literal": 1,
+      "eligible_hits_by_original_rank": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "hard_hits_outside_beam": 0,
+      "changed_outside_base_and_beam": 0
+    },
+    "selected": {
+      "folded": 198,
+      "literal": 195,
+      "folded_edits": 43,
+      "literal_edits": 51,
+      "blanks": 0,
+      "hard_hits": 14,
+      "eligible_hits": 14,
+      "eligible_hits_exact_beam_string": 14,
+      "eligible_hits_literal": 13,
+      "eligible_hits_by_original_rank": [
+        1,
+        7,
+        4,
+        1,
+        1
+      ],
+      "hard_hits_outside_beam": 0,
+      "changed_outside_base_and_beam": 0
+    },
+    "comparisons": {
+      "six_view": {
+        "changed": 14,
+        "new_blanks": 0,
+        "folded": {
+          "wins": 14,
+          "losses": 0,
+          "worse_crops": 0,
+          "added_edits": 0,
+          "removed_edits": 18
+        },
+        "literal": {
+          "wins": 13,
+          "losses": 0,
+          "worse_crops": 0,
+          "added_edits": 0,
+          "removed_edits": 17
+        },
+        "regression_free": true
+      },
+      "disagreement": {
+        "changed": 13,
+        "new_blanks": 0,
+        "folded": {
+          "wins": 13,
+          "losses": 0,
+          "worse_crops": 0,
+          "added_edits": 0,
+          "removed_edits": 16
+        },
+        "literal": {
+          "wins": 12,
+          "losses": 0,
+          "worse_crops": 0,
+          "added_edits": 0,
+          "removed_edits": 15
+        },
+        "regression_free": true
+      }
+    },
+    "regression_free": true,
+    "prediction_sha256": "ecd8a52995f9969a905214d7b4bc0ab4b176f86165c1a08a19f56140da4ef5c5"
+  },
+  "pilot_run": {
+    "data": "4fb92ef735aa8b70c5a22d2e0a81c6ea46aec6d18852d6d444a7460af193a5a4",
+    "epoch": 1,
+    "n": 220,
+    "observations": "6a576ab9b9399be02ccd1846b1ad86976af11fc5fccb03f3a34a9c9d5ad97b20",
+    "ranker": "bc9bd4a3c544150df6e6ad1b9403f35673582c26b4a6a3fcda50122e1c1b171e",
+    "recrops": "31f602f02391a02c810d1941f4eef04fc68ca19d54db5e33b037a2b87c8b5c59"
+  },
+  "pilot_no_recrops": {
+    "folded": 197,
+    "literal": 194,
+    "folded_edits": 44,
+    "literal_edits": 53,
+    "blanks": 0,
+    "hard_hits": 13,
+    "eligible_hits": 13,
+    "eligible_hits_exact_beam_string": 13,
+    "eligible_hits_literal": 12,
+    "eligible_hits_by_original_rank": [
+      1,
+      7,
+      4,
+      1,
+      0
+    ],
+    "hard_hits_outside_beam": 0,
+    "changed_outside_base_and_beam": 0
+  },
+  "other_development_frozen": {
+    "n": 680,
+    "photos": 177,
+    "eligible": 44,
+    "original": {
+      "changed": 0,
+      "new_blanks": 0,
+      "folded": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "literal": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "regression_free": true
+    },
+    "prior": {
+      "changed": 0,
+      "new_blanks": 0,
+      "folded": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "literal": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "regression_free": true
+    },
+    "original_folded": 558,
+    "original_literal": 548,
+    "prior_folded": 558,
+    "prior_literal": 548,
+    "selected_folded": 558,
+    "selected_literal": 548
+  },
+  "historical_pilot_adapter": {
+    "locked_sha256": "12be7c84c69ba1c06584309415ff6e50f2ef3072aebdcf5e0e5d1fb2376bc8cd",
+    "photos": 76,
+    "n": 300,
+    "original_folded": 257,
+    "original_literal": 256,
+    "original": {
+      "changed": 1,
+      "new_blanks": 0,
+      "folded": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 1
+      },
+      "literal": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 1
+      },
+      "regression_free": true
+    },
+    "prior_folded": 257,
+    "prior_literal": 256,
+    "prior": {
+      "changed": 0,
+      "new_blanks": 0,
+      "folded": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "literal": {
+        "wins": 0,
+        "losses": 0,
+        "worse_crops": 0,
+        "added_edits": 0,
+        "removed_edits": 0
+      },
+      "regression_free": true
+    },
+    "selected_folded": 257,
+    "selected_literal": 256
+  }
+}
