@@ -652,12 +652,29 @@ pub fn parse_file_with_coverage(
         }
         if !lost.is_empty() {
             for (page, reason) in lost {
+                // The binder inserted an empty page to preserve frame numbering.
+                // None of its synthetic geometry is evidence about the source.
+                let number = page as u32 + 1;
+                let sheet = parsed
+                    .input
+                    .pages
+                    .get_mut(page)
+                    .context("Missing source frame")?;
+                let route = parsed
+                    .document
+                    .routing
+                    .get_mut(page)
+                    .context("Missing frame route")?;
+                anyhow::ensure!(
+                    sheet.number == number && route.page == number && sheet.words.is_empty(),
+                    "Cannot reconcile lost source frame {number}"
+                );
+                sheet.unopened = true;
+                sheet.residue = None;
+                route.tier = layout::Tier::Review;
+                route.reasons = vec![reason];
                 if ocr.is_some() {
-                    parsed.unread_pages.push(page as u32 + 1);
-                }
-                if let Some(route) = parsed.document.routing.get_mut(page) {
-                    route.tier = layout::Tier::Review;
-                    route.reasons.insert(0, reason);
+                    parsed.unread_pages.push(number);
                 }
             }
             parsed.unread_pages.sort_unstable();
