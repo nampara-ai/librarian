@@ -468,7 +468,10 @@ impl Ledger {
 
     pub fn complete(&self, source: &Path) -> Option<(&Parsed, bool)> {
         self.owner(source).filter(|(result, _)| {
-            result.degradation.is_none() && result.note.is_none() && result.unread_pages.is_empty()
+            result.degradation.is_none()
+                && result.note.is_none()
+                && result.unread_pages.is_empty()
+                && result.unavailable_source_pages.is_empty()
         })
     }
 

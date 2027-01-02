@@ -142,6 +142,9 @@ pub struct Parsed {
     pub degradation: Option<Degradation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_pages: Vec<u32>,
+    /// Source pages missing before any optional reader, numbered from one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_source_pages: Vec<u32>,
     /// Source review separate from operational OCR failures.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blank_text_previews: Vec<u32>,
@@ -162,6 +165,7 @@ pub struct Parsed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Degradation {
+    SourceIncomplete,
     OcrUnavailable,
     OcrIncomplete,
     ReducedInspection,
@@ -191,6 +195,7 @@ impl Parsed {
             None => "The reader was stopped".to_owned(),
         };
         let mut message = match reason {
+            Degradation::SourceIncomplete => "The source could only be read in part.".to_owned(),
             Degradation::OcrUnavailable => "The requested OCR reader was unavailable.".to_owned(),
             Degradation::OcrIncomplete => {
                 "Some requested pages could not be opened or drawn for OCR.".to_owned()
@@ -202,9 +207,18 @@ impl Parsed {
                 format!("{stopped}. The file was read again without OCR or structure models.")
             }
         };
-        if !self.unread_pages.is_empty() {
+        for (pages, label) in [
+            (
+                self.unavailable_source_pages.as_slice(),
+                "Source content missing on",
+            ),
+            (self.unread_pages.as_slice(), "OCR skipped on"),
+        ] {
+            if pages.is_empty() {
+                continue;
+            }
             let mut ranges = Vec::new();
-            let mut rest = self.unread_pages.as_slice();
+            let mut rest = pages;
             while let Some((&first, tail)) = rest.split_first() {
                 if ranges.len() == 8 {
                     ranges.push(format!("and {} more", rest.len()));
@@ -225,12 +239,8 @@ impl Parsed {
                     format!("{first}–{last}")
                 });
             }
-            let unit = if self.unread_pages.len() == 1 {
-                "page"
-            } else {
-                "pages"
-            };
-            message.push_str(&format!(" OCR skipped on {unit} {}.", ranges.join(", ")));
+            let unit = if pages.len() == 1 { "page" } else { "pages" };
+            message.push_str(&format!(" {label} {unit} {}.", ranges.join(", ")));
         }
         Some(message)
     }
@@ -354,6 +364,9 @@ impl Parsed {
                 "total": self.total_ms,
             },
         });
+        if !self.unavailable_source_pages.is_empty() {
+            summary["unavailable_source_pages"] = serde_json::json!(self.unavailable_source_pages);
+        }
         if !self.scanned_layers.is_empty() {
             summary["scanned_layers"] = serde_json::json!(self.scanned_layers);
         }
@@ -378,6 +391,8 @@ pub struct PreservedRead {
     engine_files_blake3: BTreeMap<String, String>,
     degradation: Degradation,
     unread_pages: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unavailable_source_pages: Vec<u32>,
     blank_text_previews: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scanned_layers: Vec<u32>,
@@ -428,6 +443,7 @@ impl ReadError {
                 engine_files_blake3: record.engine_files_blake3,
                 degradation,
                 unread_pages: record.unread_pages,
+                unavailable_source_pages: record.unavailable_source_pages,
                 blank_text_previews: record.blank_text_previews,
                 scanned_layers: record.scanned_layers,
                 covered_text_pages: record.covered_text_pages,
@@ -680,7 +696,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 121;
+const PARSE_REVISION: u32 = 122;
 
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(

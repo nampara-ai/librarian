@@ -369,9 +369,9 @@ enum Command {
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
     /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
     /// is sent to a provider.
-    /// If a requested local reader is unavailable for a page or a reduced retry
-    /// omits models, the output is kept, status is degraded and the exit code
-    /// is 1. Inspect unread_pages in the JSON summary for skipped OCR.
+    /// A missing source page, skipped requested OCR or a reduced retry
+    /// degrades the result and returns exit code 1. See unavailable_source_pages
+    /// for lost source content and unread_pages for skipped OCR.
     /// Keep installed readers fixed during a resumable batch. A change to
     /// measured files stops the run. Repeat the command after setup finishes.
     Parse {

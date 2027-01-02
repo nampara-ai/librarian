@@ -465,6 +465,15 @@ impl Bench {
             },
         )?;
         let unread_pages = parsed.unread_pages;
+        // A lost input page must protect an earlier complete pair even when
+        // the caller never requested OCR or is using selective recognition.
+        let unavailable_source_pages: Vec<u32> = parsed
+            .input
+            .pages
+            .iter()
+            .filter(|page| page.unopened)
+            .map(|page| page.number)
+            .collect();
         let degradation = if job.reduced {
             Some(Degradation::ReducedRetry)
         } else if !unread_pages.is_empty() && !matches!(self.reader, Some(Some(_))) {
@@ -476,6 +485,8 @@ impl Bench {
             // pages when OCR is off. A retry that skipped those checks
             // must not supersede or become a complete resumable result.
             Some(Degradation::ReducedInspection)
+        } else if !unavailable_source_pages.is_empty() {
+            Some(Degradation::SourceIncomplete)
         } else {
             None
         };
@@ -530,6 +541,7 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             degradation,
             unread_pages,
+            unavailable_source_pages,
             scanned_layers: parsed.scanned_layers,
             blank_text_previews: parsed
                 .input
