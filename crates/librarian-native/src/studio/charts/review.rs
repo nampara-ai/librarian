@@ -1,6 +1,9 @@
 //! Read-only worksheet for the experimental chart inspector. None of
 //! this material is part of the source transcript or an export.
-use super::{ChartReport, Proposal, UnitLocation, geometry::Check, host};
+use super::{
+    ChartPage, ChartReport, LayoutCharts, PageReading, Proposal, UnitLocation, geometry::Check,
+    host,
+};
 use anyhow::{Context, Result};
 use librarian_charts::{Kind, Label, Source};
 use std::{
@@ -237,53 +240,95 @@ impl Sheet {
     }
 }
 
-impl ChartReport {
-    /// An internal worksheet. Source inspection must have succeeded,
-    /// including its visibility and revision checks, before this call.
-    pub fn review_markdown(&self) -> Result<String> {
-        let mut sheet = Sheet::default();
-        let produce = |out: &mut Sheet| -> fmt::Result {
-            writeln!(out, "# Chart review · PDF page {}\n", self.page)?;
-            out.write_str("**Unverified.** Check each label, unit, sign and series against the page. Estimates come from drawing geometry. A dash or an unresolved entry never supplies a zero.\n\n")?;
-            out.write_str("Parentheses after labels give original word slots. Slot, region, axis, series and category indices start at zero. Coordinates are page points from the upper left. Keep this worksheet separate from the transcript.\n\n")?;
-            out.write_str("Source BLAKE3 ")?;
-            out.text(&self.source_blake3)?;
-            out.write_str("  \nRevision ")?;
-            out.text(&self.revision)?;
+impl PageReading {
+    fn append(&self, out: &mut Sheet, source: &str, identity: &str, digest: &str) -> fmt::Result {
+        writeln!(out, "# Chart review · PDF page {}\n", self.page)?;
+        out.write_str("**Unverified.** Check each label, unit, sign and series against the page. Estimates come from drawing geometry. A dash or an unresolved entry never supplies a zero.\n\n")?;
+        out.write_str("Parentheses after labels give original word slots. Slot, region, axis, series and category indices start at zero. Coordinates are page points from the upper left. Keep this worksheet separate from the transcript.\n\n")?;
+        out.write_str("Source BLAKE3 ")?;
+        out.text(source)?;
+        writeln!(out, "  ")?;
+        out.write_str(identity)?;
+        out.text(digest)?;
+        writeln!(
+            out,
+            "\n\n{} proposed regions · {} rejected candidates\n",
+            self.observations.len(),
+            self.rejected
+        )?;
+        if self.observations.is_empty() {
+            out.write_str(
+                "No reviewable regions were found. The page may still contain charts.\n",
+            )?;
+        }
+        for (j, r) in self.observations.iter().enumerate() {
+            let b = r.bbox;
             writeln!(
                 out,
-                "\n\n{} proposed regions · {} rejected candidates\n",
-                self.observations.len(),
-                self.rejected
+                "## Region {j} · x {:.1}, y {:.1} · {:.1} × {:.1}\n",
+                b.x, b.y, b.w, b.h
             )?;
-            if self.observations.is_empty() {
-                out.write_str(
-                    "No reviewable regions were found. The page may still contain charts.\n",
-                )?;
+            writeln!(
+                out,
+                "{} cited · {} measured · {} unresolved\n",
+                r.cited, r.measured, r.unresolved
+            )?;
+            if let Some(p) = &r.experimental {
+                out.proposal(p)?;
+            } else {
+                out.write_str("No series worksheet is available for this region. Inspect the original print.\n")?;
             }
-            for (j, r) in self.observations.iter().enumerate() {
-                let b = r.bbox;
-                writeln!(
-                    out,
-                    "## Region {j} · x {:.1}, y {:.1} · {:.1} × {:.1}\n",
-                    b.x, b.y, b.w, b.h
-                )?;
-                writeln!(
-                    out,
-                    "{} cited · {} measured · {} unresolved\n",
-                    r.cited, r.measured, r.unresolved
-                )?;
-                if let Some(p) = &r.experimental {
-                    out.proposal(p)?;
-                } else {
-                    out.write_str("No series worksheet is available for this region. Inspect the original print.\n")?;
+            out.write_char('\n')?;
+        }
+        Ok(())
+    }
+}
+
+impl ChartReport {
+    /// Build an internal worksheet with the revision of the original capture.
+    pub fn review_markdown(&self) -> Result<String> {
+        let mut sheet = Sheet::default();
+        host::check()?;
+        self.reading
+            .append(&mut sheet, &self.source_blake3, "Revision ", &self.revision)
+            .context("Chart review exceeds the worksheet size limit")?;
+        host::check()?;
+        Ok(sheet.0)
+    }
+}
+
+impl LayoutCharts {
+    /// Keep all page outcomes. A stop contains no proposed text or numbers.
+    pub fn review_markdown(&self) -> Result<String> {
+        let mut sheet = Sheet::default();
+        let write = |out: &mut Sheet| -> fmt::Result {
+            for (i, r) in self.pages.iter().enumerate() {
+                if i != 0 {
+                    out.write_str("\n\n")?;
                 }
-                out.write_char('\n')?;
+                match r {
+                    ChartPage::Inspected(p) => p.append(
+                        out,
+                        &self.source_blake3,
+                        "Layout BLAKE3 ",
+                        &self.layout_blake3,
+                    )?,
+                    ChartPage::Unavailable { page, reason } => {
+                        writeln!(out, "# Chart review · PDF page {page}\n")?;
+                        writeln!(out, "**Unavailable.** {}\n", reason.explanation())?;
+                        writeln!(
+                            out,
+                            "Source BLAKE3 {}  \nLayout BLAKE3 {}\n",
+                            self.source_blake3, self.layout_blake3
+                        )?;
+                    }
+                }
             }
             Ok(())
         };
         host::check()?;
-        produce(&mut sheet).context("Chart review exceeds the worksheet size limit")?;
+        write(&mut sheet)
+            .context("Chart review exceeds the worksheet size limit. Select fewer pages.")?;
         host::check()?;
         Ok(sheet.0)
     }

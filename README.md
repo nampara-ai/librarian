@@ -1013,6 +1013,10 @@ A successful `studio export` or `studio clean` returns `receipt_blake3` in its J
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
 
+### Reuse a parse layout for chart review
+
+Keep the receipt from `parse --words --json`. A `chart-evidence` build can inspect one or more original pages with `librarian charts FILE.layout.json --source ORIGINAL.pdf --expect-layout HASH --page 3 --page 1`. Copy `layout_blake3` from the receipt. [Read the report and handle partial results](docs/PDF_STUDIO.md#review-charts-from-a-saved-parse).
+
 ### Add chart evidence to a transcript
 
 With `chart-evidence` enabled, add `--chart-page 3` to `studio transcript` to inspect the third page of the same PDF capture. The receipt carries the report and the note’s digest. The Markdown stays unchanged. See [one-use chart inspection](docs/PDF_STUDIO.md#chart-evidence-with-a-one-use-transcript) for limits and review options.

@@ -767,7 +767,92 @@ impl Sketch {
     }
 }
 
-fn eligible(page: &PageInput) -> bool {
+/// Raw parse layouts do not retain Studio's annotation and cover survey.
+/// Repeat it on the original PDF with the layout's own word slots. Keep the
+/// current chart inspection's redaction and endpoint ink checks as well.
+pub(crate) fn check_layout_page(
+    pdf: &PdfDocument<'_>,
+    p: &mut PageInput,
+    vertical: &[u32],
+    check: &mut dyn FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<bool> {
+    use anyhow::Context;
+    use librarian_core::layout::OverlayKind;
+    let index = i32::try_from(
+        p.number
+            .checked_sub(1)
+            .context("Page numbers start at one")?,
+    )?;
+    let page = pdf.pages().get(index)?;
+    let (w, h, display) = super::page_geometry(&page);
+    if !display.verified_bounds
+        || (w, h) != (p.width, p.height)
+        || p.pdf_to_view != Some(display.matrix())
+    {
+        return Ok(false);
+    }
+    let survey = super::pdf_overlays(&page, display, w, super::OverlayScope::All);
+    if !survey.complete
+        || survey
+            .items
+            .iter()
+            .any(|s| s.kind == OverlayKind::Redaction)
+        || !super::paint::inspect(&page, display, p.number, check)?.is_empty()
+    {
+        return Ok(false);
+    }
+    let marks = survey
+        .items
+        .iter()
+        .filter(|a| !a.hidden && a.kind == OverlayKind::Markup)
+        .filter_map(|a| a.bbox)
+        .collect::<Vec<_>>();
+    if !super::covered_slots(
+        &page,
+        p.number,
+        (w, h),
+        &p.words,
+        &marks,
+        |_, word| word.excluded.is_none(),
+        check,
+    )?
+    .is_empty()
+    {
+        return Ok(false);
+    }
+    if !vertical.is_empty() {
+        let labels = vertical
+            .iter()
+            .map(|&i| p.words.get(i as usize).context("Unknown vertical label"))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        // No unlocated markup or partial cover of an upright sign.
+        if survey.items.iter().any(|item| {
+            !item.hidden
+                && item.bbox.is_none_or(|r| {
+                    !r.finite()
+                        || labels
+                            .iter()
+                            .any(|w| w.bbox.grow(w.size).intersection_area(&r) > 0.)
+                })
+        }) {
+            return Ok(false);
+        }
+        super::paint::check_chart_ink(
+            super::paint::ChartInk::VerticalLabel,
+            &page,
+            display,
+            p.number,
+            &labels,
+            check,
+        )?;
+    }
+    // Bar measurement must consult this same survey for markup and
+    // occlusion. Only the private in-memory copy receives these objects.
+    p.overlays = Some(survey);
+    Ok(true)
+}
+
+pub(crate) fn eligible(page: &PageInput) -> bool {
     !page.unopened
         && !page.blank_text_preview
         && !page.has_covered_text()
@@ -863,7 +948,14 @@ pub(crate) fn inspect_ink(
         .iter()
         .map(|&i| page.words.get(i as usize).context("Unknown scale word"))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    super::paint::check_tick_ink(&source, display, page.number, &labels, check)
+    super::paint::check_chart_ink(
+        super::paint::ChartInk::Ticks,
+        &source,
+        display,
+        page.number,
+        &labels,
+        check,
+    )
 }
 
 /// Keep solid text colour only when the visible word in the layout has
