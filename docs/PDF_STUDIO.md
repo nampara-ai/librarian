@@ -973,6 +973,34 @@ page=1
 "$reader" studio charts "$project" --page "$page" --revision "$revision"
 ```
 
+### Review charts from a saved parse
+
+A source build with `chart-evidence` can inspect the same words as the layout file. This works without an editable project. Keep the receipt, the layout and the chart report private. The layout can include words omitted from the reading.
+
+```sh
+reader=./target/release/librarian
+"$reader" parse report.pdf --words --json --create-output -o review > parse.jsonl
+"$reader" charts --schema
+```
+
+Read `layout` and `layout_blake3` from the successful parse result. Save that digest separately. A digest obtained from a replacement layout cannot tell you whether you still have the original. Use the saved values and the original regular PDF file. Each file can be at most 128 MiB.
+
+```sh
+layout=review/report.layout.json
+pin='replace-with-saved-layout_blake3'
+"$reader" charts "$layout" --expect-layout "$pin" --source report.pdf --page 3 --page 1
+```
+
+Use physical page numbers starting at 1. The JSON schema name is `librarian.layout_charts.v1`. Entries follow the request order. A word slot belongs to this layout’s page, even if a Studio project was made from the same PDF.
+
+| Outcome | What to keep |
+| --- | --- |
+| Exit 0, `complete` true | Every page was inspected. A page can still have zero observations or unresolved values. |
+| Exit 2 with a report | At least one selected page was unavailable. Keep the other readings and the reason for each stop. A stopped page contains no values. |
+| Error without a report | Check the source, saved digest, runtime and selection. Request each page once. A report over 4 MiB needs fewer pages. |
+
+Add `--experimental-series` to examine proposals, including estimates. To see the separate Markdown worksheet, add both `--experimental-series` and `--review-markdown` and omit `--json`. A printed label can still be associated with the wrong series. Check each proposed reading against the PDF. The raw Markdown and its layout stay unchanged.
+
 ### Find the print
 
 In `librarian.chart_review.v1`, check `source_blake3`, `revision` and `page` against the capture first. Each entry in `observations` describes a proposed figure. Use `bbox` in page points from the upper left. For each printed word, `slot` indexes the original page's words from zero. Follow that slot and its bounds to compare the lettering. Some labels sit outside the plot.

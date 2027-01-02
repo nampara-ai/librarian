@@ -868,7 +868,15 @@ fn check_ink_runs(
 // axis can repeat exactly the same tick. Never use OCR or the proposed
 // scale to supply a digit. Keep the complete owner for overlap accounting.
 #[cfg(feature = "chart-evidence")]
-pub(super) fn check_tick_ink(
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ChartInk {
+    Ticks,
+    VerticalLabel,
+}
+
+#[cfg(feature = "chart-evidence")]
+pub(super) fn check_chart_ink(
+    kind: ChartInk,
     page: &PdfPage<'_>,
     display: Display,
     number: u32,
@@ -920,6 +928,8 @@ pub(super) fn check_tick_ink(
         }
         let mut touched = false;
         for (word, positions) in labels.iter().zip(&mut matches) {
+            let vertical = kind == ChartInk::VerticalLabel;
+            let (dx, dy) = if vertical { (0.2, 0.6) } else { (0.6, 0.2) };
             let q = word.bbox;
             if ink.x >= q.right()
                 || ink.y >= q.bottom()
@@ -930,10 +940,10 @@ pub(super) fn check_tick_ink(
                 // Never infer a complete number with other glyph ink
                 // immediately beside it, even if each digit is visible.
                 ensure!(
-                    ink.x >= q.right() + 0.6 * word.size
-                        || ink.y >= q.bottom() + 0.2 * word.size
-                        || ink.bottom() <= q.y - 0.2 * word.size
-                        || ink.right() <= q.x - 0.6 * word.size,
+                    ink.x >= q.right() + dx * word.size
+                        || ink.y >= q.bottom() + dy * word.size
+                        || ink.bottom() <= q.y - dy * word.size
+                        || ink.right() <= q.x - dx * word.size,
                     Inconclusive
                 );
                 continue;
@@ -949,23 +959,46 @@ pub(super) fn check_tick_ink(
             let (x, y) = ch.origin()?;
             let (x, y) = display.point(x.value, y.value);
             ensure!(
-                m.a() > 0.
-                    && m.d() > 0.
-                    && m.b().abs() <= 0.001 * m.a()
-                    && m.c().abs() <= 0.001 * m.d()
-                    && !ch.is_generated()?
+                !ch.is_generated()?
                     && x.is_finite()
-                    && (size - word.size).abs() <= 0.01
-                    && (y - word.baseline).abs() <= 0.02,
+                    && y.is_finite()
+                    && (size - word.size).abs() <= 0.01,
                 Inconclusive
             );
+            let advance = if vertical {
+                // Confirm rotation from the original text matrix, not the
+                // box aspect ratio. The first glyph supplies the origin.
+                let along = match word.quarter_turns {
+                    1 if m.b() < 0. && m.c() > 0. => y,
+                    3 if m.b() > 0. && m.c() < 0. => -y,
+                    _ => return Err(Inconclusive.into()),
+                };
+                ensure!(
+                    word.rotated
+                        && m.a().abs() <= 0.001 * m.b().abs()
+                        && m.d().abs() <= 0.001 * m.c().abs()
+                        && (!positions.is_empty() || (y - word.baseline).abs() <= 0.02),
+                    Inconclusive
+                );
+                along
+            } else {
+                ensure!(
+                    m.a() > 0.
+                        && m.d() > 0.
+                        && m.b().abs() <= 0.001 * m.a()
+                        && m.c().abs() <= 0.001 * m.d()
+                        && (y - word.baseline).abs() <= 0.02,
+                    Inconclusive
+                );
+                x
+            };
             let c = ch.unicode_char().ok_or(Inconclusive)?;
             ensure!(
                 c.is_ascii_graphic()
                     && word.text.as_bytes().get(positions.len()) == Some(&(c as u8)),
                 Inconclusive
             );
-            positions.push((id, x, ink));
+            positions.push((id, advance, ink));
             claimed.insert((owner.root, owner.child));
             ensure!(claimed.len() <= MAX_WINDOWS, limit());
         }

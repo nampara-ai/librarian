@@ -108,7 +108,7 @@ pub use numbers::{Agreement as NumberAgreement, NumberCheck, NumberReport};
 #[cfg(feature = "chart-evidence")]
 mod charts;
 #[cfg(feature = "chart-evidence")]
-pub use charts::ChartReport;
+pub use charts::{ChartReport, LayoutCharts};
 mod forms;
 pub use forms::{FormReport, FormReportV2};
 mod inspections;

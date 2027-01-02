@@ -1536,6 +1536,10 @@ A successful `studio export` or `studio clean` returns `receipt_blake3` in its J
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
 
+### Keep the word references from a parse
+
+Use [layout chart review](PDF_STUDIO.md#review-charts-from-a-saved-parse) when another tool already edits blocks from `parse --words`. Bind the chart report to the parse receipt with `source_blake3` and `layout_blake3`. Do not transfer word slots between readings. Exit 2 with a report preserves the inspected pages and explicitly identifies the others.
+
 ### Chart inspection during transcription
 
 The optional [chart report](PDF_STUDIO.md#chart-evidence-with-a-one-use-transcript) uses the transcript’s private capture before it is discarded. A report points into its own page’s source words. Keep the original PDF and the reader settings with the receipt. A second reading may assign different slots. Inspect the original coordinates to check a value. An empty report leaves the question open.

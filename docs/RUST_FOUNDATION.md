@@ -2326,6 +2326,10 @@ A successful `studio export` or `studio clean` returns `receipt_blake3` in its J
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
 
+### Review a pinned layout
+
+In the same feature build, `charts --schema` describes `librarian.layout_charts.v1`. The native reader validates placement against the original source and uses a private PDF snapshot for the requested pages. It repeats annotation and cover checks against the layout’s own slots. It checks the open source and the named file again before returning the report. A stopped page carries a reason. Inspecting every page does not establish transcription accuracy. See the [layout contract](PDF_STUDIO.md#review-charts-from-a-saved-parse).
+
 ### Transcript receipt with chart reports
 
 In a `chart-evidence` build, `studio transcript --chart-page PAGE` inspects selected pages of the staged capture after the ordinary publication check. The receipt adds the digest of the exact Markdown bytes and an ordered array of reports. No flags means the ordinary receipt. The reader reopens a private PDF handle for each selected page, checks the source again after inspection and drops the capture before publishing. Report serialization shares a 4 MiB limit across the request. See the [transcript contract](PDF_STUDIO.md#chart-evidence-with-a-one-use-transcript).

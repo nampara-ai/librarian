@@ -1,13 +1,16 @@
 //! Source-only chart inspection. Keep inferred series out of editable
 //! blocks, printed-word inventories, publication and default Markdown.
 mod geometry;
+mod layout;
+use layout::ChartPage;
+pub use layout::LayoutCharts;
 mod review;
 
 use super::{Project, ProjectError, host, render};
 use crate::parse;
 use anyhow::{Context, Result, ensure};
 use librarian_charts::{Chart, Source};
-use librarian_core::layout::{PageInput, Rect, Role};
+use librarian_core::layout::{Element, Font, PageInput, Rect, Role};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::{collections::BTreeSet, path::Path};
@@ -17,6 +20,12 @@ pub struct ChartReport {
     schema: &'static str,
     source_blake3: String,
     revision: String,
+    #[serde(flatten)]
+    reading: PageReading,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct PageReading {
     page: u32,
     width: f32,
     height: f32,
@@ -411,17 +420,29 @@ impl ChartFile {
         Ok(self.file.try_clone()?)
     }
 
-    fn finish(mut self, project: &Project, mut check: impl FnMut() -> Result<()>) -> Result<()> {
+    fn finish(self, project: &Project, check: impl FnMut() -> Result<()>) -> Result<()> {
+        self.finish_file(
+            &project.dir.join("source.pdf"),
+            &project.version.source_blake3,
+            check,
+        )
+    }
+
+    fn finish_file(
+        mut self,
+        path: &Path,
+        expected: &str,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
         use std::io::Seek;
         // Recheck the bytes that supplied the charts, even if a different
         // file now occupies the name. Check the name independently.
         self.file.rewind()?;
         ensure!(
-            crate::export::checked_stream_digest(&mut self.file, &mut check)?
-                == project.version.source_blake3,
+            crate::export::checked_stream_digest(&mut self.file, &mut check)? == expected,
             ProjectError::Stale
         );
-        let mut named = super::storage::regular(&project.dir.join("source.pdf"))?;
+        let mut named = super::storage::regular(path)?;
         if let Some(stamp) = self.stamp {
             ensure!(
                 render::file_stamp(&named) == Some(stamp),
@@ -429,8 +450,7 @@ impl ChartFile {
             );
         } else {
             ensure!(
-                crate::export::checked_stream_digest(&mut named, &mut check)?
-                    == project.version.source_blake3,
+                crate::export::checked_stream_digest(&mut named, &mut check)? == expected,
                 ProjectError::Stale
             );
         }
@@ -485,7 +505,7 @@ impl Project {
 
     fn chart_from_capture(
         &self,
-        (i, p): (usize, &PageInput),
+        (_, p): (usize, &PageInput),
         series: bool,
         source: &mut ChartFile,
         engine: pdfium_render::prelude::Pdfium,
@@ -505,86 +525,102 @@ impl Project {
             .map(|b| &b.element)
             .filter(|e| e.role == Role::Table && e.page == page)
             .collect();
-        let parse::chart_scene::SurveyPage {
-            mut charts,
-            mut rejected,
-            scene,
-            gaps,
-        } = parse::chart_scene::read_page(&pdf, p, &input.fonts, &tables)?;
-        let mut bars = geometry::Survey {
-            page: p,
-            scene: &scene,
-            coverage: gaps.regions(),
-            opaque_backdrops: &gaps.opaque_backdrops,
-            opaque_strokes: &gaps.opaque_strokes,
-            budget: 4_000_000,
-        };
-        let pictures = std::cell::OnceCell::new();
-        let render = || {
-            pictures
-                .get_or_init(|| {
-                    let input = pdf.pages().get(i32::try_from(i).ok()?).ok()?;
-                    let read = |target| {
-                        parse::render_target(&input, target)
-                            .ok()
-                            .map(|p| p.into_rgb8())
-                    };
-                    Some([read(1500)?, read(2400)?])
-                })
-                .as_ref()
-        };
-        let mut observations = Vec::new();
-        let uses = citation_counts(p, &mut charts);
-        for chart in charts {
-            check()?;
-            if let Some(mut accepted) = region(p, chart, series, &uses) {
-                if let Some(proposal) = accepted.experimental.as_mut() {
-                    proposal.bar_check = bars.check(&proposal.unverified_series, &render);
-                }
-                observations.push(accepted);
-            } else {
-                rejected += 1;
-            }
-        }
-        // Calibrate only if each tick glyph contributes visible ink.
-        // Check all proposed panels under a single page budget. Even on
-        // an inspection or restoration failure discard this private PDF
-        // before returning the original, explicitly unmeasured proposals.
-        let mut slots = BTreeSet::new();
-        for o in &observations {
-            if let Some(geometry::Check::Estimated { ticks, .. }) =
-                o.experimental.as_ref().and_then(|p| p.bar_check.as_ref())
-            {
-                slots.extend(ticks.iter().map(|t| t.slot));
-            }
-        }
-        if !slots.is_empty()
-            && parse::chart_scene::inspect_ink(&pdf, p, &slots, &mut check).is_err()
-        {
-            for o in &mut observations {
-                if let Some(proposal) = o.experimental.as_mut()
-                    && matches!(proposal.bar_check, Some(geometry::Check::Estimated { .. }))
-                {
-                    proposal.bar_check = Some(geometry::Check::Unavailable {
-                        reason: geometry::Reason::TickInk,
-                    });
-                }
-            }
-        }
-        check()?;
+        let reading = read_chart_page(&pdf, p, &input.fonts, &tables, series, &mut check)?;
         Ok(ChartReport {
             schema: "librarian.chart_review.v1",
             source_blake3: self.version.source_blake3.clone(),
             revision: self.version.revision.clone(),
-            page,
-            width: p.width,
-            height: p.height,
-            vector_shapes: scene.shapes.len(),
-            image_regions: scene.images.len(),
-            observations,
-            rejected,
+            reading,
         })
     }
+}
+
+// Common inspection path. The caller binds the geometry to the current
+// source and drops the entire private PDF after inspecting this page.
+fn read_chart_page(
+    pdf: &pdfium_render::prelude::PdfDocument<'_>,
+    p: &PageInput,
+    fonts: &[Font],
+    tables: &[&Element],
+    series: bool,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<PageReading> {
+    let page = p.number;
+    let i = page.checked_sub(1).context("Page numbers start at one")?;
+    let parse::chart_scene::SurveyPage {
+        mut charts,
+        mut rejected,
+        scene,
+        gaps,
+    } = parse::chart_scene::read_page(pdf, p, fonts, tables)?;
+    let mut bars = geometry::Survey {
+        page: p,
+        scene: &scene,
+        coverage: gaps.regions(),
+        opaque_backdrops: &gaps.opaque_backdrops,
+        opaque_strokes: &gaps.opaque_strokes,
+        budget: 4_000_000,
+    };
+    let pictures = std::cell::OnceCell::new();
+    let render = || {
+        pictures
+            .get_or_init(|| {
+                let input = pdf.pages().get(i32::try_from(i).ok()?).ok()?;
+                let read = |target| {
+                    parse::render_target(&input, target)
+                        .ok()
+                        .map(|p| p.into_rgb8())
+                };
+                Some([read(1500)?, read(2400)?])
+            })
+            .as_ref()
+    };
+    let mut observations = Vec::new();
+    let uses = citation_counts(p, &mut charts);
+    for chart in charts {
+        check()?;
+        if let Some(mut accepted) = region(p, chart, series, &uses) {
+            if let Some(proposal) = accepted.experimental.as_mut() {
+                proposal.bar_check = bars.check(&proposal.unverified_series, &render);
+            }
+            observations.push(accepted);
+        } else {
+            rejected += 1;
+        }
+    }
+    // Calibrate only if each tick glyph contributes visible ink.
+    // Check all proposed panels under a single page budget. Even on
+    // an inspection or restoration failure discard this private PDF
+    // before returning the original, explicitly unmeasured proposals.
+    let mut slots = BTreeSet::new();
+    for o in &observations {
+        if let Some(geometry::Check::Estimated { ticks, .. }) =
+            o.experimental.as_ref().and_then(|p| p.bar_check.as_ref())
+        {
+            slots.extend(ticks.iter().map(|t| t.slot));
+        }
+    }
+    if !slots.is_empty() && parse::chart_scene::inspect_ink(pdf, p, &slots, &mut check).is_err() {
+        for o in &mut observations {
+            if let Some(proposal) = o.experimental.as_mut()
+                && matches!(proposal.bar_check, Some(geometry::Check::Estimated { .. }))
+            {
+                proposal.bar_check = Some(geometry::Check::Unavailable {
+                    reason: geometry::Reason::TickInk,
+                });
+            }
+        }
+    }
+    check()?;
+    Ok(PageReading {
+        page,
+        width: p.width,
+        height: p.height,
+        vector_shapes: scene.shapes.len(),
+        image_regions: scene.images.len(),
+        observations,
+        rejected,
+    })
 }
 
 // Count the actual compact series representation before publishing the note.

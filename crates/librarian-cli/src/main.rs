@@ -83,6 +83,37 @@ enum Command {
         #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source"])]
         schema: bool,
     },
+    /// Inspect printed charts on selected PDF pages without opening a Studio project.
+    ///
+    /// Requires a trusted parse --words --json receipt. Keep this review separate from
+    /// the transcript. Exit 2 reports unavailable pages, including partial results.
+    #[cfg(feature = "chart-evidence")]
+    Charts {
+        /// Input .layout.json from the same parse. Keep it private.
+        #[arg(required_unless_present = "schema")]
+        layout: Option<PathBuf>,
+        /// Expected layout_blake3 from the trusted parse receipt.
+        #[arg(long, required_unless_present = "schema")]
+        expect_layout: Option<String>,
+        /// Original regular PDF file, at most 128 MiB.
+        #[arg(long, required_unless_present = "schema")]
+        source: Option<PathBuf>,
+        /// One-based page. Repeat for more pages in the same review.
+        #[arg(long,required_unless_present = "schema",value_parser=clap::value_parser!(u32).range(1..))]
+        page: Vec<u32>,
+        /// Include unverified estimates and proposed label associations.
+        #[arg(long)]
+        experimental_series: bool,
+        /// Print a separate worksheet instead of JSON.
+        #[arg(long, requires = "experimental_series", conflicts_with = "json")]
+        review_markdown: bool,
+        /// Use this local PDFium library.
+        #[arg(long)]
+        pdfium: Option<PathBuf>,
+        /// Print the JSON Schema of the report.
+        #[arg(long,conflicts_with_all=["layout","expect_layout","source","page","experimental_series","review_markdown","pdfium"])]
+        schema: bool,
+    },
     /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
         /// Input .layout.json from parse. Keep the output private.
@@ -613,6 +644,10 @@ async fn cli_main() -> ExitCode {
     // A broken pipe during a Studio operation can be a failed OCR worker.
     // Only the legacy command paths allow early output cancellation.
     let studio = matches!(&cli.command, Some(Command::Rip(_) | Command::Studio { .. }));
+    #[cfg(feature = "chart-evidence")]
+    let early_pipe = !studio && !matches!(&cli.command, Some(Command::Charts { .. }));
+    #[cfg(not(feature = "chart-evidence"))]
+    let early_pipe = !studio;
     let job_errors = cli.job_errors;
     if job_errors
         && (!studio || matches!(&cli.command, Some(Command::Studio { action }) if !action.is_job()))
@@ -626,7 +661,7 @@ async fn cli_main() -> ExitCode {
             if error.is::<ui::SaveExit>() {
                 return ExitCode::SUCCESS;
             }
-            if !studio
+            if early_pipe
                 && error
                     .downcast_ref::<io::Error>()
                     .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
@@ -775,6 +810,17 @@ async fn run(cli: Cli) -> Result<u8> {
     #[cfg(target_os = "macos")]
     librarian_native::config::read_distribution()?;
     match &cli.command {
+        #[cfg(feature = "chart-evidence")]
+        Some(Command::Charts { schema: true, .. }) => {
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            serde_json::to_writer(
+                &mut out,
+                &output_schema::<librarian_native::studio::LayoutCharts>(),
+            )?;
+            writeln!(out)?;
+            out.flush()?;
+            return Ok(0);
+        }
         Some(Command::Locate {
             layout,
             image,
@@ -908,6 +954,37 @@ async fn run(cli: Cli) -> Result<u8> {
                 serde_json::to_string_pretty(&librarian_native::assets::defaults()?)?
             );
             return Ok(0);
+        }
+        #[cfg(feature = "chart-evidence")]
+        Command::Charts {
+            layout,
+            expect_layout,
+            source,
+            page,
+            experimental_series,
+            review_markdown,
+            pdfium,
+            ..
+        } => {
+            let bytes = read_sidecar(layout.as_deref().context("Choose a parse layout")?)?;
+            let report = librarian_native::studio::LayoutCharts::inspect(
+                &root,
+                pdfium.as_deref(),
+                &bytes,
+                expect_layout.as_deref().context("Supply --expect-layout")?,
+                source.as_deref().context("Supply --source")?,
+                &page,
+                experimental_series,
+            )?;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            if review_markdown {
+                out.write_all(report.review_markdown()?.as_bytes())?;
+            } else {
+                serde_json::to_writer(&mut out, &report)?;
+                writeln!(out)?;
+            }
+            out.flush()?;
+            return Ok(if report.complete { 0 } else { 2 });
         }
         Command::Rip(args) => return args.run(&root, cli.json, cli.job_errors).await,
         Command::Studio { action } => return action.run(&root, cli.json).await,

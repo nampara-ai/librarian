@@ -246,6 +246,10 @@ a  Parse PDFs now
    librarian records FILE.layout.json --check-schedules
    --expect-layout HASH --source ORIGINAL.pdf on one command line.
    Check the proposed headings and amounts on the original page.
+   Builds with chart-evidence also accept librarian charts
+   FILE.layout.json --expect-layout HASH --source ORIGINAL.pdf
+   --page N. Repeat --page for other pages. An unavailable page
+   gives exit 2. Use charts --help for experimental review options.
 
 HOME
 
