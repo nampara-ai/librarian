@@ -68,7 +68,15 @@
         typeof evidence.original?.text!=='string' || !Array.isArray(evidence.original.spans)) {
       return notice('Select the edited reference again before restoring.',true);
     }
+    let detail;
+    if (!snapshot.sensitive_pages?.includes(n)) {
+      try { detail=await paper.referenceDetail(target,block,anchor); }
+      catch { /* Keep the two text readings available when the PDF cannot be drawn. */ }
+    }
+    if (!current()) return notice('The selection or review changed. Check the cell and try again.',true);
     const sample=tag('div','reference-sample');
+    if (detail) sample.append(tag('span','reference-label','Source PDF'),detail);
+    else sample.append(tag('span','reference-label','PDF detail unavailable. Check the original page before restoring.'));
     for (const [name,field] of [['Current',anchor],['First extraction',evidence.original]]) {
       const runs=window.studioScripts.runs(field);
       if (!runs && field.spans?.some(s=>s.superscript || s.subscript)) {
@@ -87,12 +95,12 @@
       }
       sample.append(tag('span','',name),line);
     }
-    const effects=['Replace the entire cell, including any corrections, with its first extracted text and formatting.',
+    const effects=['Restoring replaces all text and formatting in this cell with the first extraction.',
       'Edits elsewhere stay in place. You can undo this change.'];
     if (snapshot.version.can_redo) effects.push('This replaces the redo history.');
     if (count) effects.push('This also clears '+quantity(count,'checked change')+'.');
     if (attached) effects.push('The review edition will detach.');
-    const confirmed=await dialog(`Restore row ${row+1}, column ${col+1} on page ${n}?`,effects.join(' '),
+    const confirmed=await dialog(`Compare row ${row+1}, column ${col+1} on page ${n}`,effects.join(' '),
       [['Cancel',false],['Restore cell',true,'danger']],sample);
     if (confirmed!==true) return false;
     if (!current()) return notice('The selection or review changed. Check the cell and try again.',true);
@@ -1058,6 +1066,7 @@
     ]));
     content.append(tag('p','','PDF imports create new projects in Application Support. Use Show project in Finder to inspect the raw extraction and schemas. Use Import PDF to… to select a destination.'));
     content.append(tag('p','','Reread shows a plan before you save a new project. Selective uses OCR where unread images may contain text. Scan replaces the text layer on specific pages. Structure uses installed models for layout and tables without OCR. System check lists installed tools.'));
+    content.append(tag('p','','For an edited table reference, choose Check reference and then Compare with PDF. Cancel leaves the cell as it is. Restoring replaces its text and measured formatting.'));
     content.append(tag('p','','The top bar identifies the active project above its source. Check the project before saving. Placement fields show up to three decimals and keep the full value until edited. Source always shows the PDF. Edit previews approximate placement. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
     return dialog('Studio guide','Open a PDF, inspect its blocks and choose Reread or Clean with AI if needed.',[['Done',true,'primary']],content);
   }

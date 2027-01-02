@@ -259,6 +259,52 @@
       const left=x(c.col), top=y(c.row);
       return {x:left,y:top,w:x(c.col+cols)-left,h:y(c.row+rows)-top};
     }
+    // Use the cell's page words, never the movable grid or the edited reading.
+    // Only the original frame may supply pixels for a reference comparison.
+    async function referenceDetail(model,block,cell) {
+      const {row,col,words}=cell, {width,height}=model;
+      const current=()=>page===model && selected===block && selectedCell?.row===row &&
+        selectedCell?.col===col && !crop && !draw && !drag;
+      if (!current() || !block.cells.includes(cell) || !Array.isArray(words) || !words.length ||
+          words.length>512 || ![width,height].every(n=>Number.isFinite(n) && n>0)) return null;
+      const boxes=[];
+      for (const i of words) {
+        const r=model.words?.[i]?.bbox;
+        if (!Number.isSafeInteger(i) || i<0 || !r || ![r.x,r.y,r.w,r.h].every(Number.isFinite) ||
+            r.x<0 || r.y<0 || r.w<=0 || r.h<=0 || r.x+r.w>width+.01 || r.y+r.h>height+.01) return null;
+        boxes.push(r);
+      }
+      const rect=bounds(boxes);
+      if (!rect) return null;
+      const region=clipped(rect,width,height);
+      const n=model.page.page, resolution=Math.min(2560,Math.floor(3200*width/height));
+      if (!region || resolution<320) return null;
+      const data=await api.frame(n,resolution);
+      const meta=data.info;
+      if (!current() || data.page!==n || data.version?.source_blake3!==model.version.source_blake3 ||
+          !meta || meta.page_width_pt!==width || meta.page_height_pt!==height || meta.x_px!==0 || meta.y_px!==0 ||
+          meta.frame_width_px!==meta.width_px || meta.frame_height_px!==meta.height_px ||
+          meta.width_px*meta.height_px>9000000) return null;
+      const image=new Image();
+      image.src=imageURI(data);
+      await image.decode();
+      if (!current() || image.naturalWidth!==meta.width_px || image.naturalHeight!==meta.height_px) return null;
+      const x=meta.width_px/width, y=meta.height_px/height;
+      // Round out to whole pixels. Put breathing room in the panel, outside
+      // the image, to avoid pulling in ascenders and descenders from other rows.
+      const left=Math.floor(region.x*x), top=Math.floor(region.y*y);
+      const w=Math.ceil((region.x+region.w)*x)-left, h=Math.ceil((region.y+region.h)*y)-top;
+      const scale=Math.min(1,780/w,168/h);
+      const detail=tag('canvas','reference-detail');
+      detail.width=Math.round(w*scale);
+      detail.height=Math.round(h*scale);
+      const ctx=detail.getContext('2d');
+      if (!ctx || detail.width<2 || detail.height<2) return null;
+      ctx.drawImage(image,left,top,w,h,0,0,detail.width,detail.height);
+      detail.setAttribute('role','img');
+      detail.setAttribute('aria-label','PDF around the source words for this cell on page '+n);
+      return detail;
+    }
     function extract(src) {
       const image=scan.cloneNode();
       image.className='extracted';
@@ -831,7 +877,7 @@
       return visible && mode==='source' && page===model && markers===question && selected===block && locatedWords(question) &&
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
-    return {load,hide,select,traceLinks,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
+    return {load,hide,select,traceLinks,referenceDetail,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
       draw:startDraw,editingCrop:()=>!!cropEditor,pan(value){ hold=value; updateTool(); },
       cancel(){ const on=!!(crop||draw||drag); if(on) endTool(); return on; }};
   };
