@@ -3,7 +3,7 @@
 //! The reading order, text, table cells and graphics stay in the original layout.
 //! This report references original slots. All indices are local to
 //! the exact layout digest. No inferred block authorizes an edit or a disclosure.
-use crate::layout::{Document, PageInput, Rect, RegionKind, Role, Tier};
+use crate::layout::{Document, Element, PageInput, Rect, RegionKind, Role, Tier};
 use crate::records;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -214,57 +214,86 @@ impl Page {
         doc: &Document,
         elements: &[u32],
     ) -> Result<Vec<Slot>, &'static str> {
-        let mut seen = vec![false; p.words.len()];
         let mut slots = Vec::new();
-        for &index in elements {
-            let e = &doc.elements[index as usize];
-            let cells = e.cells.iter().flat_map(|c| &c.words);
-            if e.role != Role::Table && (!e.cells.is_empty() || e.rows != 0 || e.cols != 0)
-                || !e.cells.is_empty() && !e.words.is_empty() && e.words.iter().ne(cells.clone())
-            {
-                return Err(INVALID);
-            }
-            let direct = if e.cells.is_empty() {
-                e.words.as_slice()
-            } else {
-                &[]
-            };
-            for &id in direct.iter().chain(cells) {
-                let i = id as usize;
-                let w = p.words.get(i).ok_or(INVALID)?;
-                if std::mem::replace(&mut seen[i], true) {
-                    return Err(INVALID);
-                }
-                let reason = if w.excluded.is_some() {
-                    Reason::Excluded
-                } else if e.role == Role::Hidden {
-                    Reason::HiddenElement
-                } else if w.hidden {
-                    self.stops.insert(Stop::HiddenLayer);
-                    Reason::HiddenLayer
-                } else if p.unopened || p.blank_text_preview {
-                    Reason::Unread
-                } else if w.text.trim().is_empty() {
-                    Reason::Empty
-                } else if let Some(bbox) = clip(w.bbox, p) {
-                    slots.push(Slot {
-                        id,
-                        bbox,
-                        element: index,
-                    });
-                    continue;
-                } else {
-                    Reason::OutsidePage
-                };
-                self.withheld.push(Withheld { word: id, reason });
-            }
+        let indexed = elements.iter().map(|&i| (i, &doc.elements[i as usize]));
+        self.withheld = partition(p, indexed, |s| slots.push(s))?;
+        if self
+            .withheld
+            .iter()
+            .any(|w| matches!(w.reason, Reason::HiddenLayer))
+        {
+            self.stops.insert(Stop::HiddenLayer);
         }
-        if !seen.into_iter().all(|v| v) {
-            return Err(INVALID);
-        }
-        self.withheld.sort_unstable_by_key(|w| w.word);
         Ok(slots)
     }
+}
+
+/// Return the same physical omissions as a positioned layout, from the
+/// elements of one captured page. Verify single ownership, including
+/// table cells. This does not perform region assignment or clear holds.
+pub fn withheld_on_page<'a>(
+    page: &PageInput,
+    elements: impl IntoIterator<Item = &'a Element>,
+) -> Result<Vec<Withheld>, &'static str> {
+    partition(page, elements.into_iter().map(|e| (e.order, e)), |_| {})
+}
+
+fn partition<'a>(
+    p: &PageInput,
+    elements: impl IntoIterator<Item = (u32, &'a Element)>,
+    mut place: impl FnMut(Slot),
+) -> Result<Vec<Withheld>, &'static str> {
+    let mut seen = vec![false; p.words.len()];
+    let mut withheld = Vec::new();
+    for (index, e) in elements {
+        if e.page != p.number {
+            return Err(INVALID);
+        }
+        let cells = e.cells.iter().flat_map(|c| &c.words);
+        if e.role != Role::Table && (!e.cells.is_empty() || e.rows != 0 || e.cols != 0)
+            || !e.cells.is_empty() && !e.words.is_empty() && e.words.iter().ne(cells.clone())
+        {
+            return Err(INVALID);
+        }
+        let direct = if e.cells.is_empty() {
+            e.words.as_slice()
+        } else {
+            &[]
+        };
+        for &id in direct.iter().chain(cells) {
+            let i = id as usize;
+            let w = p.words.get(i).ok_or(INVALID)?;
+            if std::mem::replace(&mut seen[i], true) {
+                return Err(INVALID);
+            }
+            let reason = if w.excluded.is_some() {
+                Reason::Excluded
+            } else if e.role == Role::Hidden {
+                Reason::HiddenElement
+            } else if w.hidden {
+                Reason::HiddenLayer
+            } else if p.unopened || p.blank_text_preview {
+                Reason::Unread
+            } else if w.text.trim().is_empty() {
+                Reason::Empty
+            } else if let Some(bbox) = clip(w.bbox, p) {
+                place(Slot {
+                    id,
+                    bbox,
+                    element: index,
+                });
+                continue;
+            } else {
+                Reason::OutsidePage
+            };
+            withheld.push(Withheld { word: id, reason });
+        }
+    }
+    if !seen.into_iter().all(|v| v) {
+        return Err(INVALID);
+    }
+    withheld.sort_unstable_by_key(|w| w.word);
+    Ok(withheld)
 }
 
 /// Verify input identities before interpreting coordinates. Matching digests
