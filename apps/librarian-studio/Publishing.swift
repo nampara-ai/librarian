@@ -454,6 +454,11 @@ extension Workspace {
                     response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination and close other apps before retrying."
                 } else if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
                 else if inventory && report != nil { response["message"] = "PDFium could not load. Check the Studio installation before importing PDFs." }
+                else if kind == "import", !privateOCR, outcome["exit"] as? Int == 1,
+                        let reason = JobReports.privateRetryReason(raw) {
+                    response["message"] = reason
+                    response["privateOCRRetry"] = true
+                }
                 else if let advice = JobReports.recovery(raw, kind: kind) { response["message"] = advice }
                 else if kind == "image" { response["message"] = "Could not confirm the image for this revision. Refresh the project and check the image." }
                 else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }

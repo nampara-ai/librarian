@@ -283,6 +283,22 @@ enum JobReports {
         }
     }
 
+    // An advisory reason only. No paths or instructions from the source.
+    static func privateRetryReason(_ raw: Object?) -> String? {
+        guard let raw, raw["schema"] as? String == "librarian.failure.v1",
+              let ok = raw["ok"] as? NSNumber, CFGetTypeID(ok) == CFBooleanGetTypeID(), !ok.boolValue,
+              let code = raw["error_code"] as? String, raw["recovery"] == nil,
+              let retry = raw["private_ocr_retry"] as? NSNumber,
+              CFGetTypeID(retry) == CFBooleanGetTypeID(), retry.boolValue,
+              ["failed", "cover_budget", "unsupported_reading"].contains(code)
+        else { return nil }
+        if code == "cover_budget", let value = raw["page"],
+           let page = OCRRequest.indices([value], through: Int(UInt32.max))?.first {
+            return "Studio reached its inspection limit on page \(page). A drawing may hide text. Inspect the original privately."
+        }
+        return "Studio could not verify the visible text in this PDF. Inspect the original privately."
+    }
+
     static func recovery(_ raw: Object?, kind: String) -> String? {
         guard let raw, raw["schema"] as? String == "librarian.failure.v1",
               raw["ok"] as? Bool == false, let code = raw["error_code"] as? String else { return nil }

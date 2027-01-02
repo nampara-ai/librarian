@@ -339,6 +339,9 @@
       const detail=[];
       if (!ok) detail.push(item.message || 'Check the source and destination.');
       const review=!ok && !cancelled && kind==='import' && item.privateReview;
+      if (!ok && !cancelled && kind==='import' && !review && item.privateOCRRetry===true) {
+        detail.push('To try reading the visible pages, choose File → Import PDF to… and select Try private OCR. Use a private folder for the results.');
+      }
       if (review) {
         if (review.status==='saved') {
           detail.push('Private review files saved. Compare every page with the PDF before using any text.');
