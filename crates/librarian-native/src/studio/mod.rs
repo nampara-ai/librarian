@@ -106,7 +106,7 @@ mod numbers;
 pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
 pub use numbers::{Agreement as NumberAgreement, NumberCheck, NumberReport};
 mod forms;
-pub use forms::FormReport;
+pub use forms::{FormReport, FormReportV2};
 mod inspections;
 mod layers;
 mod support;

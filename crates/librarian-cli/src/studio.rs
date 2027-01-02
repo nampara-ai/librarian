@@ -646,6 +646,16 @@ impl SpanTarget {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+pub enum FormVersion {
+    /// Original report with left and upper caption hints.
+    #[value(name = "1")]
+    Original,
+    /// Also support captions below ruled blanks.
+    #[value(name = "2")]
+    Extended,
+}
+
 #[derive(Subcommand)]
 pub enum Action {
     /// Compare two verified Studio projects, including words, tables and rendered source pages.
@@ -680,9 +690,16 @@ pub enum Action {
         /// Suggest source word indices for printed captions on one verified page.
         #[arg(long, requires = "page")]
         captions: bool,
+        /// Choose the report format. Version 2 also supports captions below blanks.
+        #[arg(long, value_enum, default_value = "1")]
+        schema_version: FormVersion,
     },
     /// JSON Schema for the form inventory and private value evidence.
-    FormsSchema,
+    FormsSchema {
+        /// Select the format requested from studio forms.
+        #[arg(long, value_enum, default_value = "1")]
+        schema_version: FormVersion,
+    },
     /// JSON Schema for reports from studio compare.
     CompareSchema,
     /// Write a new, text-only Markdown file from one PDF. No persistent project.
@@ -1257,12 +1274,17 @@ impl Action {
                 revision,
                 include_values,
                 captions,
+                schema_version,
             } => {
                 let p = Project::open(&project)?;
                 ensure!(
                     revision.as_deref().is_none_or(|r| r == p.version.revision),
                     librarian_native::studio::ProjectError::Stale
                 );
+                if matches!(schema_version, FormVersion::Extended) {
+                    emit(&p.inspect_forms_v2(root, page, include_values, captions)?)?;
+                    return Ok(0);
+                }
                 let inventory = if captions {
                     p.inspect_form_captions(
                         root,
@@ -1275,8 +1297,15 @@ impl Action {
                 emit(&inventory)?;
                 return Ok(0);
             }
-            Self::FormsSchema => {
-                emit(&schemars::schema_for!(librarian_native::studio::FormReport))?;
+            Self::FormsSchema { schema_version } => {
+                match schema_version {
+                    FormVersion::Original => {
+                        emit(&schemars::schema_for!(librarian_native::studio::FormReport))?
+                    }
+                    FormVersion::Extended => emit(&schemars::schema_for!(
+                        librarian_native::studio::FormReportV2
+                    ))?,
+                }
                 return Ok(0);
             }
             Self::CompareSchema => {

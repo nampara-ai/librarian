@@ -13,8 +13,9 @@ const MAX_PAGES: u32 = 4096;
 const MAX_TEXT_BYTES: usize = 4096;
 
 #[derive(Serialize, schemars::JsonSchema)]
-pub struct FormReport {
-    schema: &'static str,
+#[schemars(rename = "FormReport")]
+pub struct Report<P, V> {
+    schema: V,
     source_blake3: String,
     base_blake3: String,
     revision: String,
@@ -23,11 +24,24 @@ pub struct FormReport {
     include_values: bool,
     verification: &'static str,
     reported_widgets: usize,
-    pages: Vec<FormPage>,
+    pages: Vec<FormPage<P>>,
 }
 
-#[derive(Default, Serialize, schemars::JsonSchema)]
-struct FormPage {
+/// The original form report and its closed placement vocabulary.
+pub type FormReport = Report<captions::LegacyPlacement, &'static str>;
+
+/// Includes unambiguous captions centered below a rule.
+pub type FormReportV2 = Report<captions::Placement, Version2>;
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub enum Version2 {
+    #[serde(rename = "librarian.forms.v2")]
+    Extended,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+#[schemars(rename = "FormPage")]
+struct FormPage<P> {
     page: u32,
     width: f32,
     height: f32,
@@ -38,11 +52,12 @@ struct FormPage {
     omitted_widgets: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     caption_status: Option<&'static str>,
-    widgets: Vec<Widget>,
+    widgets: Vec<Widget<P>>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
-struct Widget {
+#[schemars(rename = "Widget")]
+struct Widget<P> {
     index: u32,
     kind: Kind,
     bbox: Option<Rect>,
@@ -51,7 +66,7 @@ struct Widget {
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<Stored>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    caption_hint: Option<captions::Hint>,
+    caption_hint: Option<captions::Hint<P>>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -146,7 +161,11 @@ fn on_page(sheet: Option<PdfRect>, a: &PdfPageAnnotation<'_>) -> bool {
         && y0.max(y1) <= b.top().value
 }
 
-fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Result<FormPage> {
+fn inspect<P: captions::Contract>(
+    pdf: &PdfDocument<'_>,
+    p: &PageInput,
+    scan: &mut Inspection,
+) -> Result<FormPage<P>> {
     use PdfFormType as T;
     let mut out = FormPage {
         page: p.number,
@@ -155,7 +174,10 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
         status: "page_unavailable",
         caption_status: scan.captions.then_some("unavailable"),
         stored_coverage: p.overlays.as_ref().map(OverlayCounts::from),
-        ..Default::default()
+        source_coverage: None,
+        annotation_slots: None,
+        omitted_widgets: 0,
+        widgets: Vec::new(),
     };
     let Ok(page) = pdf.pages().get((p.number - 1).try_into()?) else {
         return Ok(out);
@@ -335,13 +357,25 @@ impl Project {
         self.form_report(library, Some(page), include_values, true)
     }
 
-    fn form_report(
+    /// Use the extended placement vocabulary on request. Caption links
+    /// and stored values remain separate, single-page options.
+    pub fn inspect_forms_v2(
         &self,
         library: &std::path::Path,
         page: Option<u32>,
         include_values: bool,
         captions: bool,
-    ) -> Result<FormReport> {
+    ) -> Result<FormReportV2> {
+        self.form_report(library, page, include_values, captions)
+    }
+
+    fn form_report<P: captions::Contract>(
+        &self,
+        library: &std::path::Path,
+        page: Option<u32>,
+        include_values: bool,
+        captions: bool,
+    ) -> Result<Report<P, P::Version>> {
         host::check()?;
         let input = &self.map.input.pages;
         let total = u32::try_from(input.len())?;
@@ -349,6 +383,7 @@ impl Project {
             Some(n) if (1..=total).contains(&n) => n..=n,
             Some(_) => bail!("Page outside this PDF"),
             None if include_values => bail!("Choose one page to inspect stored values"),
+            None if captions => bail!("Choose one page for caption hints"),
             None if total > MAX_PAGES => bail!("Choose one page for a large PDF"),
             None => 1..=total,
         };
@@ -379,8 +414,8 @@ impl Project {
             pages.push(inspect(&pdf, p, &mut scan)?);
         }
         self.with_current(false, host::check)?;
-        Ok(FormReport {
-            schema: "librarian.forms.v1",
+        Ok(Report {
+            schema: P::SCHEMA,
             source_blake3: self.version.source_blake3.clone(),
             base_blake3: self.base_digest().to_owned(),
             revision: self.version.revision.clone(),
