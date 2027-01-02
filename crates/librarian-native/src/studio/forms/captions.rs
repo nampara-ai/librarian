@@ -6,18 +6,58 @@ use serde::Serialize;
 use std::ops::Range;
 
 #[derive(Serialize, schemars::JsonSchema)]
-pub(super) struct Hint {
+#[schemars(rename = "Hint")]
+pub(super) struct Hint<P> {
     /// Position of the printed words relative to this widget.
-    placement: Placement,
+    placement: P,
     /// Zero-based source indices on this page in blocks.json, before edits.
     word_indices: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum Placement {
+pub enum Placement {
+    Above,
+    Below,
+    Left,
+}
+
+// Older clients validate the placement against a closed enum. Apply the
+// restriction only after all candidates have competed for ownership.
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "Placement")]
+pub enum LegacyPlacement {
     Above,
     Left,
+}
+
+pub(super) trait Contract: Sized {
+    type Version;
+    const SCHEMA: Self::Version;
+    fn project(placement: Placement) -> Option<Self>;
+}
+
+impl Contract for LegacyPlacement {
+    type Version = &'static str;
+    const SCHEMA: Self::Version = "librarian.forms.v1";
+
+    fn project(placement: Placement) -> Option<Self> {
+        match placement {
+            Placement::Above => Some(Self::Above),
+            Placement::Left => Some(Self::Left),
+            Placement::Below => None,
+        }
+    }
+}
+
+impl Contract for Placement {
+    type Version = super::Version2;
+    const SCHEMA: Self::Version = super::Version2::Extended;
+
+    fn project(placement: Placement) -> Option<Self> {
+        Some(placement)
+    }
 }
 
 struct Label {
@@ -25,6 +65,7 @@ struct Label {
     rect: Rect,
     em: f32,
     colon: bool,
+    below_clear: bool,
 }
 
 // Use the complete printed run, including any word that touches a control.
@@ -85,7 +126,17 @@ fn label(p: &PageInput, range: Range<usize>, obstacles: &[Rect]) -> Option<Label
         rect.right() + 0.7 * em,
         rect.bottom(),
     );
+    let lower = Rect::from_edges(
+        rect.x - 0.7 * em,
+        rect.bottom(),
+        rect.right() + 0.7 * em,
+        rect.bottom() + 0.7 * em,
+    );
+    let mut below_clear = true;
     if p.words.iter().enumerate().any(|(i, w)| {
+        if !range.contains(&i) && w.bbox.intersection_area(&lower) > 0. {
+            below_clear = false;
+        }
         let gap = 1.5 * w.size.max(em);
         let other = w.bbox;
         !range.contains(&i)
@@ -111,6 +162,7 @@ fn label(p: &PageInput, range: Range<usize>, obstacles: &[Rect]) -> Option<Label
         words: range,
         rect,
         em,
+        below_clear,
         colon: matches!(last, ':' | '：'),
     })
 }
@@ -127,6 +179,14 @@ impl Label {
             && (centered || flush)
         {
             Some(Placement::Above)
+        } else if centered
+            && r.x >= field.x
+            && r.right() <= field.right()
+            && (0.0..=0.9 * em).contains(&(r.y - field.bottom()))
+        {
+            // Count competing owners even if the final evidence for a
+            // caption below the blank is too weak to publish a hint.
+            Some(Placement::Below)
         } else if self.colon
             && (0.0..=1.5 * em).contains(&(field.x - r.right()))
             && r.y >= field.y - 0.2 * em
@@ -154,6 +214,16 @@ pub(super) fn preflight(p: &PageInput, fields: usize, covers: usize) -> Option<&
                 .saturating_add(p.images.len()),
         )
         .saturating_add(fields.saturating_mul(obstacles));
+    // The additional check for a shared heading or a printed baseline is
+    // performed once per surviving control, never per label-control pair.
+    let work = work
+        .saturating_add(fields.saturating_mul(fields.saturating_add(p.rules.len())))
+        // At most one rule can survive for each distinct word group and field.
+        .saturating_add(
+            fields
+                .min(n)
+                .saturating_mul(obstacles.saturating_add(p.images.len())),
+        );
     if work > 4_000_000 {
         return Some("limit_reached");
     }
@@ -173,11 +243,78 @@ pub(super) fn preflight(p: &PageInput, fields: usize, covers: usize) -> Option<&
     None
 }
 
-pub(super) fn link(
+// A vertical label in a stack of tightly spaced, aligned fields can be a
+// column heading. A field-specific association would be misleading.
+fn stacked<P>(widgets: &[Widget<P>], index: usize, field: Rect, label: &Label) -> bool {
+    // Include the label in the span. A field can be quite far from its
+    // neighbor yet have the same centered words just above or below it.
+    let top = field.y.min(label.rect.y);
+    let bottom = field.bottom().max(label.rect.bottom());
+    let em = label.em;
+    widgets.iter().enumerate().any(|(j, other)| {
+        j != index
+            && other.bbox.is_some_and(|r| {
+                let gap = r.y.max(top) - r.bottom().min(bottom);
+                gap <= em && (r.x - field.x).abs() <= em && (r.right() - field.right()).abs() <= em
+            })
+    })
+}
+
+// An isolated line close to the lower edge must support the full blank.
+// A long rule spanning several controls cannot establish ownership.
+fn ruled_blank(p: &PageInput, field: Rect, em: f32, top: f32, index: u32, covers: &[Rect]) -> bool {
+    let mut found = false;
+    for r in &p.rules {
+        if !r.finite() {
+            return false;
+        }
+        if r.right() < field.x - em * 0.6
+            || r.x > field.right() + em * 0.6
+            || r.bottom() < field.bottom() - em * 0.5
+            || r.y > field.bottom() + em * 0.5
+        {
+            continue;
+        }
+        // A box, grid intersection, double line or continuation to
+        // another control cannot establish an isolated underline.
+        if found
+            || r.h.abs() > em * 0.15
+            || r.w < 3.0 * em
+            || (r.x - field.x).abs() > em * 0.6
+            || (r.right() - field.right()).abs() > em * 0.6
+            || (r.cy() - field.bottom()).abs() > em * 0.5
+            || r.cy() >= top
+        {
+            return false;
+        }
+        // The ink can be in the gap between the annotation and the
+        // caption. Test the rule itself, including zero-height strokes.
+        let crosses = |b: &Rect| {
+            b.x < r.right()
+                && b.right() > r.x
+                && b.y <= r.bottom().max(r.y)
+                && b.bottom() >= r.y.min(r.bottom())
+        };
+        if covers.iter().chain(&p.images).any(crosses)
+            || p.overlays.as_ref().is_none_or(|survey| {
+                survey
+                    .items
+                    .iter()
+                    .any(|o| o.index != index && o.bbox.as_ref().is_none_or(crosses))
+            })
+        {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+pub(super) fn link<P: Contract>(
     p: &PageInput,
     covers: &[Rect],
     eligible: &[usize],
-    widgets: &mut [Widget],
+    widgets: &mut [Widget<P>],
 ) -> &'static str {
     let Some(survey) = &p.overlays else {
         return "missing_survey";
@@ -192,7 +329,7 @@ pub(super) fn link(
         .chain(covers.iter().copied())
         .chain(p.images.iter().copied())
         .collect();
-    let mut owners = vec![None; widgets.len()];
+    let mut owners: Vec<_> = (0..widgets.len()).map(|_| None).collect();
     let mut ambiguous = vec![false; widgets.len()];
     let n = p.words.len();
     let mut start = 0;
@@ -213,26 +350,43 @@ pub(super) fn link(
             };
             // A second control or a second plausible caption disqualifies
             // the whole association, even when one control is ineligible.
-            if let Some(other) = owner {
+            if let Some((other, _)) = owner {
                 ambiguous[other] = true;
                 ambiguous[i] = true;
             }
             if owners[i].is_some() {
                 ambiguous[i] = true;
             }
-            owner = Some(i);
-            owners[i] = Some((place, label.words.clone()));
+            owner = Some((i, place));
+        }
+        if let Some((i, place)) = owner {
+            owners[i] = Some((place, label));
         }
     }
     for &i in eligible {
-        if !ambiguous[i]
-            && let Some((placement, words)) = owners[i].take()
-        {
-            widgets[i].caption_hint = Some(Hint {
-                placement,
-                word_indices: words.collect(),
-            });
+        if ambiguous[i] {
+            continue;
         }
+        let Some((placement, label)) = owners[i].take() else {
+            continue;
+        };
+        let Some(field) = widgets[i].bbox else {
+            continue;
+        };
+        if !matches!(placement, Placement::Left) && stacked(widgets, i, field, &label) {
+            continue;
+        }
+        if matches!(placement, Placement::Below)
+            && (!label.below_clear
+                || label.colon
+                || !ruled_blank(p, field, label.em, label.rect.y, widgets[i].index, covers))
+        {
+            continue;
+        }
+        widgets[i].caption_hint = P::project(placement).map(|placement| Hint {
+            placement,
+            word_indices: label.words.collect(),
+        });
     }
     "inspected"
 }
