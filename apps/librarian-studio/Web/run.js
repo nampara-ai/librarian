@@ -288,8 +288,9 @@
         const review=result.privateReview;
         if (review?.status!=='saved') return [];
         const c=review.counts;
-        const outcomes=[['Text found',c.recognized],['Partial text',c.partial],['Rendered white',c.white_render],
-          ['No text detected',c.no_text],['Withheld',c.held],['Could not read',c.failed]];
+        const outcomes=[['Pages with OCR text',c.recognized],['Pages with partial text',c.partial],
+          ['Pages rendered white',c.white_render],['Pages with no text detected',c.no_text],
+          ['Pages withheld',c.held],['Pages that could not be read',c.failed]];
         return [['Pages attempted',review.pages],...outcomes.filter(([,n])=>n>0)];
       }
       const copy=[['Sensitive copy',r.sensitive_copy?'Yes':'No'],['Sensitive pages',r.sensitive_page_count]];
@@ -312,16 +313,23 @@
           ['Needs review',r.review],['Unresolved spans',r.unresolved],['Model requests',r.requests],
           ['Cached comparisons',r.cached],['Invalid answers',r.invalid_answers],['Abstentions',r.abstentions],
           ['Images',r.images],...copy];
-        case 'verify':return [['Edition type',r.proposal?'Proposal':'Export'],['Inventory files',r.files],
+        case 'verify': {
+          const print=r.print_summary;
+          const empty=print && print.pages===0 && print.ink_measured===0 && print.ink_unmeasured===0 &&
+            print.contrasting_ink===0 && print.math_signs===0;
+          return [['Edition type',r.proposal?'Proposal':'Export'],['Inventory files',r.files],
           ['Inventory bytes',r.bytes],['Expected receipt digest',r.pinned?'Matched':'Not supplied'],
           ['Project revision',r.project_checked?'Matched':'Not compared'],['Proposed changes',r.proposed_changes],
           ['Source measurement report',!r.print_summary?'Unavailable':r.project_checked?'Counts match project':'Receipt only'],
           ['Pages reporting checks',r.print_summary?.pages ?? null],
-          ['Readings with ink measurements',r.print_summary?.ink_measured ?? null],
-          ['Readings without ink measurements',r.print_summary?.ink_unmeasured ?? null],
-          ['Contrasting ink',r.print_summary?.contrasting_ink ?? null],
-          ['Recovered signs',r.print_summary?.math_signs ?? null],
+          ...(!print || empty ? [] : [
+            ['Readings with ink measurements',print.ink_measured],
+            ['Readings without ink measurements',print.ink_unmeasured],
+            ['Contrasting ink',print.contrasting_ink],
+            ['Recovered signs',print.math_signs]
+          ]),
           ['Review marks',!r.proposal?null:r.marks_current===true?'Current':r.marks_current===false?'Changed':'Not compared']];
+        }
         case 'export':return [['Images',r.images],['Pages needing OCR',r.pages_needing_ocr],...copy];
         default:return [];
       }
@@ -334,17 +342,19 @@
         reread:report.plan_only?'Reread plan':'Reread project saved',
         verify:report.marks_current===false?'Inventory matches · review marks changed':'Edition inventory matches',
         export:'Markdown exported'};
-      const header=ok?headers[kind]:kind==='doctor' && report.rip_ready===false?'PDF import unavailable':
+      const review=!ok && !cancelled && kind==='import' && item.privateReview;
+      const header=ok?headers[kind]:review?.status==='saved'?'Import stopped · Private review saved':
+        kind==='doctor' && report.rip_ready===false?'PDF import unavailable':
         cancelled?'Operation stopped':titles[kind]+' failed';
       const detail=[];
       if (!ok) detail.push(item.message || 'Check the source and destination.');
-      const review=!ok && !cancelled && kind==='import' && item.privateReview;
       if (!ok && !cancelled && kind==='import' && !review && item.privateOCRRetry===true) {
         detail.push('To try reading the visible pages, choose File → Import PDF to… and select Try private OCR. Use a private folder for the results.');
       }
       if (review) {
         if (review.status==='saved') {
-          detail.push('Private review files saved. Compare every page with the PDF before using any text.');
+          if (!project && !recovery) detail.push('No editable project was created.');
+          detail.push('Open REVIEW.txt in the private folder. Compare every page with the PDF before using any text.');
           if (!review.ticket) detail.push('Check the .private-recovery folder beside the selected destination. Studio could not confirm its location.');
         } else if (review.status==='unconfirmed') {
           detail.push('Private files were written, but Studio could not confirm the save. Inspect the .private-recovery folder before retrying.');
@@ -363,15 +373,21 @@
         if (Number.isInteger(report.eligible)) {
           const compared = report.fresh_comparisons + report.cached_comparisons;
           const held = report.withheld_keeps + report.withheld_recommendations;
-          detail.push(`Completed ${compared} of ${report.eligible} eligible comparisons. ${report.manual_only} questions required manual review.`);
+          detail.push(`Completed ${compared} of ${report.eligible} eligible comparisons.`);
           if (report.human_kept || report.human_deferred) detail.push(`Your review decisions kept ${report.human_kept} readings and deferred ${report.human_deferred}.`);
-          if (report.inspect_source) detail.push(`Sent straight to review because neither choice could be confirmed · ${report.inspect_source}`);
+          if (report.review) {
+            const reasons=[];
+            if (report.manual_only) reasons.push(`${report.manual_only} reserved for manual review`);
+            if (report.inspect_source) reasons.push(`${report.inspect_source} with neither reading confirmed`);
+            const why=reasons.length?' including '+reasons.join(' and '):'';
+            detail.push(quantity(report.review,'question')+' still '+(report.review===1?'needs':'need')+' review'+why+'.');
+          }
           if (held) detail.push(`Both readings were plausible in ${held} cases. Check them against the page.`);
-          if (report.pages_needing_ocr) detail.push(`Pages still needing OCR in this project · ${report.pages_needing_ocr}`);
+          if (report.pages_needing_ocr) detail.push(quantity(report.pages_needing_ocr,'page')+' still '+(report.pages_needing_ocr===1?'needs':'need')+' OCR.');
         }
         if (report.requests===0) detail.push('No new model comparisons were requested.');
         detail.push(report.recommended?'Review proposed changes against the PDF. They have not been applied to the project.':'No changes were recommended.');
-        if (report.review || report.unresolved) detail.push('Some readings still need human review.');
+        if ((!Number.isInteger(report.eligible) && report.review) || (report.unresolved && !report.review)) detail.push('Some readings still need human review.');
       }
       if (kind==='export' && ok) {
         if (report.pages_needing_ocr) detail.push('Some image regions still need OCR. The exported text may be incomplete.');
@@ -385,7 +401,8 @@
         const references=report.uncertain_reference_pages;
         if (references?.length) {
           const list=ranges(references.slice(0,12))+(references.length>12?'…':'');
-          detail.push('Check edited table references on PDF pages '+list+'. Raised or lowered digits can run into a date or amount. Compare the Markdown with the PDF.');
+          const where=references.length===1?'page':'pages';
+          detail.push('Check edited table references on PDF '+where+' '+list+'. Raised or lowered digits can run into a date or amount. Compare the Markdown with the PDF.');
         }
         const replacements=report.replacement_character_pages;
         if (replacements?.length) {
@@ -425,13 +442,29 @@
       if (edition) detail.push(edition.name);
       else if (project) detail.push(project.name);
       const info=tag('div');
+      if (ok && report.receipt_blake3) {
+        const label=kind==='verify'?'Receipt digest (BLAKE3)':'Receipt digest at publication (BLAKE3)';
+        const field=tag('label','receipt-digest',label);
+        const value=tag('input');
+        value.readOnly=true;
+        value.spellcheck=false;
+        value.value=report.receipt_blake3;
+        // WebKit can apply its default caret placement after the first focus.
+        // Own the primary press, but leave the native context menu alone.
+        value.addEventListener('mousedown',e=>{
+          if (e.button!==0 || e.ctrlKey) return;
+          e.preventDefault();
+          value.focus();
+          value.select();
+        });
+        value.addEventListener('focus',()=>value.select());
+        value.addEventListener('click',()=>value.select());
+        field.append(value);
+        info.append(field);
+      }
       info.append(pairs([...summary(item),['Elapsed',time(item.elapsed)]]));
       const showJoins=kind==='clean' && ok && report.detached_pages?.length>0;
       const pages=ok && (kind==='reread' || showJoins) ? rereadPages(info,report,showJoins) : null;
-      if (ok && report.receipt_blake3) {
-        const label=kind==='verify'?'Receipt digest (BLAKE3)':'Receipt digest at publication (BLAKE3)';
-        info.append(tag('p','',label),tag('code','break',report.receipt_blake3));
-      }
       const actions=[['Done','done']];
       if (review?.ticket) actions.push(['Show private files in Finder','private']);
       if (recovery && edition) actions.push(['Show project folder','recover']);
@@ -440,7 +473,13 @@
       if (project && !live) actions.push([ok && kind==='clean'?'Review':'Open project','open','primary']);
       const answer=kind==='reread' || showJoins ?
         await setup.rereadDialog(header,detail.join('\n\n'),actions,info,project && !report.plan_only ? pages : null,false) :
-        await dialog(header,detail.join('\n\n'),actions,info);
+        await dialog(header,detail.join('\n\n'),actions,info,d=>{
+          // Keep Done as the first action. Shift-Tab selects the receipt for copying.
+          if (!info.querySelector('.receipt-digest')) return;
+          const done=d.querySelector('footer button');
+          done.autofocus=true;
+          return done;
+        });
       if (answer?.page || answer==='open') {
         // Navigate the already verified live copy without reloading an older
         // revision. Reopening from anywhere else still checks its saved ticket.
