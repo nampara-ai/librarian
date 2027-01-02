@@ -39,3 +39,15 @@ python tools/meridian/gpu122/pack_inputs.py /path/to/frozen-workspace Meridian-1
 ```
 
 For a rebuilt archive, review the input provenance, byte-level differences and sample identities before updating the pin. The training bundle includes no client documents. Keep Drive persistence optional. FULL exports the adapter, Python inference code, run metadata, 5 fold files, rule grid, lock, paired results, photo-block bootstrap intervals, 122-word review gallery and checksums. The app and release configuration remain unchanged.
+
+## Portable launch kit and local replay
+
+Regenerate the private one-file Colab notebook and backup ZIP from the original pinned inputs with Python 3.12 and nbformat 5. Choose a new output directory outside the repository.
+
+```sh
+python tools/meridian/gpu122/build_kit.py Meridian-122-Inputs.zip "$HOME/meridian-launch"
+```
+
+Meridian-122-One-File.ipynb embeds all 1,400 crops and the original notices. Upload this notebook to Colab and run all cells on a GPU. The runtime downloads and checks the three public OpenOCRv2 files. Meridian-122-Backup-Kit.zip contains the original smaller notebook, intact input archive, instructions and checksums. Use one launch path per assessment.
+
+The [Rust selector](contextual/native/README.md) replays the exported development predictions on CPU. It uses a precompiled language index. Keep the results ZIP intact for the separate audit.
