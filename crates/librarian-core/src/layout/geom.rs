@@ -20,6 +20,39 @@ pub(crate) fn raised_digits(text: &str, em: f32, main: f32, gap: f32, shift: f32
         && (0.25 * main..=0.65 * main).contains(&shift)
 }
 
+/// A literal mark beside a label. This measures ink placement only.
+/// The caller still determines cell membership and reading order.
+pub(crate) fn raised_mark(main: &super::Word, mark: &super::Word) -> bool {
+    let clean = |w: &super::Word| {
+        w.origin == super::Origin::Native
+            && !w.hidden
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && !w.reread
+            && w.excluded.is_none()
+            && w.size > 0.
+            && w.baseline > 0.
+            && w.bbox.area() > 0.
+            && w.measured_runs().is_empty()
+            && w.superscript_start.is_none()
+            && !w.has_glyph_readings()
+    };
+    let literal = matches!(mark.text.as_str(), "+" | "*" | "†" | "‡")
+        || mark
+            .text
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|s| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
+    literal
+        && clean(main)
+        && clean(mark)
+        && (0.4 * main.size..=0.8 * main.size).contains(&mark.size)
+        && (0.0..=0.45 * main.size).contains(&(mark.bbox.x - main.bbox.right()))
+        && (0.22 * main.size..=0.6 * main.size).contains(&(main.baseline - mark.baseline))
+        && mark.bbox.overlap_y(&main.bbox) >= 0.5 * mark.bbox.h
+}
+
 impl Rect {
     pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }

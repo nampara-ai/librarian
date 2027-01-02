@@ -2,7 +2,7 @@
 //! printed statement, the short row below a total often has its own
 //! label and amounts even though the next rule comes after both.
 use super::{Ctx, Element, Line, Rect, lines_from};
-use crate::layout::{Cell, Origin, blocks::cell_text, text::ends_with_break_hyphen};
+use crate::layout::{Cell, Origin, blocks::compose_cell, text::ends_with_break_hyphen};
 
 // A printed placeholder can support the spacing of a lane but cannot
 // establish a numeric column by itself.
@@ -306,7 +306,7 @@ pub(in crate::layout) fn separate(ctx: &Ctx, t: &mut Element) {
         if let Some((row, mut parts)) = changed.next_if(|(row, _)| *row == c.row) {
             for p in &mut parts {
                 p.row += shifted;
-                let composed = cell_text(ctx, &p.words);
+                let composed = compose_cell(ctx, &mut p.words, false);
                 p.text = composed.text;
                 p.spans = composed.spans;
             }

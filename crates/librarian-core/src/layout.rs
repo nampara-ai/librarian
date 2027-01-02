@@ -35,7 +35,7 @@ mod turns;
 mod typewriter;
 
 pub use geom::Rect;
-pub(crate) use geom::raised_digits;
+pub(crate) use geom::{raised_digits, raised_mark};
 pub use guide::table_extent;
 pub use judge::{
     FACE as SCAN_FACE_FEATURES, bold as scan_weight_score, italic as scan_slant_score,

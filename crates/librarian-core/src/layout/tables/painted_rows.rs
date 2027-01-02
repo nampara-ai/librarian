@@ -5,6 +5,254 @@ use super::{Ctx, Rect, TableCell, TableNode, lines_from};
 
 const EDGE: f32 = 1.5;
 
+/// In a modelled table, an independent sequence of background rectangles
+/// can tile every data row (including white ones). Use that partition to
+/// repair vertical drift only. No new columns, records or text.
+pub(in crate::layout) fn realign(ctx: &Ctx, t: &mut TableNode) {
+    if let Some((offset, body)) = from_background(ctx, t) {
+        t.cells[offset..].clone_from_slice(&body);
+    }
+}
+
+fn from_background(ctx: &Ctx, t: &TableNode) -> Option<(usize, Vec<TableCell>)> {
+    let em = ctx.stats.body;
+    if !t.modelled
+        || t.ruled
+        || !(3..=60).contains(&t.cols)
+        || !t.bbox.finite()
+        || !(5..=4000).contains(&ctx.page.fills.len())
+        || t.cells.len() > 8000
+        || !em.is_finite()
+        || em <= 0.
+    {
+        return None;
+    }
+    let reach = 0.65 * em;
+    let mut paint = ctx
+        .page
+        .fills
+        .iter()
+        .filter(|p| {
+            p.finite()
+                && p.h > em * 0.7
+                && (p.x - t.bbox.x).abs() < reach
+                && (p.right() - t.bbox.right()).abs() < reach
+                && p.cy() > t.bbox.y
+                && p.cy() < t.bbox.bottom()
+        })
+        .collect::<Vec<_>>();
+    let size = paint.len();
+    let cols = t.cols as usize;
+    if !(5..=400).contains(&size) || t.rows as usize <= size {
+        return None;
+    }
+    paint.sort_by(|a, b| a.y.total_cmp(&b.y));
+    if (paint.last()?.bottom() - t.bbox.bottom()).abs() > reach
+        || paint.windows(2).any(|p| {
+            (p[0].bottom() - p[1].y).abs() > 0.25
+                || (p[0].x - p[1].x).abs() > EDGE
+                || (p[0].right() - p[1].right()).abs() > EDGE
+        })
+    {
+        return None;
+    }
+    let offset = t.cells.len().checked_sub(size * cols)?;
+    let (head, rows) = t.cells.split_at(offset);
+    let skip = t.rows as usize - size;
+    if head.is_empty()
+        || head
+            .iter()
+            .any(|c| !c.header || c.row as usize + c.rowspan as usize > skip)
+        || rows.iter().enumerate().any(|(i, c)| {
+            c.header
+                || c.rowspan != 1
+                || c.colspan != 1
+                || c.row as usize != skip + i / cols
+                || c.col as usize != i % cols
+        })
+        || (paint[0].y - rows[0].rect.y).abs() > reach
+    {
+        return None;
+    }
+    let mut fields = vec![Vec::new(); rows.len()];
+    let mut changed = vec![false; size];
+    let mut stable = vec![0; size];
+    let mut gained = vec![false; size];
+    let mut seams = vec![false; size - 1];
+    for (i, c) in rows.iter().enumerate() {
+        let col = i % cols;
+        let src = i / cols;
+        for &id in &c.words {
+            let w = ctx.word(id);
+            let b = w.bbox;
+            if !b.finite() || w.hidden || w.rotated || w.leftward || w.excluded.is_some() {
+                return None;
+            }
+            let dst = paint.partition_point(|f| f.bottom() <= b.cy());
+            let f = paint.get(dst)?;
+            if dst.abs_diff(src) > 1 || b.y < f.y - EDGE || b.bottom() > f.bottom() + EDGE {
+                return None;
+            }
+            if dst != src {
+                let cell = &rows[dst * cols + col];
+                if b.y < f.y - 0.1 * em
+                    || b.bottom() > f.bottom() + 0.1 * em
+                    || b.cx() < cell.rect.x
+                    || b.cx() > cell.rect.right()
+                {
+                    return None;
+                }
+                changed[src] = true;
+                changed[dst] = true;
+                seams[src.min(dst)] = true;
+                gained[dst] |= col == 0;
+            } else if col > 0 && w.text.contains(char::is_numeric) {
+                stable[src] += 1;
+            }
+            fields[dst * cols + col].push(id);
+        }
+    }
+    // A single transfer touches two rows. Count separate boundaries.
+    if !seams.windows(2).any(|pair| pair[0] && pair[1]) || ctx.page.rules.len() > 4000 {
+        return None;
+    }
+    let mut result = rows.to_vec();
+    for (i, row) in result.chunks_exact_mut(cols).enumerate() {
+        let start = i * cols;
+        let f = paint[i];
+        let (top, bottom) = (
+            if i == 0 { row[0].rect.y } else { f.y },
+            if i + 1 == size {
+                row[0].rect.bottom()
+            } else {
+                paint[i + 1].y
+            },
+        );
+        if top >= bottom || fields[start].is_empty() || stable[i] == 0 {
+            return None;
+        }
+        for (j, c) in row.iter_mut().enumerate() {
+            c.words = std::mem::take(&mut fields[start + j]);
+            c.rect = Rect::from_edges(c.rect.x, top, c.rect.right(), bottom);
+        }
+        if !changed[i] {
+            continue;
+        }
+        if row[0].words.len() > 128
+            || ctx.page.rules.iter().any(|r| {
+                r.y > top + 0.1 * em
+                    && r.y < bottom - 0.1 * em
+                    && r.h < 0.2 * em
+                    && r.w > em
+                    && r.x < t.bbox.right()
+                    && r.right() > t.bbox.x
+            })
+        {
+            return None;
+        }
+        if gained[i] && !independent_stub(ctx, row, rows, &changed, em) {
+            return None;
+        }
+        // Fragments might have arrived out of horizontal order.
+        let ordered = lines_from(ctx, &row[0].words)
+            .into_iter()
+            .flat_map(|l| l.words)
+            .collect::<Vec<_>>();
+        if ordered.len() != row[0].words.len() {
+            return None;
+        }
+        row[0].words = ordered;
+        // Every affected record must have its own label and at least two
+        // independently located figures, including one still in its old row.
+        let last = row[0]
+            .words
+            .iter()
+            .map(|&id| crate::layout::text::word_baseline(ctx.word(id)))
+            .reduce(f32::max)?;
+        let mut occupied = 0;
+        for c in &row[1..] {
+            if c.words.is_empty() {
+                continue;
+            }
+            let [id] = c.words.as_slice() else {
+                return None;
+            };
+            let w = ctx.word(*id);
+            if !w.text.contains(char::is_numeric)
+                || !super::numeric_field(&w.text)
+                || (crate::layout::text::word_baseline(w) - last).abs() > 0.2 * em
+            {
+                return None;
+            }
+            occupied += 1;
+        }
+        if occupied < 2
+            || !row[0]
+                .words
+                .iter()
+                .any(|&id| ctx.word(id).text.contains(char::is_alphabetic))
+        {
+            return None;
+        }
+    }
+    Some((offset, result))
+}
+
+// A background can run underneath more than one record. A line that
+// fits inside a different band might still finish the preceding stub.
+// Require the same complete stub and line geometry in an untouched row
+// where the printed figures also land on its last line.
+fn independent_stub(
+    ctx: &Ctx,
+    row: &[TableCell],
+    src: &[TableCell],
+    changed: &[bool],
+    em: f32,
+) -> bool {
+    let lines = lines_from(ctx, &row[0].words);
+    let Some(last) = lines.last() else {
+        return false;
+    };
+    if lines.len() > 6 || lines.iter().map(|l| l.words.len()).sum::<usize>() != row[0].words.len() {
+        return false;
+    }
+    src.chunks_exact(row.len()).enumerate().any(|(i, other)| {
+        if changed[i] || other[0].words.len() != row[0].words.len() {
+            return false;
+        }
+        let expected = lines_from(ctx, &other[0].words);
+        let Some(end) = expected.last() else {
+            return false;
+        };
+        if expected.len() != lines.len()
+            || !lines.iter().zip(&expected).all(|(a, b)| {
+                (a.bbox.x - b.bbox.x).abs() <= 0.25 * em
+                    && (a.baseline - last.baseline - b.baseline + end.baseline).abs() <= 0.2 * em
+                    && a.words
+                        .iter()
+                        .map(|&id| &ctx.word(id).text)
+                        .eq(b.words.iter().map(|&id| &ctx.word(id).text))
+            })
+        {
+            return false;
+        }
+        other[1..]
+            .iter()
+            .filter(|c| {
+                let [id] = c.words.as_slice() else {
+                    return false;
+                };
+                let w = ctx.word(*id);
+                w.text.contains(char::is_numeric)
+                    && super::numeric_field(&w.text)
+                    && (crate::layout::text::word_baseline(w) - end.baseline).abs() <= 0.2 * em
+            })
+            .take(2)
+            .count()
+            == 2
+    })
+}
+
 fn bands(ctx: &Ctx, table: &TableNode) -> Option<Vec<Rect>> {
     let bbox = table.bbox;
     if !table.ruled
