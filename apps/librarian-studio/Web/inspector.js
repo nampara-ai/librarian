@@ -331,26 +331,49 @@
       const label = add(body, 'label', 'ins-field');
       const caption = add(label, 'span', '', picture ? 'Alternative text' : table ? 'Table text' : 'Block text');
       const editor = add(label, 'textarea', 'ins-editor');
-      let updateNavigation;
+      let updateNavigation, revealText;
       if (table && cells.length) updateNavigation = cellNavigation();
       // The editor is intentionally plain. The adjacent reading is fixed
       // to this saved revision, including while a draft is being edited.
       const runs = window.studioScripts.runs(cell || b);
       if (runs && !picture) {
+        const references = runs.filter(r => r.tag);
+        const single = references.length === 1 && /^\p{Decimal_Number}{1,12}$/u.test(references[0].text)
+          ? references[0] : null;
+        const joined = runs.some(({text, tag}, i) => tag && (
+          (/^\p{Decimal_Number}/u.test(text) && /\p{Decimal_Number}$/u.test(runs[i-1]?.text || '')) ||
+          (/\p{Decimal_Number}$/u.test(text) && /^\p{Decimal_Number}/u.test(runs[i+1]?.text || ''))
+        ));
         const copy = document.createElement('span');
         copy.className = 'ins-print';
-        add(copy, 'span', 'ins-print-label', b.edited
-          ? 'Saved reading · plain editor · check reference positions in the export'
-          : 'Saved reading · editor uses plain text');
+        const heading = add(copy, 'span', 'ins-print-label', 'Saved reading');
+        if (single) {
+          add(heading, 'span', 'ins-print-badge', (single.tag === 'sup' ? 'Raised ' : 'Lowered ') + single.text);
+        }
         const line = add(copy, 'bdi', 'ins-print-line');
         line.dir = 'auto';
         for (const r of runs) {
           if (r.tag) add(line, r.tag, '', r.text);
           else line.append(document.createTextNode(r.text));
         }
+        add(copy, 'span', 'ins-print-label', (joined
+          ? 'Plain text joins these digits.' : 'The editor uses plain text.') +
+          (b.edited ? ' Check reference positions in the export.' : ''));
         copy.id = 'ins-saved-reading';
         editor.setAttribute('aria-describedby', copy.id);
         label.before(copy);
+        if (joined && cell && editable) {
+          // Keep the native textarea in the tab order. Its own label opens it.
+          // Once open, leave it in place so blur cannot move a click target.
+          label.classList.add('ins-compact');
+          const open = add(label, 'span', 'ins-plain-open', 'Edit plain text');
+          editor.addEventListener('focus', reveal, {once: true, signal});
+          function reveal() {
+            label.classList.remove('ins-compact');
+            open.remove();
+          }
+          revealText = reveal;
+        }
       } else if (!picture && (cell || b).spans?.some(s => s.superscript || s.subscript)) {
         add(caption, 'span', 'ins-warning', ' · Check raised and lowered characters on the PDF.');
       } else if (table && !cell && cells.some(c => c.spans?.some(s => s.superscript || s.subscript))) {
@@ -369,6 +392,9 @@
       // units. An identical digit typed over a reference is still new.
       const reference = runs && printed ? add(body, 'div', 'ins-warning') : null;
       if (reference) {
+        // At the minimum height a message below the navigation can be
+        // entirely off screen. Keep it beside the saved reference.
+        if (cell) label.before(reference);
         reference.hidden = true;
         reference.setAttribute('role', 'status');
         editor.setAttribute('aria-describedby', 'ins-saved-reading ins-reference-warning');
@@ -379,6 +405,7 @@
         const text = referenceWarning(before, runs, editor.value, printed.capture());
         if (text !== reference.textContent) reference.textContent = text;
         reference.hidden = !text;
+        if (text) revealText?.();
       }
       view.focus = focusEditor;
       if (table && !cells.length) note(body, 'No cell selected. This table has no cells.');
@@ -621,7 +648,8 @@
             fits(y, t.rowspan ?? 1, b.rows) && fits(x, t.colspan ?? 1, b.cols) ? t : null;
         }
 
-        function updateSteps(dirty) {
+        function updateSteps(dirty, referenceVisible = false) {
+          hint.hidden = referenceVisible;
           go.disabled = dirty;
           if (jump) jump.disabled = dirty;
           previous.disabled = dirty || index <= 0;
@@ -912,7 +940,7 @@
           dirty ? 'Unsaved' : 'No changes';
         status.classList.toggle('ins-warning', dirty);
         revert.disabled = saveButton.disabled = !dirty;
-        updateNavigation?.(dirty);
+        updateNavigation?.(dirty, !!reference?.textContent);
         for (const el of cleanOnly) el.disabled = dirty;
         if (assetNote) {
           assetNote.textContent = asset ? `Pending image · ${asset.slice(0, 12)}…` : '';

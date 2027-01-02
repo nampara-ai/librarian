@@ -78,7 +78,44 @@
   padding: 7px 9px;
   user-select: text;
 }
-.ins-print-label { font-size: 11px; color: var(--muted); }
+.ins-print-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ins-print-badge {
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--blue);
+  background: var(--raised);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ins-cells .ins-field.ins-compact textarea.ins-editor:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ins-selected-cell > span.ins-plain-open {
+  display: block;
+  background: none;
+  border: 1px solid var(--strong);
+  border-radius: 5px;
+  color: var(--blue);
+  text-align: center;
+  font-weight: 500;
+  padding: 6px;
+  cursor: pointer;
+}
+.ins-selected-cell > span.ins-plain-open:hover { background: var(--raised); }
 .ins-print-line {
   color: var(--text);
   font-size: 14px;
@@ -171,6 +208,9 @@
   .ins-cells.ins-reference .ins-editor, .ins-cells:has(.ins-print) .ins-editor {
     height: clamp(66px, 100cqh - 415px, 150px);
     min-height: 64px;
+  }
+  .ins-cells:has(#ins-reference-warning:not([hidden])) .ins-editor {
+    height: clamp(70px, 100cqh - 460px, 150px);
   }
 }
 .ins-cells:has(.ins-trace:not([hidden])) .ins-editor {
