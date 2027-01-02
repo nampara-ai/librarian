@@ -1529,3 +1529,7 @@ The optional [chart report](PDF_STUDIO.md#inspect-a-chart) separates printed wor
 A successful `studio export` or `studio clean` returns `receipt_blake3` in its JSON result. The writer calculates the digest of the exact bytes of `receipt.json` before publishing the folder. Save the 64 lowercase hexadecimal characters separately. Later, run `studio verify EDITION --project PROJECT --expected-receipt HEX` with that value. After a combined reread and clean, use the new project that produced the edition.
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
+
+### Chart inspection during transcription
+
+The optional [chart report](PDF_STUDIO.md#chart-evidence-with-a-one-use-transcript) uses the transcript’s private capture before it is discarded. A report points into its own page’s source words. Keep the original PDF and the reader settings with the receipt. A second reading may assign different slots. Inspect the original coordinates to check a value. An empty report leaves the question open.
