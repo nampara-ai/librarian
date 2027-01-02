@@ -385,6 +385,59 @@ fn region(page: &PageInput, mut chart: Chart, series: bool, uses: &[u8]) -> Opti
     })
 }
 
+// A page reader may temporarily remove marks to compare pixels. Each page
+// gets a new document on the same original file. Clones share a seek offset,
+// so each document must be dropped before the next page can be opened.
+struct ChartFile {
+    file: std::fs::File,
+    stamp: Option<[u64; 5]>,
+}
+
+impl ChartFile {
+    fn open(project: &Project, check: impl FnMut() -> Result<()>) -> Result<Self> {
+        let mut file = super::storage::regular(&project.dir.join("source.pdf"))?;
+        let stamp = render::file_stamp(&file);
+        ensure!(
+            crate::export::checked_stream_digest(&mut file, check)?
+                == project.version.source_blake3,
+            ProjectError::Stale
+        );
+        Ok(Self { file, stamp })
+    }
+
+    fn reader(&mut self) -> Result<std::fs::File> {
+        use std::io::Seek;
+        self.file.rewind()?;
+        Ok(self.file.try_clone()?)
+    }
+
+    fn finish(mut self, project: &Project, mut check: impl FnMut() -> Result<()>) -> Result<()> {
+        use std::io::Seek;
+        // Recheck the bytes that supplied the charts, even if a different
+        // file now occupies the name. Check the name independently.
+        self.file.rewind()?;
+        ensure!(
+            crate::export::checked_stream_digest(&mut self.file, &mut check)?
+                == project.version.source_blake3,
+            ProjectError::Stale
+        );
+        let mut named = super::storage::regular(&project.dir.join("source.pdf"))?;
+        if let Some(stamp) = self.stamp {
+            ensure!(
+                render::file_stamp(&named) == Some(stamp),
+                ProjectError::Stale
+            );
+        } else {
+            ensure!(
+                crate::export::checked_stream_digest(&mut named, &mut check)?
+                    == project.version.source_blake3,
+                ProjectError::Stale
+            );
+        }
+        check()
+    }
+}
+
 impl Project {
     /// Inspect original marks on one unedited source page. Never mutate
     /// or open a second project. Recheck the snapshot before returning.
@@ -397,6 +450,21 @@ impl Project {
     ) -> Result<ChartReport> {
         host::check()?;
         ensure!(revision == self.version.revision, ProjectError::Stale);
+        let page = self.chart_page(page)?;
+        self.with_current(false, host::check)?;
+        let mut source = ChartFile::open(self, host::check)?;
+        let report = self.chart_from_capture(
+            page,
+            series,
+            &mut source,
+            parse::pdfium(library, None)?,
+            host::check,
+        )?;
+        self.with_current(false, || source.finish(self, host::check))?;
+        Ok(report)
+    }
+
+    fn chart_page(&self, page: u32) -> Result<(usize, &PageInput)> {
         ensure!(
             self.version.sequence == 0,
             "Chart inspection requires the original unedited capture"
@@ -412,9 +480,20 @@ impl Project {
             !render::sensitive(p),
             "Chart inspection is unavailable on a page with publication holds"
         );
-        self.with_current(false, host::check)?;
-        let engine = parse::pdfium(library, None)?;
-        let pdf = self.pdf(&engine)?;
+        Ok((i, p))
+    }
+
+    fn chart_from_capture(
+        &self,
+        (i, p): (usize, &PageInput),
+        series: bool,
+        source: &mut ChartFile,
+        engine: pdfium_render::prelude::Pdfium,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<ChartReport> {
+        let page = p.number;
+        let input = &self.map.input;
+        let pdf = engine.load_pdf_from_reader(source.reader()?, None)?;
         ensure!(
             usize::try_from(pdf.pages().len())? == input.pages.len(),
             ProjectError::Stale
@@ -457,7 +536,7 @@ impl Project {
         let mut observations = Vec::new();
         let uses = citation_counts(p, &mut charts);
         for chart in charts {
-            host::check()?;
+            check()?;
             if let Some(mut accepted) = region(p, chart, series, &uses) {
                 if let Some(proposal) = accepted.experimental.as_mut() {
                     proposal.bar_check = bars.check(&proposal.unverified_series, &render);
@@ -480,7 +559,7 @@ impl Project {
             }
         }
         if !slots.is_empty()
-            && parse::chart_scene::inspect_ink(&pdf, p, &slots, &mut host::check).is_err()
+            && parse::chart_scene::inspect_ink(&pdf, p, &slots, &mut check).is_err()
         {
             for o in &mut observations {
                 if let Some(proposal) = o.experimental.as_mut()
@@ -492,15 +571,11 @@ impl Project {
                 }
             }
         }
-        drop(pdf);
-        self.with_current(false, || {
-            self.verified_source()?;
-            host::check()
-        })?;
+        check()?;
         Ok(ChartReport {
             schema: "librarian.chart_review.v1",
             source_blake3: self.version.source_blake3.clone(),
-            revision: revision.to_owned(),
+            revision: self.version.revision.clone(),
             page,
             width: p.width,
             height: p.height,
@@ -509,5 +584,82 @@ impl Project {
             observations,
             rejected,
         })
+    }
+}
+
+// Count the actual compact series representation before publishing the note.
+// Storing typed reports avoids a second JSON parse, which can change the low
+// bits of a measurement. The same serializer handles saved and one-use reads.
+struct ReportBudget(usize);
+
+impl std::io::Write for ReportBudget {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or(std::io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl super::Import<'_> {
+    /// Keep optional chart readings in the receipt. The note is produced by
+    /// the ordinary transcript writer from exactly the same private snapshot.
+    pub fn transcript_with_charts(
+        &self,
+        engine: super::Engine,
+        stop: &std::sync::atomic::AtomicBool,
+        pages: &[u32],
+        series: bool,
+    ) -> Result<(super::Transcript, Vec<ChartReport>)> {
+        if pages.is_empty() {
+            ensure!(!series, "Select a chart page for experimental series");
+            return Ok((self.transcript(engine, stop)?, Vec::new()));
+        }
+        let mut unique = BTreeSet::new();
+        ensure!(
+            pages.iter().all(|&p| p > 0 && unique.insert(p)),
+            "Chart pages must be unique and start at one"
+        );
+        let mut reports = Vec::new();
+        let transcript = self.transcript_checked(engine, stop, |project, report| {
+            ensure!(
+                pages.iter().all(|&p| p as usize <= report.pages),
+                "Chart page outside this PDF"
+            );
+            let check = || {
+                super::check_stop(stop)?;
+                host::check()
+            };
+            check()?;
+            let selected = pages.iter()
+                .map(|&page| project.chart_page(page)
+                    .with_context(|| format!("Could not select chart page {page}")))
+                .collect::<Result<Vec<_>>>()?;
+            let mut source = ChartFile::open(project, check)?;
+            // Two brackets and one comma between adjacent reports.
+            let mut sink = ReportBudget(
+                (4_usize << 20).checked_sub(selected.len() + 1)
+                    .context("Too many chart pages for a single receipt")?
+            );
+            for page in selected {
+                check()?;
+                let reading = project.chart_from_capture(
+                    page, series, &mut source, parse::pdfium(self.library, self.pdfium)?, check,
+                ).with_context(|| format!("Could not inspect chart page {}", page.1.number))?;
+                check()?;
+                serde_json::to_writer(&mut sink, &reading)
+                    .context("Cannot fit chart reports in 4 MiB. Select fewer pages or inspect a saved project.")?;
+                reports.push(reading);
+            }
+            source.finish(project, check)?;
+            report.receipt["markdown_blake3"] = blake3::hash(report.markdown.as_bytes()).to_hex().as_str().into();
+            Ok(())
+        })?;
+        Ok((transcript, reports))
     }
 }

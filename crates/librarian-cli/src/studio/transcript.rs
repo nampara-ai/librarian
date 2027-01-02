@@ -33,6 +33,23 @@ pub struct Transcript {
     /// Stop before writing if an included text block or table cell contains U+FFFD.
     #[arg(long)]
     fail_on_replacement: bool,
+    /// Include source chart evidence for this page in the JSON receipt. Repeat for more pages.
+    #[cfg(feature = "chart-evidence")]
+    #[arg(long = "chart-page", value_name = "PAGE", value_parser = clap::value_parser!(u32).range(1..))]
+    chart_pages: Vec<u32>,
+    /// Include unverified associations and estimates only in the receipt.
+    #[cfg(feature = "chart-evidence")]
+    #[arg(long, requires = "chart_pages")]
+    experimental_series: bool,
+}
+
+#[derive(serde::Serialize)]
+struct Receipt {
+    #[serde(flatten)]
+    transcript: Value,
+    #[cfg(feature = "chart-evidence")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    chart_reports: Vec<librarian_native::studio::ChartReport>,
 }
 
 impl Transcript {
@@ -43,7 +60,7 @@ impl Transcript {
         Ok(0)
     }
 
-    fn write(self, root: &Path, stop: &AtomicBool) -> Result<Value> {
+    fn write(self, root: &Path, stop: &AtomicBool) -> Result<Receipt> {
         ensure!(
             self.reader.is_none() || !matches!(self.ocr, Ocr::Off),
             "Choose --ocr missing, --ocr all or --ocr scan to use a reader"
@@ -83,19 +100,22 @@ impl Transcript {
         }
         let scratch = builder.prefix(".studio-transcript-").tempdir_in(&parent)?;
         let project_path = scratch.path().join("book.librarian");
-        let report = Import {
+        let job = Import {
             source: &self.source,
             output: &project_path,
             library: root,
             pdfium: None,
             ocr: self.ocr.mode(),
-        }
-        .transcript(
-            self.reader
-                .unwrap_or(LocalReader::Auto)
-                .with_language(self.ocr_language)?,
-            stop,
-        )?;
+        };
+        let engine = self
+            .reader
+            .unwrap_or(LocalReader::Auto)
+            .with_language(self.ocr_language)?;
+        #[cfg(feature = "chart-evidence")]
+        let (report, chart_reports) =
+            job.transcript_with_charts(engine, stop, &self.chart_pages, self.experimental_series)?;
+        #[cfg(not(feature = "chart-evidence"))]
+        let report = job.transcript(engine, stop)?;
         ensure!(
             !self.fail_on_replacement || report.replacement_character_pages.is_empty(),
             "{}",
@@ -113,7 +133,11 @@ impl Transcript {
             report.pages > 0 && markdown.matches("<!--").count() == report.pages,
             "Ambiguous page markers in transcript. Use rip to inspect the original blocks."
         );
-        let receipt = report.receipt;
+        let receipt = Receipt {
+            transcript: report.receipt,
+            #[cfg(feature = "chart-evidence")]
+            chart_reports,
+        };
         scratch
             .close()
             .context("Cannot remove private transcript workspace")?;

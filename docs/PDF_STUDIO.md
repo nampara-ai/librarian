@@ -1026,3 +1026,17 @@ Even exact geometry can be paired with the wrong name. Keep these estimates sepa
 A successful `studio export` or `studio clean` returns `receipt_blake3` in its JSON result. The writer calculates the digest of the exact bytes of `receipt.json` before publishing the folder. Save the 64 lowercase hexadecimal characters separately. Later, run `studio verify EDITION --project PROJECT --expected-receipt HEX` with that value. After a combined reread and clean, use the new project that produced the edition.
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
+
+## Chart evidence with a one-use transcript
+
+Build the terminal with the `chart-evidence` feature. Select one or more original pages by number. Each selected page is inspected on the private capture used for the note.
+
+```sh
+librarian studio transcript report.pdf -o report.md --chart-page 3 --chart-page 8
+```
+
+The Markdown stays the same. On success, standard output carries one JSON receipt with the original PDF digest, a `markdown_blake3` digest of the exact note bytes and `chart_reports` in request order. Each report follows `studio charts-schema`. Match the source digest and physical page before using a source slot. A slot belongs to the page of this capture. Reimporting a PDF with different OCR settings can change the slots. No project is kept.
+
+By default each report includes source words and proposed locations. An empty observations list does not rule out a chart. Add `--experimental-series` only for a separate review of associations, estimates and unresolved positions. A measured endpoint cannot confirm its label or unit. Keep the reports separate from the note and check the drawing before using a number.
+
+The usual transcript checks still apply. Pages start at one and must be distinct. An unavailable inspection or more than 4 MiB of combined compact reports stops the request before writing the note. Select fewer pages or inspect a saved capture. The note is published before the receipt goes to standard output, so check for the note if the output stream closes early.

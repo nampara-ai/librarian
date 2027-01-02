@@ -585,6 +585,15 @@ impl Import<'_> {
         engine: Engine,
         stop: &std::sync::atomic::AtomicBool,
     ) -> Result<Transcript> {
+        self.transcript_checked(engine, stop, |_, _| Ok(()))
+    }
+
+    fn transcript_checked(
+        &self,
+        engine: Engine,
+        stop: &std::sync::atomic::AtomicBool,
+        inspect: impl FnOnce(&Project, &mut Transcript) -> Result<()>,
+    ) -> Result<Transcript> {
         let PreparedImport {
             dir,
             map,
@@ -619,14 +628,16 @@ impl Import<'_> {
             "mapping_retained": mapping_retained,
             "reader": reader,
         });
-        drop(project);
-        dir.close().context("Cannot remove transcript snapshot")?;
-        Ok(Transcript {
+        let mut transcript = Transcript {
             replacement_character_pages,
             markdown,
             pages,
             receipt,
-        })
+        };
+        inspect(&project, &mut transcript)?;
+        drop(project);
+        dir.close().context("Cannot remove transcript snapshot")?;
+        Ok(transcript)
     }
 }
 

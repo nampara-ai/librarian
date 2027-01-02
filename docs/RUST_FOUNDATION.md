@@ -2319,3 +2319,7 @@ The `librarian-cli/chart-evidence` feature adds two Studio commands. The native 
 A successful `studio export` or `studio clean` returns `receipt_blake3` in its JSON result. The writer calculates the digest of the exact bytes of `receipt.json` before publishing the folder. Save the 64 lowercase hexadecimal characters separately. Later, run `studio verify EDITION --project PROJECT --expected-receipt HEX` with that value. After a combined reread and clean, use the new project that produced the edition.
 
 On Mac, **Verify** in a successful export or cleanup result supplies the writer’s digest and checks the publication project. **File → Verify edition…** still accepts a separately saved digest. Without one, a folder and its included receipt can agree even after both have changed. A matching digest alone establishes neither authorship nor transcription accuracy.
+
+### Transcript receipt with chart reports
+
+In a `chart-evidence` build, `studio transcript --chart-page PAGE` inspects selected pages of the staged capture after the ordinary publication check. The receipt adds the digest of the exact Markdown bytes and an ordered array of reports. No flags means the ordinary receipt. The reader reopens a private PDF handle for each selected page, checks the source again after inspection and drops the capture before publishing. Report serialization shares a 4 MiB limit across the request. See the [transcript contract](PDF_STUDIO.md#chart-evidence-with-a-one-use-transcript).
