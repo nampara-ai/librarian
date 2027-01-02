@@ -230,6 +230,10 @@ dialog{margin:auto;padding:0;border-radius:12px;overflow:auto}
 dialog::backdrop{background:#070c14a8;backdrop-filter:blur(3px)}
 dialog.panel{width:min(470px,85vw);max-height:84vh;background:var(--panel)}
 .panel section{padding:21px 22px 19px}
+dialog.panel:has(.receipt-digest){width:min(564px,85vw)}
+.panel label.receipt-digest{font-size:12px;color:var(--muted)}
+.receipt-digest input{width:100%;font:12px var(--mono);color:var(--text);cursor:text}
+.panel:has(.receipt-digest) dl{grid-template-columns:minmax(0,1fr) auto;gap:5px 12px}
 .panel h2{font-size:17px;font-weight:600;letter-spacing:-.2px}
 .panel p{color:var(--muted);margin-top:9px;font-size:13px;white-space:pre-line;overflow-wrap:anywhere;-webkit-user-select:text}
 .panel footer{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:7px;padding:12px 18px;border-top:1px solid var(--line);background:#181f27}
