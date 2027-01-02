@@ -124,6 +124,13 @@ impl std::fmt::Display for JobProgress {
 /// The document fields cover the entire project even on a page-scoped run.
 #[derive(Default, Serialize)]
 pub struct CleanCoverage {
+    /// The three mark counts cover this run's entire question list at
+    /// mark_revision, including manual checks. A suggestion leaves it open.
+    pub open_at_cleanup: usize,
+    pub keep_at_cleanup: usize,
+    pub later_at_cleanup: usize,
+    /// The routing counts below are a separate partition. They classify
+    /// manual checks first, even when those questions also have a mark.
     pub manual_only: usize,
     pub human_kept: usize,
     pub human_deferred: usize,
@@ -1149,6 +1156,11 @@ impl Project {
             // Count while the actual marks, cache hit and final gate are in
             // scope. Reopening after publication can see a newer revision.
             let coverage = &mut report.coverage;
+            match human_mark {
+                None => coverage.open_at_cleanup += 1,
+                Some(super::Mark::Keep) => coverage.keep_at_cleanup += 1,
+                Some(super::Mark::Later) => coverage.later_at_cleanup += 1,
+            }
             let mut cached = None;
             if q.review {
                 coverage.manual_only += 1;

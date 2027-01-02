@@ -189,7 +189,8 @@ extension Workspace {
             title = "Export Markdown"
             if let refs = uncertainReferences, !refs.isEmpty {
                 let pages = refs.prefix(12).map(String.init).joined(separator: ", ") + (refs.count > 12 ? "…" : "")
-                confirm.append("Check edited table references on PDF pages \(pages). Raised or lowered digits can run into a date or amount. Compare the Markdown with the printed cell.")
+                let label = refs.count == 1 ? "page" : "pages"
+                confirm.append("Check edited table references on PDF \(label) \(pages). Raised or lowered digits can run into a date or amount. Compare the Markdown with the printed cell.")
             } else {
                 // Insist on a check at publication even when the current
                 // revision has no warning in the inspector.
@@ -204,9 +205,11 @@ extension Workspace {
         if !sensitive.isEmpty {
             let pages = sensitive.prefix(14).map(String.init).joined(separator: ", ") + (sensitive.count > 14 ? "…" : "")
             let AI = kind == "clean" ? " Model requests can include this material." : ""
-            confirm.append("Check pages \(pages). Redactions, covered text or incomplete checks mean this internal copy may expose protected material.\(AI) Studio does not remove confidential information.")
+            let label = sensitive.count == 1 ? "page" : "pages"
+            confirm.append("Check \(label) \(pages). Redactions, covered text or incomplete checks mean this internal copy may expose protected material.\(AI) Studio does not remove confidential information.")
             if kind == "reread" {
-                confirm.append("The copy includes all \(pageCount) PDF pages, including skipped pages. Its raw Markdown can contain the original text before your edits.")
+                let scope = pageCount == 1 ? "the original PDF page" : "all \(pageCount) PDF pages, including skipped pages"
+                confirm.append("The copy includes \(scope). Its raw Markdown can contain the original text before your edits.")
             } else {
                 args += ["--sensitive-copy"]
             }
@@ -246,7 +249,8 @@ extension Workspace {
         var result: Object = [:]
         func counts(_ source: Object, _ keys: [String]) -> Bool {
             for key in keys {
-                guard let n = source[key] as? Int, n >= 0 else { return false }
+                guard let value = source[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                      let n = value as? Int, n >= 0 else { return false }
                 result[key] = n
             }
             return true
@@ -311,6 +315,17 @@ extension Workspace {
                                             "document_protected_blocks"]),
                           let pending = coverage["document_pages_pending_ocr"] as? [Int] else { return nil }
                     result["pages_needing_ocr"] = pending.count
+                    let marks = ["open_at_cleanup", "keep_at_cleanup", "later_at_cleanup"]
+                    if marks.contains(where: { coverage[$0] != nil }) {
+                        guard counts(coverage, marks),
+                              let open = result["open_at_cleanup"] as? Int,
+                              let keep = result["keep_at_cleanup"] as? Int,
+                              let later = result["later_at_cleanup"] as? Int,
+                              let questions = result["questions"] as? Int,
+                              let suggested = result["recommended"] as? Int,
+                              suggested <= open, open <= questions, keep <= questions - open,
+                              later == questions - open - keep else { return nil }
+                    }
                 }
             }
         case "verify":
