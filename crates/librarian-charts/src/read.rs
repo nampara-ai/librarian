@@ -38,7 +38,14 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
 /// Colour from individually verified glyphs can be sparse within a heading.
 /// It must not change word boundaries, axis selection or a shared legend.
 pub fn charts_with_endpoint_inks(scene: &Scene, inks: &[Option<Ink>]) -> Vec<Chart> {
-    let mut out: Vec<Chart> = solve(scene, inks)
+    charts_with_paint(scene, inks, &[])
+}
+
+/// As for [charts_with_endpoint_inks], with ascending shape positions for
+/// opaque backgrounds. The caller must have checked all prior page objects
+/// (including text and images) for overlap. Pass an empty slice if unknown.
+pub fn charts_with_paint(scene: &Scene, inks: &[Option<Ink>], backdrops: &[usize]) -> Vec<Chart> {
+    let mut out: Vec<Chart> = solve(scene, inks, backdrops)
         .into_iter()
         .map(|(chart, _)| chart)
         .collect();
@@ -53,7 +60,7 @@ pub fn charts_with_endpoint_inks(scene: &Scene, inks: &[Option<Ink>]) -> Vec<Cha
 /// The charts with the evidence for each, for work on this crate.
 #[cfg(feature = "explain")]
 pub fn proofs(scene: &Scene) -> Vec<(Chart, String)> {
-    solve(scene, &[])
+    solve(scene, &[], &[])
         .into_iter()
         .map(|(chart, place)| {
             (
@@ -64,14 +71,14 @@ pub fn proofs(scene: &Scene) -> Vec<(Chart, String)> {
         .collect()
 }
 
-fn solve(scene: &Scene, inks: &[Option<Ink>]) -> Vec<(Chart, Place)> {
-    let own = level(scene, inks);
+fn solve(scene: &Scene, inks: &[Option<Ink>], backdrops: &[usize]) -> Vec<(Chart, Place)> {
+    let own = level(scene, inks, backdrops);
     let Some((turned, back)) = scene.upright() else {
         return own;
     };
     // Long names below an upright chart run upwards as well: what is proved
     // better holds.
-    let mut other = level(&turned, inks);
+    let mut other = level(&turned, inks, &[]);
     let weight = |charts: &[(Chart, Place)]| {
         let named = |c: &Chart| {
             let named = c.categories.iter().filter(|c| !c.label.text.is_empty());
@@ -100,7 +107,7 @@ fn solve(scene: &Scene, inks: &[Option<Ink>]) -> Vec<(Chart, Place)> {
 }
 
 /// The charts of a page whose text is upright.
-fn level(scene: &Scene, inks: &[Option<Ink>]) -> Vec<(Chart, Place)> {
+fn level(scene: &Scene, inks: &[Option<Ink>], backdrops: &[usize]) -> Vec<(Chart, Place)> {
     let marks = marks::collect(scene);
     // One line can be a chart.
     if marks.bars.len() + marks.traces.len() + marks.blobs.len() + marks.spots.len() == 0 {
@@ -344,6 +351,21 @@ fn level(scene: &Scene, inks: &[Option<Ink>]) -> Vec<(Chart, Place)> {
         let mut barred = taken.clone();
         for &p in &keys {
             barred[p] = true;
+        }
+        if plot.flip
+            && !plot.bars.is_empty()
+            && plot.second.is_none()
+            && let Some(scale) = &plot.scale
+            && scale.ticks.len() >= 3
+            && scale.unit.is_none()
+            && let Some((name, p)) =
+                title::below(&phrases, &barred, lane(scale), region, &others, scale.size)
+            && !entries.iter().any(|e| e.phrases.contains(&p))
+            && title::clear_below(scene, &marks, lane(scale), &phrases[p], region, backdrops)
+        {
+            taken[p] = true;
+            barred[p] = true;
+            dress[at].axes[0] = Some(name);
         }
         let grouped = heads[at].is_some();
         let titles = heads[at]

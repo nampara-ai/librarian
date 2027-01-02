@@ -515,7 +515,7 @@ impl Project {
             page: p,
             scene: &scene,
             coverage: gaps.regions(),
-            first_opaque_fill: gaps.first_opaque_fill,
+            opaque_backdrops: &gaps.opaque_backdrops,
             opaque_strokes: &gaps.opaque_strokes,
             budget: 4_000_000,
         };
