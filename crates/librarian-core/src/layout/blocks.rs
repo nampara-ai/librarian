@@ -1448,11 +1448,23 @@ pub(super) fn flow_with_bookmarks(
 
 /// Text of a table cell or a figure: lines stay separate unless they wrap.
 pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
+    cell_layout(ctx, words, false).0
+}
+
+/// A source cell and its text must follow the same sequence. Keep the
+/// actual line order, including bidirectional runs and raised marks.
+pub(crate) fn compose_cell(ctx: &Ctx, words: &mut Vec<u32>, row_key: bool) -> Composed {
+    let (value, lines) = cell_layout(ctx, words, row_key);
+    words.clear();
+    words.extend(lines.into_iter().flat_map(|line| line.words));
+    value
+}
+
+fn cell_layout(ctx: &Ctx, words: &[u32], row_key: bool) -> (Composed, Vec<Line>) {
     let mut lines = lines_from(ctx, words);
-    // On a short label a raised “(1)” can be too long relative to
-    // the text for the ordinary line grouper. It has its own baseline
-    // but is printed immediately to the right of the final word.
-    if let [mark, body] = lines.as_slice()
+    // The last line of a wrapped heading can also end with a raised note.
+    // Rebuild only that line so earlier lines keep their own baselines.
+    if let [prior @ .., mark, body] = lines.as_slice()
         && let [id] = mark.words.as_slice()
         && let Some(&last) = body.words.last()
         && mark.size <= body.size * 0.8
@@ -1463,29 +1475,59 @@ pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
             let w = ctx.word(i);
             w.origin == super::Origin::Native && !w.leftward && !w.rotated && !w.hidden && !w.reread
         })
-        && ctx.word(last).text.chars().any(char::is_alphabetic)
         && {
             let suffix = ctx.word(*id);
             let label = ctx.word(last);
             let digits =
                 |s: &str| (1..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-            suffix
+            let parenthetic = suffix
                 .text
                 .strip_prefix('(')
                 .and_then(|s| s.strip_suffix(')'))
-                .is_some_and(digits)
-                || (digits(&suffix.text)
-                    && label.line == suffix.line
-                    && !label.ocr_typography()
-                    && !suffix.ocr_typography()
-                    && mark.bbox.x - body.bbox.right() <= 0.45 * body.size
-                    && !ctx.divided(label.bbox, suffix.bbox))
+                .is_some_and(digits);
+            let gap = mark.bbox.x - body.bbox.right();
+            let same_run = label.line == suffix.line
+                && !label.ocr_typography()
+                && !suffix.ocr_typography()
+                && gap <= 0.45 * body.size
+                && !ctx.divided(label.bbox, suffix.bbox);
+            // A wrap must end above both runs. A short raised note can
+            // be painted as a separate PDF run on the last line.
+            let attached =
+                super::raised_mark(label, suffix) && !ctx.divided(label.bbox, suffix.bbox);
+            let isolated = prior.last().is_none_or(|line| {
+                line.bbox.bottom() < mark.bbox.y && (same_run || (attached && parenthetic))
+            });
+            let numeric = row_key
+                && prior.is_empty()
+                && body.words.len() == 1
+                && attached
+                && gap <= 0.25 * body.size
+                && last.checked_add(1) == Some(*id)
+                && label.text.starts_with(|c: char| c.is_ascii_digit())
+                && label.text.ends_with(|c: char| c.is_ascii_digit())
+                && label
+                    .text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b','));
+            numeric
+                || (isolated
+                    && label.text.chars().any(char::is_alphabetic)
+                    && (parenthetic || (same_run && digits(&suffix.text))))
         }
     {
-        lines = vec![Line::build(ctx, words.to_vec())];
+        let mut ids = body.words.clone();
+        ids.push(*id);
+        let joined = Line::build(ctx, ids);
+        // A suffix cannot change the base size or move earlier words.
+        if joined.size == body.size && joined.baseline == body.baseline {
+            let end = prior.len();
+            lines.truncate(end);
+            lines.push(joined);
+        }
     }
     let refs: Vec<&Line> = lines.iter().collect();
-    compose(ctx, &refs, Join::Cell)
+    (compose(ctx, &refs, Join::Cell), lines)
 }
 
 pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {

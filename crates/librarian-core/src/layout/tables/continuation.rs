@@ -152,6 +152,366 @@ pub(in crate::layout) fn complete<'a>(
     Some(tail)
 }
 
+// A sparse column of reference marks can fool the model into making a
+// table out of just the stubs. A rule over the full width and two
+// independent, headed columns of numbers can establish the missing body.
+// Read the original baselines. Never use the sequence of amounts alone
+// to decide which group a short row belongs to.
+pub(in crate::layout) fn trailing(
+    ctx: &Ctx,
+    seed: &TableNode,
+    free: &[bool],
+    barriers: impl Iterator<Item = Rect>,
+) -> Option<TableNode> {
+    use crate::layout::{Origin, text::word_baseline};
+    let em = ctx.stats.body;
+    let page = ctx.page;
+    if !seed.modelled
+        || seed.ruled
+        || seed.cols != 2
+        || !(8..=400).contains(&seed.rows)
+        || !em.is_finite()
+        || em <= 0.
+        || !seed.bbox.finite()
+        || page.rules.len() > 2000
+        || page.words.len() > 12000
+        || page.words.len() != free.len()
+    {
+        return None;
+    }
+    let stub = seed.bbox;
+    let marks = seed
+        .cells
+        .iter()
+        .filter(|c| c.col == 0)
+        .flat_map(|c| c.words.iter());
+    let reference = |i: u32| {
+        let w = ctx.word(i);
+        w.size < 0.85 * em
+            && w.text.chars().count() <= 3
+            && w.text
+                .chars()
+                .all(|ch| matches!(ch, '*' | '†' | '‡' | '⁎' | '§' | '•'))
+    };
+    if marks.clone().count() < 2 || !marks.copied().all(reference) {
+        return None;
+    }
+    let mut rules = page.rules.iter().filter(|r| {
+        r.finite()
+            && r.h < 0.18 * em
+            && (r.x - stub.x).abs() < em
+            && (r.y - stub.y).abs() < 0.8 * em
+            && r.right() > stub.right() + 8. * em
+    });
+    let rule = *rules.next()?;
+    if rules.next().is_some() || rule.right() > page.width + 0.1 * em {
+        return None;
+    }
+
+    let mut owned = vec![false; free.len()];
+    for i in seed.words() {
+        if std::mem::replace(owned.get_mut(i as usize)?, true) {
+            return None;
+        }
+    }
+    let edge = |i: u32| ctx.word(i).bbox.right();
+    let left = |i: u32| ctx.word(i).bbox.x;
+    let base = |i: u32| word_baseline(ctx.word(i));
+    let digit = |i: u32| {
+        let label = &ctx.word(i).text;
+        super::series::field(label) && label.chars().any(|c| c.is_ascii_digit())
+    };
+    let mut heads = Vec::new();
+    let mut ids = Vec::new();
+    let mut raised = Vec::new();
+    for (j, w) in page.words.iter().enumerate() {
+        let b = w.bbox;
+        if b.cx() < rule.x - 0.25 * em
+            || b.cx() > rule.right() + 0.25 * em
+            || b.cy() < rule.y - 3. * em
+            || b.cy() > stub.bottom()
+        {
+            if owned[j] {
+                return None;
+            }
+            continue;
+        }
+        if !(owned[j] || free[j])
+            || w.origin != Origin::Native
+            || !b.finite()
+            || b.h <= 0.
+            || b.w <= 0.
+            || w.hidden
+            || w.excluded.is_some()
+            || w.leftward
+            || w.rotated
+            || !w.size.is_finite()
+            || w.size <= 0.
+            || !w.baseline.is_finite()
+            || w.baseline <= 0.
+            || b.x < rule.x - 0.25 * em
+            || b.right() > rule.right() + 0.25 * em
+        {
+            return None;
+        }
+        let id = j as u32;
+        if b.cy() < rule.y {
+            if owned[j]
+                || b.bottom() > rule.y
+                || b.x <= stub.right()
+                || !w.text.chars().any(char::is_alphabetic)
+                || w.text.contains(char::is_numeric)
+            {
+                return None;
+            }
+            heads.push(id);
+        } else if reference(id) && owned[j] {
+            raised.push(id);
+        } else if (0.8..=1.2).contains(&(w.size / em))
+            && b.y >= rule.y - 0.1 * em
+            && (owned[j] || (b.x > stub.right() && digit(id)))
+        {
+            ids.push(id);
+        } else {
+            return None;
+        }
+    }
+    if !(2..=10).contains(&heads.len()) || !(24..=5000).contains(&ids.len()) {
+        return None;
+    }
+
+    ids.sort_by(|&a, &b| base(a).total_cmp(&base(b)));
+    let mut lines: Vec<Vec<u32>> = Vec::new();
+    for id in ids {
+        if let Some(line) = lines.last_mut() {
+            let delta = base(id) - base(line[0]);
+            if delta < 0.12 * em {
+                line.push(id);
+                continue;
+            }
+            if !(0.85..=2.5).contains(&(delta / em)) {
+                return None;
+            }
+        }
+        lines.push(vec![id]);
+    }
+    if !(8..=400).contains(&lines.len()) {
+        return None;
+    }
+    for id in raised {
+        let mut hits = lines
+            .iter_mut()
+            .filter(|row| (0.1..=0.6).contains(&((base(row[0]) - base(id)) / em)));
+        let row = hits.next()?;
+        if hits.next().is_some() {
+            return None;
+        }
+        row.push(id);
+    }
+    let mut rows: Vec<[Vec<u32>; 3]> = Vec::new();
+    let mut anchors = Vec::new();
+    let mut amounts = Vec::new();
+    let mut extents = Vec::new();
+    let mut right = Vec::new();
+    let mut last_rule = false;
+    let mut separators = vec![rule];
+    for mut line in lines {
+        line.sort_by(|&a, &b| left(a).total_cmp(&left(b)));
+        if line.windows(2).any(|w| edge(w[0]) > left(w[1]) + 0.1 * em) {
+            return None;
+        }
+        let rect = super::union_all(line.iter().map(|&i| ctx.word(i).bbox));
+        let at = line.iter().take_while(|&&k| owned[k as usize]).count();
+        let (name, fields) = line.split_at(at);
+        if fields.iter().any(|&k| owned[k as usize] || !digit(k)) {
+            return None;
+        }
+        // Footnote marks need to precede the name in physical order.
+        // The PDF may paint the reference marks in either order.
+        let plain = name.iter().take_while(|&&k| reference(k)).count();
+        if name[plain..].iter().any(|&k| reference(k))
+            || name
+                .get(plain)
+                .is_some_and(|&k| name[..plain].iter().any(|&m| edge(m) > left(k)))
+        {
+            return None;
+        }
+        let alpha = name
+            .iter()
+            .any(|&k| ctx.word(k).text.contains(char::is_alphabetic));
+        let record = match fields {
+            &[a, b] if alpha && left(a) > stub.right() + em && left(b) > edge(a) + em * 0.5 => {
+                anchors.push(left(*name.get(plain)?));
+                amounts.push(edge(a));
+                right.push(edge(b));
+                last_rule = false;
+                [name.to_vec(), vec![a], vec![b]]
+            }
+            &[b] if name.is_empty() && !last_rule && !anchors.is_empty() => {
+                // A separate, ruled figure. Do not carry a previous
+                // description into an unlabelled subtotal.
+                let prev: &Rect = extents.last()?;
+                let mut short = page.rules.iter().filter(|r| {
+                    r.h < 0.18 * em
+                        && r.y > prev.bottom()
+                        && r.y < rect.y
+                        && r.right() >= edge(b)
+                        && r.x <= left(b)
+                        && r.x > amounts.last().copied().unwrap_or(rule.x)
+                });
+                separators.push(*short.next()?);
+                if short.next().is_some() {
+                    return None;
+                }
+                right.push(edge(b));
+                last_rule = true;
+                [vec![], vec![], vec![b]]
+            }
+            [] if alpha
+                && last_rule
+                && left(name[0]) + 0.65 * em < *anchors.last()?
+                && name.iter().all(|&k| !reference(k)) =>
+            {
+                // An outdented group following a ruled subtotal.
+                last_rule = false;
+                [name.to_vec(), vec![], vec![]]
+            }
+            _ => return None,
+        };
+        extents.push(rect);
+        rows.push(record);
+    }
+    let paired = anchors.len();
+    if paired < 8 || 5 * paired < 4 * rows.len() || rows.last()?[1].is_empty() {
+        return None;
+    }
+    let tight = |a: &mut [f32]| {
+        let centre = super::median(a);
+        a.iter()
+            .all(|&x| (x - centre).abs() < 0.33 * em)
+            .then_some(centre)
+    };
+    tight(&mut anchors)?;
+    let one = tight(&mut amounts)?;
+    let two = tight(&mut right)?;
+    if two - one < 3. * em || rule.right() - two > 2. * em {
+        return None;
+    }
+    let mut head = [vec![], vec![], vec![]];
+    heads.sort_by(|&a, &b| {
+        base(a)
+            .total_cmp(&base(b))
+            .then(left(a).total_cmp(&left(b)))
+    });
+    let heading = super::union_all(heads.iter().map(|&k| ctx.word(k).bbox));
+    for id in heads {
+        let lane = if edge(id) <= one + 0.6 * em { 1 } else { 2 };
+        head[lane].push(id);
+    }
+    let mut previous = None;
+    for (lane, axis) in [(1, one), (2, two)] {
+        let (&bottom, above) = head[lane].split_last()?;
+        // One compact heading, possibly stacked on two baselines.
+        // An unrelated sentence above the rule must stay outside.
+        let height = ctx.word(bottom).size;
+        if !(0.55..=1.25).contains(&(height / em))
+            || above.len() > 1
+            || above.iter().any(|&k| {
+                let pitch = (base(bottom) - base(k)) / em;
+                (ctx.word(k).size - height).abs() > 0.12 * em
+                    || !(pitch < 0.12 && (0.0..=0.6).contains(&((left(bottom) - edge(k)) / em))
+                        || (0.85..=1.5).contains(&pitch)
+                            && (edge(bottom) - edge(k)).abs() < 0.4 * em
+                            && ctx.word(k).bbox.bottom() <= ctx.word(bottom).bbox.y + 0.1 * em)
+            })
+        {
+            return None;
+        }
+        if (axis - edge(bottom)).abs() > 0.6 * em
+            || rule.y - base(bottom) > 1.1 * em
+            || previous.is_some_and(|p: f32| (p - base(bottom)).abs() > 0.2 * em)
+        {
+            return None;
+        }
+        previous = Some(base(bottom));
+    }
+    rows.insert(0, head);
+    let gap = |lane: usize| {
+        rows.iter()
+            .flat_map(|r| r[lane].iter())
+            .map(|&i| left(i))
+            .reduce(f32::min)
+    };
+    let mut x = [stub.x.min(rule.x), 0., 0., rule.right()];
+    let mut before = stub.right();
+    for (lane, cut) in x.iter_mut().enumerate().take(3).skip(1) {
+        let lo = gap(lane)?;
+        if lo - before <= 0.45 * em {
+            return None;
+        }
+        *cut = (lo + before) * 0.5;
+        before = rows
+            .iter()
+            .flat_map(|r| r[lane].iter())
+            .map(|&k| edge(k))
+            .reduce(f32::max)?;
+    }
+    let mut y = vec![heading.y, rule.y];
+    for span in extents.windows(2) {
+        if span[0].bottom() > span[1].y || span[1].y <= span[0].y {
+            return None;
+        }
+        y.push((span[0].bottom() + span[1].y) * 0.5);
+    }
+    y.push(extents.last()?.bottom().max(stub.bottom()));
+    let bbox = Rect::from_edges(x[0], y[0], x[3], *y.last()?);
+    if barriers
+        .filter(|r| r.intersection_area(&stub) < 0.9 * r.area().max(stub.area()))
+        .chain(page.images.iter().copied())
+        .any(|r| r.intersection_area(&bbox) > 0.)
+        || page.rules.iter().any(|r| {
+            !separators.contains(r)
+                && ((r.x > bbox.x && r.x < bbox.right() && r.h > em && r.overlap_y(&bbox) > em)
+                    || (r.y > bbox.y && r.y < bbox.bottom() && r.w > em && r.overlap_x(&bbox) > em))
+        })
+    {
+        return None;
+    }
+
+    let mut cells = Vec::with_capacity(rows.len() * 3);
+    for (ri, row) in rows.into_iter().enumerate() {
+        for (ci, words) in row.into_iter().enumerate() {
+            let rect = Rect::from_edges(x[ci], y[ri], x[ci + 1], y[ri + 1]);
+            if rect.w <= 0.
+                || rect.h <= 0.
+                || words
+                    .iter()
+                    .any(|&id| !rect.contains_center(&ctx.word(id).bbox))
+            {
+                return None;
+            }
+            cells.push(TableCell {
+                row: ri as u32,
+                col: ci as u32,
+                rowspan: 1,
+                colspan: 1,
+                header: ri == 0,
+                words,
+                rect,
+            });
+        }
+    }
+    Some(TableNode {
+        bbox,
+        rows: y.len() as u32 - 1,
+        cols: 3,
+        cells,
+        modelled: true,
+        ruled: false,
+        confidence: seed.confidence,
+    })
+}
+
 // A predicted rectangle may cover only the rightmost measured
 // columns. Reconnect a missing measure and its key when even the
 // headings and the interruptions in the row spacing line up.

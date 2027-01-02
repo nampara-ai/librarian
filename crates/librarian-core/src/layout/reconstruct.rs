@@ -19,7 +19,7 @@ mod survey;
 mod testimony;
 mod titles;
 mod totals;
-use super::blocks::{Draft, cell_text, figure_text, flow_with_bookmarks};
+use super::blocks::{Draft, cell_text, compose_cell, figure_text, flow_with_bookmarks};
 use super::finder::Sheet;
 use super::geom::union_all;
 use super::guide::finer;
@@ -351,7 +351,10 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     super::tables::annotated::restore(ctx, &mut table);
     super::tables::rates::reunite(ctx, &mut table);
     super::tables::refine::numbered_pairs(ctx, &mut table);
+    super::tables::painted_rows::realign(ctx, &mut table);
     super::tables::bounds::align(ctx, &mut table);
+    super::tables::hanging::reunite(ctx, &mut table);
+    super::tables::row_bands::align(ctx, &mut table);
     let formula_header = super::tables::keys::restore(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
@@ -365,14 +368,17 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
         Evidence::Layout
     };
     e.font_size = ctx.stats.body;
-    for cell in table.cells {
+    let mut cells = table.cells.into_iter().peekable();
+    while let Some(mut cell) = cells.next() {
+        // Eligibility for a numeric join depends on the original pair.
+        let source_pair: Option<[u32; 2]> = cell.words.as_slice().try_into().ok();
         // Rotated header text reads in the order it was written.
         let rotated = !cell.words.is_empty() && cell.words.iter().all(|id| ctx.word(*id).rotated);
         let mut composed = if rotated {
-            let mut ids = cell.words.clone();
-            ids.sort_unstable();
+            cell.words.sort_unstable();
             super::text::Composed {
-                text: ids
+                text: cell
+                    .words
                     .iter()
                     .map(|id| ctx.word(*id).text.as_str())
                     .collect::<Vec<_>>()
@@ -380,7 +386,32 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
                 ..Default::default()
             }
         } else {
-            cell_text(ctx, &cell.words)
+            // A leading key with a neighboring description can have a
+            // detached raised note. Avoid folding two amount columns.
+            let row_key = cell.col == 0
+                && cell.colspan == 1
+                && cell.rowspan == 1
+                && cell.words.len() == 2
+                && cells.peek().is_some_and(|next| {
+                    next.row == cell.row
+                        && next.col == 1
+                        && next.rowspan == 1
+                        && next
+                            .words
+                            .iter()
+                            .filter(|&&id| {
+                                let w = ctx.word(id);
+                                w.origin == super::Origin::Native
+                                    && !w.hidden
+                                    && w.excluded.is_none()
+                                    && w.text.chars().filter(|c| c.is_alphabetic()).take(2).count()
+                                        == 2
+                            })
+                            .take(3)
+                            .count()
+                            == 3
+                });
+            compose_cell(ctx, &mut cell.words, row_key)
         };
         // Only a plain, single amount cell can lose its inserted space.
         // Keep the exact word list and decline any span or ordering ambiguity.
@@ -389,7 +420,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
             && cell.rowspan == 1
             && cell.colspan == 1
             && composed.spans.is_empty()
-            && let [a, b] = cell.words.as_slice()
+            && let Some([a, b]) = source_pair.as_ref()
             && super::text::split_group(ctx.page, *a, *b)
         {
             let left = &ctx.word(*a).text;
@@ -1777,7 +1808,18 @@ fn page_elements(
                         })
                         .map(|r| r.bbox),
                 );
-            if let Some(full) = super::tables::continuation::leading(ctx, t, &available, obstacles)
+            if let Some(full) =
+                super::tables::continuation::leading(ctx, t, &available, obstacles.clone()).or_else(
+                    || {
+                        let candidate =
+                            super::tables::continuation::trailing(ctx, t, &available, obstacles)?;
+                        let mut free = available.to_vec();
+                        for id in t.words() {
+                            free[id as usize] = true;
+                        }
+                        complete_records(ctx, &candidate, &free).then_some(candidate)
+                    },
+                )
             {
                 for id in full.words() {
                     available[id as usize] = false;

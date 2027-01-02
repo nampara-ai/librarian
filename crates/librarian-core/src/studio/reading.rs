@@ -572,7 +572,7 @@ struct TableLink<'a> {
 
 type CellPublisher<'a> = &'a dyn Fn(&Block, u32, u32) -> Option<String>;
 
-// A separate raised number must have an exact style range and an adjacent
+// A separate raised mark must have an exact style range and an adjacent
 // baseline in this cell. A smaller type size by itself could be a second line.
 fn raised_word(
     page: &super::PageInput,
@@ -622,16 +622,17 @@ fn raised_word(
                 } else {
                     main.bbox.x - word.bbox.right()
                 };
-                main.line == word.line
-                    && visible(main)
+                visible(main)
                     && main.text.chars().any(char::is_alphanumeric)
-                    && crate::layout::raised_digits(
-                        &word.text,
-                        word.size,
-                        main.size,
-                        gap,
-                        main.baseline - word.baseline,
-                    )
+                    && ((main.line == word.line
+                        && crate::layout::raised_digits(
+                            &word.text,
+                            word.size,
+                            main.size,
+                            gap,
+                            main.baseline - word.baseline,
+                        ))
+                        || (j < i && crate::layout::raised_mark(main, word)))
             })
 }
 
