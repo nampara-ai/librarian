@@ -1001,6 +1001,10 @@ Use physical page numbers starting at 1. The JSON schema name is `librarian.layo
 
 Add `--experimental-series` to examine proposals, including estimates. To see the separate Markdown worksheet, add both `--experimental-series` and `--review-markdown` and omit `--json`. A printed label can still be associated with the wrong series. Check each proposed reading against the PDF. The raw Markdown and its layout stay unchanged.
 
+For both a saved project and a parse layout, the reader checks the original PDF again before interpreting a drawing. A number printed vertically inside a bar may have no place in the reading order. The reader can use it for chart inspection only if it can verify the visible characters. Overlapping print, a nearby annotation or a clipped sign can stop inspection. A rotated chapter name that already belongs to a footer does not need this extra check.
+
+If a requested page fails, inspect the original figure before using any of its values. A failed `studio charts` request gives no report. If the same stop prevents a one-shot transcript, omit `--chart-page` to request just the note. The normal publication checks still apply.
+
 ### Find the print
 
 In `librarian.chart_review.v1`, check `source_blake3`, `revision` and `page` against the capture first. Each entry in `observations` describes a proposed figure. Use `bbox` in page points from the upper left. For each printed word, `slot` indexes the original page's words from zero. Follow that slot and its bounds to compare the lettering. Some labels sit outside the plot.

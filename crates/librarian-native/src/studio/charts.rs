@@ -402,6 +402,64 @@ struct ChartFile {
     stamp: Option<[u64; 5]>,
 }
 
+// Reading excludes material outside the prose flow. Page geometry and
+// physical paint determine whether it is eligible for chart review.
+#[derive(Default)]
+struct Margin {
+    outside: Vec<Rect>,
+    vertical: Vec<u32>,
+}
+impl Margin {
+    fn beyond_flow(w: librarian_core::locations::Withheld) -> Option<u32> {
+        use librarian_core::locations::Reason;
+        matches!(w.reason, Reason::HiddenElement | Reason::OutsidePage).then_some(w.word)
+    }
+
+    fn inspect(page: &mut PageInput, withheld: &[u32]) -> Option<Self> {
+        let mut margin = Self::default();
+        let frame = Rect::new(0., 0., page.width, page.height);
+        for &id in withheld {
+            let w = page.words.get_mut(id as usize)?;
+            if w.hidden || w.excluded.is_some() {
+                continue;
+            }
+            let r = w.bbox;
+            if !r.finite() || r.w <= 0. || r.h <= 0. || !w.size.is_finite() || w.size <= 0. {
+                return None;
+            }
+            if r.intersection_area(&frame) <= 0. {
+                // Do not remove slots or change the original layout. Keep
+                // the exclusion area for edge signs and clipped labels.
+                margin.outside.push(r.grow(w.size.max(1.)));
+                w.hidden = true;
+            } else if w.rotated
+                && matches!(w.quarter_turns, 1 | 3)
+                && parse::chart_scene::usable_word(w)
+                && r.x >= w.size
+                && r.y >= w.size
+                && r.right() + w.size <= page.width
+                && r.bottom() + w.size <= page.height
+            {
+                margin.vertical.push(id);
+            } else {
+                return None;
+            }
+        }
+        Some(margin)
+    }
+    fn clear(&self, reading: &PageReading) -> bool {
+        self.outside
+            .len()
+            .saturating_mul(reading.observations.len())
+            <= 1_000_000
+            && reading.observations.iter().all(|ob| {
+                self.outside
+                    .iter()
+                    .all(|r| ob.bbox.grow(1.).intersection_area(r) <= 0.)
+            })
+    }
+}
+
 impl ChartFile {
     fn open(project: &Project, check: impl FnMut() -> Result<()>) -> Result<Self> {
         let mut file = super::storage::regular(&project.dir.join("source.pdf"))?;
@@ -518,14 +576,53 @@ impl Project {
             usize::try_from(pdf.pages().len())? == input.pages.len(),
             ProjectError::Stale
         );
-        let tables: Vec<_> = self
+        ensure!(
+            parse::chart_scene::eligible(p),
+            "This page cannot support native chart inspection"
+        );
+        // Preserve the original capture and its slot numbering. Only the
+        // private copy receives the new survey and off-page exclusions.
+        let mut capture = p.clone();
+        // A rotated header can already have a visible role. Inspect
+        // omitted words using the same partition as a saved layout.
+        let elements = self
             .map
             .blocks
             .iter()
             .map(|b| &b.element)
-            .filter(|e| e.role == Role::Table && e.page == page)
-            .collect();
-        let reading = read_chart_page(&pdf, p, &input.fonts, &tables, series, &mut check)?;
+            .filter(|e| e.page == page);
+        let omitted = librarian_core::locations::withheld_on_page(p, elements.clone())
+            .map_err(anyhow::Error::msg)?;
+        ensure!(
+            !omitted
+                .iter()
+                .any(|w| matches!(w.reason, librarian_core::locations::Reason::HiddenLayer)),
+            "Cannot inspect a chart with an unresolved hidden layer"
+        );
+        let nonflow = omitted
+            .into_iter()
+            .filter_map(Margin::beyond_flow)
+            .collect::<Vec<_>>();
+        let margin = Margin::inspect(&mut capture, &nonflow)
+            .context("Could not confirm chart label positions on this page")?;
+        ensure!(
+            parse::chart_scene::check_chart_page(&pdf, &mut capture, &margin.vertical, &mut check)
+                .context("Could not verify visible chart labels on this page")?,
+            "Could not confirm the source frame and visible print on this page"
+        );
+        let pdf = if margin.vertical.is_empty() {
+            pdf
+        } else {
+            drop(pdf);
+            check()?;
+            engine.load_pdf_from_reader(source.reader()?, None)?
+        };
+        let tables: Vec<_> = elements.filter(|e| e.role == Role::Table).collect();
+        let reading = read_chart_page(&pdf, &capture, &input.fonts, &tables, series, &mut check)?;
+        ensure!(
+            margin.clear(&reading),
+            "Could not separate chart labels from print beyond the page"
+        );
         Ok(ChartReport {
             schema: "librarian.chart_review.v1",
             source_blake3: self.version.source_blake3.clone(),

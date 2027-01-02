@@ -1,6 +1,6 @@
 //! Project-free chart review on a trusted parse receipt. Never transfer
 //! slots to or from a second segmentation of the same physical page.
-use super::{ChartFile, PageReading, ReportBudget, host, read_chart_page, render};
+use super::{ChartFile, Margin, PageReading, ReportBudget, host, read_chart_page, render};
 use crate::parse;
 use anyhow::{Context, Result, ensure};
 use librarian_core::{
@@ -60,60 +60,6 @@ pub struct LayoutCharts {
     pub complete: bool,
     /// Ordered like the request. One entry per physical page selected.
     pub(super) pages: Vec<ChartPage>,
-}
-
-// Reading excludes material outside the prose flow. Page geometry and
-// physical paint determine whether it is eligible for chart review.
-#[derive(Default)]
-struct Margin {
-    outside: Vec<librarian_core::layout::Rect>,
-    vertical: Vec<u32>,
-}
-impl Margin {
-    fn inspect(page: &mut PageInput, withheld: &[u32]) -> Option<Self> {
-        use librarian_core::layout::Rect;
-        let mut margin = Self::default();
-        let frame = Rect::new(0., 0., page.width, page.height);
-        for &id in withheld {
-            let w = page.words.get_mut(id as usize)?;
-            if w.hidden || w.excluded.is_some() {
-                continue;
-            }
-            let r = w.bbox;
-            if !r.finite() || r.w <= 0. || r.h <= 0. || !w.size.is_finite() || w.size <= 0. {
-                return None;
-            }
-            if r.intersection_area(&frame) <= 0. {
-                // Do not remove slots or change the original layout. Keep
-                // the exclusion area for edge signs and clipped labels.
-                margin.outside.push(r.grow(w.size.max(1.)));
-                w.hidden = true;
-            } else if w.rotated
-                && matches!(w.quarter_turns, 1 | 3)
-                && parse::chart_scene::usable_word(w)
-                && r.x >= w.size
-                && r.y >= w.size
-                && r.right() + w.size <= page.width
-                && r.bottom() + w.size <= page.height
-            {
-                margin.vertical.push(id);
-            } else {
-                return None;
-            }
-        }
-        Some(margin)
-    }
-    fn clear(&self, reading: &PageReading) -> bool {
-        self.outside
-            .len()
-            .saturating_mul(reading.observations.len())
-            <= 1_000_000
-            && reading.observations.iter().all(|ob| {
-                self.outside
-                    .iter()
-                    .all(|r| ob.bbox.grow(1.).intersection_area(r) <= 0.)
-            })
-    }
 }
 
 impl LayoutCharts {
@@ -177,13 +123,7 @@ impl LayoutCharts {
                     let ids = p
                         .withheld
                         .into_iter()
-                        .filter(|w| {
-                            matches!(
-                                w.reason,
-                                locations::Reason::HiddenElement | locations::Reason::OutsidePage
-                            )
-                        })
-                        .map(|w| w.word)
+                        .filter_map(Margin::beyond_flow)
                         .collect::<Vec<_>>();
                     (p.number, ids)
                 })
@@ -252,7 +192,7 @@ impl LayoutCharts {
                 // retain the document across pages, including failed attempts.
                 let pdf = engine.load_pdf_from_byte_slice(&snapshot, None)?;
                 if !matches!(
-                    parse::chart_scene::check_layout_page(
+                    parse::chart_scene::check_chart_page(
                         &pdf,
                         p,
                         &margin.vertical,

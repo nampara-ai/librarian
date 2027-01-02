@@ -767,10 +767,10 @@ impl Sketch {
     }
 }
 
-/// Raw parse layouts do not retain Studio's annotation and cover survey.
-/// Repeat it on the original PDF with the layout's own word slots. Keep the
-/// current chart inspection's redaction and endpoint ink checks as well.
-pub(crate) fn check_layout_page(
+/// Verify the given capture's own slots against the original page. This
+/// also checks vertical ink, which can require temporarily muting objects.
+/// Discard this PDF after any vertical check, even if verification fails.
+pub(crate) fn check_chart_page(
     pdf: &PdfDocument<'_>,
     p: &mut PageInput,
     vertical: &[u32],
