@@ -27,7 +27,7 @@ The default import reads the PDF text layer without running OCR. The project ope
 
 ### Private review after a failed import
 
-In **File → Import PDF to…**, the private OCR option starts off. Choose a location with appropriate access and backup settings. If Studio cannot verify the printed text or account for marks covering it, the same worker can read visible pages from its local copy. Studio never sends this job to a model service. Automatic import and **Scan from pixels…** do not enable this fallback.
+In **File → Import PDF to…**, the private OCR option starts off. When an ordinary import fails this text check, Studio can point you to this choice. Retrying requires a new import and your selection. Choose a location with appropriate access and backup settings. If Studio cannot verify the printed text or account for marks covering it, the same worker can read visible pages from its local copy. Studio never sends this job to a model service. Automatic import and **Scan from pixels…** do not enable this fallback.
 
 The original import still fails. Studio reports how many pages had text, partial readings or no usable reading. A white rendering alone cannot establish that a page was intentionally blank. If a review was saved, **Show private files in Finder** selects a new folder alongside the requested project, for example `Packet.librarian.private-recovery`. If that folder already exists, choose a new project name. If you interrupted the job or the save could not be confirmed, check the destination before retrying.
 

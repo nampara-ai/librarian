@@ -4,11 +4,11 @@ use librarian_native::studio::{JobIssue, ProjectError};
 use std::io::ErrorKind;
 
 pub(crate) fn emit(code: &'static str) {
-    emit_at(code, None, None);
+    emit_at(code, None, None, false);
 }
 
 pub(crate) fn emit_error(error: &anyhow::Error) {
-    emit_at(code(error), page(error), None);
+    emit_at(code(error), page(error), None, false);
 }
 
 pub(super) fn page(error: &anyhow::Error) -> Option<u32> {
@@ -25,13 +25,19 @@ pub(super) fn page(error: &anyhow::Error) -> Option<u32> {
 }
 
 pub(super) fn emit_import_failure(failure: &super::batch::Failure) {
-    emit_at(failure.code, failure.page, failure.recovery.as_ref());
+    emit_at(
+        failure.code,
+        failure.page,
+        failure.recovery.as_ref(),
+        failure.private_ocr_retry,
+    );
 }
 
 fn emit_at(
     code: &'static str,
     page: Option<u32>,
     recovery: Option<&super::batch::RecoveryReceipt>,
+    private_ocr_retry: bool,
 ) {
     use super::batch::RecoveryReceipt;
     let mut notice = serde_json::json!({
@@ -39,6 +45,12 @@ fn emit_at(
     });
     if let Some(page) = page {
         notice["page"] = serde_json::json!(page);
+    }
+    if private_ocr_retry
+        && recovery.is_none()
+        && matches!(code, "failed" | "cover_budget" | "unsupported_reading")
+    {
+        notice["private_ocr_retry"] = serde_json::Value::Bool(true);
     }
     // The batch receipt also has a path and its enclosing failure has
     // untrusted diagnostics. Pass only fixed codes and page counts.

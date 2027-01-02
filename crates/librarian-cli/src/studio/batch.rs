@@ -125,6 +125,9 @@ pub(super) struct Failure {
     pub code: &'static str,
     #[serde(skip)]
     pub page: Option<u32>,
+    /// A private retry may be offered, but no OCR was requested or saved.
+    #[serde(skip)]
+    pub private_ocr_retry: bool,
     #[serde(serialize_with = "librarian_native::studio::serialize_report_path")]
     pub source: PathBuf,
     pub message: String,
@@ -634,6 +637,12 @@ impl Settings<'_> {
                         item.status = Status::Failed;
                     }
                     item.index = Some(batch.failed.len());
+                    // Only a typed hold from this ordinary import qualifies.
+                    // Never classify the text of a parser or filesystem error.
+                    let private_ocr_retry = held.is_some()
+                        && destinations.is_none()
+                        && self.ocr == Recognize::Off
+                        && !callback_failed;
                     let recovery = match (held, &destinations) {
                         (Some(snapshot), Some((cfg, paths, blocked))) if !callback_failed => {
                             let (receipt, stop) =
@@ -644,6 +653,7 @@ impl Settings<'_> {
                         _ => None,
                     };
                     batch.failed.push(Failure {
+                        private_ocr_retry,
                         recovery,
                         page: if item.status == Status::ExistingUnverified {
                             None
