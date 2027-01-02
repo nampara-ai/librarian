@@ -8,6 +8,7 @@ use super::{Rect, RegionKind};
 
 mod broadsheet;
 mod handouts;
+mod native;
 pub(super) use handouts::read as handout_flows;
 
 /// A short inset of figures beside a taller paragraph can have the
@@ -247,6 +248,9 @@ fn cuts_observation(ctx: &Ctx, entries: &[Entry], rows: &[Row], gutters: &[(f32,
 pub(crate) enum Node {
     /// Words of one column of running text.
     Flow(Vec<u32>),
+    /// Physical lines of one index entry, and whether it continues
+    /// at the top of the following column.
+    Reference(Vec<Line>, bool),
     Table(TableNode),
     Code(Box<super::Element>),
     /// A picture or vector figure with the words drawn inside it.
@@ -258,6 +262,7 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
+            Node::Reference(lines, _) => union_all(lines.iter().map(|l| l.bbox)),
             Node::Code(code) => code.bbox,
             Node::Figure(rect, _) => *rect,
         }
@@ -452,6 +457,7 @@ pub(crate) fn segment(
             bbox: atom.bbox(ctx),
         });
     }
+    let stream = native::stream(ctx, words, &atoms);
     let mut segmenter = Segmenter {
         ctx,
         atoms: atoms.into_iter().map(Some).collect(),
@@ -471,7 +477,13 @@ pub(crate) fn segment(
         return ordered;
     }
     segmenter.split(entries, 0);
-    super::arbiter::arrange(ctx, segmenter.out)
+    let ordered = super::arbiter::arrange(ctx, segmenter.out);
+    if let Some(stream) = stream
+        && let Some(flows) = native::repair(ctx, &stream, &ordered)
+    {
+        return flows;
+    }
+    ordered
 }
 
 struct Candidate {

@@ -2167,6 +2167,34 @@ fn page_elements(
                     }
                 }
             }
+            Node::Reference(lines, continues) => {
+                let refs = lines.iter().collect::<Vec<_>>();
+                let content = super::text::compose(ctx, &refs, super::text::Join::Flow);
+                // A continuation has its own box and word slots, but no
+                // independent list marker. Only link adjacent fragments.
+                let tail = elements
+                    .last()
+                    .is_some_and(|e| e.role == Role::ListItem && e.continues);
+                let role = if tail {
+                    Role::Paragraph
+                } else {
+                    Role::ListItem
+                };
+                let mut e = element(number, role, union_all(lines.iter().map(|l| l.bbox)));
+                e.continues = continues
+                    && !tail
+                    && matches!(nodes.front(), Some((_, Node::Reference(_, false))));
+                e.text = content.text;
+                e.spans = content.spans;
+                e.font_size =
+                    super::geom::median(&mut lines.iter().map(|l| l.size).collect::<Vec<_>>());
+                e.bold = lines.iter().all(|l| l.bold);
+                e.words = lines.into_iter().flat_map(|l| l.words).collect();
+                tally.hyphens_removed += content.hyphens_removed;
+                tally.hyphens_kept += content.hyphens_kept;
+                elements.push(e);
+                flows.push(u32::MAX);
+            }
             Node::Code(code) => {
                 elements.push(*code);
                 flows.push(u32::MAX);
