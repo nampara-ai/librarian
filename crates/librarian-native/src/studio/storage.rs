@@ -334,6 +334,10 @@ pub(super) fn finish_checked(
     output: &Path,
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    // All members and the optional assets directory have been synced on
+    // the staging volume. On macOS this last directory sync requests
+    // F_FULLFSYNC before publication. Keep the separate parent sync after
+    // rename, when a failure must be reported as already published.
     sync_dir(dir.path())?;
     check_destination(output)?;
     check()?;
@@ -353,10 +357,11 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-// Only private, disposable packages may defer the macOS drive flush. Install
-// each member exclusively after fsync; the copy fallback still syncs its own
-// destination. No file handles accumulate while rendering pictures.
-fn install(stage: &TempDir, temp: NamedTempFile, path: &Path, last: bool) -> Result<()> {
+// Only private, disposable packages may defer the macOS drive flush.
+// fcntl(2), F_FULLFSYNC also flushes earlier fsyncs on the same device.
+// finish_checked requests the full flush while the directory is still
+// private. The exclusive copy fallback still syncs its own destination.
+fn install(stage: &TempDir, temp: NamedTempFile, path: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::fs::MetadataExt;
@@ -365,14 +370,11 @@ fn install(stage: &TempDir, temp: NamedTempFile, path: &Path, last: bool) -> Res
             "Studio package crosses volumes"
         );
         rustix::fs::fsync(temp.as_file())?;
-        if last {
-            temp.as_file().sync_all()?;
-        }
         crate::publish_synced(temp, path).map_err(|failure| failure.error)?;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (stage, last);
+        let _ = stage;
         crate::persist_new(temp, path)?;
     }
     Ok(())
@@ -391,7 +393,7 @@ fn stage_member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<NamedTempF
 }
 
 pub(super) fn member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<()> {
-    install(stage, stage_member(stage, path, bytes)?, path, false)
+    install(stage, stage_member(stage, path, bytes)?, path)
 }
 
 type AssetSink<'a> = dyn FnMut(&Path, &[u8]) -> Result<()> + 'a;
@@ -412,7 +414,7 @@ pub(super) fn write_assets(
             let mut work = 0;
             for (temp, path) in receive {
                 let start = Instant::now();
-                install(stage, temp, &path, false)?;
+                install(stage, temp, &path)?;
                 work += start.elapsed().as_micros();
             }
             Ok(work)
@@ -455,10 +457,21 @@ pub(super) fn seal(stage: &TempDir, name: &str, bytes: &[u8], assets: bool) -> R
     ensure!(parent(&path) == stage.path(), "Invalid final package path");
     let mut temp = NamedTempFile::new_in(stage.path())?;
     temp.write_all(bytes)?;
-    install(stage, temp, &path, true)?;
+    install(stage, temp, &path)?;
     if assets {
         let dir = stage.path().join("assets");
         check_dir(&dir)?;
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let assets = File::open(&dir)?;
+            ensure!(
+                assets.metadata()?.dev() == stage.path().metadata()?.dev(),
+                "Studio assets cross volumes"
+            );
+            rustix::fs::fsync(&assets)?;
+        }
+        #[cfg(not(target_os = "macos"))]
         sync_dir(&dir)?;
     }
     Ok(())
@@ -478,7 +491,7 @@ pub(super) fn copy_source(src: &Path, stage: &TempDir) -> Result<(u64, String)> 
         "PDF changed during import. Retry once it is stable"
     );
     let path = dir.join("source.pdf");
-    install(stage, out, &path, false)?;
+    install(stage, out, &path)?;
     let hash = crate::export::file_digest(&path)?;
     Ok((size, hash))
 }
