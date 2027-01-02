@@ -146,6 +146,8 @@ Select **Choose destination…**. At **Check this document before continuing**, 
 
 Save the proposal in a new folder such as `Name — Proposal`. Additional OCR creates a separate project beside it named after the output with `.read.librarian` appended. Use **Review** in the result to open the correct project with the edition attached. Without additional OCR, review against the original project.
 
+**Open at cleanup** counts questions in this run that had no Keep or Later mark when the proposal was made. It includes suggestions. The open, Keep and Later counts cover all questions in scope, including manual checks. **Human assessment** counts questions classified for a person to check, including manual checks and decisions left for later. The groups can overlap. In Review, **Open** uses current marks. A suggestion changes the project only when you apply it.
+
 Check suggested changes, unchanged readings, unresolved spans, invalid answers and abstentions. Marked and manual-only questions skip inference. Zero new requests can mean cached answers or no eligible choices.
 
 ## Review and apply readings

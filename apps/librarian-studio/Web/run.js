@@ -309,8 +309,9 @@
           ['PDF words displaced',r.mapping_displaced ?? null],
           ['Marker pages from cache',r.marker_pages_cached],['List markers found',r.list_markers_found],
           ['Words added',r.words_added],['New conflicts',r.new_conflicts]];
-        case 'clean':return [['Questions',r.questions],['Suggested changes',r.recommended],['Keep original',r.kept],
-          ['Needs review',r.review],['Unresolved spans',r.unresolved],['Model requests',r.requests],
+        case 'clean':return [['Questions',r.questions],['Open at cleanup',r.open_at_cleanup],
+          ['Suggested changes',r.recommended],['Keep original',r.kept],
+          ['Human assessment',r.review],['Unresolved spans',r.unresolved],['Model requests',r.requests],
           ['Cached comparisons',r.cached],['Invalid answers',r.invalid_answers],['Abstentions',r.abstentions],
           ['Images',r.images],...copy];
         case 'verify': {
@@ -374,19 +375,26 @@
           const compared = report.fresh_comparisons + report.cached_comparisons;
           const held = report.withheld_keeps + report.withheld_recommendations;
           detail.push(`Completed ${compared} of ${report.eligible} eligible comparisons.`);
-          if (report.human_kept || report.human_deferred) detail.push(`Your review decisions kept ${report.human_kept} readings and deferred ${report.human_deferred}.`);
+          const keep = report.keep_at_cleanup ?? report.human_kept;
+          const later = report.later_at_cleanup ?? report.human_deferred;
+          if (keep || later) detail.push(`You marked ${keep} to keep and ${later} for later.`);
           if (report.review) {
             const reasons=[];
             if (report.manual_only) reasons.push(`${report.manual_only} reserved for manual review`);
             if (report.inspect_source) reasons.push(`${report.inspect_source} with neither reading confirmed`);
             const why=reasons.length?' including '+reasons.join(' and '):'';
-            detail.push(quantity(report.review,'question')+' still '+(report.review===1?'needs':'need')+' review'+why+'.');
+            detail.push(quantity(report.review,'question')+' for human assessment'+why+'.');
           }
           if (held) detail.push(`Both readings were plausible in ${held} cases. Check them against the page.`);
           if (report.pages_needing_ocr) detail.push(quantity(report.pages_needing_ocr,'page')+' still '+(report.pages_needing_ocr===1?'needs':'need')+' OCR.');
         }
         if (report.requests===0) detail.push('No new model comparisons were requested.');
-        detail.push(report.recommended?'Review proposed changes against the PDF. They have not been applied to the project.':'No changes were recommended.');
+        if (Number.isInteger(report.open_at_cleanup)) {
+          const count=report.open_at_cleanup;
+          const suggested=report.recommended?', including '+quantity(report.recommended,'suggestion'):'';
+          detail.push(count ? quantity(count,'question')+(count===1?' was':' were')+' open at cleanup'+suggested+'.' : 'No open questions at cleanup.');
+        }
+        detail.push(report.recommended?'Check each suggestion against the PDF. No changes were applied to the project.':'No changes were recommended.');
         if ((!Number.isInteger(report.eligible) && report.review) || (report.unresolved && !report.review)) detail.push('Some readings still need human review.');
       }
       if (kind==='export' && ok) {
