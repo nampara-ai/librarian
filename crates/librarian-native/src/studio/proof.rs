@@ -239,6 +239,7 @@ pub struct CleanReport {
     pub output_tokens: Option<u64>,
     pub amount_review: Vec<librarian_core::records::AmountReview>,
     pub images: usize,
+    pub receipt_blake3: String,
     pub elapsed_ms: u128,
     pub stages_ms: CleanStages,
     pub preparation_work: PreparationWork,
@@ -982,6 +983,7 @@ impl Project {
             output_tokens: Some(0),
             amount_review: Vec::new(),
             images: 0,
+            receipt_blake3: String::new(),
             elapsed_ms: 0,
             stages_ms: CleanStages::default(),
             preparation_work,
@@ -1294,7 +1296,7 @@ impl Project {
         );
         check_files()?;
         meter.stages.proposal = meter.clock.lap();
-        report.images = self.export_with(
+        let saved = self.export_with(
             Some(library),
             &options.output,
             ExportOptions {
@@ -1314,6 +1316,8 @@ impl Project {
             &mut meter,
             |step| update("publish", total, report.cached, Some(step)),
         )?;
+        report.images = saved.images;
+        report.receipt_blake3 = saved.receipt_blake3;
         report.elapsed_ms = meter.clock.elapsed_ms;
         report.stages_ms = meter.stages;
         report.image_work = meter.images;

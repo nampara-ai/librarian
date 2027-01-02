@@ -415,6 +415,7 @@
         if (report.marks_current===false) detail.push('The project revision matches, but review marks have changed since publication. Review the current marks and regenerate the proposal before applying changes.');
         if (report.proposal && !report.project_checked) detail.push('To check the proposal and review marks, verify again against the project used for publication.');
         if (report.proposal && report.proposed_changes===0) detail.push('This proposal has no changes to apply.');
+        if (item.fromPublication && report.pinned) detail.push('The receipt matches the digest recorded when Studio saved this edition.');
         if (!report.pinned) detail.push('No independent receipt digest was supplied. The inventory was checked against the included receipt.');
         detail.push('Verification checks file integrity. Check source accuracy and sensitive content separately.');
       }
@@ -427,7 +428,10 @@
       info.append(pairs([...summary(item),['Elapsed',time(item.elapsed)]]));
       const showJoins=kind==='clean' && ok && report.detached_pages?.length>0;
       const pages=ok && (kind==='reread' || showJoins) ? rereadPages(info,report,showJoins) : null;
-      if (report.receipt_blake3) info.append(tag('p','','Receipt digest (BLAKE3)'),tag('code','break',report.receipt_blake3));
+      if (ok && report.receipt_blake3) {
+        const label=kind==='verify'?'Receipt digest (BLAKE3)':'Receipt digest at publication (BLAKE3)';
+        info.append(tag('p','',label),tag('code','break',report.receipt_blake3));
+      }
       const actions=[['Done','done']];
       if (review?.ticket) actions.push(['Show private files in Finder','private']);
       if (recovery && edition) actions.push(['Show project folder','recover']);
@@ -452,8 +456,13 @@
       if (answer==='verify') {
         // A combined clean publishes against its new OCR project, not the parent.
         const publicationSource=ok ? project?.ticket || source : undefined;
-        const saved=await execute('verify',{ticket:edition.ticket,...(publicationSource?{publicationSource}:{})});
-        if (saved) await display({...saved,source});
+        const check={ticket:edition.ticket};
+        if (ok) {
+          check.digest=report.receipt_blake3;
+          if (publicationSource) check.publicationSource=publicationSource;
+        }
+        const saved=await execute('verify',check);
+        if (saved) await display({...saved,source,fromPublication:ok});
       }
     }
     async function checkTools() {
