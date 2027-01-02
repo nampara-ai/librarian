@@ -1,6 +1,8 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+#[cfg(feature = "chart-evidence")]
+pub(crate) mod chart_scene;
 mod clip;
 mod color_boxes;
 pub(crate) mod contrast;

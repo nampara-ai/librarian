@@ -675,6 +675,28 @@ pub enum Action {
         #[arg(long)]
         sensitive_copy: bool,
     },
+    /// Inspect original chart regions as JSON or a review worksheet. Requires an unedited capture.
+    #[cfg(feature = "chart-evidence")]
+    Charts {
+        project: PathBuf,
+        /// Page number starting at one.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        page: u32,
+        /// Revision from the current capture.
+        #[arg(long)]
+        revision: String,
+        /// Research only. Include unverified estimates and inferred associations,
+        /// including percent labels linked to a line by repeated pointers.
+        #[arg(long)]
+        experimental_series: bool,
+        /// Print a separate Markdown worksheet of the proposed associations.
+        /// Requires --experimental-series. Never changes the project.
+        #[arg(long, requires = "experimental_series")]
+        review_markdown: bool,
+    },
+    /// JSON Schema for the experimental chart region report.
+    #[cfg(feature = "chart-evidence")]
+    ChartsSchema,
     /// Inventory original form widgets as JSON without changing the project.
     Forms {
         project: PathBuf,
@@ -1266,6 +1288,37 @@ impl Action {
                     right_revision.as_deref(),
                     sensitive_copy,
                 )?)?;
+                return Ok(0);
+            }
+            #[cfg(feature = "chart-evidence")]
+            Self::Charts {
+                project,
+                page,
+                revision,
+                experimental_series,
+                review_markdown,
+            } => {
+                ensure!(
+                    !review_markdown || !json,
+                    "Choose either --json or --review-markdown"
+                );
+                let p = Project::open(&project)?;
+                let report = p.inspect_charts(root, page, &revision, experimental_series)?;
+                if review_markdown {
+                    let worksheet = report.review_markdown()?;
+                    let mut out = io::stdout().lock();
+                    out.write_all(worksheet.as_bytes())?;
+                    out.flush()?;
+                } else {
+                    emit(&report)?;
+                }
+                return Ok(0);
+            }
+            #[cfg(feature = "chart-evidence")]
+            Self::ChartsSchema => {
+                emit(&schemars::schema_for!(
+                    librarian_native::studio::ChartReport
+                ))?;
                 return Ok(0);
             }
             Self::Forms {

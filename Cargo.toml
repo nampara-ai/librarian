@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-cli", "crates/librarian-wasm"]
+members = ["crates/librarian-charts", "crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-cli", "crates/librarian-wasm"]
 default-members = ["crates/librarian-cli"]
 resolver = "3"
 
@@ -11,6 +11,7 @@ publish = false
 license = "MIT"
 
 [workspace.dependencies]
+librarian-charts = { path = "crates/librarian-charts" }
 librarian-core = { path = "crates/librarian-core" }
 librarian-app = { path = "crates/librarian-app" }
 librarian-native = { path = "crates/librarian-native" }

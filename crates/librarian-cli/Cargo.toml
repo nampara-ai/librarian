@@ -12,6 +12,7 @@ name = "librarian"
 path = "src/main.rs"
 
 [features]
+chart-evidence = ["librarian-native/chart-evidence"]
 studio-offline = []
 rank-only = ["studio-offline", "librarian-native/rank-only"]
 

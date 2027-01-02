@@ -996,3 +996,7 @@ cargo test --locked -p librarian-core -p librarian-native --lib --test persisten
 ```
 
 Measure parser changes as described in section 8 of the [parsing reference](docs/PARSING_FOUNDATION.md). Section 7.1 gives the command for comparing Librarian, a local OpenDataLoader CLI and saved Markdown on the same PDFs with one evaluator. Use a new or empty directory outside the input trees for each run. Check `report.json` for the document counts behind each score.
+
+## Chart inspection
+
+A source build with `chart-evidence` can locate figures and printed labels in an unedited PDF capture. The separate `--experimental-series` option proposes associations and estimates for visual comparison. [Run the commands and interpret the JSON](docs/PDF_STUDIO.md#inspect-a-chart). The transcript and editor keep the original readings.

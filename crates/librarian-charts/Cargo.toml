@@ -1,0 +1,15 @@
+[package]
+name = "librarian-charts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Expose intermediate chart and label associations for inspection.
+explain = []
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
