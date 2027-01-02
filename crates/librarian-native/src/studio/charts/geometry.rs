@@ -303,35 +303,6 @@ struct Paint {
     bar: bool,
     stroke_width: Option<f32>,
 }
-fn rectangle(run: &Run, f: Frame) -> bool {
-    if !(4..=5).contains(&run.dots.len())
-        || !run.dots.iter().all(|p| p.node)
-        || f.w() <= 0.02
-        || f.h() <= 0.02
-    {
-        return false;
-    }
-    let first = run.dots[0];
-    if run.dots.len() == 5 && run.dots[4] != first {
-        return false;
-    }
-    let mut corners = 0u8;
-    let mut last = run.dots[3];
-    for p in &run.dots[..4] {
-        if ((p.x - last.x).abs() < 0.01) == ((p.y - last.y).abs() < 0.01) {
-            return false;
-        }
-        last = *p;
-        let x = (p.x - f.x0).abs() < 0.01;
-        let y = (p.y - f.y0).abs() < 0.01;
-        if !x && (p.x - f.x1).abs() >= 0.01 || !y && (p.y - f.y1).abs() >= 0.01 {
-            return false;
-        }
-        corners |= 1 << ((x as u8) + 2 * (y as u8));
-    }
-    corners == 15
-}
-
 fn paint(shape: &Shape, run: &Run, axis: Axis, panel: Frame, position: usize) -> Option<Paint> {
     if shape.traced || shape.sheer || run.dots.len() > 5 || !shape.dash.is_empty() {
         return None;
@@ -349,7 +320,7 @@ fn paint(shape: &Shape, run: &Run, axis: Axis, panel: Frame, position: usize) ->
     let line = matches!(&run.dots[..],[a,b] if a.node&&b.node&&f.h()<=0.02&&f.w()>=1.5);
     let (bar, ink) = if line && shape.width <= 1.5 {
         (false, shape.stroke?)
-    } else if rectangle(run, frame) {
+    } else if run.is_rectangle(frame) {
         let fill = shape.fill?;
         if shape
             .stroke
@@ -809,7 +780,7 @@ fn outside_frame(
         || shape.width <= 0.0
         || shape.width > 1.5
         || shape.runs.len() != 1
-        || !rectangle(run, bounds)
+        || !run.is_rectangle(bounds)
     {
         return false;
     }
@@ -831,7 +802,7 @@ fn outside_frame(
 // in each bar's lane up to the final tick, not just the printed tip.
 // This includes translucent, clipped and disjoint stack components.
 fn competing(
-    first_opaque_fill: bool,
+    opaque_backdrops: &[usize],
     opaque_strokes: &[usize],
     axis: Axis,
     scene: &Scene,
@@ -881,15 +852,15 @@ fn competing(
             area.meet(&axis.project(seen)).area() > 0.
         };
         // Reject a patch anywhere on the scale. A known opaque
-        // backplate beneath all content and spanning the entire panel
+        // backplate below the panel content and covering the panel
         // cannot have hidden part of a label or stacked bar.
-        if index == 0
-            && first_opaque_fill
+        if opaque_backdrops.binary_search(&ordinal).is_ok()
+            && index < first
             && !shape.sheer
             && shape.fill.is_some()
             && shape.stroke.is_none()
             && shape.runs.len() == 1
-            && rectangle(run, bounds)
+            && run.is_rectangle(bounds)
         {
             let seen = axis.project(shape.clip.map_or(bounds, |c| c.meet(&bounds)));
             if seen.contains(&field)
@@ -963,7 +934,7 @@ fn competing(
         let g = axis.project(visible);
         // A solid backplate painted first and spanning the entire
         // drawing cannot be a stack segment.
-        if index < first && !shape.sheer && rectangle(run, bounds) && g.contains(&field) {
+        if index < first && !shape.sheer && run.is_rectangle(bounds) && g.contains(&field) {
             continue;
         }
         if field.meet(&g).area() > 0.0 {
@@ -1106,7 +1077,7 @@ pub(super) struct Survey<'a> {
     pub scene: &'a Scene,
     pub page: &'a super::PageInput,
     pub coverage: Option<&'a [Frame]>,
-    pub first_opaque_fill: bool,
+    pub opaque_backdrops: &'a [usize],
     pub opaque_strokes: &'a [usize],
     pub budget: usize,
 }
@@ -1309,7 +1280,7 @@ impl Survey<'_> {
         }
         let rows = assign(axis, chart, scene, &marks, &guides)?;
         competing(
-            self.first_opaque_fill,
+            self.opaque_backdrops,
             self.opaque_strokes,
             axis,
             scene,

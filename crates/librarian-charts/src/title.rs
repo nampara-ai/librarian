@@ -492,3 +492,137 @@ pub fn axis(
             )
         })
 }
+
+/// A short, centred line immediately outside a row of numeric ticks.
+/// Retain the printed words as an axis caption, never as a multiplier.
+pub fn below(
+    phrases: &[Phrase],
+    taken: &[bool],
+    lane: Frame,
+    region: Frame,
+    others: &[Frame],
+    tick_size: f32,
+) -> Option<(Name, usize)> {
+    if lane.cy() <= region.cy() || lane.w() < 6.0 * tick_size || tick_size <= 0.0 {
+        return None;
+    }
+    let mut candidates = phrases.iter().enumerate().filter(|&(i, p)| {
+        let f = p.frame;
+        !taken[i]
+            && p.upright()
+            && (0.7 * tick_size..=1.6 * tick_size).contains(&p.size)
+            && f.y0 >= lane.y1 + 0.15 * tick_size
+            && f.y0 >= region.y1 - 0.2 * tick_size
+            && f.y0 - lane.y1 <= 1.5 * tick_size
+            && f.w() < lane.w() * 0.75
+            && (f.cx() - lane.cx()).abs() <= 0.65 * p.size
+            && f.x0 >= lane.x0
+            && f.x1 <= lane.x1
+            && p.text.chars().count() <= 44
+            && !p.text.chars().any(char::is_numeric)
+            && !p.text.ends_with(['.', ':', ';', '?', '!'])
+            && p.text
+                .chars()
+                .any(|c| c.is_alphabetic() || matches!(c, '%' | '‰' | '$' | '£' | '€' | '¥'))
+    });
+    let (i, p) = candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    // Leave space for another panel and for a possible second line.
+    // A distant, left-aligned source note need not invalidate the label.
+    let gap = p.frame.y0 - lane.y1;
+    let end = p.frame.y1 + (2. * gap).max(1.4 * p.size);
+    let strip = Frame::new(
+        lane.x0,
+        lane.y1 + 0.05 * tick_size,
+        lane.x1,
+        p.frame.y1 + 0.5 * p.size,
+    );
+    let centre = Frame::new(
+        p.frame.x0 - 2. * p.size,
+        strip.y0,
+        p.frame.x1 + 2. * p.size,
+        end,
+    );
+    let possible_panel = Frame::new(
+        strip.x0,
+        strip.y0,
+        strip.x1,
+        end.max(p.frame.y1 + 4. * p.size),
+    );
+    if others.iter().any(|f| f.touches(&possible_panel))
+        || phrases
+            .iter()
+            .enumerate()
+            .any(|(j, q)| j != i && (q.frame.touches(&strip) || q.frame.touches(&centre)))
+    {
+        return None;
+    }
+    Some((
+        Name {
+            text: p.text.clone(),
+            words: p.words.clone(),
+        },
+        i,
+    ))
+}
+
+/// A legend swatch, a rule or another figure can make a centred line
+/// ambiguous even when there is no other text on its baseline.
+pub fn clear_below(
+    scene: &crate::scene::Scene,
+    marks: &crate::marks::Marks,
+    lane: Frame,
+    p: &Phrase,
+    region: Frame,
+    backdrops: &[usize],
+) -> bool {
+    let guard = (2. * (p.frame.y0 - lane.y1)).max(1.4 * p.size);
+    if scene.height - p.frame.y1 < guard.max(4. * p.size) {
+        return false;
+    }
+    let band = Frame::new(
+        lane.x0,
+        lane.y1 + 0.05 * p.size,
+        lane.x1,
+        p.frame.y1 + guard,
+    );
+    // Some plots are painted on an opaque white sheet. A white patch
+    // over a tick or a rule below the scale is not such a sheet.
+    let paper = |bar: &crate::marks::Bar| {
+        let Some(s) = scene.shapes.get(bar.shape) else {
+            return false;
+        };
+        if backdrops.binary_search(&bar.shape).is_err()
+            || s.sheer
+            || s.traced
+            || s.stroke.is_some()
+            || s.fill != Some([255; 3])
+            || !s.dash.is_empty()
+            || s.runs.len() != 1
+        {
+            return false;
+        }
+        let run = &s.runs[0];
+        let Some(f) = Frame::around(run.dots.iter().map(|v| (v.x, v.y))) else {
+            return false;
+        };
+        f.finite()
+            && run.closed
+            && run.is_rectangle(f)
+            && s.clip.is_none_or(|clip| clip.contains(&f))
+            && f.contains(&lane)
+            && f.contains(&region)
+            && f.contains(&p.frame)
+    };
+    !scene.images.iter().any(|f| f.touches(&band))
+        && !marks
+            .bars
+            .iter()
+            .any(|b| b.frame.touches(&band) && !paper(b))
+        && !marks.spots.iter().any(|b| b.frame.touches(&band))
+        && !marks.blobs.iter().any(|b| b.frame.touches(&band))
+        && !marks.traces.iter().any(|b| b.frame.touches(&band))
+        && !marks.segs.iter().any(|b| b.frame.touches(&band))
+}

@@ -120,6 +120,38 @@ pub struct Run {
     pub closed: bool,
 }
 
+impl Run {
+    /// Four straight edges through all four corners of the supplied frame.
+    pub fn is_rectangle(&self, f: Frame) -> bool {
+        if !(4..=5).contains(&self.dots.len())
+            || !self.dots.iter().all(|p| p.node)
+            || f.w() <= 0.02
+            || f.h() <= 0.02
+        {
+            return false;
+        }
+        let first = self.dots[0];
+        if self.dots.len() == 5 && self.dots[4] != first {
+            return false;
+        }
+        let mut corners = 0u8;
+        let mut last = self.dots[3];
+        for p in &self.dots[..4] {
+            if ((p.x - last.x).abs() < 0.01) == ((p.y - last.y).abs() < 0.01) {
+                return false;
+            }
+            last = *p;
+            let x = (p.x - f.x0).abs() < 0.01;
+            let y = (p.y - f.y0).abs() < 0.01;
+            if !x && (p.x - f.x1).abs() >= 0.01 || !y && (p.y - f.y1).abs() >= 0.01 {
+                return false;
+            }
+            corners |= 1 << ((x as u8) + 2 * (y as u8));
+        }
+        corners == 15
+    }
+}
+
 /// One painted path.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Shape {

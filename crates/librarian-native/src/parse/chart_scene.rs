@@ -31,7 +31,7 @@ pub struct Sketch {
 
 #[derive(Default)]
 pub(crate) struct PaintGaps {
-    pub(crate) first_opaque_fill: bool,
+    pub(crate) opaque_backdrops: Vec<usize>,
     pub(crate) opaque_strokes: Vec<usize>,
     unknown: bool,
     bounds: Vec<Frame>,
@@ -344,7 +344,7 @@ impl Sketch {
             // Dropping a failed gradient can shift the shape ordinals.
             // Never transfer opacity evidence to the next path.
             self.gaps.opaque_strokes.clear();
-            self.gaps.first_opaque_fill = false;
+            self.gaps.opaque_backdrops.clear();
         }
     }
 
@@ -613,6 +613,44 @@ fn simple_clips(object: &PdfPageObject<'_>, chain: &[PdfMatrix], display: &Displ
     }
     true
 }
+// A page may start with a footer or a title outside the panel. Retain
+// all preceding bounds, including text and images absent from the shape
+// stream. Compare in PDF page space before any cropping or projection.
+fn paint_bounds(object: &PdfPageObject<'_>) -> Option<Frame> {
+    if !matches!(
+        object,
+        PdfPageObject::Text(_) | PdfPageObject::Image(_) | PdfPageObject::Path(_)
+    ) {
+        return None;
+    }
+    let q = object.bounds().ok()?;
+    let corners = [
+        (q.x1().value, q.y1().value),
+        (q.x2().value, q.y2().value),
+        (q.x3().value, q.y3().value),
+        (q.x4().value, q.y4().value),
+    ];
+    if !corners.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
+        return None;
+    }
+    Frame::around(corners.into_iter())
+}
+
+fn clear_background(prefix: &[Frame], ordinal: usize) -> bool {
+    let Some((panel, prior)) = prefix.split_last() else {
+        return false;
+    };
+    // Never infer a clear background across a missing object. Keep a
+    // point of clearance for edges, including zero-area text bounds.
+    if prior.len() != ordinal || panel.w() <= 0. || panel.h() <= 0. {
+        return false;
+    }
+    let b = panel.grow(1.);
+    prior
+        .iter()
+        .all(|r| r.x1 < b.x0 || b.x1 < r.x0 || r.y1 < b.y0 || b.y1 < r.y0)
+}
+
 impl Sketch {
     fn collect<'a>(
         &mut self,
@@ -622,12 +660,22 @@ impl Sketch {
         around: Option<Frame>,
         budget: &mut usize,
     ) {
+        // Bound the extra work even on dense vector pages. At most
+        // 1,024 object queries and 523,776 rectangle comparisons.
+        let mut prefix = Vec::new();
         for (ordinal, object) in objects.enumerate() {
             if self.overflow || *budget == 0 {
                 self.overflow = true;
                 return;
             }
             *budget -= 1;
+            if chain.is_empty()
+                && ordinal < 1024
+                && prefix.len() == ordinal
+                && let Some(b) = paint_bounds(&object)
+            {
+                prefix.push(b);
+            }
             if matches!(object, PdfPageObject::Text(_)) {
                 // A valid rectangular clip can still hide part of a
                 // number. Locate the text in page space before skipping it.
@@ -689,18 +737,20 @@ impl Sketch {
                     let stroked = stroke.unwrap_or(false);
                     let filled = !matches!(fill, Ok(PdfPathFillMode::None) | Err(_));
                     if stroked || filled {
+                        let before = self.shapes.len();
                         self.add(&object, path, (filled, stroked), chain, display, clip);
-                        // Shape order alone loses interleaved text. Only
-                        // the first top-level PDF object can qualify here.
-                        if ordinal == 0
-                            && chain.is_empty()
-                            && self.shapes.len() == 1
+                        // Use a shape ordinal only after verifying the earlier
+                        // page objects. An empty clipped path adds no shape.
+                        if chain.is_empty()
+                            && self.shapes.len() == before + 1
                             && filled
                             && !stroked
+                            && clear_background(&prefix, ordinal)
+                            && !object.has_transparency()
                             && simple_clips(&object, chain, display)
                             && object.fill_color().is_ok_and(|c| c.alpha() == 255)
                         {
-                            self.gaps.first_opaque_fill = true;
+                            self.gaps.opaque_backdrops.push(before);
                         }
                     }
                 }
@@ -977,7 +1027,7 @@ pub(crate) fn read_page(
     let mut slots = 100_000usize;
     let mut found = Vec::new();
     let mut rejected = 0;
-    for chart in librarian_charts::charts_with_endpoint_inks(&scene, &inks) {
+    for chart in librarian_charts::charts_with_paint(&scene, &inks, &gaps.opaque_backdrops) {
         if !supported(&chart, page, tables) {
             rejected += 1;
             continue;

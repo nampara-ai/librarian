@@ -35,7 +35,7 @@ pub use num::Style;
 pub fn printed_notation(text: &str) -> Option<Style> {
     scale::number(text).into_iter().next().map(|v| v.style)
 }
-pub use read::{charts, charts_with_endpoint_inks};
+pub use read::{charts, charts_with_endpoint_inks, charts_with_paint};
 #[cfg(feature = "explain")]
 pub use read::{explain, proofs};
 pub use scene::{Dot, Frame, Ink, Run, Scene, Shape, Word};
