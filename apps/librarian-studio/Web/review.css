@@ -123,6 +123,9 @@
 /* Equal strings can still put the note number in two different places. */
 .reference-sample {display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;align-items:baseline;
   background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 12px;margin-top:14px}
+.reference-sample > .reference-label {grid-column:1/-1;margin:2px 0 7px;line-height:1.4}
+.reference-detail {grid-column:1/-1;display:block;width:100%;height:72px;box-sizing:border-box;padding:7px 10px;object-fit:scale-down;
+  border-radius:4px;background:white;margin-bottom:8px}
 .reference-sample > span {font-size:12px;color:var(--muted)}
 .reference-sample > bdi {min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 0;
   font-variant-numeric:tabular-nums;font-size:15px;line-height:1.55;-webkit-user-select:text}

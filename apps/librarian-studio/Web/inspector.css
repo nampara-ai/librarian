@@ -160,11 +160,19 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.ins-selected-cell > span .ins-muted { white-space: nowrap; }
 .ins-selected-cell .ins-editor:focus {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 .ins-cells .ins-editor { scroll-margin-block: 3em; }
+/* Leave room for the source comparison and its warning in a short inspector. */
+@container (height < 650px) {
+  .ins-cells.ins-reference .ins-editor, .ins-cells:has(.ins-print) .ins-editor {
+    height: clamp(66px, 100cqh - 415px, 150px);
+    min-height: 64px;
+  }
+}
 .ins-cells:has(.ins-trace:not([hidden])) .ins-editor {
   height: clamp(76px, 11cqh, 132px);
   min-height: 64px;

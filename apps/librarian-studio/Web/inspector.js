@@ -546,7 +546,7 @@
         const next = button(nav, cell ? 'Next cell' : 'Select first cell', () => choose(cells[index + 1]));
         if (cell) {
           const span = (n, size) => size > 1 ? `${n + 1}–${n + size}` : n + 1;
-          caption.textContent = `Cell text · Row ${span(cell.row, cell.rowspan)} · Column ${span(cell.col, cell.colspan)}${cell.header ? ' · Header' : ''}`;
+          caption.textContent = `Cell · Row ${span(cell.row, cell.rowspan)} · Column ${span(cell.col, cell.colspan)}${cell.header ? ' · Header' : ''}`;
           add(caption, 'span', 'ins-muted', ` · ${index + 1} of ${cells.length}`);
           label.classList.add('ins-selected-cell');
           if (writable && layer === 'content' && api.traceCell && typeof id === 'string' && id.trim() &&
@@ -571,8 +571,9 @@
             pair[0] === cell.row && pair[1] === cell.col) : -1;
           const here = currentIndex >= 0;
           if (here || !locations.length) {
+            nav.classList.add('ins-reference');
             note(nav, (here ? 'Check this cell.' : 'Check the whole table.') +
-              ' A raised or lowered digit may now read as part of a date or amount. Compare the Markdown with the PDF.', true);
+              ' A raised or lowered digit can look like part of a date or amount.', true);
           }
           const restorable = here && writable && layer === 'content' && cell && state.cell != null &&
             !missingTarget && targetCurrent() &&
@@ -585,7 +586,7 @@
           } else if (api.restoreCell && restorable) {
             const eligible = () => current === view && !modified && !externalBusy &&
               targetCurrent() && cell.text === before && anchor(cell.row, cell.col) === cell;
-            cleanOnly.push(button(nav, 'Restore original cell…', async () => {
+            cleanOnly.push(button(nav, 'Compare with PDF…', async () => {
               if (view.pending || !eligible()) return;
               try {
                 await pending(() => api.restoreCell(page, b, cell, eligible));
